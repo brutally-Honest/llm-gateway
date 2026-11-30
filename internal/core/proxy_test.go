@@ -69,7 +69,7 @@ func TestProxy_ForwardsRequestVerbatim(t *testing.T) {
 		"X-Request-Id", "client-chosen-id",
 	)
 	target := "/t/v1/things/a%2Fb?beta=true&a=1;b=2&c=%zz&d="
-	res, _ := gw.raw(t, rawRequest(http.MethodPost, target, "gateway.local", want, names, body))
+	res, _ := gw.raw(t, rawRequest(http.MethodPost, target, "127.0.0.1", want, names, body))
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}
@@ -109,7 +109,7 @@ func TestProxy_FillsMeta(t *testing.T) {
 	}
 	for _, tc := range cases {
 		h, names := headersIn(tc.headers...)
-		res, _ := gw.raw(t, rawRequest(http.MethodGet, tc.path, "gateway.local", h, names, ""))
+		res, _ := gw.raw(t, rawRequest(http.MethodGet, tc.path, "127.0.0.1", h, names, ""))
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("%s: status = %d, want 200", tc.path, res.StatusCode)
 		}
@@ -130,7 +130,7 @@ func TestProxy_BaseURLPathPrefixJoined(t *testing.T) {
 			base.Path = basePath
 			gw := startGateway(t, &base, identifyWith())
 
-			res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models?beta=true", "gateway.local", nil, nil, ""))
+			res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models?beta=true", "127.0.0.1", nil, nil, ""))
 			if res.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d, want 200", res.StatusCode)
 			}
@@ -173,7 +173,7 @@ func TestProxy_StripsHopByHopHeaders(t *testing.T) {
 		"Proxy-Anything", "y",
 		"X-Keep", "kept",
 	)
-	res, body := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/hop", "gateway.local", h, names, ""))
+	res, body := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/hop", "127.0.0.1", h, names, ""))
 	if res.StatusCode != http.StatusOK || string(body) != "ok" {
 		t.Fatalf("response = %d %q, want 200 \"ok\"", res.StatusCode, body)
 	}
@@ -224,7 +224,7 @@ func TestProxy_AddsNoHeadersUpstream(t *testing.T) {
 	gw := startGateway(t, up.URL, identifyWith())
 
 	want, names := headersIn("X-Request-Id", "client-chosen-id")
-	res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "gateway.local", want, names, ""))
+	res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "127.0.0.1", want, names, ""))
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}
@@ -325,7 +325,7 @@ func TestProxy_CompressionPassThrough(t *testing.T) {
 	gw := startGateway(t, up.URL, identifyWith())
 
 	h, names := headersIn("Accept-Encoding", "gzip, deflate, br")
-	res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local", h, names, ""))
+	res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1", h, names, ""))
 	if got := up.only(t).Header.Values("Accept-Encoding"); !reflect.DeepEqual(got, []string{"gzip, deflate, br"}) {
 		t.Errorf("upstream Accept-Encoding = %q, want exactly what the client sent", got)
 	}
@@ -345,7 +345,7 @@ func TestProxy_TransparentGzipDisabled(t *testing.T) {
 	up := gzipUpstream(t, gz)
 	gw := startGateway(t, up.URL, identifyWith())
 
-	res, body := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "gateway.local", nil, nil, ""))
+	res, body := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "127.0.0.1", nil, nil, ""))
 	if v, ok := up.only(t).Header["Accept-Encoding"]; ok {
 		t.Errorf("upstream got Accept-Encoding %q; the client sent none", v)
 	}
@@ -438,7 +438,7 @@ func TestProxy_GatewayRequestIDWinsOnResponse(t *testing.T) {
 	})
 	gw := startGateway(t, up.URL, identifyWith())
 
-	res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/thing", "gateway.local", nil, nil, ""))
+	res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/thing", "127.0.0.1", nil, nil, ""))
 	ids := res.Header.Values("X-Request-Id")
 	if len(ids) != 1 || ids[0] == "upstream-id" || ids[0] == "" {
 		t.Errorf("X-Request-Id = %q, want exactly one, the gateway's", ids)
@@ -497,7 +497,7 @@ func TestProxy_StreamsSSEWithoutBuffering(t *testing.T) {
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, "/t/v1/stream", "gateway.local", nil, nil, "")); err != nil {
+	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, "/t/v1/stream", "127.0.0.1", nil, nil, "")); err != nil {
 		t.Fatal(err)
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
@@ -601,7 +601,7 @@ func TestAccessLog_ProxyFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		h, names := headersIn("X-Test-Client", "1")
-		res, _ := gw.raw(t, rawRequest(http.MethodGet, tc.path, "gateway.local", h, names, ""))
+		res, _ := gw.raw(t, rawRequest(http.MethodGet, tc.path, "127.0.0.1", h, names, ""))
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("%s: status = %d, want 200", tc.path, res.StatusCode)
 		}
@@ -798,7 +798,7 @@ func TestProxy_GatewayErrorStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			checkNoLeaksAtEnd(t)
 			gw := startGatewayWith(t, tc.up(t), identifyWith())
-			res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+			res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 				http.Header{"Content-Length": {"2"}}, []string{"Content-Length"}, "{}"))
 			checkGatewayError(t, res, body, tc.status, tc.reason)
 		})
@@ -808,7 +808,7 @@ func TestProxy_GatewayErrorStatus(t *testing.T) {
 // AC29: the gateway never retries. An upstream that drops the connection after
 // reading the request, and an upstream 500, each see exactly one attempt.
 func TestProxy_NoRetry(t *testing.T) {
-	req := rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+	req := rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 		http.Header{"Content-Length": {"2"}}, []string{"Content-Length"}, "{}")
 
 	t.Run("unreachable", func(t *testing.T) {
@@ -906,7 +906,7 @@ func TestProxy_MalformedClientBody400(t *testing.T) {
 	t.Run("broken chunked framing", func(t *testing.T) {
 		checkNoLeaksAtEnd(t)
 		gw := startGateway(t, bodyTolerantUpstream(t), identifyWith())
-		res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+		res, body := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 			http.Header{"Transfer-Encoding": {"chunked"}}, []string{"Transfer-Encoding"}, "5\r\nhello\r\nzz\r\n"))
 		checkGatewayError(t, res, body, http.StatusBadRequest, "client_body")
 		line := gw.accessLine(t, "/t/v1/messages")
@@ -922,7 +922,7 @@ func TestProxy_MalformedClientBody400(t *testing.T) {
 		checkNoLeaksAtEnd(t)
 		gw := startGateway(t, bodyTolerantUpstream(t), identifyWith())
 		conn := gw.dial(t)
-		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 			http.Header{"Content-Length": {"100"}}, []string{"Content-Length"}, `{"short":`)); err != nil {
 			t.Fatal(err)
 		}
@@ -955,7 +955,7 @@ func TestProxy_MalformedClientBody400(t *testing.T) {
 		gw := startGateway(t, bodyTolerantUpstream(t), identifyWith())
 		conn := gw.dial(t)
 		// One good chunk and no terminator, then the connection is gone.
-		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 			http.Header{"Transfer-Encoding": {"chunked"}}, []string{"Transfer-Encoding"}, "5\r\nhello\r\n")); err != nil {
 			t.Fatal(err)
 		}
@@ -1057,7 +1057,7 @@ func await(t *testing.T, ch <-chan struct{}, what string) {
 func leaveMidStream(t *testing.T, gw *gateway, path, event string, arrived <-chan struct{}) {
 	t.Helper()
 	conn := gw.dial(t)
-	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, path, "gateway.local", nil, nil, "")); err != nil {
+	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, path, "127.0.0.1", nil, nil, "")); err != nil {
 		t.Fatal(err)
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
@@ -1086,7 +1086,7 @@ func TestProxy_ClientDisconnectCancelsUpstream(t *testing.T) {
 		base, arrived, cancelled := holdingUpstream(t, false, "")
 		gw := startGateway(t, base, identifyWith())
 		conn := gw.dial(t)
-		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "gateway.local",
+		if _, err := io.WriteString(conn, rawRequest(http.MethodPost, "/t/v1/messages", "127.0.0.1",
 			http.Header{"Content-Length": {"2"}}, []string{"Content-Length"}, "{}")); err != nil {
 			t.Fatal(err)
 		}
@@ -1132,7 +1132,7 @@ func TestProxy_UpstreamDiesMidStreamAbortsClient(t *testing.T) {
 	const event = "event: first\ndata: {}\n\n"
 	gw := startGateway(t, dyingUpstream(t, event), identifyWith())
 	conn := gw.dial(t)
-	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, "/t/v1/stream", "gateway.local", nil, nil, "")); err != nil {
+	if _, err := io.WriteString(conn, rawRequest(http.MethodGet, "/t/v1/stream", "127.0.0.1", nil, nil, "")); err != nil {
 		t.Fatal(err)
 	}
 	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
@@ -1167,7 +1167,7 @@ func TestAccessLog_UpstreamAbortedField(t *testing.T) {
 			run: func(t *testing.T) *gateway {
 				gw := startGateway(t, dyingUpstream(t, event), identifyWith())
 				conn := gw.dial(t)
-				if _, err := io.WriteString(conn, rawRequest(http.MethodGet, path, "gateway.local", nil, nil, "")); err != nil {
+				if _, err := io.WriteString(conn, rawRequest(http.MethodGet, path, "127.0.0.1", nil, nil, "")); err != nil {
 					t.Fatal(err)
 				}
 				// Read until the gateway drops the connection.
@@ -1191,7 +1191,7 @@ func TestAccessLog_UpstreamAbortedField(t *testing.T) {
 			name: "completed",
 			run: func(t *testing.T) *gateway {
 				gw := startGateway(t, newUpstream(t, nil).URL, identifyWith())
-				gw.raw(t, rawRequest(http.MethodGet, path, "gateway.local", nil, nil, ""))
+				gw.raw(t, rawRequest(http.MethodGet, path, "127.0.0.1", nil, nil, ""))
 				return gw
 			},
 		},
@@ -1199,7 +1199,7 @@ func TestAccessLog_UpstreamAbortedField(t *testing.T) {
 			name: "gateway 502",
 			run: func(t *testing.T) *gateway {
 				gw := startGateway(t, refusedURL(t), identifyWith())
-				gw.raw(t, rawRequest(http.MethodGet, path, "gateway.local", nil, nil, ""))
+				gw.raw(t, rawRequest(http.MethodGet, path, "127.0.0.1", nil, nil, ""))
 				return gw
 			},
 		},
@@ -1261,7 +1261,7 @@ func TestAccessLog_GatewayErrorField(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			checkNoLeaksAtEnd(t)
 			gw := startGatewayWith(t, tc.up(t), identifyWith())
-			res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "gateway.local", nil, nil, ""))
+			res, _ := gw.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "127.0.0.1", nil, nil, ""))
 			line := gw.accessLine(t, "/t/v1/models")
 			if got, ok := line["gateway_error"]; tc.want == nil && ok {
 				t.Errorf("status %d: gateway_error = %v, want absent", res.StatusCode, got)
@@ -1291,7 +1291,7 @@ func TestNetHTTP_ChunkedFramingErrorKeepsContextLive(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	addr := strings.TrimPrefix(srv.URL, "http://")
-	res, _ := rawAt(t, addr, rawRequest(http.MethodPost, "/", "gateway.local",
+	res, _ := rawAt(t, addr, rawRequest(http.MethodPost, "/", "127.0.0.1",
 		http.Header{"Transfer-Encoding": {"chunked"}}, []string{"Transfer-Encoding"}, "5\r\nhello\r\nzz\r\n"))
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("status = %d, want the handler's 400", res.StatusCode)
@@ -1312,7 +1312,7 @@ func TestRewrite_StripsGatewayKey(t *testing.T) {
 	gw := startGateway(t, up.URL, identifyWith())
 
 	want, names := headersIn("X-Gateway-Key", "gw-sekrit", "X-Client", "kept")
-	res, _ := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/x", "gateway.local", want, names, "body"))
+	res, _ := gw.raw(t, rawRequest(http.MethodPost, "/t/v1/x", "127.0.0.1", want, names, "body"))
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}
@@ -1333,7 +1333,7 @@ func TestProxy_GatewayKeyOnNonModelRoute_StrippedAndRedacted(t *testing.T) {
 	sink := &recordingSink{}
 	g := startCaptureGateway(t, testAdapter{}, up.URL, core.Capture{Sink: sink, Budget: core.NewBudget(1 << 20), MaxBodyBytes: 1 << 20})
 
-	res, _ := g.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "gateway.local", headersIn1("X-Gateway-Key", "gw-sekrit"), []string{"X-Gateway-Key"}, ""))
+	res, _ := g.raw(t, rawRequest(http.MethodGet, "/t/v1/models", "127.0.0.1", headersIn1("X-Gateway-Key", "gw-sekrit"), []string{"X-Gateway-Key"}, ""))
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", res.StatusCode)
 	}

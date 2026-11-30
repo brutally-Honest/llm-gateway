@@ -54,7 +54,7 @@ func NewWithHealth(log *zap.Logger, m *observability.Metrics, health func() obse
 	r := chi.NewRouter()
 	// Outermost first. inflight wraps everything, so a request that panics is still
 	// counted and decremented.
-	r.Use(s.countInFlight, requestID, accessLog(log, m), recoverer(log))
+	r.Use(s.countInFlight, requestID, accessLog(log, m), recoverer(log), hostOriginGuard)
 	r.Get("/healthz", healthz(health))
 	if m != nil {
 		r.Get("/metrics", m.Handler().ServeHTTP)
