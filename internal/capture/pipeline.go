@@ -173,9 +173,11 @@ func (s *Sink) parse(ex *core.Exchange) (res core.ParseResult, logged bool) {
 		RequestTruncated:  ex.Request.Truncated,
 		ResponseTruncated: ex.Response.Truncated,
 		RequestIncomplete: ex.RequestIncomplete,
-		Stream:            ex.Stream,
-		GatewayResponse:   !ex.HasTTFB,
-		DecodeLimit:       s.decodeLimit,
+		// A reply cut mid-body: the client left or upstream dropped after it began.
+		ResponseIncomplete: ex.HasTTFB && (ex.ClientDisconnected || ex.UpstreamAborted),
+		Stream:             ex.Stream,
+		GatewayResponse:    !ex.HasTTFB,
+		DecodeLimit:        s.decodeLimit,
 	}), false
 }
 

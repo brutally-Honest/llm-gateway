@@ -56,7 +56,8 @@ func (parser) Parse(in core.ParseInput) core.ParseResult {
 	if in.GatewayResponse {
 		return core.ParseResult{Status: status, Events: events}
 	}
-	respBody, respStatus := decodeBody(in.ResponseHeader, in.ResponseBody, in.ResponseTruncated, in.DecodeLimit)
+	respBody, respStatus := decodeBody(in.ResponseHeader, in.ResponseBody,
+		in.ResponseTruncated || (in.ResponseIncomplete && !in.Stream), in.DecodeLimit)
 	status = worse(status, respStatus)
 	// A 2xx event stream is reassembled; anything else, an error status included, is
 	// read as JSON.
