@@ -319,6 +319,112 @@ func TestParse_RequestSealedEarlyPartial(t *testing.T) {
 	}
 }
 
+// AC12 (spec 050): a non-streamed reply cut mid-body is stored with parse partial and
+// the events read before the cut, and logs no error-level capture_failed line. Through
+// the real proxy, sink, pipeline and store. Subtest upstream_dropped: upstream promises
+// the whole body, sends a prefix and aborts. Subtest client_left: upstream sends more
+// than 4 KiB and then blocks until the gateway cancels it, which it does when the
+// client closes after reading part of the body.
+func TestParse_CutJSONResponseStoredPartial(t *testing.T) {
+	const request = `{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	full := readFixture(t, "non_streaming/response.json")
+	cutAt := bytes.Index(full, []byte(`"name":"Read"`))
+	big := []byte(`{"id":"msg_01Big","type":"message","role":"assistant","content":[{"type":"text","text":"` +
+		strings.Repeat("a", 8<<10))
+	for _, tc := range []struct {
+		name     string
+		prefix   []byte
+		total    int
+		wantFlag func(store.ExchangeRow) bool
+		client   func(t *testing.T, res *http.Response, err error)
+	}{
+		{
+			name: "upstream_dropped", prefix: full[:cutAt], total: len(full),
+			wantFlag: func(r store.ExchangeRow) bool { return r.UpstreamAborted },
+			client: func(t *testing.T, res *http.Response, err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = io.Copy(io.Discard, res.Body) // the read error is the cut itself
+				_ = res.Body.Close()
+			},
+		},
+		{
+			name: "client_left", prefix: big, total: len(big) + 1<<20,
+			wantFlag: func(r store.ExchangeRow) bool { return r.ClientDisconnected },
+			client: func(t *testing.T, res *http.Response, err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.ReadFull(res.Body, make([]byte, 1024)); err != nil {
+					t.Fatalf("reading part of the body: %v", err)
+				}
+				_ = res.Body.Close()
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Length", fmt.Sprint(tc.total))
+				_, _ = w.Write(tc.prefix)
+				w.(http.Flusher).Flush()
+				if tc.name == "upstream_dropped" {
+					panic(http.ErrAbortHandler)
+				}
+				<-r.Context().Done()
+			}))
+			t.Cleanup(up.Close)
+			base, err := url.Parse(up.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkNoLeaksAtEnd(t)
+			g := startCapturingGateway(t, upstreamConfig(base))
+
+			hc := &http.Client{Timeout: 10 * time.Second}
+			t.Cleanup(hc.CloseIdleConnections)
+			res, err := hc.Post("http://"+g.addr+"/anthropic/v1/messages", "application/json", strings.NewReader(request))
+			tc.client(t, res, err)
+
+			id := g.queuedID(t)
+			r := g.drain(t)
+			row, err := r.Exchange(id)
+			if err != nil {
+				t.Fatalf("exchange %s: %v", id, err)
+			}
+			if !tc.wantFlag(row) {
+				t.Errorf("exchange flags: client_disconnected %v, upstream_aborted %v", row.ClientDisconnected, row.UpstreamAborted)
+			}
+			if row.Parse != string(core.ParsePartial) {
+				t.Errorf("parse = %q, want partial", row.Parse)
+			}
+			events, err := r.Events(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var partialResponse bool
+			for _, ev := range events {
+				switch {
+				case ev.Kind == string(core.KindMessage) && ev.Source == string(core.SourceResponse):
+					partialResponse = ev.Partial
+				case ev.Kind == string(core.KindToolCall), ev.Kind == string(core.KindUsage):
+					t.Errorf("a %s event from past the cut", ev.Kind)
+				}
+			}
+			if !partialResponse {
+				t.Errorf("no partial response message among %d events", len(events))
+			}
+			for _, l := range logLines(t, g.logs) {
+				if l["msg"] == "capture_failed" && l["request_id"] == id {
+					t.Errorf("capture_failed line for a cut reply: %v", l)
+				}
+			}
+		})
+	}
+}
+
 // logLines decodes every JSON log line written so far.
 func logLines(t *testing.T, logs *syncBuffer) []map[string]any {
 	t.Helper()
