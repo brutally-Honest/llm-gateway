@@ -38,7 +38,7 @@ func CheckListenAddr(key, addr string) *Error {
 		return &Error{Key: key, Reason: reasonInvalidAddress}
 	}
 	host, _, _ := net.SplitHostPort(addr)
-	if !loopbackHost(host) {
+	if !LoopbackHost(host) {
 		return &Error{Key: key, Value: addr, Reason: ReasonNotLoopback}
 	}
 	return nil

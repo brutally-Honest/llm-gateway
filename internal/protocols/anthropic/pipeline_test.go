@@ -264,7 +264,7 @@ func TestParse_RequestSealedEarlyPartial(t *testing.T) {
 	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fmt.Fprintf(conn, "POST /anthropic/v1/messages HTTP/1.1\r\nHost: x\r\n"+
+	if _, err := fmt.Fprintf(conn, "POST /anthropic/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\n"+
 		"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", size, prefix); err != nil {
 		t.Fatal(err)
 	}
