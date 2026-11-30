@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/core"
 )
 
@@ -235,9 +237,66 @@ func TestMiddleware_RejectionLogsOneLine(t *testing.T) {
 	if m1["reason"] != "unknown_key" {
 		t.Fatalf("%v", m1)
 	}
-	if m2["reason"] != "requests" || m2["key"] != "k" || m2["retry_after"] != int64(30) {
+	if m2["reason"] != "requests" || m2["key"] != "8254c329" || m2["retry_after"] != int64(30) {
 		t.Fatalf("%v", m2)
 	}
+}
+
+// assertLoggedFingerprint checks one entry carries want as its key field and that no
+// field, message or value of the entry contains the raw key.
+func assertLoggedFingerprint(t *testing.T, e observer.LoggedEntry, raw, want string) {
+	t.Helper()
+	if strings.Contains(e.Message, raw) {
+		t.Fatalf("message leaks key: %q", e.Message)
+	}
+	m := e.ContextMap()
+	if m["key"] != want {
+		t.Fatalf("key field = %v, want fingerprint %s", m["key"], want)
+	}
+	for name, v := range m {
+		if strings.Contains(fmt.Sprint(v), raw) {
+			t.Fatalf("field %s leaks key: %v", name, v)
+		}
+	}
+}
+
+const (
+	secretKey         = "sk-ant-api03-LEAKCHECK-7731"
+	secretFingerprint = "061c5109" // first 8 hex of sha256(secretKey)
+)
+
+func TestMiddleware_RejectedLogsFingerprintNotKey(t *testing.T) {
+	cfg := config.RateLimit{Enabled: true, Strategy: config.StrategyFixedWindowMemory,
+		Keys: map[string]config.KeyLimit{secretKey: {RPM: 1}}}
+
+	// Unknown key pasted by mistake: 403, reason unknown_key.
+	rg := newRig(NewFixedWindowMemory(cfgWith(5, 0)), 200)
+	rg.do("POST", msgPath, secretKey, true)
+	if rg.logs.Len() != 1 {
+		t.Fatalf("logs: %v", rg.logs.All())
+	}
+	assertLoggedFingerprint(t, rg.logs.All()[0], secretKey, secretFingerprint)
+
+	// Configured key over its window: 429, reason requests.
+	rg = newRig(NewFixedWindowMemory(cfg), 200)
+	rg.do("POST", msgPath, secretKey, true)
+	if rec := rg.do("POST", msgPath, secretKey, true); rec.Code != 429 {
+		t.Fatalf("want 429, got %d", rec.Code)
+	}
+	if rg.logs.Len() != 1 {
+		t.Fatalf("logs: %v", rg.logs.All())
+	}
+	assertLoggedFingerprint(t, rg.logs.All()[0], secretKey, secretFingerprint)
+}
+
+func TestMiddleware_UsageMissingLogsFingerprintNotKey(t *testing.T) {
+	rg := newRig(&fakeLimiter{}, 200)
+	rg.do("POST", msgPath, secretKey, true)
+	rg.meta.OnUsage(core.UsageResult{Status: 200})
+	if rg.logs.FilterMessage("usage_missing").Len() != 1 {
+		t.Fatalf("logs: %v", rg.logs.All())
+	}
+	assertLoggedFingerprint(t, rg.logs.All()[0], secretKey, secretFingerprint)
 }
 
 type fakeLimiter struct {
