@@ -3,7 +3,7 @@ feature: 050-phase1-quick-wins
 kind: fix
 created: 2026-11-30
 branch: fix/050-phase1-quick-wins
-status: draft
+status: done
 ---
 
 Phase 1 of the quick-wins list: nine small, independent fixes in one PR, one commit each.
