@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -142,5 +143,45 @@ collect:
 			t.Fatalf("e%d was covered by a landed build but not delivered while writes continued (got %d of %d covered; %d written)",
 				n, len(got), covered, total)
 		}
+	}
+}
+
+// A catch-up whose rebuild fails ends the session's streams, view streams included, so
+// each reconnects and gets the current view; without it the new call would never reach an
+// open page (spec 050 AC13).
+func TestHub_FailedCatchUpDropsTheSessionsStreams(t *testing.T) {
+	f := &slowBuilds{}
+	h := newHub(Deps{}, hubQueueSize)
+	h.read = f.read
+	h.fresh = func(context.Context, sessIdent, bool) error { return errors.New("build failed") }
+	defer h.Close()
+	entries, err := h.subscribe(testSess.id())
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := h.subscribeView(testSess.id(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+
+	f.write() // the store is ahead of the build, so the read is stale and arms a catch-up
+	h.Publish(commit("e1"))
+	for _, s := range []*subscriber{entries, view} {
+		select {
+		case <-s.gone:
+		case <-time.After(10 * time.Second): // only turns a hang into a failure
+			t.Fatal("a stream survived a failed catch-up")
+		}
+	}
+	if n := h.Streams(); n != 0 {
+		t.Fatalf("streams after the drop = %d, want 0", n)
+	}
+	again, err := h.subscribe(testSess.id())
+	if err != nil {
+		t.Fatalf("resubscribe: %v", err)
+	}
+	if got := h.targets(testSess.id(), false); len(got) != 1 || got[0] != again {
+		t.Fatalf("watchers after resubscribe = %d, want the new stream alone", len(got))
 	}
 }
