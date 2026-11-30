@@ -397,6 +397,9 @@ wait:
 			break wait
 		case err := <-serveErr:
 			log.Error("serve failed", zap.Error(err))
+			// Tunnels never end by themselves: cut them now, as the signal path does,
+			// so they do not hold the exit for the whole grace period.
+			capt.cutProxy()
 			stopCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 			defer cancel()
 			stopUI(stopCtx, uiSrv, capt, log)
