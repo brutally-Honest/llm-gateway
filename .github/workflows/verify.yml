@@ -1,4 +1,4 @@
-# Every PR and every push to main (spec 026, ADR 0019): Linux runs lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
+# Every PR and every push to main (spec 026, ADR 0019): Linux runs the vulnerability scan (spec 050), lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
 name: verify
 
 on:
