@@ -22,6 +22,9 @@ const (
 	evictAfter = time.Hour
 	// sweepEvery is how often the cache is evicted and old snapshots are swept (E16).
 	sweepEvery = time.Hour
+
+	// defaultScanSlots is how many checkpoint scans run at once across all sessions.
+	defaultScanSlots = 2
 )
 
 // CheckpointStore is what the runner reads and saves snapshots through.
@@ -104,6 +107,9 @@ type Runner struct {
 	// check runs one checkpoint; tests replace it.
 	check func(ctx context.Context, s *session) error
 
+	// scanSlots caps the checkpoints running at once; a loop holds a slot per checkpoint.
+	scanSlots chan struct{}
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -136,6 +142,7 @@ func NewRunner(cfg config.Effects, st CheckpointStore, rules Rules, onSaved Save
 		sessions: map[store.SessionIdent]*session{}, active: map[store.SessionIdent]time.Time{},
 	}
 	r.check = r.runCheckpoint
+	r.scanSlots = make(chan struct{}, defaultScanSlots)
 	return r
 }
 
@@ -266,8 +273,8 @@ func (r *Runner) signalLocked(s *session) {
 	})
 }
 
-// loop runs checkpoints for s while it is dirty, then ends; a session that ended has its
-// snapshot deleted after its last checkpoint (E16).
+// loop runs checkpoints for s while it is dirty, each holding one scan slot, then ends; a
+// session that ended has its snapshot deleted after its last checkpoint (E16).
 func (r *Runner) loop(s *session) {
 	for {
 		if r.ctx.Err() != nil {
@@ -276,7 +283,15 @@ func (r *Runner) loop(s *session) {
 			r.mu.Unlock()
 			return
 		}
-		if err := r.check(r.ctx, s); err != nil && r.ctx.Err() == nil {
+		select {
+		case r.scanSlots <- struct{}{}:
+		case <-r.ctx.Done():
+			r.mu.Lock()
+			s.running, s.dirty = false, false
+			r.mu.Unlock()
+			return
+		}
+		if err := r.checkHeld(s); err != nil && r.ctx.Err() == nil {
 			r.log.Warn("effects: checkpoint failed", zap.Error(err))
 		}
 		r.checkpoints.Add(1)
@@ -301,6 +316,13 @@ func (r *Runner) loop(s *session) {
 		}
 		return
 	}
+}
+
+// checkHeld runs one checkpoint of s while holding a scan slot taken by the caller, and gives
+// the slot back even if the checkpoint panics.
+func (r *Runner) checkHeld(s *session) error {
+	defer func() { <-r.scanSlots }()
+	return r.check(r.ctx, s)
 }
 
 // runCheckpoint loads the session's snapshot when it is not in memory, settles its
