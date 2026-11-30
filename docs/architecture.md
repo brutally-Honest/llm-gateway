@@ -83,7 +83,7 @@ start otherwise.
 
 | Port | Setting | What listens |
 |---|---|---|
-| 7197 | `listen_addr` | The API listener. It serves the proxied provider API under each adapter's prefix (`/anthropic/*`), the hooks endpoint `/_gateway/hooks/{client}`, `GET /healthz` and `GET /metrics`. Any other path under `/_gateway/` is a 404 and is never forwarded. |
+| 7197 | `listen_addr` | The API listener. It serves the proxied provider API under each adapter's prefix (`/anthropic/*`), the hooks endpoint `/_gateway/hooks/{client}`, `GET /healthz` and `GET /metrics`. Any other path under `/_gateway/` is a 404 and is never forwarded. A request with an `Origin` or `Sec-Fetch-Site` header (a browser page) gets 403, and a Host other than loopback gets 421, before any route runs, so nothing is forwarded or stored; `GET /metrics` skips only the Host check, so Prometheus in Docker Desktop can scrape `host.docker.internal:7197`. |
 | 7198 | `effects.network.http_proxy_addr` | The HTTP proxy for network effects. |
 | 7195 | `effects.network.socks_proxy_addr` | The SOCKS proxy for network effects. |
 | 7199 | `ui.listen_addr` | The UI listener: the static page, the `/api/...` JSON and stream routes (including `GET /api/health`), and also `GET /metrics`. Only GET is accepted, and the Host and Origin are checked. |
@@ -158,6 +158,10 @@ On a stop signal the gateway:
    their own, as long as `shutdown_timeout` again;
 5. waits for the UI's background builds to end, up to 5 s, and only then
 6. closes the reader and the store.
+
+If the API listener fails on its own (a non-temporary accept error, such as ENOMEM), the
+gateway cuts proxy tunnels at once, stops the UI and drains capture as above, and exits with
+an error so the service manager restarts it; it does not wait `shutdown_timeout` for tunnels.
 
 Capture drains before the UI's work is waited for, and the UI wait never uses the drain's
 budget, so observability ranks above the UI. The wait before closing exists because a build

@@ -48,7 +48,9 @@ proxies.
   `skipped`, `unsupported_encoding` or `failed`. `parse` is NULL until the exchange's
   events are stored. It is written with them in one transaction, so it stays NULL, with
   no events, if that write failed (a `capture_failed` line with `stage: store`, see §5);
-  the row and raw bodies are still there.
+  the row and raw bodies are still there. A non-streamed reply cut mid-body (the client
+  left, or upstream dropped the connection) is `partial`, with the events read before the
+  cut, not `failed`.
 - **`events`:** the canonical events parsed from each exchange, in `seq` order, with
   their kind, `source` (`request_history` or `response`), `tool_call_id`, content hash
   and a JSON `payload`. Every message in the request history is an event, so each

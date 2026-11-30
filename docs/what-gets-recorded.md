@@ -116,6 +116,10 @@ is off by default. Further investigation of the sandbox is deferred until after 
   `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Gateway-Key` and `x-api-key` are
   replaced with `[REDACTED]`. Details:
   [capture.md](capture.md#3-what-is-redacted-and-what-isnt).
+- **Log lines never hold a gateway key.** The rate limiter's log lines name an
+  `X-Gateway-Key` by a fingerprint (the first 8 hex characters of its SHA-256), or
+  `absent`, so a real API key pasted into that header by mistake stays out of the journal
+  and `gateway.log`.
 - **Nothing is uploaded.** The gateway has no telemetry, update check or analytics, and
   its web page loads nothing from other hosts. While it runs, its own outbound traffic is
   your requests to the provider you configured, forwarded as sent (minus `X-Gateway-Key`),

@@ -169,7 +169,9 @@ way. A dot in the header is green while the connection is up. If it drops, the d
 red and the word **reconnecting…** shows beside it. The page then retries by itself, a bit
 more slowly each time, up to every 30 seconds. If the live snapshot fails, the dot turns
 red and the page shows "Live snapshot failed: …" with the reason. Hovering the dot, or a
-screen reader, gives "live: snapshot failed, retrying in 30 s". Ended sessions have no live connection.
+screen reader, gives "live: snapshot failed, retrying in 30 s". If the gateway cannot read or
+rebuild the session for an update, it closes the page's live connection instead of leaving it
+stale, and the reconnect brings the current view. Ended sessions have no live connection.
 
 ## When something fails
 
