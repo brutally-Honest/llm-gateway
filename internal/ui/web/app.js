@@ -769,6 +769,8 @@ function showSessions() {
     },
     // Retry asks for the same page again; the URL stays, and listGen drops an older answer (spec 042 AC2, E3)
     onRetry: () => loadPage(curPage),
+    // the empty page's live line reads /api/health once per time it is shown (spec 051)
+    readHealth: () => getJSON("health"),
     // a filter click is a history entry; the hashchange loads it (see listSync). It goes
     // back to page 1
     onKind: (kind) => {

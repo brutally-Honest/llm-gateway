@@ -256,6 +256,23 @@ export function localMidnight(now = new Date()) {
   return d.toISOString();
 }
 
+// emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
+// and whether calls were seen that belong to no session. health is the parsed answer, null while
+// it is being read, or false when it could not be read. It never throws.
+export function emptyHealthLine(health, ungroupedCount = 0, tz) {
+  const seen = ungroupedCount > 0 ? " · calls were seen, but none belongs to a session yet" : "";
+  if (health === null || health === undefined) return "Checking the gateway…";
+  if (health === false || typeof health !== "object") return `The health check could not be read.${seen}`;
+  let up = "Gateway up";
+  const at = new Date(health.since);
+  if (typeof health.since === "string" && !Number.isNaN(at.getTime())) {
+    up += ` since ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz })}`;
+  }
+  const lost = Number.isFinite(health.lost) ? health.lost : 0;
+  const cap = health.status === "degraded" ? `capture degraded: ${lost} lost since start` : "capture ok";
+  return `${up} · ${cap}${seen}`;
+}
+
 // ungroupedText is the link text under the table; "" when none exist. A first page that
 // has more behind it reads "N+".
 export function ungroupedText(items, next) {
@@ -767,6 +784,57 @@ export function createSessionsPage(handlers) {
     }
     if (list.children.length !== 1 || list.children[0] !== emptyBox) list.replaceChildren(emptyBox);
   }
+  // The guided empty page (spec 051 AC2): three steps, a live health line, a doctor pointer.
+  // Built once per time the store is empty; the line is rewritten on each draw.
+  let guideBox = null;
+  let guideLine = null;
+  let guideHealth = null;
+  function drawGuide() {
+    if (!guideBox) {
+      const box = document.createElement("div");
+      box.className = "sp-guide";
+      const h = note("empty", "No sessions captured yet.");
+      const steps = document.createElement("ol");
+      const install = document.createElement("code");
+      install.textContent = "gateway install";
+      for (const parts of [["Open a new terminal."], ["Run your LLM client (after ", install, " points it here)."], ["Reload this page."]]) {
+        const li = document.createElement("li");
+        li.append(...parts);
+        steps.append(li);
+      }
+      guideLine = note("muted sp-guide-line", "");
+      guideLine.setAttribute("aria-live", "polite");
+      const doctor = document.createElement("p");
+      doctor.className = "muted";
+      const code = document.createElement("code");
+      code.textContent = "gateway doctor";
+      doctor.append("Still empty? Run ", code, " in a terminal.");
+      box.append(h, steps, guideLine, doctor);
+      guideBox = box;
+      guideHealth = null;
+      if (handlers.readHealth) {
+        let p;
+        try {
+          p = Promise.resolve(handlers.readHealth());
+        } catch {
+          p = Promise.reject(new Error("health"));
+        }
+        const mine = box;
+        // an answer for a box that is gone (rows arrived, or the list reloaded) is dropped
+        const answer = (v) => {
+          if (guideBox !== mine) return;
+          guideHealth = v && typeof v === "object" ? v : false;
+          setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
+        };
+        p.then(answer, () => answer(false));
+      } else {
+        guideHealth = false;
+      }
+    }
+    setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
+    if (list.children.length !== 1 || list.children[0] !== guideBox) list.replaceChildren(guideBox);
+  }
+  const ungroupedCount = () => (state.ungrouped && state.ungrouped.items ? state.ungrouped.items.length : 0);
   const pressed = new Map(); // the aria-pressed value last written to each kind button
 
   function drawToday() {
@@ -844,6 +912,7 @@ export function createSessionsPage(handlers) {
         retry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
         box.append(note("error", state.error), retry);
         list.replaceChildren(box);
+        guideBox = null; // the guide reads health again when it is shown again
         // as before, an error shows no ungrouped link; it is built again when the list returns
         foot.replaceChildren();
         builtUngrouped = NONE;
@@ -861,6 +930,7 @@ export function createSessionsPage(handlers) {
       selected = "";
       // the loader replaces the list on each call, so the footer clears with it, as before
       list.replaceChildren(loader());
+      guideBox = null;
       foot.replaceChildren();
       builtUngrouped = NONE;
       return;
@@ -871,11 +941,13 @@ export function createSessionsPage(handlers) {
     const filtering = kind !== "all" || (state.q || "") !== "";
     if (shown.length === 0) {
       selected = "";
-      if (!(state.total > 0)) list.replaceChildren(note("empty", "No sessions captured yet."));
+      if (!(state.total > 0)) drawGuide();
       else if (state.next_after) list.replaceChildren(note("muted", `No matches in the newest ${plural(state.scanned || 0, "session")} yet`));
       else if (filtering) drawNoMatch();
-      else list.replaceChildren(note("empty", "No sessions captured yet."));
+      else drawGuide();
+      if (list.children[0] !== guideBox) guideBox = null;
     } else {
+      guideBox = null;
       drawRows();
     }
     if (state.ungrouped !== builtUngrouped) {
