@@ -726,6 +726,14 @@ ul.effs .linkish code { color: var(--accent); }
 .md a { color: var(--accent); }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
 .md .md-table { overflow-x: auto; }
+/* 051 #32 (AC15): a box whose content scrolls sideways keeps room for the bar. The bar is drawn
+   between the border and the padding, so padding-bottom spaces the content above it and a
+   transparent bottom border spaces it below; the border shows the box's own background (it is
+   painted under the border), so there is no hard-coded colour and light and dark both work.
+   4px each side keeps a block that fits from gaining a band. box-sizing is border-box, so the
+   sessions list keeps its fixed height and the pager does not move. .sp-list is the base of
+   every card that scrolls sideways, the sessions list included. */
+.sp-list, .md pre, .md .md-table, .chapter .tx-b .md pre { padding-bottom: 4px; border-bottom: 4px solid transparent; }
 .md table { width: auto; font-size: 13px; }
 .md th { color: var(--hi); }
 .btwentry { border: 1px dashed var(--warn); background: var(--warn-bg); border-radius: var(--radius-lg); margin: 16px 0; padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; scroll-margin-top: calc(var(--head-h) + 3rem); }
