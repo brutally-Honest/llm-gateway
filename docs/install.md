@@ -55,6 +55,18 @@ ripgrep comes with Claude Code.
 
 ## Install
 
+Build from source, then run the installer from the build:
+
+```sh
+make build && ./bin/gateway install
+```
+
+The manual setup, step by step, is in [clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
+
+### One-line installer (after the first release)
+
+These steps work after the first release. Before then, install.sh has no release to download.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
@@ -108,14 +120,12 @@ On Linux, if lingering is off the summary says so: the gateway then runs while y
 logged in. `loginctl enable-linger $USER` keeps it running without a session; the
 installer prints that command and never runs it.
 
-To install from a source build instead, run `make build && ./bin/gateway install`. The
-manual setup, step by step, is in [clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
-
 ## Upgrade
 
-Run the same curl line again. Install keeps the config and the captured data, rewrites the
-managed files, restarts the service and lists each file as new, updated or unchanged, with
-the version before and after. Running it twice with nothing new changes no file.
+Before the first release, pull the repository and run `make build && ./bin/gateway install`
+again. After the first release, run the same curl line again. Install keeps the config and
+the captured data, rewrites the managed files, restarts the service and lists each file as
+new, updated or unchanged, with the version before and after. Running it twice with nothing new changes no file.
 
 An upgrade (or any install run) restarts the gateway. For a sub-second gap (about 50–80 ms
 when measured on Linux, about 0.6 s on macOS) the gateway's ports refuse connections. On
