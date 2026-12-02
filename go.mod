@@ -1,6 +1,6 @@
 module github.com/brutally-honest/llm-gateway
 
-go 1.25.4
+go 1.26.11
 
 require (
 	github.com/andybalholm/brotli v1.2.5
