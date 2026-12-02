@@ -61,6 +61,17 @@ type deps struct {
 	// rateClock is the rate limiter's clock; nil means time.Now. Only tests set it, so a
 	// window cannot roll over mid-test. Not the backoff's now above.
 	rateClock func() time.Time
+	// stderr is where `gateway export` logs, so its stdout stays the document; nil means
+	// os.Stderr.
+	stderr io.Writer
+}
+
+// errOut is d.stderr, or io.Discard when it is nil (main sets it to os.Stderr).
+func (d deps) errOut() io.Writer {
+	if d.stderr != nil {
+		return d.stderr
+	}
+	return io.Discard
 }
 
 // registered is every protocol adapter and client profile the gateway runs with, in
@@ -158,6 +169,9 @@ func run(ctx context.Context, d deps) int {
 
 	if len(d.args) > 0 && d.args[0] == "dump" {
 		return runDump(d)
+	}
+	if len(d.args) > 0 && d.args[0] == "export" {
+		return runExport(ctx, d)
 	}
 	if len(d.args) > 0 && d.args[0] == "hooks" {
 		return runHooks(d)

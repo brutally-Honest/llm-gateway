@@ -25,6 +25,7 @@ Usage:
   gateway doctor [--json]      check the install and the running gateway
   gateway hooks print          print the Claude Code settings document
   gateway dump                 read the capture store
+  gateway export <session-id>  write one session as Markdown (-o <file>, mode 0600)
   gateway help                 this text (also -h, --help)
   gateway --version            print the version
 
