@@ -55,7 +55,7 @@ test("liveUpdateKeepsAnOpenChipPanelOpenAndUpdated", () => {
   page.applyEvent({ ...next, full: false, order: [1] });
 
   const again = byId(page.el, "turn-1");
-  assert.notEqual(again, t1, "the turn was rebuilt");
+  assert.equal(again, t1, "the turn is patched in place (051)");
   assert.equal(byId(again, "cp-1-failed").hidden, false, "(a) the panel stays open");
   assert.equal(chip(again).attrs["aria-expanded"], "true");
   assert.ok(chip(again).classes.has("on"), "the chip stays marked selected");

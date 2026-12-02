@@ -192,7 +192,9 @@ The call is kept, and the rest of the page works. The cause and the fix are in
 ## Live updates
 
 An active session page updates by itself. New calls, hook events and effects appear without
-a reload, and only the turns that changed are redrawn. The sessions list updates the same
+a reload. Only the text that changed is rewritten: the summary card, its tiles, the "Needs a
+look" list and a running turn keep their place, so nothing blinks or jumps, and an open
+side-calls list, a chosen chip or a focused control stays as you left it. The sessions list updates the same
 way. A dot in the header is green while the connection is up. If it drops, the dot turns
 red and the word **reconnecting…** shows beside it. The page then retries by itself, a bit
 more slowly each time, up to every 30 seconds. If the live snapshot fails, the dot turns
