@@ -65,6 +65,13 @@
   `go 1.25` (v1.8.0+ need 1.26 while ours is 1.25.4), so CI never depends on a toolchain
   download. The scan reports reachable vulns on main today; bumping modules is a dependency
   change for the human (plan section 6).
+  Update (2026-12-02, the human approved the bumps): superseded. Go 1.25 no longer gets
+  security patches (go.dev/dl lists go1.27.4 and go1.26.11 as the supported releases), so
+  go.mod moves to go 1.26.11 and the pin moves to govulncheck v1.10.0, the newest release
+  (its go.mod says `go 1.26.0`, so it builds on ours with no toolchain download). With otel
+  v1.47.0, brotli v1.2.8, compress v1.20.5 and x/net v0.63.0, a local
+  `go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...` on go1.26.11 prints
+  "No vulnerabilities found." and exits 0 (vuln DB updated 2026-11-24).
 - **D12** (2026-11-30) — #8: fingerprint = first 8 hex characters of SHA-256 (32 bits), for log
   correlation only; collisions are acceptable for that.
 - **D13** (2026-11-30) — #14: the test does not use `quiet()`/`quietNow`, a deviation from the
