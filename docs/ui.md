@@ -29,9 +29,23 @@ cache is empty, so details fill in over a few seconds
 
 ## Sessions page
 
-The page title is "Sessions" with the word "today" beside it. Tiles under the title are the
-day's totals since local midnight: sessions, model calls, files changed, sites, input,
-output and API-equivalent cost. Two tiles carry a small chart of the hours.
+The page title is "Sessions" with the range's name beside it ("today", "last 7 days" or
+"last 30 days"). Tiles under the title are the totals for that range: sessions, model calls,
+files changed, sites, input, output and API-equivalent cost. Two tiles carry a small chart:
+one bar per hour for Today, one per day for the longer ranges.
+
+A picker beside the title chooses the range: **Today**, **7 days** or **30 days**. A range
+starts at local midnight in the browser: today, 6 days ago, or 29 days ago, so 7 days is the
+sum of those 7 local days, today included. The pick is kept in the browser's storage like the
+theme, so a reload keeps it. While a range loads the tiles show "…" instead of numbers, never
+the old range's figures under the new name. A model with no price is left out of the cost
+and named in its hover; the cost reads "—" when nothing was priced, and is never an error.
+
+The browser asks `GET /api/today?since=<RFC 3339>`. A range over two days adds
+`bucket=day`, and the answer carries a `daily` series (`start`, `starts`, `calls`,
+`sessions`, `peak_calls`, `peak_sessions`) in place of `hourly`, one entry per local day
+of the gateway process's time zone. Each day starts at local midnight, so a day across a
+daylight-saving change is 23 or 25 hours long. At most 366 days are returned.
 
 ### The list
 

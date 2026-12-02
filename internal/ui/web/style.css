@@ -119,8 +119,8 @@
 }
 /* Lean's tint drawn over the opaque card, so rows never show through (spec 042 AC1). */
 :root[data-style="lean"] .sp-list th { background: linear-gradient(var(--panel), var(--panel)), var(--card-solid); }
-:root[data-style="lean"] .picker, :root[data-style="lean"] .seg-group { background: var(--panel); }
-:root[data-style="lean"] .picker button[aria-pressed="true"], :root[data-style="lean"] .seg-group .seg[aria-pressed="true"] { background: var(--card-solid); }
+:root[data-style="lean"] .picker, :root[data-style="lean"] .seg-group, :root[data-style="lean"] .range-group { background: var(--panel); }
+:root[data-style="lean"] .picker button[aria-pressed="true"], :root[data-style="lean"] .seg-group .seg[aria-pressed="true"], :root[data-style="lean"] .range-group .seg[aria-pressed="true"] { background: var(--card-solid); }
 /* dialogs sit over the dimmed page, so their glass is nearly solid: thin glass over a scrim
    reads as a grey wash. No backdrop-filter on a dialog: it would make the dialog the box a
    fixed child is placed in, so the click-outside scrim would cover only the dialog. */
@@ -269,6 +269,9 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sessions-page .sp-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
 .sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; align-items: stretch; }
 .sp-head h1 .sp-when { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+/* the title row: the heading and the range picker for the tiles (spec 051) */
+.sp-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.sp-head .today .stat.loading b { color: var(--muted); }
 .today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: 12px; color: var(--muted); }
 /* sparkline under a tile's number: one thin bar per hour, height = --v / --peak of the row's
    height (both the server's numbers); a zero hour keeps a 1px stub. */
@@ -286,13 +289,13 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .tokseg-cache { background: var(--tok-cache); }
 .sessions-page .filter-bar { align-items: center; gap: 10px; padding: 0; }
 .sessions-page .filter-bar input { width: 18rem; max-width: 100%; padding: 6px 10px; }
-.seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
-.seg-group .seg { all: unset;
+.seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
+.seg-group .seg, .range-group .seg { all: unset;
   cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 5px 12px; }
-.seg-group .seg + .seg { border-left: 1px solid var(--border); }
-.seg-group .seg:hover { color: var(--text); background: var(--panel); }
-.seg-group .seg[aria-pressed="true"] { color: var(--hi); background: var(--panel2); font-weight: 600; }
-.seg-group .seg:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.seg-group .seg + .seg, .range-group .seg + .seg { border-left: 1px solid var(--border); }
+.seg-group .seg:hover, .range-group .seg:hover { color: var(--text); background: var(--panel); }
+.seg-group .seg[aria-pressed="true"], .range-group .seg[aria-pressed="true"] { color: var(--hi); background: var(--panel2); font-weight: 600; }
+.seg-group .seg:focus-visible, .range-group .seg:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
 /* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
    height less what sits above and below it, so the pager is in view without scrolling the

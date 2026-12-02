@@ -60,7 +60,7 @@ func (e *digestEnv) referenceToday(since time.Time) []byte {
 		e.t.Fatal(err)
 	}
 	out, err := json.Marshal(todayJSON{
-		Sessions: len(seen), Calls: st.ModelCalls, Changed: changed, Sites: sites, Hourly: hourly,
+		Sessions: len(seen), Calls: st.ModelCalls, Changed: changed, Sites: sites, Hourly: &hourly,
 		Input: u.Input, Output: u.Output, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Cost: u.Cost,
 	})
 	if err != nil {
