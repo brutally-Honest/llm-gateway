@@ -33,6 +33,9 @@ type Deps struct {
 	Hub *Hub
 	// Now is the clock for the active flag; nil is time.Now.
 	Now func() time.Time
+	// Loc is the zone whose midnights bound the days of the daily totals (spec 051); nil is
+	// time.Local. Tests set a fixed zone.
+	Loc *time.Location
 	// Rules maps a client name to its rules; nil means no side calls and whole prompts.
 	Rules map[string]ClientRules
 	// Digests memoises session digests; nil gets a fresh cache from Handler and NewHub.

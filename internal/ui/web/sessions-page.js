@@ -3,6 +3,7 @@ import { FILTERS } from "./filters.js";
 import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
 import { termHelp } from "./terms.js";
+import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 
 export const NO_TITLE = "no prompt captured";
 // PENDING_TITLE is the title link's text while a row's facts are built: the placeholder bar
@@ -225,17 +226,18 @@ export function todayCells(t) {
   };
 }
 
-// sparkCounts is the server's per-hour counts and peak for one tile ("sessions" or
-// "calls"), or null when there is nothing to draw: no buckets, or a peak of 0.
+// sparkCounts is the server's per-hour counts (per-day for a range over two days, spec 051)
+// and peak for one tile ("sessions" or "calls"), or null when there is nothing to draw: no
+// buckets, or a peak of 0.
 export function sparkCounts(t, name) {
-  const h = (t && t.hourly) || {};
+  const h = (t && (t.daily || t.hourly)) || {};
   const counts = h[name];
   const peak = h[`peak_${name}`];
   if (!Array.isArray(counts) || counts.length === 0 || !(peak > 0)) return null;
   return { counts, peak };
 }
 
-// sparkline is a row of thin bars, one per hour. Heights are set by CSS from --v and
+// sparkline is a row of thin bars, one per hour (one per day for a range over two days). Heights are set by CSS from --v and
 // --peak, both the server's numbers; nothing is computed here. Null when empty.
 export function sparkline(spec) {
   if (!spec) return null;
@@ -590,9 +592,28 @@ export function createSessionsPage(handlers) {
   const when = span("sp-when", "today");
   when.title = "since local midnight";
   h1.append("Sessions", " ", when);
+  // the range picker (spec 051): Today, 7 days, 30 days; the app owns the pick, stores it and
+  // sends it back in update() as state.range
+  const rangePicker = document.createElement("span");
+  rangePicker.className = "range-group";
+  rangePicker.setAttribute("role", "group");
+  rangePicker.setAttribute("aria-label", "Totals range");
+  const rangeBtns = new Map();
+  for (const r of RANGES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seg";
+    b.textContent = RANGE_BUTTONS[r];
+    b.addEventListener("click", () => handlers.onRange && handlers.onRange(r));
+    rangeBtns.set(r, b);
+    rangePicker.append(b);
+  }
+  const title = document.createElement("div");
+  title.className = "sp-title";
+  title.append(h1, rangePicker);
   const today = document.createElement("p");
   today.className = "today";
-  head.append(h1, today);
+  head.append(title, today);
   const bar = document.createElement("div");
   bar.className = "filter-bar";
   const input = document.createElement("input");
@@ -840,16 +861,37 @@ export function createSessionsPage(handlers) {
   const ungroupedCount = () => (state.ungrouped && state.ungrouped.items ? state.ungrouped.items.length : 0);
   const pressed = new Map(); // the aria-pressed value last written to each kind button
 
+  const rangePressed = new Map(); // the aria-pressed value last written to each range button
+  const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
+
   function drawToday() {
+    const range = RANGES.includes(state.range) ? state.range : "today";
+    for (const [r, b] of rangeBtns) {
+      const on = String(r === range);
+      if (rangePressed.get(r) === on) continue;
+      rangePressed.set(r, on);
+      b.setAttribute("aria-pressed", on);
+    }
+    setText(when, RANGE_WORDS[range]);
+    when.title = RANGE_TITLES[range];
+    // While a range loads the tiles keep their places but show no numbers: the old range's
+    // figures never sit under the new range's label (spec 051).
+    const loading = Boolean(state.todayLoading);
+    today.setAttribute("aria-busy", String(loading));
     // compared by value: a refetch returns a new object with equal totals (spec 042)
-    const key = JSON.stringify(state.today ?? null);
+    const key = loading ? "loading" : JSON.stringify(state.today ?? null);
     if (key === builtToday) return;
     builtToday = key;
-    const t = todayCells(state.today);
+    const t = todayCells(loading ? null : state.today);
     today.replaceChildren();
     const stat = (value, label, exact, spark) => {
       const sp = document.createElement("span");
-      sp.className = "stat";
+      sp.className = loading ? "stat loading" : "stat";
+      if (loading) {
+        value = "…";
+        exact = undefined;
+        spark = null;
+      }
       const b = document.createElement("b");
       b.textContent = value;
       if (exact !== undefined && exact !== value) sp.title = exact === DASH ? "not reported" : exact;

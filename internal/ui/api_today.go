@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -28,7 +29,11 @@ type todayJSON struct {
 	// Cost is the API-equivalent cost of the calls since the time (spec 020 AC8).
 	Cost cost.TotalJSON `json:"cost"`
 	// Hourly is the same totals per whole hour from since, for the sparklines (spec 027 C6b).
-	Hourly hourlyJSON `json:"hourly"`
+	// Left out when the client asked for bucket=day.
+	Hourly *hourlyJSON `json:"hourly,omitempty"`
+	// Daily is the same per local day, for a range of several days (spec 051); only with
+	// bucket=day.
+	Daily *dailyJSON `json:"daily,omitempty"`
 }
 
 // maxHourlyBuckets caps the hourly arrays whatever since a client sends.
@@ -44,6 +49,95 @@ type hourlyJSON struct {
 	Sessions     []int  `json:"sessions"`
 	PeakCalls    int    `json:"peak_calls"`
 	PeakSessions int    `json:"peak_sessions"`
+}
+
+// maxDailyBuckets caps the daily arrays whatever since a client sends.
+const maxDailyBuckets = 366
+
+// dailyJSON is hourlyJSON per local day: bucket i covers [Starts[i], Starts[i+1]), and each
+// start is a local midnight in the gateway's zone, so a day across a daylight-saving change
+// is 23 or 25 hours long. Buckets run up to and including the day holding now.
+type dailyJSON struct {
+	hourlyJSON
+	Starts []string `json:"starts"`
+}
+
+func (d Deps) loc() *time.Location {
+	if d.Loc != nil {
+		return d.Loc
+	}
+	return time.Local
+}
+
+// nextMidnight is the first local midnight after t's day began.
+func nextMidnight(t time.Time, loc *time.Location) time.Time {
+	y, m, day := t.In(loc).Date()
+	return time.Date(y, m, day+1, 0, 0, 0, 0, loc)
+}
+
+// dailyBuckets counts per local day from the day holding since. The store's hook query is
+// per whole hour from since, so a hook goes to the day holding the start of its hour; that
+// is exact unless a zone's midnight is not on the hour from since (a half-hour daylight-
+// saving shift).
+func (d Deps) dailyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub) (dailyJSON, error) {
+	loc := d.loc()
+	var starts []time.Time
+	var end time.Time // the midnight after the last bucket
+	if now := d.now(); !now.Before(since) {
+		y, m, day := since.In(loc).Date()
+		for s := time.Date(y, m, day, 0, 0, 0, 0, loc); !s.After(now) && len(starts) < maxDailyBuckets; s = nextMidnight(s, loc) {
+			starts = append(starts, s)
+			end = nextMidnight(s, loc)
+		}
+	}
+	n := len(starts)
+	out := dailyJSON{Starts: make([]string, n)}
+	out.Start = since.In(loc).Format(time.RFC3339)
+	out.Calls, out.Sessions = make([]int, n), make([]int, n)
+	if n == 0 {
+		return out, nil
+	}
+	for i, s := range starts {
+		out.Starts[i] = s.Format(time.RFC3339)
+	}
+	out.Start = out.Starts[0]
+	// the day holding an instant: the last start not after it, or -1 outside the buckets
+	dayOf := func(ns int64) int {
+		if ns >= end.UnixNano() {
+			return -1
+		}
+		return sort.Search(n, func(i int) bool { return starts[i].UnixNano() > ns }) - 1
+	}
+	sess := make([]map[[3]string]bool, n)
+	for i := range sess {
+		sess[i] = map[[3]string]bool{}
+	}
+	for _, ex := range exs {
+		i := dayOf(ex.StartedAt)
+		if i < 0 {
+			continue
+		}
+		out.Calls[i]++
+		if ex.SessionKey != "" {
+			sess[i][[3]string{ex.PrincipalID, ex.Client, ex.SessionKey}] = true
+		}
+	}
+	hours := int((end.Sub(since) + time.Hour - 1) / time.Hour)
+	hooked, err := c.HookSessionsByHour(since.UnixNano(), hours)
+	if err != nil {
+		return out, err
+	}
+	for _, hb := range hooked {
+		if i := dayOf(since.Add(time.Duration(hb.Bucket) * time.Hour).UnixNano()); i >= 0 {
+			sess[i][[3]string{hb.Session.Principal, hb.Session.Client, hb.Session.Key}] = true
+		}
+	}
+	for i := range n {
+		out.Sessions[i] = len(sess[i])
+		out.PeakCalls = max(out.PeakCalls, out.Calls[i])
+		out.PeakSessions = max(out.PeakSessions, out.Sessions[i])
+	}
+	return out, nil
 }
 
 func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub) (hourlyJSON, error) {
@@ -153,6 +247,11 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "since must be an RFC 3339 time")
 		return
 	}
+	bucket := r.URL.Query().Get("bucket")
+	if bucket != "" && bucket != "hour" && bucket != "day" {
+		writeErr(w, http.StatusBadRequest, "bad_request", "bucket must be hour or day")
+		return
+	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
 	c := d.Reader.WithContext(ctx)
@@ -193,13 +292,24 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
-	hourly, err := d.hourlyBuckets(c, since, exs)
-	if err != nil {
-		writeStoreErr(w, err)
-		return
-	}
-	writeJSON(w, todayJSON{
-		Sessions: len(seen), Calls: len(calls), Changed: changed, Sites: sites, Hourly: hourly,
+	res := todayJSON{
+		Sessions: len(seen), Calls: len(calls), Changed: changed, Sites: sites,
 		Input: u.Input, Output: u.Output, CacheWrite: u.CacheWrite, CacheRead: u.CacheRead, Cost: u.Cost,
-	})
+	}
+	if bucket == "day" {
+		daily, err := d.dailyBuckets(c, since, exs)
+		if err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		res.Daily = &daily
+	} else {
+		hourly, err := d.hourlyBuckets(c, since, exs)
+		if err != nil {
+			writeStoreErr(w, err)
+			return
+		}
+		res.Hourly = &hourly
+	}
+	writeJSON(w, res)
 }

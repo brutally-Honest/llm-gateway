@@ -5,8 +5,9 @@ import { addUnique, upsertSession } from "./entries.js";
 import { mergeRow, mergeRows } from "./merge.js";
 import { createStore } from "./store.js";
 import { createSessionPage } from "./session-page.js";
-import { createSessionsPage, localMidnight, note, pageCount, PAGE_SIZE, UNASSIGNED_SHOWN } from "./sessions-page.js";
+import { createSessionsPage, note, pageCount, PAGE_SIZE, UNASSIGNED_SHOWN } from "./sessions-page.js";
 import { initStyle, initTheme } from "./theme.js";
+import { initRange, pickRange, rangeQuery } from "./range.js";
 import { buildRoute, capQuery, parseRoute } from "./route.js";
 import { handleKey, isTextInput } from "./keys.js";
 import { createCallDialog } from "./call-dialog.js";
@@ -32,7 +33,7 @@ const shell = mountShell({
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, unassigned: 0, unassignedItems: [] });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedItems: [] });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -462,12 +463,32 @@ async function loadUnassigned(count) {
   }
 }
 
+// The range the tiles total over (spec 051), kept in storage like the theme. An answer for a
+// range that is no longer the picked one is dropped. While the picked range has no answer the
+// store says todayLoading, so the page shows no numbers under the new label. A page loaded
+// with a stored 7 or 30 days starts in that state.
 async function loadToday() {
+  const range = store.get().range;
   try {
-    store.set({ today: await getJSON("today", { since: localMidnight() }) });
+    const today = await getJSON("today", rangeQuery(range));
+    if (store.get().range === range) store.set({ today, todayLoading: false });
   } catch {
-    // totals stay as they were; the list itself still works
+    // totals stay as they were (the picked range's, or none); the list itself still works
+    if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
   }
+}
+
+// pickTodayRange stores the pick and fetches its totals at once: the old range's numbers go,
+// a fetch in flight for the old range is dropped when it lands, and the next fetch is not
+// held back by the spacing window.
+function pickTodayRange(r) {
+  const range = pickRange(storage, r);
+  if (range === store.get().range) return;
+  store.set({ range, today: null, todayLoading: true });
+  todayDirty = true;
+  clearTimeout(todayTimer);
+  todayTimer = null;
+  if (!todayBusy) runToday();
 }
 
 // TODAY_SPACING_MS is the least time between two fetches of the totals while session
@@ -779,6 +800,7 @@ function showSessions() {
     },
     // typing settles, then the current history entry is replaced (Back steps through filter
     // changes, not keystrokes); Esc and a cleared box do not wait
+    onRange: pickTodayRange,
     onQuery: (text, now) => {
       cancelTyping();
       const go = () => {
@@ -821,6 +843,8 @@ function showSessions() {
       stalled: s.sessionsStalled,
       page: s.sessionsPage,
       today: s.today,
+      range: s.range,
+      todayLoading: s.todayLoading,
       ungrouped: s.ungroupedHead,
       unassigned: s.unassigned,
       unassignedItems: s.unassignedItems,
