@@ -101,6 +101,11 @@
   standard library's `testing/synctest` (Go 1.25, no new dependency) so "the extra sessions
   are parked on the slot" is a fact, not a scheduling bet; the first draft's `Gosched` polling
   and its production test hook were dropped.
+- **D18** (2026-12-02) — #8 follow-up, folded into this PR by the human (AC17): the 429 reply
+  named the raw key (`%q` in `limited`); it now uses `keyForLog`, the same fingerprint as the
+  logs. The 403 reply already used a fixed message, so it needed no change; the new test
+  covers both. `TestMiddleware_429Response_HeadersAndEnvelope` expected `"k"` in the message;
+  it now expects that key's fingerprint, `8254c329`, so the check that the key is named stays.
 
 ## Notes
 - 2026-11-30 Subagent worktrees had no `bin/golangci-lint`; they ran `make verify` with

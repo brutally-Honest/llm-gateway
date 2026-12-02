@@ -121,7 +121,8 @@ func (g *gate) deny(key, reason string) {
 
 func (g *gate) limited(key string, d Decision, now time.Time) {
 	secs := retryAfterSeconds(d.Reset, now)
-	msg := fmt.Sprintf("rate limit reached for key %q: %d %s per minute; retry in %d seconds", key, d.Limit, d.Dimension, secs)
+	// The key is named by fingerprint only: a user may paste a real API key into the header.
+	msg := fmt.Sprintf("rate limit reached for key %s: %d %s per minute; retry in %d seconds", keyForLog(key), d.Limit, d.Dimension, secs)
 	ct, body := g.ra.LimitErrorBody(core.LimitRateLimit, msg)
 	h := g.w.Header()
 	h.Set("Retry-After", strconv.FormatInt(secs, 10))

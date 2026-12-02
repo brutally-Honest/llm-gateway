@@ -168,7 +168,8 @@ func TestMiddleware_429Response_HeadersAndEnvelope(t *testing.T) {
 		h.Get("X-Gateway-Ratelimit-Reset") != reset {
 		t.Fatalf("%d %v %s", rec.Code, h, rec.Body)
 	}
-	for _, want := range []string{`\"k\"`, "requests", "1", "30"} {
+	// "8254c329" is the fingerprint of the key "k" (first 8 hex of its sha256).
+	for _, want := range []string{"for key 8254c329:", "requests", "1", "30"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("message lacks %q: %s", want, rec.Body)
 		}
@@ -287,6 +288,41 @@ func TestMiddleware_RejectedLogsFingerprintNotKey(t *testing.T) {
 		t.Fatalf("logs: %v", rg.logs.All())
 	}
 	assertLoggedFingerprint(t, rg.logs.All()[0], secretKey, secretFingerprint)
+}
+
+// A key pasted by mistake must not come back in the reply body or headers, on either the
+// 403 (unknown key) or the 429 (over the limit). The 429 names the key by fingerprint.
+func TestMiddleware_RepliesNeverEchoTheKey(t *testing.T) {
+	cfg := config.RateLimit{Enabled: true, Strategy: config.StrategyFixedWindowMemory,
+		Keys: map[string]config.KeyLimit{secretKey: {RPM: 1}}}
+	leaks := func(rec *httptest.ResponseRecorder) bool {
+		if strings.Contains(rec.Body.String(), secretKey) {
+			return true
+		}
+		for _, vs := range rec.Header() {
+			for _, v := range vs {
+				if strings.Contains(v, secretKey) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	rg := newRig(NewFixedWindowMemory(cfgWith(5, 0)), 200)
+	if rec := rg.do("POST", msgPath, secretKey, true); rec.Code != 403 || leaks(rec) {
+		t.Fatalf("403 reply: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+
+	rg = newRig(NewFixedWindowMemory(cfg), 200)
+	rg.do("POST", msgPath, secretKey, true)
+	rec := rg.do("POST", msgPath, secretKey, true)
+	if rec.Code != 429 || leaks(rec) {
+		t.Fatalf("429 reply: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), secretFingerprint) {
+		t.Fatalf("429 reply lacks the fingerprint %s: %s", secretFingerprint, rec.Body)
+	}
 }
 
 func TestMiddleware_UsageMissingLogsFingerprintNotKey(t *testing.T) {
