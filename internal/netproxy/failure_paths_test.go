@@ -2,17 +2,22 @@ package netproxy_test
 
 import (
 	"bufio"
-	"errors"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/netproxy"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // deadAddr is a loopback address nothing listens on, so a dial to it is refused.
@@ -168,33 +173,76 @@ func TestNetProxy_ConnectHalfCloseFromUpstream(t *testing.T) {
 	}
 }
 
+// pipeListener hands out the server ends of net.Pipe pairs, so a test can reach the
+// proxy with no real network (needed inside a synctest bubble).
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newPipeListener() *pipeListener {
+	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+// dial returns the client end of a new pipe; Accept gets the server end.
+func (l *pipeListener) dial() net.Conn {
+	srv, cli := net.Pipe()
+	l.conns <- srv
+	return cli
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }
+
+type pipeAddr struct{}
+
+func (pipeAddr) Network() string { return "pipe" }
+func (pipeAddr) String() string  { return "pipe" }
+
 // A SOCKS5 client that connects, sends half a greeting and stalls is disconnected once the
-// handshake deadline passes. The test waits for it in real time; the read deadline only
-// bounds a hang.
+// handshake deadline passes, and not before. It runs on synctest's fake clock over a pipe,
+// so it checks the full 10 s deadline without waiting for it.
 func TestNetProxy_Socks5HandshakeStallDisconnects(t *testing.T) {
 	if netproxy.HandshakeTimeout != 10*time.Second { // pins the value, so a changed deadline is a deliberate edit here too
 		t.Fatalf("handshake deadline = %v, want 10s", netproxy.HandshakeTimeout)
 	}
-	_, _, socksAddr := start(t)
-	c, err := net.Dial("tcp", socksAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	if _, err := c.Write([]byte{0x05}); err != nil { // version byte, then silence
-		t.Fatal(err)
-	}
-	began := time.Now()
-	_ = c.SetReadDeadline(began.Add(netproxy.HandshakeTimeout + 5*time.Second))
-	_, err = c.Read(make([]byte, 1))
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
-		t.Fatal("proxy still held the stalled handshake open past its deadline")
-	}
-	if err == nil {
-		t.Fatal("proxy answered a half greeting")
-	}
-	if waited := time.Since(began); waited < netproxy.HandshakeTimeout-time.Second {
-		t.Errorf("disconnected after %v, before the handshake deadline", waited)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		st := &fakeStore{got: make(chan core.Effect, 16)}
+		rec := netproxy.NewRecorder(st, func() (store.SessionIdent, bool) { return session, true }, nil, zap.NewNop())
+		p := netproxy.New(rec, zap.NewNop())
+		ln := newPipeListener()
+		p.ListenSOCKS(ln)
+		t.Cleanup(func() {
+			p.Shutdown(context.Background())
+			rec.Close(context.Background())
+		})
+
+		c := ln.dial()
+		t.Cleanup(func() { _ = c.Close() })
+		if _, err := c.Write([]byte{0x05}); err != nil { // version byte, then silence
+			t.Fatal(err)
+		}
+		began := time.Now()
+		_, err := c.Read(make([]byte, 1))
+		if err == nil {
+			t.Fatal("proxy answered a half greeting")
+		}
+		if waited := time.Since(began); waited != netproxy.HandshakeTimeout {
+			t.Errorf("disconnected after %v, want exactly the %v handshake deadline", waited, netproxy.HandshakeTimeout)
+		}
+	})
 }
