@@ -1,6 +1,7 @@
 import { button, clock, dur, el, num, plural, skeleton } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
+import { termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
 import { betweenNode, reveal, setTextMode, textMode, turnNode } from "./story.js";
 
@@ -229,7 +230,9 @@ export function createSessionPage(ctx = {}) {
       const b = entry(turnId(t.n), "toc-item");
       const meta = el("span", "m");
       if (t.background) meta.append(el("span", "", "background task"));
-      meta.append(el("span", "", t.hooks_only ? "hooks only" : dur(t.clock_ms ?? 0)));
+      const turnTime = el("span", "", t.hooks_only ? "hooks only" : dur(t.clock_ms ?? 0));
+      if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
+      meta.append(turnTime);
       const c = t.counts || {};
       if (c.changed) meta.append(el("span", "", `${plural(c.changed, "file")} changed`));
       // marks, not words, so a row's prompt keeps the same room as its neighbours'; the words

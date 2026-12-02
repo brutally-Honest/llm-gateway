@@ -2,6 +2,7 @@ import { timeElement } from "./entries.js";
 import { FILTERS } from "./filters.js";
 import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
+import { termHelp } from "./terms.js";
 
 export const NO_TITLE = "no prompt captured";
 // PENDING_TITLE is the title link's text while a row's facts are built: the placeholder bar
@@ -462,7 +463,7 @@ function fillRow(parts, s, selected) {
     const icon = span(`sicon sicon-${c.status.key}`, c.status.glyph);
     icon.setAttribute("role", "img");
     icon.setAttribute("aria-label", c.status.text);
-    icon.title = c.status.text;
+    icon.title = c.status.key === "hooks-only" ? termHelp("hooks-only") : c.status.text;
     // an ordinary ended session shows no glyph (027 C7b); the cell and its column stay
     if (c.status.glyph) cells[0].replaceChildren(icon);
     else cells[0].replaceChildren();
@@ -516,6 +517,7 @@ function unassignedSection(count, items) {
   box.className = "sp-unassigned";
   const h = document.createElement("h2");
   h.textContent = `Unassigned connections (${count})`;
+  h.title = termHelp("unassigned");
   const p = note("muted", "Connections through the gateway's proxy that no session could be linked to.");
   const shown = (items || []).slice(0, UNASSIGNED_SHOWN).map((e) => ({ r: unassignedRow(e) }));
   // a column that says the same on every row is left out (027 C7b)
@@ -607,6 +609,7 @@ export function createSessionsPage(handlers) {
     b.type = "button";
     b.className = "seg";
     b.textContent = FILTER_LABELS[k];
+    if (k === "hooks") b.title = "Show only sessions known from hook events: no model calls were captured for them.";
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     b.addEventListener("click", () => handlers.onKind && handlers.onKind(k));
     kinds.set(k, b);

@@ -1,6 +1,7 @@
 import { STYLES, THEMES, pickStyle, pickTheme } from "./theme.js";
 import { keyBar } from "./keys.js";
 import { healthBanner, bannerVisible, dismissalStore } from "./health.js";
+import { TERMS } from "./terms.js";
 
 // breadcrumb returns the header trail: "Sessions" first (the link back to the list once
 // inside a view). The page's own heading says where you are, so the trail stops at the
@@ -114,6 +115,35 @@ function helpDialog() {
   return { dlg, list };
 }
 
+// legendDialog is the header's Legend: each on-screen term with its plain explanation, read
+// from the same map as the hover titles (spec 051 AC6). Esc closes it (a modal <dialog> does
+// that itself), and so do its Close button and a click outside.
+function legendDialog() {
+  const dlg = el("dialog", "", "settings help legend");
+  dlg.tabIndex = -1;
+  dlg.setAttribute("aria-labelledby", "legend-title");
+  const scrim = el("button", "", "call-scrim");
+  scrim.type = "button";
+  scrim.setAttribute("aria-label", "Close");
+  scrim.setAttribute("tabindex", "-1");
+  scrim.addEventListener("click", () => dlg.close());
+  const title = el("h2", "Legend");
+  title.id = "legend-title";
+  const list = el("div", "", "legend-list");
+  for (const t of Object.values(TERMS)) {
+    const row = el("div", "", "legend-row");
+    row.append(el("b", t.label), el("span", t.text));
+    list.append(row);
+  }
+  const close = el("button", "Close");
+  close.type = "button";
+  close.addEventListener("click", () => dlg.close());
+  const foot = el("div", "", "settings-foot");
+  foot.append(close);
+  dlg.append(scrim, title, list, foot);
+  return dlg;
+}
+
 // openDialog opens a header dialog as a modal and puts focus on the dialog itself, not on
 // its first option, so nothing looks chosen by a focus ring (027 C7a).
 function openDialog(dlg) {
@@ -143,6 +173,12 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
   open.title = "Settings";
   open.setAttribute("aria-haspopup", "dialog");
   open.addEventListener("click", () => openDialog(settings));
+  const legend = legendDialog();
+  const legendOpen = el("button", "Legend", "legend-open");
+  legendOpen.type = "button";
+  legendOpen.title = "What the labels on this page mean";
+  legendOpen.setAttribute("aria-haspopup", "dialog");
+  legendOpen.addEventListener("click", () => openDialog(legend));
   // the page's shortcuts open with the "?" key (no button in the header, 027 C7a)
   const help = helpDialog();
   let bar = { level: "", position: "", shortcuts: [] };
@@ -190,7 +226,7 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  head.replaceChildren(brand, crumbs, live, liveNote, open, settings, help.dlg, health);
+  head.replaceChildren(brand, crumbs, live, liveNote, legendOpen, open, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -203,7 +239,7 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     },
     // modalOpen is true while the Settings or the shortcuts dialog is up: the page takes no keys
     modalOpen() {
-      return Boolean(settings.open || help.dlg.open);
+      return Boolean(settings.open || help.dlg.open || legend.open);
     },
     openHelp: showHelp,
     setRoute(route, title, trail = null) {
