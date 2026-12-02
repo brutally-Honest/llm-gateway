@@ -84,6 +84,14 @@ belongs to a session, the line says so. If the health check cannot be read, the 
 and the line says that. This differs from the "No sessions match" state above, which keeps
 its Clear button.
 
+### Labels and the Legend
+
+Hover **hooks only** (the list's status mark and filter, and a turn's label in the session
+page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
+**Unassigned connections** for a one-line explanation. The **Legend** button in the header
+opens a dialog that lists the same labels with the same words, on every page; Esc or Close
+shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
+
 ### Below the list
 
 - **Ungrouped.** A link, such as "3 ungrouped exchanges", opens calls that carry no session

@@ -1,6 +1,7 @@
 import { button, bytes, clock, dur, el, markText, plural } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
+import { chipTitle, termHelp } from "./terms.js";
 
 // The story's turn cards (spec 016 AC4–AC8, 017 AC13–AC18). Every fact comes from the
 // server's view: these functions only lay it out. ctx: { open(target, opener),
@@ -95,7 +96,9 @@ export function toolNode(l, ctx) {
   const ok = l.chip === "ok";
   const line = el("div", `tl${l.chip === "failed" ? " failed" : ""}`);
   line.id = `tool-${l.id}`;
-  line.append(el("span", `si ${l.chip || ""}`.trim(), markText(l.state, ok)));
+  const si = el("span", `si ${l.chip || ""}`.trim(), markText(l.state, ok));
+  si.title = chipTitle(l);
+  line.append(si);
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(el("span", "agent", l.agent));
@@ -207,11 +210,13 @@ export function stepNode(s, ctx) {
 
 // foldItem is a stepper item that is not a model call: the hooks' tool calls of a turn,
 // or the effects no tool call caused. Its line says what it holds; its body is folded.
-function foldItem(ctx, key, title, content, cls = "") {
+function foldItem(ctx, key, title, content, cls = "", help = "") {
   const li = el("li", `step ${cls}`.trim());
   const say = el("div", "say");
   const { toggle, body } = foldToggle(ctx, key, `fold-${key.replace(/[^\w-]/g, "-")}`);
-  toggle.append(el("span", "chev", "▸"), el("span", "", title));
+  const label = el("span", "", title);
+  if (help) label.title = help;
+  toggle.append(el("span", "chev", "▸"), label);
   say.append(toggle);
   body.append(...content);
   li.append(say, body);
@@ -372,7 +377,9 @@ function toolRow({ l, s }, ctx) {
   const li = el("li", `frow${l.chip === "failed" ? " bad" : ""}`);
   li.append(callTag(ctx, s, "hooks"));
   const line = el("span", "fw");
-  line.append(el("span", `si ${l.chip || ""}`.trim(), markText(l.state, l.chip === "ok")), " ");
+  const rowSi = el("span", `si ${l.chip || ""}`.trim(), markText(l.state, l.chip === "ok"));
+  rowSi.title = chipTitle(l);
+  line.append(rowSi, " ");
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(" ", el("span", "agent", l.agent));
@@ -421,7 +428,7 @@ function stepsPanel(t, ctx) {
     ol.append(foldItem(ctx, `hooks:${t.n}`, `The hooks saw: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)]));
   } else {
     for (const s of t.steps || []) ol.append(stepNode(s, ctx));
-    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Seen by hooks only: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)]));
+    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Seen by hooks only: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)], "", termHelp("seen-by-hooks")));
   }
   const loose = t.loose || [];
   if (loose.length) ol.append(foldItem(ctx, `loose:${t.n}`, `○ Not caused by a tool call: ${plural(loose.length, "effect")}`, [effectList(loose, ctx)], "loose"));
@@ -466,7 +473,7 @@ function figureNode(t, ctx) {
       b.append(si, el("span", "fn", l.name));
       if (l.summary) b.append(el("code", "", l.summary));
       b.setAttribute("aria-label", [l.state && l.state.word, l.name, l.summary].filter(Boolean).join(" "));
-      b.title = [l.state && l.state.word, l.name, l.summary, l.sub ? `sub-agent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
+      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `sub-agent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
     ol.append(col);

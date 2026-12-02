@@ -894,7 +894,7 @@ function route() {
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
-  if (shell.modalOpen()) return; // the Settings and shortcuts dialogs take no page keys
+  if (shell.modalOpen()) return; // the Settings, shortcuts and Legend dialogs take no page keys
   const act = handleKey(parseRoute(location.hash), {
     key: e.key,
     ctrlKey: e.ctrlKey,
