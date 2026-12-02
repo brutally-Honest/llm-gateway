@@ -76,7 +76,13 @@ server does the filtering and searching.
 
 If nothing matches, the list says `No sessions match the filter "Needs a look" and the
 search "..."` (it names whichever applies) and shows a **Clear** button that resets both.
-With no sessions at all it says "No sessions captured yet."
+With no sessions at all the page says "No sessions captured yet." and guides the first run:
+three steps (open a new terminal, run your LLM client after `gateway install` points it here, reload this page), a live line from
+`/api/health` ("Gateway up since 14:02 · capture ok", or "capture degraded: N lost since
+start"), and "Still empty? Run `gateway doctor` in a terminal." If calls were seen but none
+belongs to a session, the line says so. If the health check cannot be read, the steps stay
+and the line says that. This differs from the "No sessions match" state above, which keeps
+its Clear button.
 
 ### Below the list
 

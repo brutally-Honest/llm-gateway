@@ -307,6 +307,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 /* a filter or search that matches nothing: the note and a Clear on one row (spec 046 U8) */
 .sp-list > .sp-empty { display: flex; align-items: center; gap: 12px; padding: 1.5rem 1.25rem; }
 .sp-list > .sp-empty > .empty { margin: 0; padding: 0; }
+/* the guided empty page: the note, three steps, a live line and the doctor pointer (spec 051) */
+.sp-list > .sp-guide { padding: 1.5rem 1.25rem; }
+.sp-guide > p { margin: 0.5rem 0; padding: 0; }
+.sp-guide > ol { margin: 0.5rem 0; padding-left: 1.5rem; }
 .sp-list table { min-width: 72rem; }
 /* the header paints above the rows (positioned for their stretched link) on an opaque
    background; its line is a box-shadow, since a collapsed border does not travel with a sticky cell (spec 042 AC1). */
