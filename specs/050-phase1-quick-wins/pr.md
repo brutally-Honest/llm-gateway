@@ -9,11 +9,11 @@ Nine small fixes, one commit each, in this order: #7, #8, #16, #17, #21, #15, #1
 
 | AC | Item | Evidence |
 |---|---|---|
-| AC1 Origin / Sec-Fetch-Site → 403, nothing stored | #7 | `TestGuardRefusesBrowserHeadersBeforeAnyHandler` (proxy route, `/metrics`, `/healthz`; Origin URL and `null`; handler reached 0 times) |
-| AC2 non-loopback Host → 421, nothing stored | #7 | `TestGuardRefusesNonLoopbackHostBeforeAnyHandler`, `TestGuardMetricsExemptionIsExact` (`/metricsX`, `/metrics/`, `/metric%73`), `TestLoopbackHost` |
-| AC3 recorded Claude Code shapes replay unchanged | #7 | golden and replay tests pass with no assertion or testdata change; test request fixtures moved from `Host: gateway.local`/`x` to `127.0.0.1` |
-| AC4 `/metrics` with `host.docker.internal:7197` → 200 | #7 | `TestGuardLetsMetricsBeScrapedFromDockerHost` |
-| AC5 `Sec-Fetch-Mode` alone is forwarded | #7 | `TestGuardForwardsSecFetchModeAndLoopbackHosts`; Node v25 fetch probe in research D3 |
+| AC1 Origin / Sec-Fetch-Site → 403, nothing stored | #7 | `TestGuardRefusesBrowserHeadersBeforeAnyHandler` (proxy route, `/metrics`, `/healthz`; Origin URL and `null`; handler reached 0 times); manual curl with `Origin` → 403 (D4) |
+| AC2 non-loopback Host → 421, nothing stored | #7 | `TestGuardRefusesNonLoopbackHostBeforeAnyHandler`, `TestGuardMetricsExemptionIsExact` (`/metricsX`, `/metrics/`, `/metric%73`), `TestLoopbackHost`; manual curl with a non-loopback Host → 421 (D4) |
+| AC3 recorded Claude Code shapes replay unchanged | #7 | golden and replay tests pass with no assertion or testdata change; test request fixtures moved from `Host: gateway.local`/`x` to `127.0.0.1`. Live: native (Bun) `claude -p "say hi"` went through the gateway at 4fec3c0 and its session shows in the UI (D3) |
+| AC4 `/metrics` with `host.docker.internal:7197` → 200 | #7 | `TestGuardLetsMetricsBeScrapedFromDockerHost`; manual curl to `/metrics` with `Host: host.docker.internal:7197` → 200 (D4) |
+| AC5 `Sec-Fetch-Mode` alone is forwarded | #7 | `TestGuardForwardsSecFetchModeAndLoopbackHosts`. Supporting: Node v25 fetch probe (D3); native (Bun) `claude -p "say hi"` proxied at 4fec3c0, session in the UI (D3) |
 | AC6 log lines carry a fingerprint, not the key | #8 | `TestMiddleware_RejectedLogsFingerprintNotKey`, `TestMiddleware_UsageMissingLogsFingerprintNotKey`, `TestMiddleware_RejectionLogsOneLine` |
 | AC7 serve failure cuts tunnels at once, exits in about 2 s | #16 | `TestRun_ServeFailureCutsTunnelsAtOnce` (5.03 s timeout before, ~0.01 s after) |
 | AC8 `hooks --help` / `-h` → usage, exit 0 | #17 | `TestHooks_HelpPrintsUsageExitsZero` |
@@ -49,8 +49,6 @@ by design) and #19 (test-only; mutation checks instead).
   test time is now about 10 s, run in parallel with others).
 - #17: `gateway hooks` with no or an unknown subcommand still prints `invalid flags`; out of
   scope.
-- Bun's fetch (Claude Code's native runtime) was not probed for `Origin`; only Node's was
-  (D3). A manual run of `claude` through the gateway after merge confirms it.
 
 ## Docs
 
