@@ -13,11 +13,13 @@ Code did and what it would cost.
 
 ## Install
 
-1. Open a terminal.
-2. Paste this line and press Enter:
+Build from source. Steps and requirements are in [install.md](install.md#install).
+
+1. Open a terminal in your copy of this repository.
+2. Run this line and press Enter:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
+   make build && ./bin/gateway install
    ```
 
 3. The installer prints a table of what it checked. If something is missing and it can
@@ -27,7 +29,14 @@ Code did and what it would cost.
 5. When it finishes, it tells you what it installed and what is off, and says to open a new
    terminal.
 
-To look first without changing anything, end the line with `sh -s -- --check` (only checks)
+**After the first release:** a one-line installer will also be available. Run this line
+instead of step 2:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
+```
+
+To look first without changing anything, end that line with `sh -s -- --check` (only checks)
 or `sh -s -- --dry-run` (shows every file it would write).
 
 ## What happens after install
