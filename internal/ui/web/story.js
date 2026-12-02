@@ -1,4 +1,4 @@
-import { button, bytes, clock, dur, el, markText, plural } from "./fmt.js";
+import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
 import { chipTitle, termHelp } from "./terms.js";
@@ -545,6 +545,102 @@ export function turnNode(t, ctx) {
   const box = el("article", "turn chapter");
   box.id = `turn-${t.n}`;
   box.setAttribute("aria-labelledby", `h-${t.n}`);
+  const st = { head: turnHead(t), body: el("div", "tb"), slots: new Map() };
+  turnStates.set(box, st);
+  box.append(st.head, st.body);
+  reconcile(st.body, bodySlots(st, t, ctx));
+  return box;
+}
+
+// turnStates holds what a turn's element keeps between live updates: its header, its body
+// and the body's parts, each with the signature it was built from.
+const turnStates = new WeakMap();
+
+// morph makes `old` look like `fresh` by changing only what differs: text of leaves, class,
+// id, title and the children by position. Used for parts that hold no listeners (the turn's
+// header), so their nodes survive a live update (spec 051).
+function morph(old, fresh) {
+  if (old.className !== fresh.className) old.className = fresh.className;
+  if ((old.id || "") !== (fresh.id || "")) old.id = fresh.id || "";
+  if ((old.title || "") !== (fresh.title || "")) old.title = fresh.title || "";
+  const oc = [...old.children];
+  const fc = [...fresh.children];
+  if (!fc.length && !oc.length) {
+    if (old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
+    return;
+  }
+  fc.forEach((f, i) => {
+    const o = oc[i];
+    if (!o) old.append(f);
+    else if (o.tagName !== f.tagName) {
+      old.insertBefore(f, o);
+      o.remove();
+    } else morph(o, f);
+  });
+  for (const o of oc.slice(fc.length)) o.remove();
+}
+
+// updateTurn patches a turn's element for its new data: the header in place, and each body
+// part (prompt, chips, answer) kept when what it shows is unchanged, replaced when not. A
+// replaced chips box hands focus to its twin. The article and its header always survive.
+export function updateTurn(box, t, ctx) {
+  const st = turnStates.get(box);
+  if (!st) return;
+  morph(st.head, turnHead(t));
+  st.refocus = null;
+  reconcile(st.body, bodySlots(st, t, ctx));
+  if (st.refocus && typeof st.refocus.focus === "function") st.refocus.focus();
+}
+
+// descendants lists every element under n.
+const descendants = (n) => (n.children || []).flatMap((c) => [c, ...descendants(c)]);
+
+// bodySlots is the turn body's parts in order, each reused while its signature holds.
+function bodySlots(st, t, ctx) {
+  const want = [];
+  const slot = (key, sig, make) => {
+    const old = st.slots.get(key);
+    if (old && old.sig === sig) {
+      want.push(old.node);
+      return;
+    }
+    const node = make();
+    if (!node) {
+      st.slots.delete(key);
+      return;
+    }
+    // the chip the user had focus on stays focused in the replacement
+    const ae = globalThis.document.activeElement;
+    if (old && ae && ae.dataset && ae.dataset.chip) {
+      for (let n = ae; n; n = n.parentNode) {
+        if (n !== old.node) continue;
+        st.refocus = descendants(node).find((b) => b.dataset && b.dataset.chip === ae.dataset.chip) || null;
+        break;
+      }
+    }
+    st.slots.set(key, { sig, node });
+    want.push(node);
+  };
+  if (t.n) {
+    const sig = JSON.stringify([t.background, t.prompt, t.prompt_truncated, t.reminders]);
+    slot("prompt", sig, () => {
+      const extra = [];
+      if (t.prompt_truncated) extra.push(el("p", "muted small", "The prompt was cut when it was stored."));
+      if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
+      // a background turn's text is the client's notice of a finished task, not a prompt (018)
+      return textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true });
+    });
+  }
+  // the chips show everything but the header's and the text blocks' own fields
+  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_truncated, reminders, answer, title, ...rest } = t;
+  slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
+  if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
+  else st.slots.delete("answer");
+  return want;
+}
+
+// turnHead is a turn's header: its number, time and end, its duration split and its models.
+function turnHead(t) {
   const head = el("header", "th");
   const k = el("div", "k");
   const h = el("h2", "", t.n ? `Turn ${t.n}` : "Before the first prompt");
@@ -566,21 +662,7 @@ export function turnNode(t, ctx) {
   if ((t.models || []).length) for (const m of t.models) mdls.append(el("span", "mdl", m));
   else if (t.hooks_only) mdls.append(el("span", "mdl none", "none captured"));
   if (mdls.children.length) head.append(mdls);
-  box.append(head);
-
-  const body = el("div", "tb");
-  if (t.n) {
-    const extra = [];
-    if (t.prompt_truncated) extra.push(el("p", "muted small", "The prompt was cut when it was stored."));
-    if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
-    // a background turn's text is the client's notice of a finished task, not a prompt (018)
-    body.append(textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true }));
-  }
-  const chips = chipsNode(t, ctx);
-  if (chips) body.append(chips);
-  if (t.answer) body.append(textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
-  box.append(body);
-  return box;
+  return head;
 }
 
 // betweenNode is an edit seen between two turns (AC8).

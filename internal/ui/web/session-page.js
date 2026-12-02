@@ -1,9 +1,9 @@
-import { button, clock, dur, el, num, plural, skeleton } from "./fmt.js";
+import { button, clock, dur, el, num, plural, reconcile, skeleton } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
-import { betweenNode, reveal, setTextMode, textMode, turnNode } from "./story.js";
+import { betweenNode, reveal, setTextMode, textMode, turnNode, updateTurn } from "./story.js";
 
 // The session page (spec 016, laid out as chapters in spec 027 C4): one page that scrolls,
 // the turns as contents on the left (they stay in view), then the overview and the tabs
@@ -11,15 +11,6 @@ import { betweenNode, reveal, setTextMode, textMode, turnNode } from "./story.js
 // details dialog. It renders the server's view (GET /api/sessions/{id}/view and the
 // stream's view events) and computes nothing: every count, time, label and place comes
 // from the view.
-
-// reconcile makes parent's children exactly `want`, in order, touching only what differs.
-function reconcile(parent, want) {
-  const keep = new Set(want);
-  for (const c of [...parent.children]) if (!keep.has(c)) c.remove();
-  want.forEach((node, i) => {
-    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
-  });
-}
 
 // turnId and betweenId are the element ids the turn list and "Show in turn" scroll to.
 export const turnId = (n) => `turn-${n}`;
@@ -255,94 +246,184 @@ export function createSessionPage(ctx = {}) {
     entries.forEach((e, j) => e.button.setAttribute("aria-current", String(j === current)));
   }
 
-  function heroNode() {
-    const o = view.overview || {};
+  // createHero builds the summary card once; update() changes only the text and attributes
+  // that differ and keeps every node (spec 051): a live update must not remove and re-create
+  // the card, its tiles or its list, which flickers and shifts the page.
+  const setText = (node, text) => {
+    if (node.textContent !== text) node.textContent = text;
+  };
+  function createHero() {
     const box = el("section", "card hero");
     box.setAttribute("aria-label", "Session overview");
-    const st = o.status || { glyph: "", word: "" };
-    // the badge is for a session still running; an ended one says nothing
-    if (st.word === "active") box.append(el("span", "status-pill active", `${st.glyph} ${st.word}`));
-    box.append(el("h1", "", o.title || ""));
+    const pill = el("span", "status-pill active");
+    const h1 = el("h1");
     const meta = el("div", "meta");
-    if (o.from) meta.append(el("span", "", `${clock(o.from, false)}–${clock(o.to, false)}`));
-    if (o.folder) {
-      const f = el("span", "", o.folder);
-      f.title = o.folder_full || o.folder;
-      meta.append(f);
-    }
-    // each turn carries its model chip; the summary names models only when there were several
-    if ((o.models || []).length > 1) meta.append(el("span", "", o.models.join(", ")));
-    const cl = el("span", "", o.client || "");
-    cl.title = `session ${o.key || ""}`;
-    meta.append(cl);
-    box.append(meta);
+    const mTime = el("span");
+    const mFolder = el("span");
+    const mModels = el("span");
+    const mClient = el("span");
 
     const kpis = el("div", "kpis");
-    const kpi = (label, value, sub, tab) => {
+    const kpi = (label, tab) => {
       const k = tab ? button("kpi", undefined, () => side.select(tab, true)) : el("div", "kpi");
-      k.append(el("span", "l", label), el("span", "v", value), sub);
+      const v = el("span", "v");
+      const s = el("span", "s");
+      k.append(el("span", "l", label), v, s);
       kpis.append(k);
+      return { v, s };
     };
-    const time = o.time || {};
-    kpi("Time", dur(time.clock_ms ?? 0), el("span", "s", `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}`));
+    const timeK = kpi("Time");
     // Files, Commands and Sites are tabs below with their counts and lines (027 C4)
-    kpi("Context", num((o.context || {}).last), el("span", "s", "tokens in the last call"), "context");
-    box.append(kpis);
+    const ctxK = kpi("Context", "context");
+    ctxK.s.textContent = "tokens in the last call";
 
-    if ((o.needs_look || []).length) {
-      const attn = el("div", "attn");
-      attn.append(el("h2", "", "Needs a look"));
-      const ul = el("ul");
-      for (const it of o.needs_look) {
-        const li = el("li", it.tone);
-        const b = button("", undefined, () => open(it.target, b));
-        const ic = el("span", "ic", it.glyph);
-        ic.setAttribute("aria-hidden", "true");
-        const text = el("span");
-        text.append(el("span", "t", it.title), el("span", "s", it.sub));
-        b.append(ic, text, el("span", "go", `${it.go} →`));
-        li.append(b);
-        ul.append(li);
-      }
-      attn.append(ul);
-      if (o.more_look) attn.append(el("p", "muted-note", `and ${o.more_look} more`));
-      box.append(attn);
-    }
+    const attn = el("div", "attn");
+    const attnUl = el("ul");
+    const more = el("p", "muted-note");
+    attn.append(el("h2", "", "Needs a look"), attnUl, more);
+    const lookRecs = new Map(); // item key -> { li, b, ic, t, s, go, it }
 
-    // the token counts are in the Context tab (027 C4); the cost and side calls stay here
     const foot = el("div", "foot");
-    const tk = o.tokens || {};
-    const cost = totalCost(tk.cost);
-    // no cost to state ("—") means no line
-    if (cost.text !== "—") {
-      const costLine = el("span", "cost", `${LABEL_LONG} cost: ${cost.text}`);
-      costLine.title = `${cost.title}\nSide calls included.`;
-      foot.append(costLine);
-    }
-    const sideCalls = view.side_calls || [];
-    if (sideCalls.length) {
-      const d = el("details", "side");
-      d.append(el("summary", "", plural(sideCalls.length, "side call")));
-      const ul = el("ul");
-      for (const s of sideCalls) {
-        const li = el("li");
-        const a = el("a", "linkish", `#${s.n} ${s.name}`);
-        a.href = ctx.callHref ? ctx.callHref(s.exchange_id) : "#";
-        if (ctx.noteOpener) a.addEventListener("click", () => ctx.noteOpener(a));
-        li.append(a, el("span", "muted", ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}`));
-        ul.append(li);
+    const costLine = el("span", "cost");
+    const sideBox = el("details", "side");
+    const sideSum = el("summary");
+    const sideUl = el("ul");
+    sideBox.append(sideSum, sideUl, el("p", "muted small", "The client's own calls: never a turn, never counted as an error."));
+    const sideRecs = new Map(); // exchange id -> { li, a, tail }
+    const note = el("p", "page-note");
+
+    function updateLook(items) {
+      const next = new Map();
+      const seen = new Map();
+      for (const it of items) {
+        // the target names an item; a repeated target gets a counter
+        let key = JSON.stringify(it.target || {});
+        const n = seen.get(key) || 0;
+        seen.set(key, n + 1);
+        if (n) key += `#${n}`;
+        let r = lookRecs.get(key);
+        if (!r) {
+          r = { li: el("li"), ic: el("span", "ic"), t: el("span", "t"), s: el("span", "s"), go: el("span", "go"), it };
+          r.b = button("", undefined, () => open(r.it.target, r.b));
+          r.ic.setAttribute("aria-hidden", "true");
+          const text = el("span");
+          text.append(r.t, r.s);
+          r.b.append(r.ic, text, r.go);
+          r.li.append(r.b);
+        }
+        r.it = it;
+        if (r.li.className !== (it.tone || "")) r.li.className = it.tone || "";
+        setText(r.ic, it.glyph ?? "");
+        setText(r.t, it.title ?? "");
+        setText(r.s, it.sub ?? "");
+        setText(r.go, `${it.go} →`);
+        next.set(key, r);
       }
-      d.append(ul, el("p", "muted small", "The client's own calls: never a turn, never counted as an error."));
-      foot.append(d);
+      lookRecs.clear();
+      for (const [k, r] of next) lookRecs.set(k, r);
+      reconcile(attnUl, [...next.values()].map((r) => r.li));
     }
-    if (foot.children.length) box.append(foot);
-    if (o.empty) box.append(el("p", "page-note", o.empty));
-    return box;
+
+    function updateSide(calls) {
+      const next = new Map();
+      for (const s of calls) {
+        const key = String(s.exchange_id ?? s.n);
+        let r = sideRecs.get(key);
+        if (!r) {
+          const a = el("a", "linkish");
+          r = { li: el("li"), a, tail: el("span", "muted") };
+          if (ctx.noteOpener) a.addEventListener("click", () => ctx.noteOpener(a));
+          r.li.append(r.a, r.tail);
+        }
+        setText(r.a, `#${s.n} ${s.name}`);
+        const href = ctx.callHref ? ctx.callHref(s.exchange_id) : "#";
+        if (r.a.href !== href) r.a.href = href;
+        setText(r.tail, ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}`);
+        next.set(key, r);
+      }
+      sideRecs.clear();
+      for (const [k, r] of next) sideRecs.set(k, r);
+      setText(sideSum, plural(calls.length, "side call"));
+      reconcile(sideUl, [...next.values()].map((r) => r.li));
+    }
+
+    function update() {
+      const o = view.overview || {};
+      const st = o.status || { glyph: "", word: "" };
+      const active = st.word === "active";
+      setText(pill, `${st.glyph} ${st.word}`);
+      setText(h1, o.title || "");
+
+      const spans = [];
+      if (o.from) {
+        setText(mTime, `${clock(o.from, false)}–${clock(o.to, false)}`);
+        spans.push(mTime);
+      }
+      if (o.folder) {
+        setText(mFolder, o.folder);
+        mFolder.title = o.folder_full || o.folder;
+        spans.push(mFolder);
+      }
+      // each turn carries its model chip; the summary names models only when there were several
+      if ((o.models || []).length > 1) {
+        setText(mModels, o.models.join(", "));
+        spans.push(mModels);
+      }
+      setText(mClient, o.client || "");
+      mClient.title = `session ${o.key || ""}`;
+      spans.push(mClient);
+      reconcile(meta, spans);
+
+      const time = o.time || {};
+      setText(timeK.v, dur(time.clock_ms ?? 0));
+      setText(timeK.s, `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}`);
+      setText(ctxK.v, num((o.context || {}).last));
+
+      const items = o.needs_look || [];
+      updateLook(items);
+      // while the session runs, the "and N more" line keeps its place even when empty, so it
+      // appearing does not push the story down (spec 051); an ended session has no such line
+      if (o.more_look) {
+        more.className = "muted-note";
+        setText(more, `and ${o.more_look} more`);
+      } else {
+        more.className = "muted-note hold";
+        setText(more, " ");
+      }
+      reconcile(attn, active || o.more_look ? [attn.children[0], attnUl, more] : [attn.children[0], attnUl]);
+
+      // the token counts are in the Context tab (027 C4); the cost and side calls stay here
+      const cost = totalCost((o.tokens || {}).cost);
+      const footKids = [];
+      // no cost to state ("—") means no line
+      if (cost.text !== "—") {
+        setText(costLine, `${LABEL_LONG} cost: ${cost.text}`);
+        costLine.title = `${cost.title}\nSide calls included.`;
+        footKids.push(costLine);
+      }
+      const sideCalls = view.side_calls || [];
+      if (sideCalls.length) {
+        updateSide(sideCalls);
+        footKids.push(sideBox);
+      }
+      reconcile(foot, footKids);
+      if (o.empty) setText(note, o.empty);
+
+      // the badge is for a session still running; an ended one says nothing
+      const want = [];
+      if (active) want.push(pill);
+      want.push(h1, meta, kpis);
+      if (items.length) want.push(attn);
+      if (footKids.length) want.push(foot);
+      if (o.empty) want.push(note);
+      reconcile(box, want);
+    }
+    return { box, update };
   }
 
   // drawStory updates the story by key: a turn whose hash is unchanged keeps its element,
-  // a changed turn's element alone is replaced, so a live update never rebuilds the
-  // timeline (AC12).
+  // a changed turn's element is patched in place (header, unchanged prompt, answer and
+  // chips kept), so a live update never rebuilds the timeline (AC12) or flickers (051).
   let hero = null;
   function drawStory() {
     const next = new Map();
@@ -352,8 +433,11 @@ export function createSessionPage(ctx = {}) {
     // the story runs newest first (027 C8): it is built oldest first, as the server sends it,
     // so each between-turns entry sits between the right two turns, then read backwards
     const seq = [];
-    hero = heroNode();
-    heroSlot.replaceChildren(hero);
+    if (!hero) {
+      hero = createHero();
+      heroSlot.replaceChildren(hero.box);
+    }
+    hero.update();
     const btw = (after) => {
       const b = between.get(after);
       if (!b) return;
@@ -366,7 +450,11 @@ export function createSessionPage(ctx = {}) {
     btw(0);
     for (const t of view.turns || []) {
       let k = turnEls.get(t.n);
-      if (!k || k.hash !== t.hash) k = { hash: t.hash, node: turnNode(t, storyCtx) };
+      if (!k) k = { hash: t.hash, node: turnNode(t, storyCtx) };
+      else if (k.hash !== t.hash) {
+        updateTurn(k.node, t, storyCtx);
+        k = { hash: t.hash, node: k.node };
+      }
       next.set(t.n, k);
       seq.push(k.node);
       if (t.n > 0) btw(t.n);
