@@ -106,6 +106,14 @@
   logs. The 403 reply already used a fixed message, so it needed no change; the new test
   covers both. `TestMiddleware_429Response_HeadersAndEnvelope` expected `"k"` in the message;
   it now expects that key's fingerprint, `8254c329`, so the check that the key is named stays.
+- **D19** (2026-12-02) — #19: the SOCKS5 handshake-timeout test now runs on fake time. It
+  serves the proxy through a test-only listener that hands out `net.Pipe` ends, inside a
+  `testing/synctest` bubble, so the 10 s deadline passes instantly. No production change:
+  `ListenSOCKS` already takes any `net.Listener`. The check is now stricter: the disconnect
+  must come at exactly 10 s on the fake clock (it was "at least 9 s" in real time). Checked by
+  breaking the code: a 5 s deadline fails with "disconnected after 5s", and no deadline fails
+  with synctest's deadlock panic. The netproxy package's tests went from about 10 s to about
+  1 s.
 
 ## Notes
 - 2026-11-30 Subagent worktrees had no `bin/golangci-lint`; they ran `make verify` with
