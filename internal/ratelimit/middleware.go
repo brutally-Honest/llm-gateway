@@ -1,6 +1,8 @@
 package ratelimit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -105,7 +107,7 @@ func (g *gate) watchUsage(key string) {
 			return
 		}
 		if u.Status >= 200 && u.Status < 300 {
-			g.log.Warn("usage_missing", zap.String("request_id", reqID), zap.String("key", key))
+			g.log.Warn("usage_missing", zap.String("request_id", reqID), zap.String("key", keyForLog(key)))
 		}
 	}
 }
@@ -119,7 +121,8 @@ func (g *gate) deny(key, reason string) {
 
 func (g *gate) limited(key string, d Decision, now time.Time) {
 	secs := retryAfterSeconds(d.Reset, now)
-	msg := fmt.Sprintf("rate limit reached for key %q: %d %s per minute; retry in %d seconds", key, d.Limit, d.Dimension, secs)
+	// The key is named by fingerprint only: a user may paste a real API key into the header.
+	msg := fmt.Sprintf("rate limit reached for key %s: %d %s per minute; retry in %d seconds", keyForLog(key), d.Limit, d.Dimension, secs)
 	ct, body := g.ra.LimitErrorBody(core.LimitRateLimit, msg)
 	h := g.w.Header()
 	h.Set("Retry-After", strconv.FormatInt(secs, 10))
@@ -144,14 +147,22 @@ func (g *gate) logRejected(key, reason string, retryAfter int64) {
 	if m := core.MetaFrom(g.r.Context()); m != nil {
 		reqID = m.RequestID
 	}
-	fields := []zap.Field{zap.String("request_id", reqID), zap.String("key", key), zap.String("reason", reason)}
-	if key == "" {
-		fields[1] = zap.String("key", "absent")
-	}
+	fields := []zap.Field{zap.String("request_id", reqID), zap.String("key", keyForLog(key)), zap.String("reason", reason)}
 	if retryAfter > 0 {
 		fields = append(fields, zap.Int64("retry_after", retryAfter))
 	}
 	g.log.Info("ratelimit_rejected", fields...)
+}
+
+// keyForLog is what a log line may say about a gateway key: "absent" when there is none,
+// otherwise a fingerprint. The key itself is never logged, since a user may paste a real
+// API key into the header by mistake.
+func keyForLog(key string) string {
+	if key == "" {
+		return "absent"
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:4])
 }
 
 // retryAfterSeconds is the whole seconds from now to reset, rounded up, at least 1.

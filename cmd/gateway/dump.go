@@ -29,15 +29,21 @@ func runDump(d deps) int {
 	configPath := flags.String("config", "", "path to the config file (default ./config.yaml if present)")
 	raw := flags.Bool("raw", false, "print bodies as stored, without decoding Content-Encoding")
 	last := flags.Bool("last", false, "print the most recent exchange")
-	switch err := flags.Parse(d.args[1:]); {
-	case errors.Is(err, flag.ErrHelp):
-		printUsage(d.stdout,
+	usage := func(w io.Writer) {
+		printUsage(w,
 			"dump [-config <path>] [-raw] <request-id>",
 			"dump [-config <path>] [-raw] -last",
 		)
+	}
+	switch err := flags.Parse(d.args[1:]); {
+	case errors.Is(err, flag.ErrHelp):
+		usage(d.stdout)
 		return exitOK
 	case err != nil:
-		boot.Error("invalid flags")
+		// The parser's message names the flag; a person typed it, so it is plain text
+		// (spec 024 AC10), as install's flag errors are.
+		_, _ = fmt.Fprintf(d.stdout, "gateway dump: %v\n\n", err)
+		usage(d.stdout)
 		return exitConfig
 	case flags.NArg() > 1:
 		// Positional arguments can be anything, so only the count is logged.

@@ -4,16 +4,48 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
 
+	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 )
+
+// LoopbackHost reports whether a Host header names localhost or a loopback address.
+// It only strips the port and brackets, then defers to config.LoopbackHost.
+func LoopbackHost(hostport string) bool {
+	host := hostport
+	if hp, _, err := net.SplitHostPort(hostport); err == nil {
+		host = hp
+	}
+	return config.LoopbackHost(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+}
+
+// hostOriginGuard keeps a web page from driving the API listener. A request that
+// carries Origin or Sec-Fetch-Site came from a browser: 403 on every route. A Host
+// that is not loopback is a DNS-rebinding page or a LAN caller: 421, except on
+// /metrics, which a containerised Prometheus scrapes as host.docker.internal.
+// Sec-Fetch-Mode is deliberately not checked: Node's fetch sends it on every call.
+func hostOriginGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("Origin")) > 0 || len(r.Header.Values("Sec-Fetch-Site")) > 0 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path != "/metrics" && !LoopbackHost(r.Host) {
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // requestIDHeader is the response header that carries the request ID.
 const requestIDHeader = "X-Request-Id"

@@ -103,6 +103,25 @@ func TestHooksPrint_SnippetIsValidJSONNoDecision(t *testing.T) {
 	}
 }
 
+// AC8 (spec 050): hooks --help, -h and -help print usage to stdout and exit 0, before
+// the subcommand check, so they never read as a flag error.
+func TestHooks_HelpPrintsUsageExitsZero(t *testing.T) {
+	for _, flag := range []string{"--help", "-h", "-help"} {
+		var out syncBuffer
+		code := run(t.Context(), deps{
+			args:      []string{"hooks", flag},
+			lookupEnv: func(string) (string, bool) { return "", false },
+			stdout:    &out,
+		})
+		if code != exitOK || !strings.Contains(out.String(), "Usage: gateway hooks print [-config <path>]") {
+			t.Errorf("gateway hooks %s: exit %d, output %q; want 0 and the usage line", flag, code, out.String())
+		}
+		if strings.Contains(out.String(), "invalid flags") {
+			t.Errorf("gateway hooks %s: printed a flag error:\n%s", flag, out.String())
+		}
+	}
+}
+
 func TestHooksPrint_WritesNoFileExitsZero(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
