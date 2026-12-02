@@ -61,6 +61,10 @@ Log lines identify a key by a short fingerprint only.
 - **AC6 (#8, I9)** — When a request is rejected or has no usage, the log line shall not contain
   the key value, only a fingerprint (first 8 hex characters of its SHA-256).
 
+- **AC17 (#8, added 2026-12-02)** — When a request gets a 403 or 429 from the rate limiter, the
+  reply's body and headers shall not contain the key value. The 429 message names the key
+  by the same fingerprint as AC6; the 403 message doesn't name it at all.
+
 ### Edge cases
 - **E4** — No key sent → the log still says `absent` (AC6).
 

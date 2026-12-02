@@ -14,7 +14,7 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
 
 - **050 phase-1 quick wins** (`specs/050-phase1-quick-wins/`, fix): the API listener refuses
   browser requests (`Origin`, `Sec-Fetch-Site`) and non-loopback Hosts except on `/metrics`;
-  rate-limit log lines carry a key fingerprint, never the key; a serve failure cuts tunnels at
+  rate-limit log lines and 429 replies carry a key fingerprint, never the key; a serve failure cuts tunnels at
   once; `gateway hooks --help` prints help and `gateway dump` names a bad flag; CI runs a pinned
   govulncheck and Dependabot watches Go modules and actions; a cut non-streamed reply is stored
   `partial` with what was read; an open page whose catch-up fails reconnects to a fresh view; at
