@@ -3,7 +3,7 @@ module github.com/brutally-honest/llm-gateway
 go 1.26.11
 
 require (
-	github.com/andybalholm/brotli v1.2.5
+	github.com/andybalholm/brotli v1.2.8
 	github.com/go-chi/chi/v5 v5.3.2
 	github.com/go-logr/logr v1.4.4
 	github.com/klauspost/compress v1.20.1
