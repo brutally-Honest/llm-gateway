@@ -52,5 +52,103 @@
 - **D11** (2026-12-02) — #24: the file only grows, by one short line per run that missed the
   gateway. Accepted: it stays tiny. Uninstall keeps it, as it keeps the startup-error record
   next to it, and lists it among the files kept.
+- **D12** (2026-12-02) — #22: no time index. The measurements are in Notes (#22). Effects and
+  hook events cost 5-10 ms together over 30 days, and indexes on them saved 5 ms or less, so a
+  migration is not worth it. The time goes to reading each call's usage events one by one
+  (`callUsageOf`, about 200 µs a call, 1.25 s at 30 days).
+  - For batching that read now: the first 30-day answer after a restart takes about 1.9 s.
+  - Against: it changes how the store is read, which is a speed fix of its own and not
+    "add a range picker"; `CallMemo` already brings the warm answer down to about 70 ms.
+  - Choice: no batching in this phase; the page shows its loading state while it waits. The
+    speed follow-up goes into the roadmap's speed list.
+  - What would flip it: the human finding the first click too slow, or stores much bigger
+    than this one (the cold time grows with the number of calls in the range).
+- **D13** (2026-12-02) — #22: the AC12 limit, from the numbers in Notes. On a store of about
+  6,000 calls: a 30-day answer within 250 ms once the memo is warm (measured 71 ms median),
+  and within 2.5 s for the first request after a restart (measured 1.95 s median). A test
+  cannot time the real store, so AC12's evidence is the measurement here plus a manual check.
+- **D14** (2026-12-02) — #31: cause confirmed on the installed gateway (see Notes, #31). The
+  summary card is a new element after every update, and so is each turn whose hash changed.
+  The fix patches nodes in place.
+- **D15** (2026-12-02) — #32: which rules get the shared style. Checked in Chrome on the
+  installed gateway at 2,560 px and 900 px wide, light mode, by measuring every element
+  whose computed `overflow-x` is auto or scroll (`scrollWidth > clientWidth`):
+  - Scroll sideways, so they get the style: `.sp-list` and `.sessions-page > .sp-list`
+    (style.css :291, :297; the sessions list at 900 px, 1,008 px of content in 805 px),
+    `.md pre` (:711) and `.chapter .tx-b .md pre` (:688; a code block in a reply), and
+    `.md .md-table` (:716; a wide Markdown table does the same, though none in this
+    session was wide enough).
+  - Left alone, because they wrap their text (`white-space: pre-wrap` or
+    `overflow-wrap: anywhere`) and so only scroll up and down: `pre` (:455), `.diff` (:872),
+    `.reminder-list pre` (:724), `.mb pre` (:809). Also `.toc .scroll` and `.scroll` (:476,
+    :481; the turn list) and `.mb` (:788; the dialog body), which hold wrapped rows and
+    never scrolled sideways at either width.
+  - Before screenshots, taken on 2026-12-02 (light mode, 900 px): the code block's scrollbar sits on its bottom
+    edge, and the sessions list's scrollbar sits on the card's bottom border.
+- **D16** (2026-12-02) — #4: step 2 of the empty page says "Run your LLM client, set up to
+  use this gateway" rather than "run `claude`". The UI is client-neutral:
+  `TestCore_NoProviderOrClientIdentifiers` (`internal/core/purity_test.go`) refuses client
+  names under `internal/ui/web/`, and the empty page has no session to take a client name
+  from. The docs and the manual check name `claude`, since the purity test doesn't cover them.
+- **D17** (2026-12-02) — #13: the Legend lists six terms, not five. "hooks only" on a session
+  and "hooks only" on a turn mean different things, so each gets its own line, both from the
+  one map in `terms.js`. `declutter.test.js`
+  now expects 3 dialogs instead of 2, because the Legend is a real third dialog.
+- **D18** (2026-12-02) — #32: the shared rule is `padding-bottom: 4px` (room above the bar)
+  plus a 4px transparent bottom border (room below it). The bar is drawn between the padding
+  and the border, and the box's own background shows through the transparent border, so no
+  colour is hard-coded and light and dark both work. `box-sizing: border-box` keeps the
+  sessions list's fixed height, so the pager does not move. Cost: a box that does not scroll
+  gains 8px at the bottom, and a bordered box loses its 1px bottom line; on the sessions list
+  the card's shadow still marks the edge (checked in Chrome at 3× zoom).
+- **D19** (2026-12-02) — #32: the subagent's `git commit` was blocked by the permission check,
+  for no reason it could see. With the human's go-ahead, the main session checked the diff
+  held only the two files, ran `make verify` in that worktree (pass) and made the commit
+  there. The human's rule for the rest of this phase: a subagent commit blocked the same way
+  is committed by the main session after the same checks, without asking.
+- **D20** (2026-12-02) — #26: export code lives in a new package, `internal/export`, which
+  turns a `timeline.View` into Markdown. `internal/ui/export.go` adds `SessionView`, which
+  runs the same build steps the page's `/view` route runs, without the caches. `ui` stays
+  HTTP and caching, and `timeline` stays the view builder.
+- **D21** (2026-12-02) — #26: prompts and answers are written as Markdown quotes, so their
+  own headings and code fences stay inside the quote. The Context tab and per-call token
+  details are left out: they are not part of the story.
+- **D22** (2026-12-02) — #26: the Markdown is built in memory before the `-o` file is
+  created, so a failed build leaves no file and a failed write removes the one just created.
+- **D23** (2026-12-02) — #22: with `bucket=day`, `/api/today` returns a `daily` series and no
+  `hourly` one; Today asks for hourly as before. The picker has its own class,
+  `range-group`, styled like `seg-group`, because existing tests take the first `seg-group`
+  to be the kind filter. Hook sessions per day come from the existing hourly hook query, so a
+  hook counts in the day its hour starts in; in a time zone with a 30-minute daylight-saving
+  shift, a hook in that half hour can land in the next day's sparkline. Totals are exact.
 
 ## Notes
+
+### #22 measurements (2026-12-02)
+A read-only copy of the human's store (`sqlite3 -readonly … .backup`, SQLite file only, no
+blobs, kept outside the repo): 6,117 calls from 2026-11-11 to 2026-12-02. The handler was
+called through httptest; `since` is local midnight (IST).
+
+| Range | Calls | Hook events | Effects | First request (empty memo), median | Warm, median |
+|---|---|---|---|---|---|
+| Today | 178 | 572 | 392 | 57 ms | 11 ms |
+| 7 days | 2,198 | 6,451 | 1,466 | 456 ms | 31 ms |
+| 30 days | 6,117 | 19,167 | 8,437 | 1.95 s | 71 ms |
+
+Per query at 30 days: ExchangeStubsSince 31 ms (uses `exchanges_started_at`), callUsageOf
+1.25 s (one `CallEvents` lookup per call), HookSessionsSince 5 ms, EffectTotalsSince 6 ms
+(full scan of effects), HookSessionsByHour 3 ms. With indexes on `effects(at)` (136 KB) and
+`hook_events(received_at)` (304 KB), tested on a second copy only, each of those saved 5 ms
+or less. The ~930 ms in docs/roadmap.md's speed list is this per-call read, not the missing
+effects index.
+
+### #31 before the fix (2026-12-02)
+On the installed gateway (main @ c4e4daa), this build's own live session page, through
+Claude in Chrome, with a `PerformanceObserver` for `layout-shift` (shifts right after input
+left out) and a `MutationObserver` counting removed `.card.hero` and `.turn.chapter`
+elements:
+- 56 s of live updates: cumulative layout shift **0.0447** (3 shifts; the largest, 0.0433,
+  came from `turn chapter` elements), and 169 summary-card or turn elements removed and
+  replaced.
+- A summary-card element and the first turn's element marked before an update were no
+  longer in the page after it.
