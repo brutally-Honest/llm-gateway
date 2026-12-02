@@ -1,4 +1,4 @@
-# Every PR and every push to main (spec 026, ADR 0019): Linux runs lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
+# Every PR and every push to main (spec 026, ADR 0019): Linux runs the vulnerability scan (spec 050), lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
 name: verify
 
 on:
@@ -37,6 +37,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+
+      # Fails the job on a reachable known vulnerability in the Go modules (spec 050 AC10).
+      # govulncheck is pinned to an exact version that builds with go.mod's Go.
+      - name: Vulnerability scan (Linux)
+        if: runner.os == 'Linux'
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       # make web-test needs node 22.12 or later (ADR 0013).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

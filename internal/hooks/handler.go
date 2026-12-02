@@ -2,14 +2,14 @@ package hooks
 
 import (
 	"io"
-	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
+
+	"github.com/brutally-honest/llm-gateway/internal/server"
 )
 
 // Route is the ingest path; {client} names the profile the delivery belongs to.
@@ -64,7 +64,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !loopbackHost(r.Host) || len(r.Header.Values("Origin")) > 0 || len(r.Header.Values("Sec-Fetch-Site")) > 0 {
+	if !server.LoopbackHost(r.Host) || len(r.Header.Values("Origin")) > 0 || len(r.Header.Values("Sec-Fetch-Site")) > 0 {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -85,18 +85,4 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.sink.Submit(client, seq, at, body)
 	}
 	w.WriteHeader(http.StatusOK)
-}
-
-// loopbackHost reports whether a Host header names localhost or a loopback address.
-func loopbackHost(hostport string) bool {
-	host := hostport
-	if hp, _, err := net.SplitHostPort(hostport); err == nil {
-		host = hp
-	}
-	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }

@@ -58,8 +58,8 @@ func uiSettings() []setting {
 	}
 }
 
-// loopbackHost is localhost or an IP in 127.0.0.0/8 or ::1. It never resolves a name.
-func loopbackHost(host string) bool {
+// LoopbackHost is localhost or an IP in 127.0.0.0/8 or ::1. It never resolves a name.
+func LoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}

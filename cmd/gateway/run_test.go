@@ -71,6 +71,9 @@ type options struct {
 	rateClock func() time.Time
 	// bound, if set, gets every listener run binds, keyed by the address run asked for.
 	bound func(addr string, ln net.Listener)
+	// acceptErr, if set, replaces the API listener's Accept: it blocks until an error is
+	// sent here and returns it, so a test can make Serve fail.
+	acceptErr <-chan error
 }
 
 // defaultUIAddr is ui.listen_addr when no test sets it.
@@ -83,6 +86,28 @@ var defaultEffectAddrs = []string{"127.0.0.1:7198", "127.0.0.1:7195"}
 // isDefaultSide reports whether addr is a default UI or effects proxy address.
 func isDefaultSide(addr string) bool {
 	return addr == defaultUIAddr || slices.Contains(defaultEffectAddrs, addr)
+}
+
+// failingListener's Accept returns what errs yields, or net.ErrClosed once closed.
+type failingListener struct {
+	net.Listener
+	errs <-chan error
+	done chan struct{}
+	once sync.Once
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	select {
+	case err := <-l.errs:
+		return nil, err
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *failingListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return l.Listener.Close()
 }
 
 // signalListener signals accepted after each connection Accept returns.
@@ -122,6 +147,7 @@ func startGateway(t *testing.T, o options) *gateway {
 		listen: func(network, addr string) (net.Listener, error) {
 			g.mu.Lock()
 			g.listen = append(g.listen, addr)
+			first := len(g.listen) == 1
 			g.mu.Unlock()
 			if o.listenErr != nil {
 				return nil, o.listenErr
@@ -135,6 +161,9 @@ func startGateway(t *testing.T, o options) *gateway {
 			ln, err := net.Listen(network, addr)
 			if err == nil && o.bound != nil {
 				o.bound(asked, ln)
+			}
+			if err == nil && first && o.acceptErr != nil {
+				return &failingListener{Listener: ln, errs: o.acceptErr, done: make(chan struct{})}, nil
 			}
 			if err != nil || o.accepted == nil {
 				return ln, err

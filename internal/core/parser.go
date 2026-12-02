@@ -47,7 +47,10 @@ type ParseInput struct {
 	// RequestIncomplete means the request copy was sealed before the body's end: a
 	// request cut short, like a truncated one.
 	RequestIncomplete bool
-	Stream            bool
+	// ResponseIncomplete means the response copy ended before the body's end: a
+	// response cut short, like a truncated one.
+	ResponseIncomplete bool
+	Stream             bool
 	// GatewayResponse means upstream sent no response: no status, no header, no body.
 	// The gateway wrote the response itself, because it made an error (the exchange's
 	// gateway_error) or the client left before upstream answered (a bare 499). Status

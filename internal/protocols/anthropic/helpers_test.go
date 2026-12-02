@@ -185,7 +185,7 @@ func rawAt(t *testing.T, addr, req string, head bool) (*http.Response, []byte) {
 func rawRequest(method, target string, headers []string, body string) string {
 	var b strings.Builder
 	b.WriteString(method + " " + target + " HTTP/1.1\r\n")
-	b.WriteString("Host: gateway.local\r\n")
+	b.WriteString("Host: 127.0.0.1\r\n")
 	for _, h := range headers {
 		b.WriteString(h + "\r\n")
 	}

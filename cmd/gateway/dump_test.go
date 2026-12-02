@@ -459,12 +459,15 @@ func TestDump_BadArguments(t *testing.T) {
 		{},
 		{"-last", "an-id"},
 		{"one", "two"},
-		{"-unknown"},
 	} {
 		code, out := dump(t, dir, args...)
 		if code != exitConfig || !strings.HasPrefix(out, "gateway dump: invalid flags") {
 			t.Errorf("dump %v: exit code %d, output %q; want 2 and invalid flags", args, code, out)
 		}
+	}
+	// AC9 (spec 050): an unknown flag prints the parser's message, which names the flag.
+	if code, out := dump(t, dir, "-lst", "an-id"); code != exitConfig || !strings.HasPrefix(out, "gateway dump: flag provided but not defined: -lst") {
+		t.Errorf("dump -lst: exit code %d, output %q; want 2 and the parser message naming -lst", code, out)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Errorf("directory holds %v (%v), want nothing", entries, err)

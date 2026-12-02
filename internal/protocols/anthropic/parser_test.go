@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1255,5 +1256,80 @@ func TestParse_ServerToolUse(t *testing.T) {
 	wantResults := []storedTool{{ToolCallID: serverID, ExecutedBy: core.ExecutedByProvider, Source: core.SourceResponse}}
 	if !slices.Equal(stored[core.KindToolCall], wantCalls) || !slices.Equal(stored[core.KindToolResult], wantResults) {
 		t.Errorf("stored payloads = %+v, want calls %+v and results %+v", stored, wantCalls, wantResults)
+	}
+}
+
+// parseCut parses a response copy sealed before the body's end, as a client leaving
+// or an upstream dropping mid-body leaves it: incomplete, not truncated.
+func parseCut(t *testing.T, req, resp []byte, stream bool) core.ParseResult {
+	t.Helper()
+	ct := "application/json"
+	if stream {
+		ct = "text/event-stream"
+	}
+	return parser(t).Parse(core.ParseInput{
+		Method:             http.MethodPost,
+		Path:               "/v1/messages",
+		Status:             http.StatusOK,
+		RequestHeader:      http.Header{"Content-Type": {"application/json"}},
+		ResponseHeader:     http.Header{"Content-Type": {ct}},
+		RequestBody:        req,
+		ResponseBody:       resp,
+		ResponseIncomplete: true,
+		Stream:             stream,
+		DecodeLimit:        decodeLimit,
+	})
+}
+
+// AC12: a non-streamed reply cut mid-body is partial, with the events read so far.
+func TestParse_IncompleteJSONResponse(t *testing.T) {
+	req := readFixture(t, "non_streaming/request.json")
+	full := readFixture(t, "non_streaming/response.json")
+	cut := full[:bytes.Index(full, []byte(`"name":"Read"`))]
+
+	res := parseCut(t, req, cut, false)
+	if res.Status != core.ParsePartial {
+		t.Fatalf("incomplete: status = %q, want partial", res.Status)
+	}
+	var msg *core.MessageEvent
+	for _, ev := range res.Events {
+		switch {
+		case ev.Kind == core.KindMessage && ev.Message.Source == core.SourceResponse:
+			msg = ev.Message
+			if !ev.Partial {
+				t.Error("the response message of a cut body is not partial")
+			}
+		case ev.Kind == core.KindToolCall, ev.Kind == core.KindUsage:
+			t.Errorf("a %s event from past the cut", ev.Kind)
+		}
+	}
+	if msg == nil {
+		t.Fatal("no response message from the cut body")
+	}
+	if len(msg.Blocks) != 1 || msg.Blocks[0].Type != core.BlockText {
+		t.Errorf("blocks = %+v, want only the text block complete before the cut", msg.Blocks)
+	}
+	canonical(t, res.Events)
+}
+
+// A streamed response is unchanged by ResponseIncomplete: the stream parser already
+// reads a cut stream by its own rules.
+func TestParse_IncompleteFlagLeavesStreamUnchanged(t *testing.T) {
+	req := readFixture(t, "non_streaming/request.json")
+	resp := readFixture(t, "non_streaming/response.sse")
+	with := parseCut(t, req, resp, true)
+	without := parser(t).Parse(core.ParseInput{
+		Method:         http.MethodPost,
+		Path:           "/v1/messages",
+		Status:         http.StatusOK,
+		RequestHeader:  http.Header{"Content-Type": {"application/json"}},
+		ResponseHeader: http.Header{"Content-Type": {"text/event-stream"}},
+		RequestBody:    req,
+		ResponseBody:   resp,
+		Stream:         true,
+		DecodeLimit:    decodeLimit,
+	})
+	if with.Status != without.Status || !reflect.DeepEqual(with.Events, without.Events) {
+		t.Errorf("incomplete flag changed a streamed result: %q vs %q", with.Status, without.Status)
 	}
 }

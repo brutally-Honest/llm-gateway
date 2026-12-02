@@ -18,6 +18,10 @@ import (
 // blocks (spec 014 AC12). It writes no file and binds nothing.
 func runHooks(d deps) int {
 	boot := logging.Plain(d.stdout, "gateway hooks", "info")
+	if len(d.args) == 2 && (d.args[1] == "-h" || d.args[1] == "--help" || d.args[1] == "-help") {
+		printUsage(d.stdout, "hooks print [-config <path>]")
+		return exitOK
+	}
 	if len(d.args) < 2 || d.args[1] != "print" {
 		boot.Error("invalid flags", zap.String("reason", "usage: hooks print [-config <path>]"))
 		return exitConfig

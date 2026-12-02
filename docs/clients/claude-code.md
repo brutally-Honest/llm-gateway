@@ -135,7 +135,8 @@ removal and the match states are in [claude-code-hooks.md](claude-code-hooks.md)
 The gateway can also show what a session did beside its model calls: the files that changed
 in its folders, the files Claude's own Read, Grep and Glob tools looked at, and the network
 connections it made. Files are checked at **checkpoints** run on each stored hook event (git,
-or a folder walk without git); connections go through the gateway's **forward proxy** (HTTP
+or a folder walk without git), at most two at a time across all sessions, so several sessions
+on large folders take turns; connections go through the gateway's **forward proxy** (HTTP
 on `127.0.0.1:7198`, SOCKS5 on `127.0.0.1:7195`). Everything is configured under `effects`
 in `config.example.yaml`; why it works this way is in
 [ADR 0014](../decisions/0014-effect-kind-and-no-root-sensors.md).

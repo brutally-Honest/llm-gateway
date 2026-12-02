@@ -543,10 +543,7 @@ func (h *Hub) readAndSend(who sessIdent, ids []string, need []store.Version, glo
 		if h.ctx.Err() == nil {
 			h.log.Warn("ui hub read failed", zap.Error(err))
 		}
-		for _, s := range append(h.targets(id, true), h.targets(id, false)...) {
-			h.unsubscribe(s)
-			s.drop()
-		}
+		h.dropWatchers(id)
 		return
 	}
 	if global && m.Summary != nil {
@@ -598,6 +595,15 @@ func (h *Hub) readAndSend(who sessIdent, ids []string, need []store.Version, glo
 	}
 }
 
+// dropWatchers ends every stream that watches session id, global and session streams
+// alike, so each reconnects and gets a snapshot. sendMu is held.
+func (h *Hub) dropWatchers(id string) {
+	for _, s := range append(h.targets(id, true), h.targets(id, false)...) {
+		h.unsubscribe(s)
+		s.drop()
+	}
+}
+
 // catchUp sends a session's watchers what a stale read left out. It waits, off the
 // dispatcher, for the rebuild the stale read asked for, then reads again and sends: the
 // deferred commits as one batch, or with none and stale entries a refresh of every
@@ -644,6 +650,15 @@ func (h *Hub) catchUp(who sessIdent, entries bool, ids []string, need []store.Ve
 			if h.ctx.Err() == nil {
 				h.log.Warn("ui hub catch-up failed", zap.Error(err))
 			}
+			// The call the build was for would never reach an open page: end its
+			// streams so they resync by snapshot.
+			h.sendMu.Lock()
+			defer h.sendMu.Unlock()
+			select {
+			case <-h.done:
+			default:
+				h.dropWatchers(who.id())
+			}
 			return nil
 		}
 		h.sendMu.Lock()
@@ -679,10 +694,7 @@ func (h *Hub) resendSummary(who sessIdent) {
 		if h.ctx.Err() == nil {
 			h.log.Warn("ui hub read failed", zap.Error(err))
 		}
-		for _, s := range targets {
-			h.unsubscribe(s)
-			s.drop()
-		}
+		h.dropWatchers(id)
 		return
 	}
 	if m.Summary != nil {

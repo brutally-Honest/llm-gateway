@@ -50,7 +50,8 @@ Never stops the install; the summary lists each feature that is off and why.
 ### Not needed
 
 Go, Node, make, golangci-lint and shellcheck are only for building and testing from
-source. ripgrep comes with Claude Code.
+source. Building needs Go 1.26.11 or later, the version on the `go` line in `go.mod`.
+ripgrep comes with Claude Code.
 
 ## Install
 

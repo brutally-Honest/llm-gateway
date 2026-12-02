@@ -46,7 +46,7 @@ func TestAccessLog_CompletedThenClientClosesBeforeSettle(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	gw := &gateway{addr: ln.Addr().String(), url: "http://" + ln.Addr().String(), logs: logs}
 
-	gw.raw(t, rawRequest(http.MethodGet, path, "gateway.local", nil, nil, ""))
+	gw.raw(t, rawRequest(http.MethodGet, path, "127.0.0.1", nil, nil, ""))
 	if !<-cancelled {
 		t.Fatal("inbound context was not cancelled within 5s of the client closing")
 	}

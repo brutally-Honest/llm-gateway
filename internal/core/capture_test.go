@@ -217,7 +217,7 @@ func TestRedact_AdapterQueryParams(t *testing.T) {
 	sink := &recordingSink{}
 	g := startCaptureGateway(t, parsingAdapter{}, up.URL, core.Capture{Sink: sink, Budget: core.NewBudget(1 << 20), MaxBodyBytes: 1 << 20})
 
-	res, _ := g.raw(t, "GET /t/v1/x?a=1&key=sekrit-q&b=2 HTTP/1.1\r\nHost: x\r\nX-Test-Key: sekrit-h\r\n\r\n")
+	res, _ := g.raw(t, "GET /t/v1/x?a=1&key=sekrit-q&b=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Test-Key: sekrit-h\r\n\r\n")
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", res.StatusCode)
 	}
@@ -379,7 +379,7 @@ func TestCapture_ExchangeFields(t *testing.T) {
 		// Upstream never reads the body, so the transport stalls writing it once the
 		// socket buffers fill, and upstream's answer comes back long before the end.
 		// The body is sent from its own goroutine until the connection gives up.
-		if _, err := fmt.Fprintf(conn, "POST /t/v1/x HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n", size); err != nil {
+		if _, err := fmt.Fprintf(conn, "POST /t/v1/x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: %d\r\n\r\n", size); err != nil {
 			t.Fatal(err)
 		}
 		written := make(chan struct{})
@@ -527,7 +527,7 @@ func TestCapture_RedactsGatewayKey(t *testing.T) {
 	sink := &recordingSink{}
 	g := startCaptureGateway(t, testAdapter{}, up.URL, core.Capture{Sink: sink, Budget: core.NewBudget(1 << 20), MaxBodyBytes: 1 << 20})
 
-	res, _ := g.raw(t, "POST /t/v1/x HTTP/1.1\r\nHost: x\r\nX-Gateway-Key: gw-sekrit\r\nContent-Length: 4\r\n\r\nbody")
+	res, _ := g.raw(t, "POST /t/v1/x HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Gateway-Key: gw-sekrit\r\nContent-Length: 4\r\n\r\nbody")
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", res.StatusCode)
 	}
