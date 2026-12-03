@@ -204,6 +204,9 @@ func serve(ctx context.Context, d deps) int {
 	fs := flag.NewFlagSet("gateway", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the flag package never prints usage text
 	configPath := fs.String("config", "", "path to the config file (default ./config.yaml if present)")
+	// the file the shell function appends to when a run misses the gateway; install puts
+	// it in the service's command line (spec 051 D9). Empty: the UI shows no count.
+	uncapturedRuns := fs.String("uncaptured-runs", "", "file of runs that missed the gateway (set by gateway install)")
 	switch err := fs.Parse(d.args); {
 	case errors.Is(err, flag.ErrHelp):
 		return runHelp(d) // -h with other flags; nothing is loaded or bound
@@ -373,6 +376,7 @@ func serve(ctx context.Context, d deps) int {
 	if uiLn != nil {
 		deps := capt.uiDeps(ctx, uiLn.Addr().String(), log)
 		deps.Health = health
+		deps.UncapturedRuns = *uncapturedRuns
 		uiSrv = &http.Server{
 			Handler:           ui.Handler(deps),
 			ReadHeaderTimeout: 10 * time.Second,

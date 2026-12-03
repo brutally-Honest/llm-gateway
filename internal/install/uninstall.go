@@ -276,6 +276,11 @@ func purgeKept(e *Env, p Paths, svc ServiceManager) []string {
 			keep = append(keep, p.tilde(p.StartupError)+" (the last startup error record)")
 		}
 	}
+	if p.Uncaptured != "" {
+		if _, err := os.Stat(p.Uncaptured); err == nil {
+			keep = append(keep, p.tilde(p.Uncaptured)+" (the record of runs that missed the gateway)")
+		}
+	}
 	return keep
 }
 

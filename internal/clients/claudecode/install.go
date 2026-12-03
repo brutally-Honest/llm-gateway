@@ -3,6 +3,7 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -94,16 +95,28 @@ func Routed(getenv func(string) string, baseURL string) string {
 
 // ShellFunc is the `claude` function: it loads the gateway's settings only when the
 // gateway answers, so a stopped gateway means plain Claude Code, never a broken one
-// (docs/clients/claude-code.md §6).
-func ShellFunc(healthURL, settingsPath string) string {
-	return strings.Join([]string{
+// (docs/clients/claude-code.md §6). When record is not "", a run that misses the gateway
+// also appends the time (Unix seconds) to that file, created 0600 in a 0700 folder; any
+// failure there is silent and never stops the launch (spec 051 AC18, AC19, D10).
+func ShellFunc(healthURL, settingsPath, record string) string {
+	lines := []string{
 		"claude() {",
 		"  if curl -fsS --max-time 1 " + healthURL + " >/dev/null 2>&1; then",
 		`    command claude --settings "` + settingsPath + `" "$@"`,
 		"  else",
 		`    echo "llm-gateway is not running: starting plain Claude Code" >&2`,
+	}
+	if record != "" {
+		lines = append(lines, "    ( umask 077; mkdir -p "+shQuote(filepath.Dir(record))+" && date +%s >>"+shQuote(record)+" ) 2>/dev/null || :")
+	}
+	lines = append(lines,
 		`    command claude "$@"`,
 		"  fi",
 		"}",
-	}, "\n") + "\n"
+	)
+	return strings.Join(lines, "\n") + "\n"
 }
+
+// shQuote wraps s in single quotes for sh, bash and zsh. A single quote inside s ends the
+// quoted part, adds an escaped quote, and opens a new quoted part.
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

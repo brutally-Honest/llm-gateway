@@ -25,6 +25,10 @@ type State struct {
 	ConfigCreated bool          `json:"config_created,omitempty"`
 	Shell         *ShellState   `json:"shell,omitempty"`
 	Service       *ServiceState `json:"service,omitempty"`
+	// Uncaptured is the record of runs that missed the gateway, the path written into the
+	// shell function and the service's command line (spec 051 D9); "" for an install from
+	// before 051, so doctor says nothing about it (E14).
+	Uncaptured string `json:"uncaptured,omitempty"`
 }
 
 // ShellState is the startup file install put its block in.

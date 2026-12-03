@@ -47,6 +47,14 @@ The browser asks `GET /api/today?since=<RFC 3339>`. A range over two days adds
 of the gateway process's time zone. Each day starts at local midnight, so a day across a
 daylight-saving change is 23 or 25 hours long. At most 366 days are returned.
 
+If you ran `claude` while the gateway was down, a line under the tiles says so: "2 runs not
+captured: the gateway was down". It counts only runs inside the picked range. The browser reads
+the count from `GET /api/uncaptured?since=<RFC 3339>`, which answers
+`{"known": true, "count": 2}`. If you installed before this feature, or started the gateway by
+hand, the gateway doesn't know where the record is. It then answers `"known": false` and the
+page shows no line, rather than a 0 it can't back up. See
+[Check: uncaptured](install.md#check-uncaptured) for where the record lives.
+
 ### The list
 
 One row per session, newest activity first. The columns are:

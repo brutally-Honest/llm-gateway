@@ -65,6 +65,10 @@ type Deps struct {
 	// Metrics is the gateway's own metrics (spec 021): /metrics, the UI's request counts
 	// and view build times. Nil is metrics off.
 	Metrics *observability.Metrics
+	// UncapturedRuns is the file the client's shell function appends to when a run misses
+	// the gateway (spec 051 #24), from the -uncaptured-runs flag; "" means not known, and
+	// /api/uncaptured says so.
+	UncapturedRuns string
 }
 
 // ClientRules is the client-specific knowledge the UI needs, implemented by a client
@@ -142,6 +146,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 				observability.Health
 			}{true, h})
 		})
+		mountUncaptured(api, d)
 		if d.Reader != nil {
 			mountSessions(api, d)
 			mountToday(api, d)

@@ -470,8 +470,11 @@ async function loadUnassigned(count) {
 async function loadToday() {
   const range = store.get().range;
   try {
-    const today = await getJSON("today", rangeQuery(range));
-    if (store.get().range === range) store.set({ today, todayLoading: false });
+    const q = rangeQuery(range);
+    // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
+    // the line, never the totals
+    const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
+    if (store.get().range === range) store.set({ today: { ...today, uncaptured }, todayLoading: false });
   } catch {
     // totals stay as they were (the picked range's, or none); the list itself still works
     if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
