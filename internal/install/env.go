@@ -17,6 +17,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
+	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
 
 // Runner runs outside commands. Tests swap it for a fake that records every call.
@@ -79,9 +80,10 @@ type Client struct {
 	Settings func(cfg config.Config, sandbox bool) []byte
 	// CheckSettings says why data does not point at the gateway configured in cfg, or "".
 	CheckSettings func(data []byte, cfg config.Config) string
-	// ShellFunc is the shell function, given the health URL and the settings file as
-	// written in the shell (with $HOME).
-	ShellFunc func(healthURL, settingsPath string) string
+	// ShellFunc is the shell function, given the health URL, the settings file as
+	// written in the shell (with $HOME), and the absolute path of the record of runs that
+	// missed the gateway ("" for none; spec 051 D8).
+	ShellFunc func(healthURL, settingsPath, record string) string
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -106,6 +108,10 @@ type Paths struct {
 	// StartupError is the record a gateway under its service writes when its start
 	// fails (spec 025 AC5); "" when no HOME places it.
 	StartupError string
+	// Uncaptured is the record of runs that missed the gateway, resolved once here and
+	// written into the shell block, the service's command line and install-state.json, so
+	// the shell and the service agree on it (spec 051 D8, D9); "" when no HOME places it.
+	Uncaptured string
 }
 
 func paths(e *Env, c Client) Paths {
@@ -119,8 +125,10 @@ func paths(e *Env, c Client) Paths {
 	}
 	data, _ := config.DefaultCaptureDir(lookup)
 	startErr, _ := startup.Path(lookup)
+	record, _ := uncaptured.Path(lookup)
 	return Paths{
 		StartupError: startErr,
+		Uncaptured:   record,
 		Home:         e.Home,
 		BinDir:       filepath.Join(e.Home, ".local", "bin"),
 		Binary:       filepath.Join(e.Home, ".local", "bin", "gateway"),

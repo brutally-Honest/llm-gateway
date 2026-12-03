@@ -396,6 +396,7 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	f.write("mydata/store.db", "keep me")
 	f.write(".local/share/llm-gateway/store.db", "gone")
 	rec := f.write(".local/state/llm-gateway/startup-error.json", "{}")
+	runs := f.write(".local/state/llm-gateway/uncaptured-runs", "1700000000\n")
 	f.env.LoadConfig = func(string) (config.Config, error) {
 		cfg := config.Defaults()
 		cfg.Capture.Dir = custom
@@ -405,8 +406,9 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	out := f.out.String()
 	contains(t, out, "~/mydata (capture.dir from your config; --purge deletes only the default data folder)")
 	contains(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
+	contains(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
 	contains(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway.")
-	for _, path := range []string{filepath.Join(custom, "store.db"), rec} {
+	for _, path := range []string{filepath.Join(custom, "store.db"), rec, runs} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("%s deleted by --purge: %v", path, err)
 		}

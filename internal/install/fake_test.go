@@ -294,7 +294,7 @@ func testClient() Client {
 			}
 			return ""
 		},
-		ShellFunc: func(health, settings string) string {
+		ShellFunc: func(health, settings, _ string) string {
 			return "claude() {\n  curl -fsS " + health + " && command claude --settings \"" + settings + "\" \"$@\"\n}\n"
 		},
 		HooksPath: "/_gateway/hooks/claude-code",

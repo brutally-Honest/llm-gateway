@@ -9,6 +9,8 @@
     <string>/Users/u/.local/bin/gateway</string>
     <string>-config</string>
     <string>/Users/u/.config/llm-gateway/config.yaml</string>
+    <string>-uncaptured-runs</string>
+    <string>/Users/u/.local/state/llm-gateway/uncaptured-runs</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>

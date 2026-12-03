@@ -289,6 +289,22 @@ Reads the `/healthz` body. **Pass** when no capture data was lost since the gate
 **warn** when it is degraded, with the lost count and the reason. The gateway still proxies
 while degraded. See [Capture health](observability.md#capture-health) for each counter and its fix.
 
+### Check: uncaptured
+Counts the times `claude` ran while the gateway was down. Those runs went straight to the
+provider, so nothing was captured. The `claude` function writes one line (the time) to
+`~/.local/state/llm-gateway/uncaptured-runs` each time this happens, or to
+`$XDG_STATE_HOME/llm-gateway/uncaptured-runs` if you set `XDG_STATE_HOME` when you installed.
+`gateway install` picks that path once and gives the same one to the `claude` function, the
+login service and doctor, so they always agree.
+
+When the gateway is up, doctor counts the runs since it last started. When it is down, doctor
+counts every line in the file and says so. **Pass** at 0, **warn** above 0. **Fix:** keep the
+gateway running (see the Login service check).
+
+An install made before this check existed has no path, so doctor skips the check. Run
+`gateway install` again to get it. The file only grows by one short line per missed run.
+`gateway uninstall` keeps it, like the startup-error record next to it.
+
 ### Check: settings
 `~/.config/llm-gateway/claude-settings.json` exists and points at this gateway (its
 `ANTHROPIC_BASE_URL` and every hook URL). **Fix:** `gateway install` rewrites it from your

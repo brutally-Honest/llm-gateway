@@ -226,6 +226,14 @@ export function todayCells(t) {
   };
 }
 
+// uncapturedText is the line under the tiles for runs that missed the gateway in the range
+// (spec 051 AC21), or "" when there is nothing to say: no answer, a count the gateway does
+// not know (an install from before 051, E14), or zero runs.
+export function uncapturedText(u) {
+  if (!u || !u.known || !(u.count > 0)) return "";
+  return `${u.count} ${u.count === 1 ? "run" : "runs"} not captured: the gateway was down`;
+}
+
 // sparkCounts is the server's per-hour counts (per-day for a range over two days, spec 051)
 // and peak for one tile ("sessions" or "calls"), or null when there is nothing to draw: no
 // buckets, or a peak of 0.
@@ -908,6 +916,14 @@ export function createSessionsPage(handlers) {
     stat(compact(t.input), "input", t.input);
     stat(compact(t.output), "output", t.output);
     stat(t.cost.text, `${LABEL} cost`, t.cost.title);
+    const missed = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
+    if (missed) {
+      const p = document.createElement("p");
+      p.className = "uncaptured";
+      p.textContent = missed;
+      p.title = "Runs of your LLM client while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.";
+      today.append(p);
+    }
   }
 
   // drawStatus writes the status line; each part only when it changed (spec 042 AC3)

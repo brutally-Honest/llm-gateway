@@ -50,8 +50,9 @@ func TestCheckSettings(t *testing.T) {
 
 // The function is the one docs/clients/claude-code.md §6 shows.
 func TestShellFunc(t *testing.T) {
-	got := ShellFunc("http://127.0.0.1:7197/healthz", "$HOME/.config/llm-gateway/claude-settings.json")
+	got := ShellFunc("http://127.0.0.1:7197/healthz", "$HOME/.config/llm-gateway/claude-settings.json", "/home/u/.local/state/llm-gateway/uncaptured-runs")
 	for _, want := range []string{
+		`( umask 077; mkdir -p '/home/u/.local/state/llm-gateway' && date +%s >>'/home/u/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :`,
 		"claude() {\n",
 		"if curl -fsS --max-time 1 http://127.0.0.1:7197/healthz >/dev/null 2>&1; then",
 		`command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"`,
