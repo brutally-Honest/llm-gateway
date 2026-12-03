@@ -12,6 +12,17 @@ Nothing queued.
 ## Done
 Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as it is now.
 
+- **051 phase-2 first run and features** (`specs/051-phase2-first-run-and-features/`, feat):
+  - The README and getting-started lead with building from source.
+  - An empty sessions page shows three first-run steps, a live health line and a pointer to
+    `gateway doctor`.
+  - On-screen jargon carries a hover explanation, and a Legend dialog in the header lists it.
+  - `gateway export <id>` writes one session as Markdown (mode 0600, never overwrites).
+  - The tiles have Today, 7 days and 30 days ranges.
+  - Cards that scroll sideways leave space around the scrollbar.
+  - The live session page updates in place instead of rebuilding, so it no longer jumps.
+  - `claude` runs that miss the gateway are recorded; doctor and the sessions page count them.
+
 - **050 phase-1 quick wins** (`specs/050-phase1-quick-wins/`, fix): the API listener refuses
   browser requests (`Origin`, `Sec-Fetch-Site`) and non-loopback Hosts except on `/metrics`;
   rate-limit log lines and 429 replies carry a key fingerprint, never the key; a serve failure cuts tunnels at
@@ -192,6 +203,10 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
     (`specs/017-sessions-list-and-call-details/research.md`, Notes).
   - The today query scans the effects table, which has no index on time (017 D25).
   - These two may share one fix (a time index, or running totals); neither is chosen.
+  - Measured in 051 (D12): the slow part of `/api/today` is not the missing index. It is
+    reading each call's usage one by one (`callUsageOf`, about 200 µs a call). On a store of
+    6,000 calls, the first 30-day answer after a restart takes about 1.9 s; later ones take
+    about 70 ms. Reading usage in one batch would fix the first answer.
 
 ## Not now
 - Remote access with auth: a gateway token on every route, then listeners off loopback.
