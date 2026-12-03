@@ -3,7 +3,7 @@ feature: 051-phase2-first-run-and-features
 kind: feat
 created: 2026-12-02
 branch: feat/051-phase2-first-run-and-features
-status: draft
+status: done
 ---
 
 Phase 2 of the quick-wins list: first-run guidance, three user features and two UI fixes, in

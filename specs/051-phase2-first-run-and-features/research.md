@@ -3,10 +3,11 @@
 ## Progress
 - [x] 2026-12-02 branch feat/051-phase2-first-run-and-features from origin/main @ c4e4daa;
   spec and research created
-- [ ] wave 1: #5, #4, #13, #26
-- [ ] wave 2: #22, #32, #31
-- [ ] wave 3: #24
-- [ ] git notes, docs, roadmap, pr.md, govulncheck, final make verify
+- [x] 2026-12-03 wave 1: #5, #4, #13, #26 cherry-picked; make verify passes
+- [x] 2026-12-03 wave 2: #22, #32, #31 cherry-picked; make verify passes
+- [x] 2026-12-03 wave 3: #24 finished in the main checkout; make verify passes
+- [x] 2026-12-03 docs, roadmap, pr.md, govulncheck (clean), final make verify
+- [ ] AC15 after screenshots and the AC16 after measurement: left to the human (D30)
 
 ## Decisions
 - **D1** (2026-12-02) — One PR for the whole phase, one commit per item, ACs numbered AC1..AC21
@@ -121,6 +122,34 @@
   to be the kind filter. Hook sessions per day come from the existing hourly hook query, so a
   hook counts in the day its hour starts in; in a time zone with a 30-minute daylight-saving
   shift, a hook in that half hour can land in the next day's sparkline. Totals are exact.
+
+- **D24** (2026-12-03) — #4: step 2 shows `gateway install` as a code element, like
+  `gateway doctor`. The text had raw backticks, which the page printed as they were, because
+  it sets plain text, not Markdown. Folded into the #4 commit.
+- **D25** (2026-12-03) — The session that started this phase ended at its usage limit. The
+  reviews still running for #22 and #31 were done by the main session (Opus) by reading
+  their diffs, not by new reviewer subagents. #22: one comment fixed (a sparkline bar is a
+  day on the longer ranges). #31: no changes needed. The #26 and #4/#13 review fixes were
+  checked one by one against the handoff's list; all had landed.
+- **D26** (2026-12-03) — #24 was built by the main session. Its subagent had left the shell
+  line, the record reader (`internal/uncaptured`) and their tests, but nothing that wired
+  them in. Building it here was quicker than briefing a new subagent with all of that.
+- **D27** (2026-12-03) — #24: in the systemd unit the path is double-quoted, with `\` and `"`
+  escaped and `%` doubled, because systemd reads `%` as the start of a specifier. The plist
+  escapes it as XML. A gateway started without `-uncaptured-runs` answers
+  `{"known": false}`, and the page shows no line (E14).
+- **D28** (2026-12-03) — #24: doctor shows an "Uncaptured runs" check only when
+  install-state.json holds the path, so an install from before 051 shows none (E14). The
+  check passes at 0 and warns above 0. With the gateway up it counts runs since `since` from
+  `/healthz`; with it down it counts every line and says so (E15).
+- **D29** (2026-12-03) — #24: the page reads `/api/uncaptured` beside `/api/today`, with
+  the same `since`. If that fetch fails, only the line is hidden; the totals still show.
+- **D30** (2026-12-03) — The #32 after screenshots and the #31 after measurement are left to
+  the human as manual checks: docs/manual-checks/051-scrollbar-spacing.md and
+  051-live-session.md. The CLS number needs a live Claude Code session driven through a
+  second gateway built from this branch, for 60 s, in Chrome. That spends the human's
+  tokens and takes their browser, so it waits for them. AC17's tests show the nodes are
+  kept, which was the cause found in D14.
 
 ## Notes
 
