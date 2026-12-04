@@ -16,6 +16,11 @@
 - [x] 2026-12-04 #31 (D32, D33, D34) and #32 (D35, D36) reworked in new commits; make verify
   passes (after D37); `govulncheck@v1.10.0 ./...` reports no vulnerabilities
 - [ ] the human re-checks #31 and #32 on the reinstalled branch build
+- [x] 2026-12-04 the human's re-check: #31 passed (CLS 0.0005 over 60 s during a running
+  turn, box still, clocks ticking); #32 scroll boxes fine but the band drew on boxes that
+  fit. Fixed (D38, D40); the sessions list follows the running-turn rule (D39). Spec set
+  to done at the human's word, and the PR opened; the human checks the fade band on the
+  branch build before merging
 
 ## Decisions
 - **D1** (2026-12-02) — One PR for the whole phase, one commit per item, ACs numbered AC1..AC21
