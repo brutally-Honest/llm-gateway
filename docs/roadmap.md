@@ -19,8 +19,11 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
   - On-screen jargon carries a hover explanation, and a Legend dialog in the header lists it.
   - `gateway export <id>` writes one session as Markdown (mode 0600, never overwrites).
   - The tiles have Today, 7 days and 30 days ranges.
-  - Cards that scroll sideways leave space around the scrollbar.
-  - The live session page updates in place instead of rebuilding, so it no longer jumps.
+  - Reworked after failed manual checks, awaiting the human's re-check: boxes that scroll up
+    and down fade out at their bottom edge instead of cutting a line in half, and sideways
+    scrollbars get space around them (#32); the live session page holds "Needs a look"
+    still while a turn runs, no longer flags a tool whose call is still being stored, and
+    ticks the running clocks (#31).
   - `claude` runs that miss the gateway are recorded; doctor and the sessions page count them.
 
 - **050 phase-1 quick wins** (`specs/050-phase1-quick-wins/`, fix): the API listener refuses
