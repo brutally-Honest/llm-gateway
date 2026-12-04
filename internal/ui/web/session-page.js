@@ -282,6 +282,21 @@ export function createSessionPage(ctx = {}) {
     const more = el("p", "muted-note");
     attn.append(el("h2", "", "Needs a look"), attnUl, more);
     const lookRecs = new Map(); // item key -> { li, b, ic, t, s, go, it }
+    // while the session is active an empty list holds one row's place (051 #31, D33): the
+    // placeholder has an item's parts, so it is as tall as the item that replaces it
+    const noneLi = el("li", "none");
+    {
+      const row = el("div", "row");
+      const ic = el("span", "ic", "·");
+      ic.setAttribute("aria-hidden", "true");
+      const text = el("span");
+      text.append(el("span", "t", "Nothing so far"), el("span", "s", "items show here when a turn ends"));
+      row.append(ic, text);
+      noneLi.append(row);
+    }
+    // shownLook is the list shown: while a turn runs it stays as it was, so the box never moves
+    // the story during a live turn; it changes once no turn runs (051 #31, D33)
+    let shownLook = null;
 
     const foot = el("div", "foot");
     const costLine = el("span", "cost");
@@ -292,7 +307,7 @@ export function createSessionPage(ctx = {}) {
     const sideRecs = new Map(); // exchange id -> { li, a, tail }
     const note = el("p", "page-note");
 
-    function updateLook(items) {
+    function updateLook(items, active) {
       const next = new Map();
       const seen = new Map();
       for (const it of items) {
@@ -321,7 +336,7 @@ export function createSessionPage(ctx = {}) {
       }
       lookRecs.clear();
       for (const [k, r] of next) lookRecs.set(k, r);
-      reconcile(attnUl, [...next.values()].map((r) => r.li));
+      reconcile(attnUl, next.size || !active ? [...next.values()].map((r) => r.li) : [noneLi]);
     }
 
     function updateSide(calls) {
@@ -379,18 +394,20 @@ export function createSessionPage(ctx = {}) {
       setText(timeK.s, `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}`);
       setText(ctxK.v, num((o.context || {}).last));
 
-      const items = o.needs_look || [];
-      updateLook(items);
+      const running = (view.turns || []).some((t) => t.running);
+      if (!shownLook || !running) shownLook = { items: o.needs_look || [], more: o.more_look || 0 };
+      const items = shownLook.items;
+      updateLook(items, active);
       // while the session runs, the "and N more" line keeps its place even when empty, so it
       // appearing does not push the story down (spec 051); an ended session has no such line
-      if (o.more_look) {
+      if (shownLook.more) {
         more.className = "muted-note";
-        setText(more, `and ${o.more_look} more`);
+        setText(more, `and ${shownLook.more} more`);
       } else {
         more.className = "muted-note hold";
         setText(more, " ");
       }
-      reconcile(attn, active || o.more_look ? [attn.children[0], attnUl, more] : [attn.children[0], attnUl]);
+      reconcile(attn, active || shownLook.more ? [attn.children[0], attnUl, more] : [attn.children[0], attnUl]);
 
       // the token counts are in the Context tab (027 C4); the cost and side calls stay here
       const cost = totalCost((o.tokens || {}).cost);
@@ -413,7 +430,7 @@ export function createSessionPage(ctx = {}) {
       const want = [];
       if (active) want.push(pill);
       want.push(h1, meta, kpis);
-      if (items.length) want.push(attn);
+      if (items.length || active) want.push(attn);
       if (footKids.length) want.push(foot);
       if (o.empty) want.push(note);
       reconcile(box, want);
