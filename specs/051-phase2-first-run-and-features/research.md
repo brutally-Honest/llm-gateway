@@ -192,6 +192,20 @@
   failed check). Trade-off: a failed tool waits until the turn's end to appear in the box.
   This would flip if people watch the box to catch failures as they happen; then a
   fixed-height box that scrolls is the next step.
+- **D34** (2026-12-04) — #31: the frozen clocks (turn 38s, session Time 53s for over a
+  minute) were confirmed: a turn's clock is its last stored call or tool end minus its
+  start, and the session's Time is first to last stored activity. Nothing is stored while a
+  final answer streams, so the clocks advanced only on new data. Now, while a turn runs,
+  the page ticks its header clock, its turn-list line and the Time tile once a second, from
+  the server's last value plus the time since that value arrived, in the same text nodes.
+  A ticking value never goes back. An update with the same server value does not restart
+  it, a new value restarts from max(shown, new). When the turn ends, the server's numbers
+  show and stay. Browser time since arrival, not the turn's start time, so a server clock
+  that differs from the browser's does no harm. Only the text changes: the numbers are
+  tabular, and the header's clock sits above a wider nowrap line, so its width holds.
+  Deviation from #31's non-goal ("no change to the server's view"): the view now carries
+  `running` per turn (D32), which the page needs because a hooks-only running turn has no
+  end mark.
 
 ## Notes
 

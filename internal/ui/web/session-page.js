@@ -3,7 +3,7 @@ import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
-import { betweenNode, reveal, setTextMode, textMode, turnNode, updateTurn } from "./story.js";
+import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, updateTurn } from "./story.js";
 
 // The session page (spec 016, laid out as chapters in spec 027 C4): one page that scrolls,
 // the turns as contents on the left (they stay in view), then the overview and the tabs
@@ -204,7 +204,11 @@ export function createSessionPage(ctx = {}) {
     }
   }
 
+  // railClocks holds the turn list's time node of each running turn, by turn number
+  const railClocks = new Map();
+
   function drawTurnList() {
+    railClocks.clear();
     const items = [];
     const next = [];
     const entry = (id, cls) => {
@@ -223,6 +227,7 @@ export function createSessionPage(ctx = {}) {
       if (t.background) meta.append(el("span", "", "background task"));
       const turnTime = el("span", "", t.hooks_only ? "hooks only" : dur(t.clock_ms ?? 0));
       if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
+      else if (t.running) railClocks.set(t.n, turnTime);
       meta.append(turnTime);
       const c = t.counts || {};
       if (c.changed) meta.append(el("span", "", `${plural(c.changed, "file")} changed`));
@@ -435,7 +440,7 @@ export function createSessionPage(ctx = {}) {
       if (o.empty) want.push(note);
       reconcile(box, want);
     }
-    return { box, update };
+    return { box, update, timeV: timeK.v };
   }
 
   // drawStory updates the story by key: a turn whose hash is unchanged keeps its element,
@@ -492,12 +497,58 @@ export function createSessionPage(ctx = {}) {
     return Boolean(p) && typeof p.scrollTop === "number" && p.scrollTop <= 8;
   };
 
+  // The clocks advance only when new data is stored, so a long final answer froze them
+  // (051 #31, D34). While a turn runs, its clock, its turn-list line and the session's Time
+  // tick here, once a second, from the last value the server sent: base + time since that
+  // value arrived, in this browser's clock, so the server's clock never has to agree. A
+  // ticking value never goes back until the turn ends; then the server's numbers show.
+  const ticking = new Map(); // "turn:N" or "session" -> { base, at, shown }
+  let tickTimer = null;
+  const tickValue = (key, serverMs, now) => {
+    let r = ticking.get(key);
+    if (!r || r.base !== serverMs) {
+      r = { base: serverMs, at: now, shown: Math.max(serverMs, r ? r.shown : 0) };
+      ticking.set(key, r);
+    }
+    r.shown = Math.max(r.shown, r.base + (now - r.at));
+    return r.shown;
+  };
+  function tickClocks() {
+    if (tickTimer) clearTimeout(tickTimer);
+    tickTimer = null;
+    const running = (view && view.turns ? view.turns : []).filter((t) => t.running);
+    // a page that left the document stops ticking
+    if (!running.length || page.el.isConnected === false) {
+      ticking.clear();
+      return;
+    }
+    const now = Date.now();
+    const keep = new Set(["session"]);
+    for (const t of running) {
+      const key = `turn:${t.n}`;
+      keep.add(key);
+      if (t.hooks_only) continue;
+      const text = dur(tickValue(key, t.clock_ms ?? 0, now));
+      const k = turnEls.get(t.n);
+      const node = k && turnClock(k.node);
+      if (node && node.textContent !== text) node.textContent = text;
+      const rail = railClocks.get(t.n);
+      if (rail && rail.textContent !== text) rail.textContent = text;
+    }
+    for (const key of [...ticking.keys()]) if (!keep.has(key)) ticking.delete(key);
+    const st = ((view.overview || {}).time || {}).clock_ms ?? 0;
+    const text = dur(tickValue("session", st, now));
+    if (hero && hero.timeV.textContent !== text) hero.timeV.textContent = text;
+    tickTimer = setTimeout(tickClocks, 1000);
+  }
+
   page.setView = (next) => {
     const follow = view !== null && atTop();
     view = next;
     if (loader) loader.remove();
     drawTurnList();
     drawStory();
+    tickClocks();
     side.update(view);
     dialog.update(view);
     if (follow) pageEl().scrollTop = 0;

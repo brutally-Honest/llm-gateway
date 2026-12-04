@@ -592,6 +592,14 @@ export function updateTurn(box, t, ctx) {
   if (st.refocus && typeof st.refocus.focus === "function") st.refocus.focus();
 }
 
+// turnClock is the node that shows a turn's clock in its header, or null when the header
+// shows none (a hooks-only turn); the page ticks it while the turn runs (051 #31).
+export function turnClock(box) {
+  const st = turnStates.get(box);
+  const d = st && [...st.head.children].find((c) => c.className === "dur");
+  return (d && [...d.children].find((c) => c.tagName.toLowerCase() === "b")) || null;
+}
+
 // descendants lists every element under n.
 const descendants = (n) => (n.children || []).flatMap((c) => [c, ...descendants(c)]);
 
