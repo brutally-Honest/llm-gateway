@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/ui"
@@ -107,7 +108,11 @@ func TestRun_TaskNotificationsStayWithTheirCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	h := ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules()})
+	// The session is read once it is no longer active, so its last turn has ended; while it
+	// is active that turn is still running and raises no item yet (051 #31, D32), as
+	// checked at the end.
+	later := func() time.Time { return time.Now().Add(ui.ActiveWindow + time.Minute) }
+	h := ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules(), Now: later})
 	var page struct {
 		Items []struct {
 			ID   string `json:"id"`
@@ -154,5 +159,13 @@ func TestRun_TaskNotificationsStayWithTheirCalls(t *testing.T) {
 	}
 	if l := page.Items[0].List; l.Prompts != 2 || l.MainCalls != 3 || l.NeedsLook != 1 {
 		t.Errorf("row list = %+v, want 2 prompts, 3 main calls, 1 needs a look", l)
+	}
+
+	// 051 #31 (AC23, E19): read while the session is still active, turn 3 is the running
+	// turn whose call may not be stored yet, so the page raises no item for it.
+	var live taskNoticeView
+	getJSON(t, ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules()}), "/api/sessions/"+page.Items[0].ID+"/view", &live)
+	if l := live.Overview.NeedsLook; len(l) != 0 {
+		t.Errorf("needs a look while active = %+v, want none: turn 3 is still running", l)
 	}
 }

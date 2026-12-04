@@ -240,6 +240,18 @@
   measured 1,008 px in 805 px), and a wide Markdown table scrolls too. The human's 900 px
   check looked at the session page's cards, where only a code block with a long line
   scrolls sideways. AC15 stays, and the scroll-box ending is a new AC.
+- **D37** (2026-12-04) — The first `make verify` on the rework failed
+  `TestRun_TaskNotificationsStayWithTheirCalls` (cmd/gateway). That end-to-end test reads a
+  session it has just captured, so the session is active, and its last turn ("Commit
+  this.") is hooks-only, so it is now running and raises no item (D32). The test's 018
+  assertion is unchanged: it now reads the view with `ui.Deps.Now` past `ActiveWindow`,
+  where the turn has ended and its hooks-only item is listed. A second read with the real
+  clock asserts the live view holds the item back (AC23, E19). A probe that turned the
+  rule off made that second assertion fail. The sessions list's "needs a look" count is
+  built with `active=false` (`api_sessions.go`, the digest memo, which is cached by store
+  version and so cannot follow the clock). It counts the settled answer, so while a turn
+  runs, the list row can count one item more than the page shows. Left as it is: the list
+  does not shift the session page, and its memo must not depend on time.
 
 ## Notes
 
