@@ -53,7 +53,8 @@ place when the code block is scrolled sideways.
 Before (2026-12-04, the human): half a line showed at the bottom edge.
 After light: ![after light](<!-- screenshot path -->)
 After dark: ![after dark](<!-- screenshot path -->)
-Seen: (to fill)
+Seen (2026-12-04, the human, branch build, 900 px, light and dark): a long final answer
+fades at its bottom edge, and the band clears at the scroll end. Passed.
 
 ### 3. A long `pre` (AC22)
 
@@ -85,7 +86,8 @@ Expected: no band and no extra space under any box that fits, the list of one or
 included. As the list grows past its card, the band appears at its bottom edge, and it
 goes when the list shrinks back or is scrolled to its end.
 
-Seen: (to fill)
+Seen (2026-12-04, the human, branch build, 900 px, light and dark): no band on the sessions
+list under the Active or Hooks only filter, or on a one-line prompt. Passed.
 
 ## Earlier results
 
@@ -106,4 +108,9 @@ Seen: (to fill)
   showed an empty dark band under its text, and the sessions list with one or two rows
   (Active or Hooks only filter) a grey band under its last row. Fixed (D38, D40). The band
   now shows only while the box overflows and is not at its end, and adds no space. Check 5
-  covers it. **The fade band's re-check on the branch build is still to run.**
+  covers it.
+- 2026-12-04, the human's check of the fade band on the branch build, 900 px, light and
+  dark: **passed**. No band on the sessions list under the Active or Hooks only filter, or
+  on a one-line prompt. A long final answer fades at its bottom edge, and the band clears
+  at the scroll end. Recorded under checks 2 and 5. Checks 1, 3 and 4 have no separate
+  result beyond the earlier re-check's "scroll boxes fine".

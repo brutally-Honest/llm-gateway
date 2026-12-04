@@ -22,9 +22,9 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
   - The live session page holds "Needs a look" still while a turn runs, no longer flags a
     tool whose call is still being stored (the sessions list counts the same way), and ticks
     the running clocks (#31, re-checked at CLS 0.0005).
-  - Awaiting the human's check of the fade band on the branch build: boxes that scroll up
-    and down fade out at their bottom edge instead of cutting a line in half, only while
-    they overflow; sideways scrollbars get space around them (#32).
+  - Boxes that scroll up and down fade out at their bottom edge instead of cutting a line in
+    half, only while they overflow; sideways scrollbars get space around them (#32, fade
+    band checked on the branch build at 900 px, light and dark).
   - `claude` runs that miss the gateway are recorded; doctor and the sessions page count them.
 
 - **050 phase-1 quick wins** (`specs/050-phase1-quick-wins/`, fix): the API listener refuses
