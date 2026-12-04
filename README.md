@@ -41,13 +41,22 @@ Details: [docs/what-gets-recorded.md](docs/what-gets-recorded.md).
 
 ## Install
 
+Build from source, then run the installer from the build:
+
+```sh
+make build && ./bin/gateway install
+```
+
+The installer shows its plan and asks before it changes anything. Requirements and steps are in
+[docs/install.md](docs/install.md#install).
+
+After the first release, a one-line installer will also be available:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
 
-Needs Linux or macOS, Claude Code, curl and a login service manager; the full list is in
-[docs/install.md](docs/install.md#requirements). The installer shows its plan and asks before
-it changes anything. To look first, end the line with `sh -s -- --check` or `sh -s -- --dry-run`.
+To look first, end that line with `sh -s -- --check` or `sh -s -- --dry-run`.
 
 When it finishes, open a new terminal and run `claude`.
 

@@ -126,7 +126,11 @@ type Overview struct {
 	// LookKinds counts every "Needs a look" item by kind, the ones past maxLook included,
 	// in a fixed order; empty when nothing needs a look (017 AC2).
 	LookKinds []LookKind `json:"look_kinds"`
-	Tokens    TokenLine  `json:"tokens"`
+	// HeldLook, in a view built as not active, counts by kind the items a live view would
+	// hold back while the last turn runs (051 D39). The sessions list's memo is built that
+	// way and takes them off while the session is active. Not sent to the page.
+	HeldLook []LookKind `json:"-"`
+	Tokens   TokenLine  `json:"tokens"`
 	// Empty is the empty-state line of a session with no turns; "" otherwise.
 	Empty string `json:"empty,omitempty"`
 }
@@ -286,7 +290,10 @@ type Turn struct {
 	// turn; FigureList, one line per call in the All panel, for a long one; empty when
 	// there is nothing to draw.
 	Figure string `json:"figure,omitempty"`
-	atNS   int64
+	// Running is set on the last turn of an active session while it has no final answer,
+	// a hooks-only one included (051 #31): its calls may still be on their way to the store.
+	Running bool `json:"running,omitempty"`
+	atNS    int64
 	// synthetic is set when Title names text the client added by itself.
 	synthetic bool
 }

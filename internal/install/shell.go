@@ -20,7 +20,7 @@ func shellBlock(e *Env, c Client, p Paths, healthURL string) string {
 	if e.GOOS == "darwin" && !onPath(e, p.BinDir) {
 		b.WriteString(`case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac` + "\n")
 	}
-	b.WriteString(strings.TrimRight(c.ShellFunc(healthURL, p.shellPath(p.Settings)), "\n") + "\n")
+	b.WriteString(strings.TrimRight(c.ShellFunc(healthURL, p.shellPath(p.Settings), p.Uncaptured), "\n") + "\n")
 	b.WriteString(markEnd + "\n")
 	return b.String()
 }

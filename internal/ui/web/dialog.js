@@ -1,6 +1,7 @@
 import { button, bytes, clock, dur, el, markText, plural, skeleton } from "./fmt.js";
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
 import { labelBadge } from "./story.js";
+import { chipTitle, termHelp } from "./terms.js";
 import { copyButton } from "./tool-card.js";
 
 // The one details dialog (spec 016 AC11): a file, a tool call (a command is one) or a site,
@@ -240,7 +241,10 @@ export function createDialog(ctx = {}) {
     const det = d.state === "ready" ? d.data : null;
     const isCmd = l.kind === "command";
     const status = el("span", `st st-${l.chip}`, markText(l.state));
-    const asked = hit.step ? callLink(hit.step.exchange_id, `model call #${hit.step.n}`) : "seen by hooks only";
+    status.title = chipTitle(l);
+    const seenByHooks = el("span", "", "seen by hooks only");
+    seenByHooks.title = termHelp("seen-by-hooks");
+    const asked = hit.step ? callLink(hit.step.exchange_id, `model call #${hit.step.n}`) : seenByHooks;
     const out = [facts(
       fact("Result", status),
       fact("Ran for", l.dur_ms === undefined || l.dur_ms === null ? "—" : `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`),

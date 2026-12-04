@@ -41,12 +41,13 @@ func goldenEnv(goos string) (*Env, Paths) {
 // the block a user gets.
 func testClientReal() Client {
 	c := testClient()
-	c.ShellFunc = func(health, settings string) string {
+	c.ShellFunc = func(health, settings, record string) string {
 		return "claude() {\n" +
 			"  if curl -fsS --max-time 1 " + health + " >/dev/null 2>&1; then\n" +
 			"    command claude --settings \"" + settings + "\" \"$@\"\n" +
 			"  else\n" +
 			"    echo \"llm-gateway is not running: starting plain Claude Code\" >&2\n" +
+			"    ( umask 077; mkdir -p '" + filepath.Dir(record) + "' && date +%s >>'" + record + "' ) 2>/dev/null || :\n" +
 			"    command claude \"$@\"\n" +
 			"  fi\n" +
 			"}\n"

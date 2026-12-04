@@ -1590,3 +1590,62 @@ test("filteredWalkThatEndsEarlyCorrectsTheUrlOnceNothingIsBeingChecked", async (
   await fresh(t, "#/?kind=active&page=3", () => pageBody([filled("a", "alpha", stamp(5))]));
   assert.deepEqual(entries.at(-1), ["replace", "#/?kind=active"], "no checking: the URL says which page is really shown");
 });
+
+// ---- spec 051 (#22): the range picker asks /api/today for its range ----
+const rangeBtn = (label) => byTag(withClass(page(), "range-group")[0], "button").find((b) => b.textContent === label);
+const todayText = () => textOf(withClass(page(), "today")[0]).replace(/\s+/g, " ");
+
+test("pickingARangeAsksForItsSinceAndDailyBucketsAndShowsLoadingUntilItArrives", async (t) => {
+  t.after(() => {
+    todayServe = null;
+  });
+  await todayStart(t);
+  const gate = deferred();
+  todayServe = (n) => (n === 1 ? gate.promise : { sessions: 4, calls: 9 });
+  rangeBtn("7 days").fire("click");
+  await settle();
+  const q = new URLSearchParams(todayReqs.at(-1).split("?")[1]);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  midnight.setDate(midnight.getDate() - 6);
+  assert.equal(q.get("since"), midnight.toISOString(), "6 days ago, local midnight");
+  assert.equal(q.get("bucket"), "day");
+  assert.equal(rangeBtn("7 days").attrs["aria-pressed"], "true");
+  const today = withClass(page(), "today")[0];
+  assert.equal(today.attrs["aria-busy"], "true", "loading while the range is fetched");
+  assert.doesNotMatch(todayText(), /\d/, "no numbers under the new label");
+  gate.resolve({ sessions: 1, calls: 2 }); // the answer the picker waits for
+  await settle();
+  assert.equal(today.attrs["aria-busy"], "false");
+  assert.match(todayText(), /1 session 2 model calls/);
+  // Today again: no bucket, today's midnight
+  todayServe = null;
+  rangeBtn("Today").fire("click");
+  await settle();
+  const back = new URLSearchParams(todayReqs.at(-1).split("?")[1]);
+  assert.equal(back.has("bucket"), false, "Today keeps the hourly series");
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  assert.equal(back.get("since"), start.toISOString());
+});
+
+test("anAnswerForARangeNoLongerPickedIsDropped", async (t) => {
+  t.after(() => {
+    todayServe = null;
+  });
+  await todayStart(t);
+  const slow = deferred();
+  todayServe = (n) => (n === 1 ? slow.promise : { sessions: 30, calls: 300 });
+  rangeBtn("7 days").fire("click"); // request 1, held
+  await settle();
+  rangeBtn("30 days").fire("click");
+  await settle();
+  t.mock.timers.tick(SPACING * 2);
+  await settle();
+  slow.resolve({ sessions: 7, calls: 70 }); // the 7-day answer arrives late
+  await settle();
+  t.mock.timers.tick(SPACING * 2);
+  await settle();
+  assert.match(todayText(), /30 sessions 300 model calls/, "the 30-day numbers are shown");
+  assert.doesNotMatch(todayText(), /\b70\b/);
+});

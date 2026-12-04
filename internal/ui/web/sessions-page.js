@@ -2,6 +2,8 @@ import { timeElement } from "./entries.js";
 import { FILTERS } from "./filters.js";
 import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
+import { termHelp } from "./terms.js";
+import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 
 export const NO_TITLE = "no prompt captured";
 // PENDING_TITLE is the title link's text while a row's facts are built: the placeholder bar
@@ -224,17 +226,26 @@ export function todayCells(t) {
   };
 }
 
-// sparkCounts is the server's per-hour counts and peak for one tile ("sessions" or
-// "calls"), or null when there is nothing to draw: no buckets, or a peak of 0.
+// uncapturedText is the line under the tiles for runs that missed the gateway in the range
+// (spec 051 AC21), or "" when there is nothing to say: no answer, a count the gateway does
+// not know (an install from before 051, E14), or zero runs.
+export function uncapturedText(u) {
+  if (!u || !u.known || !(u.count > 0)) return "";
+  return `${u.count} ${u.count === 1 ? "run" : "runs"} not captured: the gateway was down`;
+}
+
+// sparkCounts is the server's per-hour counts (per-day for a range over two days, spec 051)
+// and peak for one tile ("sessions" or "calls"), or null when there is nothing to draw: no
+// buckets, or a peak of 0.
 export function sparkCounts(t, name) {
-  const h = (t && t.hourly) || {};
+  const h = (t && (t.daily || t.hourly)) || {};
   const counts = h[name];
   const peak = h[`peak_${name}`];
   if (!Array.isArray(counts) || counts.length === 0 || !(peak > 0)) return null;
   return { counts, peak };
 }
 
-// sparkline is a row of thin bars, one per hour. Heights are set by CSS from --v and
+// sparkline is a row of thin bars, one per hour (one per day for a range over two days). Heights are set by CSS from --v and
 // --peak, both the server's numbers; nothing is computed here. Null when empty.
 export function sparkline(spec) {
   if (!spec) return null;
@@ -254,6 +265,23 @@ export function sparkline(spec) {
 export function localMidnight(now = new Date()) {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return d.toISOString();
+}
+
+// emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
+// and whether calls were seen that belong to no session. health is the parsed answer, null while
+// it is being read, or false when it could not be read. It never throws.
+export function emptyHealthLine(health, ungroupedCount = 0, tz) {
+  const seen = ungroupedCount > 0 ? " · calls were seen, but none belongs to a session yet" : "";
+  if (health === null || health === undefined) return "Checking the gateway…";
+  if (health === false || typeof health !== "object") return `The health check could not be read.${seen}`;
+  let up = "Gateway up";
+  const at = new Date(health.since);
+  if (typeof health.since === "string" && !Number.isNaN(at.getTime())) {
+    up += ` since ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz })}`;
+  }
+  const lost = Number.isFinite(health.lost) ? health.lost : 0;
+  const cap = health.status === "degraded" ? `capture degraded: ${lost} lost since start` : "capture ok";
+  return `${up} · ${cap}${seen}`;
 }
 
 // ungroupedText is the link text under the table; "" when none exist. A first page that
@@ -445,7 +473,7 @@ function fillRow(parts, s, selected) {
     const icon = span(`sicon sicon-${c.status.key}`, c.status.glyph);
     icon.setAttribute("role", "img");
     icon.setAttribute("aria-label", c.status.text);
-    icon.title = c.status.text;
+    icon.title = c.status.key === "hooks-only" ? termHelp("hooks-only") : c.status.text;
     // an ordinary ended session shows no glyph (027 C7b); the cell and its column stay
     if (c.status.glyph) cells[0].replaceChildren(icon);
     else cells[0].replaceChildren();
@@ -499,6 +527,7 @@ function unassignedSection(count, items) {
   box.className = "sp-unassigned";
   const h = document.createElement("h2");
   h.textContent = `Unassigned connections (${count})`;
+  h.title = termHelp("unassigned");
   const p = note("muted", "Connections through the gateway's proxy that no session could be linked to.");
   const shown = (items || []).slice(0, UNASSIGNED_SHOWN).map((e) => ({ r: unassignedRow(e) }));
   // a column that says the same on every row is left out (027 C7b)
@@ -571,9 +600,28 @@ export function createSessionsPage(handlers) {
   const when = span("sp-when", "today");
   when.title = "since local midnight";
   h1.append("Sessions", " ", when);
+  // the range picker (spec 051): Today, 7 days, 30 days; the app owns the pick, stores it and
+  // sends it back in update() as state.range
+  const rangePicker = document.createElement("span");
+  rangePicker.className = "range-group";
+  rangePicker.setAttribute("role", "group");
+  rangePicker.setAttribute("aria-label", "Totals range");
+  const rangeBtns = new Map();
+  for (const r of RANGES) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seg";
+    b.textContent = RANGE_BUTTONS[r];
+    b.addEventListener("click", () => handlers.onRange && handlers.onRange(r));
+    rangeBtns.set(r, b);
+    rangePicker.append(b);
+  }
+  const title = document.createElement("div");
+  title.className = "sp-title";
+  title.append(h1, rangePicker);
   const today = document.createElement("p");
   today.className = "today";
-  head.append(h1, today);
+  head.append(title, today);
   const bar = document.createElement("div");
   bar.className = "filter-bar";
   const input = document.createElement("input");
@@ -590,6 +638,7 @@ export function createSessionsPage(handlers) {
     b.type = "button";
     b.className = "seg";
     b.textContent = FILTER_LABELS[k];
+    if (k === "hooks") b.title = "Show only sessions known from hook events: no model calls were captured for them.";
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     b.addEventListener("click", () => handlers.onKind && handlers.onKind(k));
     kinds.set(k, b);
@@ -767,18 +816,90 @@ export function createSessionsPage(handlers) {
     }
     if (list.children.length !== 1 || list.children[0] !== emptyBox) list.replaceChildren(emptyBox);
   }
+  // The guided empty page (spec 051 AC2): three steps, a live health line, a doctor pointer.
+  // Built once per time the store is empty; the line is rewritten on each draw.
+  let guideBox = null;
+  let guideLine = null;
+  let guideHealth = null;
+  function drawGuide() {
+    if (!guideBox) {
+      const box = document.createElement("div");
+      box.className = "sp-guide";
+      const h = note("empty", "No sessions captured yet.");
+      const steps = document.createElement("ol");
+      const install = document.createElement("code");
+      install.textContent = "gateway install";
+      for (const parts of [["Open a new terminal."], ["Run your LLM client (after ", install, " points it here)."], ["Reload this page."]]) {
+        const li = document.createElement("li");
+        li.append(...parts);
+        steps.append(li);
+      }
+      guideLine = note("muted sp-guide-line", "");
+      guideLine.setAttribute("aria-live", "polite");
+      const doctor = document.createElement("p");
+      doctor.className = "muted";
+      const code = document.createElement("code");
+      code.textContent = "gateway doctor";
+      doctor.append("Still empty? Run ", code, " in a terminal.");
+      box.append(h, steps, guideLine, doctor);
+      guideBox = box;
+      guideHealth = null;
+      if (handlers.readHealth) {
+        let p;
+        try {
+          p = Promise.resolve(handlers.readHealth());
+        } catch {
+          p = Promise.reject(new Error("health"));
+        }
+        const mine = box;
+        // an answer for a box that is gone (rows arrived, or the list reloaded) is dropped
+        const answer = (v) => {
+          if (guideBox !== mine) return;
+          guideHealth = v && typeof v === "object" ? v : false;
+          setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
+        };
+        p.then(answer, () => answer(false));
+      } else {
+        guideHealth = false;
+      }
+    }
+    setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
+    if (list.children.length !== 1 || list.children[0] !== guideBox) list.replaceChildren(guideBox);
+  }
+  const ungroupedCount = () => (state.ungrouped && state.ungrouped.items ? state.ungrouped.items.length : 0);
   const pressed = new Map(); // the aria-pressed value last written to each kind button
 
+  const rangePressed = new Map(); // the aria-pressed value last written to each range button
+  const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
+
   function drawToday() {
+    const range = RANGES.includes(state.range) ? state.range : "today";
+    for (const [r, b] of rangeBtns) {
+      const on = String(r === range);
+      if (rangePressed.get(r) === on) continue;
+      rangePressed.set(r, on);
+      b.setAttribute("aria-pressed", on);
+    }
+    setText(when, RANGE_WORDS[range]);
+    when.title = RANGE_TITLES[range];
+    // While a range loads the tiles keep their places but show no numbers: the old range's
+    // figures never sit under the new range's label (spec 051).
+    const loading = Boolean(state.todayLoading);
+    today.setAttribute("aria-busy", String(loading));
     // compared by value: a refetch returns a new object with equal totals (spec 042)
-    const key = JSON.stringify(state.today ?? null);
+    const key = loading ? "loading" : JSON.stringify(state.today ?? null);
     if (key === builtToday) return;
     builtToday = key;
-    const t = todayCells(state.today);
+    const t = todayCells(loading ? null : state.today);
     today.replaceChildren();
     const stat = (value, label, exact, spark) => {
       const sp = document.createElement("span");
-      sp.className = "stat";
+      sp.className = loading ? "stat loading" : "stat";
+      if (loading) {
+        value = "…";
+        exact = undefined;
+        spark = null;
+      }
       const b = document.createElement("b");
       b.textContent = value;
       if (exact !== undefined && exact !== value) sp.title = exact === DASH ? "not reported" : exact;
@@ -795,6 +916,14 @@ export function createSessionsPage(handlers) {
     stat(compact(t.input), "input", t.input);
     stat(compact(t.output), "output", t.output);
     stat(t.cost.text, `${LABEL} cost`, t.cost.title);
+    const missed = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
+    if (missed) {
+      const p = document.createElement("p");
+      p.className = "uncaptured";
+      p.textContent = missed;
+      p.title = "Runs of your LLM client while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.";
+      today.append(p);
+    }
   }
 
   // drawStatus writes the status line; each part only when it changed (spec 042 AC3)
@@ -844,6 +973,7 @@ export function createSessionsPage(handlers) {
         retry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
         box.append(note("error", state.error), retry);
         list.replaceChildren(box);
+        guideBox = null; // the guide reads health again when it is shown again
         // as before, an error shows no ungrouped link; it is built again when the list returns
         foot.replaceChildren();
         builtUngrouped = NONE;
@@ -861,6 +991,7 @@ export function createSessionsPage(handlers) {
       selected = "";
       // the loader replaces the list on each call, so the footer clears with it, as before
       list.replaceChildren(loader());
+      guideBox = null;
       foot.replaceChildren();
       builtUngrouped = NONE;
       return;
@@ -871,11 +1002,13 @@ export function createSessionsPage(handlers) {
     const filtering = kind !== "all" || (state.q || "") !== "";
     if (shown.length === 0) {
       selected = "";
-      if (!(state.total > 0)) list.replaceChildren(note("empty", "No sessions captured yet."));
+      if (!(state.total > 0)) drawGuide();
       else if (state.next_after) list.replaceChildren(note("muted", `No matches in the newest ${plural(state.scanned || 0, "session")} yet`));
       else if (filtering) drawNoMatch();
-      else list.replaceChildren(note("empty", "No sessions captured yet."));
+      else drawGuide();
+      if (list.children[0] !== guideBox) guideBox = null;
     } else {
+      guideBox = null;
       drawRows();
     }
     if (state.ungrouped !== builtUngrouped) {

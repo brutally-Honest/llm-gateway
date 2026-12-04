@@ -191,7 +191,7 @@ test("liveEventReplacesOnlyTheChangedTurn", () => {
   assert.equal(after[0], before[0], "turn 1 is the same element");
   assert.deepEqual(all(after[0]), kept, "nothing inside turn 1 was rebuilt");
   assert.equal(after[2], before[2], "turn 3 is the same element");
-  assert.notEqual(after[1], before[1], "turn 2 was replaced");
+  assert.equal(after[1], before[1], "turn 2 is patched in place, not replaced (051)");
   assert.match(textOf(after[1]), /A new answer\./);
   // a turn the order drops is removed; the others stay in order
   page.applyEvent({ ...v, full: false, order: [1, 3], turns: [] });
@@ -296,7 +296,7 @@ test("chipsOpenOnePanelAtATime", () => {
   const v = fixture();
   page.applyEvent({ ...v, full: false, order: [1, 2, 3], turns: [{ ...v.turns[0], hash: "h1b" }] });
   const again = byId(page.el, "turn-1");
-  assert.notEqual(again, t1);
+  assert.equal(again, t1, "the turn is patched in place (051)");
   assert.ok(shown(byId(again, "cp-1-all")));
   assert.equal(withClass(again, "chip").find((b) => b.dataset.chip === "all").attrs["aria-expanded"], "true");
   assert.equal(byId(again, "steps-e3").hidden, false);

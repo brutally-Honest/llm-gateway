@@ -1,6 +1,7 @@
-import { button, bytes, clock, dur, el, markText, plural } from "./fmt.js";
+import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
+import { chipTitle, termHelp } from "./terms.js";
 
 // The story's turn cards (spec 016 AC4–AC8, 017 AC13–AC18). Every fact comes from the
 // server's view: these functions only lay it out. ctx: { open(target, opener),
@@ -95,7 +96,9 @@ export function toolNode(l, ctx) {
   const ok = l.chip === "ok";
   const line = el("div", `tl${l.chip === "failed" ? " failed" : ""}`);
   line.id = `tool-${l.id}`;
-  line.append(el("span", `si ${l.chip || ""}`.trim(), markText(l.state, ok)));
+  const si = el("span", `si ${l.chip || ""}`.trim(), markText(l.state, ok));
+  si.title = chipTitle(l);
+  line.append(si);
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(el("span", "agent", l.agent));
@@ -207,11 +210,13 @@ export function stepNode(s, ctx) {
 
 // foldItem is a stepper item that is not a model call: the hooks' tool calls of a turn,
 // or the effects no tool call caused. Its line says what it holds; its body is folded.
-function foldItem(ctx, key, title, content, cls = "") {
+function foldItem(ctx, key, title, content, cls = "", help = "") {
   const li = el("li", `step ${cls}`.trim());
   const say = el("div", "say");
   const { toggle, body } = foldToggle(ctx, key, `fold-${key.replace(/[^\w-]/g, "-")}`);
-  toggle.append(el("span", "chev", "▸"), el("span", "", title));
+  const label = el("span", "", title);
+  if (help) label.title = help;
+  toggle.append(el("span", "chev", "▸"), label);
   say.append(toggle);
   body.append(...content);
   li.append(say, body);
@@ -372,7 +377,9 @@ function toolRow({ l, s }, ctx) {
   const li = el("li", `frow${l.chip === "failed" ? " bad" : ""}`);
   li.append(callTag(ctx, s, "hooks"));
   const line = el("span", "fw");
-  line.append(el("span", `si ${l.chip || ""}`.trim(), markText(l.state, l.chip === "ok")), " ");
+  const rowSi = el("span", `si ${l.chip || ""}`.trim(), markText(l.state, l.chip === "ok"));
+  rowSi.title = chipTitle(l);
+  line.append(rowSi, " ");
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(" ", el("span", "agent", l.agent));
@@ -421,7 +428,7 @@ function stepsPanel(t, ctx) {
     ol.append(foldItem(ctx, `hooks:${t.n}`, `The hooks saw: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)]));
   } else {
     for (const s of t.steps || []) ol.append(stepNode(s, ctx));
-    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Seen by hooks only: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)]));
+    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Seen by hooks only: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)], "", termHelp("seen-by-hooks")));
   }
   const loose = t.loose || [];
   if (loose.length) ol.append(foldItem(ctx, `loose:${t.n}`, `○ Not caused by a tool call: ${plural(loose.length, "effect")}`, [effectList(loose, ctx)], "loose"));
@@ -466,7 +473,7 @@ function figureNode(t, ctx) {
       b.append(si, el("span", "fn", l.name));
       if (l.summary) b.append(el("code", "", l.summary));
       b.setAttribute("aria-label", [l.state && l.state.word, l.name, l.summary].filter(Boolean).join(" "));
-      b.title = [l.state && l.state.word, l.name, l.summary, l.sub ? `sub-agent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
+      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `sub-agent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
     ol.append(col);
@@ -538,6 +545,110 @@ export function turnNode(t, ctx) {
   const box = el("article", "turn chapter");
   box.id = `turn-${t.n}`;
   box.setAttribute("aria-labelledby", `h-${t.n}`);
+  const st = { head: turnHead(t), body: el("div", "tb"), slots: new Map() };
+  turnStates.set(box, st);
+  box.append(st.head, st.body);
+  reconcile(st.body, bodySlots(st, t, ctx));
+  return box;
+}
+
+// turnStates holds what a turn's element keeps between live updates: its header, its body
+// and the body's parts, each with the signature it was built from.
+const turnStates = new WeakMap();
+
+// morph makes `old` look like `fresh` by changing only what differs: text of leaves, class,
+// id, title and the children by position. Used for parts that hold no listeners (the turn's
+// header), so their nodes survive a live update (spec 051).
+function morph(old, fresh) {
+  if (old.className !== fresh.className) old.className = fresh.className;
+  if ((old.id || "") !== (fresh.id || "")) old.id = fresh.id || "";
+  if ((old.title || "") !== (fresh.title || "")) old.title = fresh.title || "";
+  const oc = [...old.children];
+  const fc = [...fresh.children];
+  if (!fc.length && !oc.length) {
+    if (old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
+    return;
+  }
+  fc.forEach((f, i) => {
+    const o = oc[i];
+    if (!o) old.append(f);
+    else if (o.tagName !== f.tagName) {
+      old.insertBefore(f, o);
+      o.remove();
+    } else morph(o, f);
+  });
+  for (const o of oc.slice(fc.length)) o.remove();
+}
+
+// updateTurn patches a turn's element for its new data: the header in place, and each body
+// part (prompt, chips, answer) kept when what it shows is unchanged, replaced when not. A
+// replaced chips box hands focus to its twin. The article and its header always survive.
+export function updateTurn(box, t, ctx) {
+  const st = turnStates.get(box);
+  if (!st) return;
+  morph(st.head, turnHead(t));
+  st.refocus = null;
+  reconcile(st.body, bodySlots(st, t, ctx));
+  if (st.refocus && typeof st.refocus.focus === "function") st.refocus.focus();
+}
+
+// turnClock is the node that shows a turn's clock in its header, or null when the header
+// shows none (a hooks-only turn); the page ticks it while the turn runs (051 #31).
+export function turnClock(box) {
+  const st = turnStates.get(box);
+  const d = st && [...st.head.children].find((c) => c.className === "dur");
+  return (d && [...d.children].find((c) => c.tagName.toLowerCase() === "b")) || null;
+}
+
+// descendants lists every element under n.
+const descendants = (n) => (n.children || []).flatMap((c) => [c, ...descendants(c)]);
+
+// bodySlots is the turn body's parts in order, each reused while its signature holds.
+function bodySlots(st, t, ctx) {
+  const want = [];
+  const slot = (key, sig, make) => {
+    const old = st.slots.get(key);
+    if (old && old.sig === sig) {
+      want.push(old.node);
+      return;
+    }
+    const node = make();
+    if (!node) {
+      st.slots.delete(key);
+      return;
+    }
+    // the chip the user had focus on stays focused in the replacement
+    const ae = globalThis.document.activeElement;
+    if (old && ae && ae.dataset && ae.dataset.chip) {
+      for (let n = ae; n; n = n.parentNode) {
+        if (n !== old.node) continue;
+        st.refocus = descendants(node).find((b) => b.dataset && b.dataset.chip === ae.dataset.chip) || null;
+        break;
+      }
+    }
+    st.slots.set(key, { sig, node });
+    want.push(node);
+  };
+  if (t.n) {
+    const sig = JSON.stringify([t.background, t.prompt, t.prompt_truncated, t.reminders]);
+    slot("prompt", sig, () => {
+      const extra = [];
+      if (t.prompt_truncated) extra.push(el("p", "muted small", "The prompt was cut when it was stored."));
+      if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
+      // a background turn's text is the client's notice of a finished task, not a prompt (018)
+      return textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true });
+    });
+  }
+  // the chips show everything but the header's and the text blocks' own fields
+  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_truncated, reminders, answer, title, ...rest } = t;
+  slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
+  if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
+  else st.slots.delete("answer");
+  return want;
+}
+
+// turnHead is a turn's header: its number, time and end, its duration split and its models.
+function turnHead(t) {
   const head = el("header", "th");
   const k = el("div", "k");
   const h = el("h2", "", t.n ? `Turn ${t.n}` : "Before the first prompt");
@@ -559,21 +670,7 @@ export function turnNode(t, ctx) {
   if ((t.models || []).length) for (const m of t.models) mdls.append(el("span", "mdl", m));
   else if (t.hooks_only) mdls.append(el("span", "mdl none", "none captured"));
   if (mdls.children.length) head.append(mdls);
-  box.append(head);
-
-  const body = el("div", "tb");
-  if (t.n) {
-    const extra = [];
-    if (t.prompt_truncated) extra.push(el("p", "muted small", "The prompt was cut when it was stored."));
-    if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
-    // a background turn's text is the client's notice of a finished task, not a prompt (018)
-    body.append(textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true }));
-  }
-  const chips = chipsNode(t, ctx);
-  if (chips) body.append(chips);
-  if (t.answer) body.append(textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
-  box.append(body);
-  return box;
+  return head;
 }
 
 // betweenNode is an edit seen between two turns (AC8).

@@ -116,6 +116,31 @@ The output is, in order:
 
 A missing store or an unknown request ID exits `1` with the reason.
 
+### `gateway export` to share one session
+
+`gateway dump` shows one exchange. To hand over or archive a whole session without the
+store, `gateway export` writes it as Markdown. It is built from the same server-side
+session view the web page shows, so its turns, tool calls, file effects and network rows
+match the page. It holds the story only: no raw request or response bodies. Like `dump`,
+it opens the store read-only and works while the gateway is running.
+
+```sh
+bin/gateway export <session-id>                  # Markdown to stdout
+bin/gateway export -o session.md <session-id>    # to a file
+bin/gateway export -config ./config.yaml -o session.md <session-id>
+```
+
+The session id is the one in the page's address, `#/sessions/<id>`. Flags may come
+before or after it. With `-o` the file is created with mode `0600` and the command
+refuses, exit `1`, if the file already exists; it never overwrites. An unknown id exits
+`1` and names the id. A model with no price shows its cost as `unknown`. The command's
+own messages go to stderr, so `> file` holds only the document. If some stored content
+could not be read (a blob that is gone), the export says so near the top, a warning is
+logged, and the exit code is still `0`.
+
+The file opens with a warning because it holds prompts, replies and tool output as sent,
+secrets included. Nothing is redacted (ADR 0005), so treat it like the store itself.
+
 ### `sqlite3` second
 
 Open the database read-only. The gateway can keep running. Use your `capture.dir`:

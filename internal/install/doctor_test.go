@@ -2,6 +2,7 @@ package install
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -365,5 +366,56 @@ func TestDoctorServiceRestartingAfterStartupError(t *testing.T) {
 	}
 	if r := setup(5*time.Minute, false); strings.Contains(r.Detail, "startup error") {
 		t.Fatalf("old record: %+v", r)
+	}
+}
+
+// Spec 051 AC20, E14, E15: doctor counts the runs that missed the gateway. With the gateway
+// up it counts only those since its start; with it down it counts every line and says so.
+// An install with no record path (from before 051) shows no check at all.
+func TestDoctorUncapturedRuns(t *testing.T) {
+	f := installed(t)
+	p := f.paths()
+	if p.Uncaptured == "" {
+		t.Fatal("the fake home gives no record path")
+	}
+	if r, ok := results(f)["uncaptured"]; !ok || r.Level != Pass || !strings.HasPrefix(r.Detail, "0 runs missed the gateway") {
+		t.Fatalf("no file yet: %+v (present %v)", r, ok)
+	}
+
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	before, after := start.Add(-time.Hour).Unix(), start.Add(time.Minute).Unix()
+	if err := os.MkdirAll(filepath.Dir(p.Uncaptured), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.Uncaptured, []byte(fmt.Sprintf("%d\n%d\n%d\n", before, after, after+5)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// gateway up: only the two runs after its start count (AC20)
+	healthzFake(f, `{"status":"ok","since":"`+start.Format(time.RFC3339)+`","lost":0,"counts":{}}`)
+	r := results(f)["uncaptured"]
+	if r.Level != Warn || !strings.HasPrefix(r.Detail, "2 runs missed the gateway since the gateway started at 2026-12-01T09:00:00Z") || r.Fix == "" {
+		t.Errorf("gateway up: %+v", r)
+	}
+
+	// gateway down: every line counts, and the detail says why (E15)
+	f.env.Fetch = func(string) (string, error) { return "", os.ErrDeadlineExceeded }
+	r = results(f)["uncaptured"]
+	if r.Level != Warn || !strings.HasPrefix(r.Detail, "3 runs missed the gateway in total") {
+		t.Errorf("gateway down: %+v", r)
+	}
+
+	// an install from before 051: no path in the state, so no check (E14)
+	st, err := readState(p.State)
+	if err != nil || st == nil || st.Uncaptured != p.Uncaptured {
+		t.Fatalf("state: %+v %v", st, err)
+	}
+	st.Uncaptured = ""
+	data, _ := json.Marshal(st)
+	if err := os.WriteFile(p.State, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := results(f)["uncaptured"]; ok {
+		t.Errorf("an old install shows the check: %+v", r)
 	}
 }

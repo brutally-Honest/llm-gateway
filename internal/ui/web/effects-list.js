@@ -1,6 +1,7 @@
 import { timeElement } from "./entries.js";
 import { COVERAGE, attributionText, changeGlyph, formatBytes, outcomeGlyph } from "./effects.js";
 import { formatDuration, skeleton } from "./fmt.js";
+import { termHelp } from "./terms.js";
 import { card, note, pageBox, pageHead, startText, tableWithHead, unassignedRow } from "./sessions-page.js";
 
 // The unassigned connections page (spec 014 AC15, restyled by spec 017 AC12): the coverage
@@ -108,7 +109,9 @@ export function createUnassignedPage(ctx) {
   return {
     el: box,
     render({ items = [], loading = false, error = "" }) {
-      box.replaceChildren(pageHead("Unassigned connections", loading || error ? [] : unassignedStats(items)));
+      const head = pageHead("Unassigned connections", loading || error ? [] : unassignedStats(items));
+      head.children[0].title = termHelp("unassigned");
+      box.replaceChildren(head);
       box.append(note("muted", "Connections made while no session, or more than one, was active."), note("muted effects-coverage", COVERAGE));
       if (error) return box.append(card(note("error", error)));
       if (loading) return box.append(card(skeleton("Loading…", 4, "rows")));

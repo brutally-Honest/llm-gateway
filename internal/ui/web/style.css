@@ -119,8 +119,8 @@
 }
 /* Lean's tint drawn over the opaque card, so rows never show through (spec 042 AC1). */
 :root[data-style="lean"] .sp-list th { background: linear-gradient(var(--panel), var(--panel)), var(--card-solid); }
-:root[data-style="lean"] .picker, :root[data-style="lean"] .seg-group { background: var(--panel); }
-:root[data-style="lean"] .picker button[aria-pressed="true"], :root[data-style="lean"] .seg-group .seg[aria-pressed="true"] { background: var(--card-solid); }
+:root[data-style="lean"] .picker, :root[data-style="lean"] .seg-group, :root[data-style="lean"] .range-group { background: var(--panel); }
+:root[data-style="lean"] .picker button[aria-pressed="true"], :root[data-style="lean"] .seg-group .seg[aria-pressed="true"], :root[data-style="lean"] .range-group .seg[aria-pressed="true"] { background: var(--card-solid); }
 /* dialogs sit over the dimmed page, so their glass is nearly solid: thin glass over a scrim
    reads as a grey wash. No backdrop-filter on a dialog: it would make the dialog the box a
    fixed child is placed in, so the click-outside scrim would cover only the dialog. */
@@ -195,6 +195,11 @@ header#shell-head a, header#shell-head a:hover { text-decoration: none; }
 /* Settings (spec 027 C2): a header button opens a small dialog with the theme and style */
 .settings-open { font-size: 17px; line-height: 1; font-weight: 500; color: var(--muted); padding: 5px 8px; }
 .settings-open:hover { color: var(--hi); }
+.legend-open { font-size: 13px; color: var(--muted); padding: 5px 8px; }
+.legend-open:hover { color: var(--hi); }
+.legend-list { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 10px; font-size: 13px; }
+.legend-row { display: flex; flex-direction: column; gap: 2px; }
+.legend-row b { color: var(--hi); font-weight: 600; }
 dialog.settings { width: min(22rem, 92vw); padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--text); box-shadow: var(--shadow-lg); }
 dialog.settings::backdrop { background: var(--scrim); }
 /* the dialog takes focus on open so no option looks chosen; it shows no ring itself (Tab
@@ -264,6 +269,11 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sessions-page .sp-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
 .sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; align-items: stretch; }
 .sp-head h1 .sp-when { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+/* the title row: the heading and the range picker for the tiles (spec 051) */
+.sp-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.sp-head .today .stat.loading b { color: var(--muted); }
+/* the runs that missed the gateway (051 #24): a full-width line under the tiles */
+.sp-head .today .uncaptured { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--warn, var(--muted)); }
 .today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: 12px; color: var(--muted); }
 /* sparkline under a tile's number: one thin bar per hour, height = --v / --peak of the row's
    height (both the server's numbers); a zero hour keeps a 1px stub. */
@@ -281,13 +291,13 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .tokseg-cache { background: var(--tok-cache); }
 .sessions-page .filter-bar { align-items: center; gap: 10px; padding: 0; }
 .sessions-page .filter-bar input { width: 18rem; max-width: 100%; padding: 6px 10px; }
-.seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
-.seg-group .seg { all: unset;
+.seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
+.seg-group .seg, .range-group .seg { all: unset;
   cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 5px 12px; }
-.seg-group .seg + .seg { border-left: 1px solid var(--border); }
-.seg-group .seg:hover { color: var(--text); background: var(--panel); }
-.seg-group .seg[aria-pressed="true"] { color: var(--hi); background: var(--panel2); font-weight: 600; }
-.seg-group .seg:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.seg-group .seg + .seg, .range-group .seg + .seg { border-left: 1px solid var(--border); }
+.seg-group .seg:hover, .range-group .seg:hover { color: var(--text); background: var(--panel); }
+.seg-group .seg[aria-pressed="true"], .range-group .seg[aria-pressed="true"] { color: var(--hi); background: var(--panel2); font-weight: 600; }
+.seg-group .seg:focus-visible, .range-group .seg:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
 /* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
    height less what sits above and below it, so the pager is in view without scrolling the
@@ -307,6 +317,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 /* a filter or search that matches nothing: the note and a Clear on one row (spec 046 U8) */
 .sp-list > .sp-empty { display: flex; align-items: center; gap: 12px; padding: 1.5rem 1.25rem; }
 .sp-list > .sp-empty > .empty { margin: 0; padding: 0; }
+/* the guided empty page: the note, three steps, a live line and the doctor pointer (spec 051) */
+.sp-list > .sp-guide { padding: 1.5rem 1.25rem; }
+.sp-guide > p { margin: 0.5rem 0; padding: 0; }
+.sp-guide > ol { margin: 0.5rem 0; padding-left: 1.5rem; }
 .sp-list table { min-width: 72rem; }
 /* the header paints above the rows (positioned for their stretched link) on an opaque
    background; its line is a box-shadow, since a collapsed border does not travel with a sticky cell (spec 042 AC1). */
@@ -529,6 +543,12 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
 .attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
   cursor: pointer; background: var(--card); }
+/* the empty list's placeholder row has an item's box and parts, so swapping the two moves
+   nothing (051 #31, D33) */
+.attn .none .row { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px;
+  border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.attn .none .ic { background: var(--panel2); color: var(--muted); }
+.attn .none .t { color: var(--muted); font-weight: 400; }
 .attn button:hover { background: var(--panel); }
 .attn button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .attn .ic { width: 1.8rem; height: 1.8rem; border-radius: var(--radius); display: grid; place-items: center; font-weight: 700; }
@@ -714,6 +734,14 @@ ul.effs .linkish code { color: var(--accent); }
 .md a { color: var(--accent); }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: .8em 0; }
 .md .md-table { overflow-x: auto; }
+/* 051 #32 (AC15): a box whose content scrolls sideways keeps room for the bar. The bar is drawn
+   between the border and the padding, so padding-bottom spaces the content above it and a
+   transparent bottom border spaces it below; the border shows the box's own background (it is
+   painted under the border), so there is no hard-coded colour and light and dark both work.
+   4px each side keeps a block that fits from gaining a band. box-sizing is border-box, so the
+   sessions list keeps its fixed height and the pager does not move. .sp-list is the base of
+   every card that scrolls sideways, the sessions list included. */
+.sp-list, .md pre, .md .md-table, .chapter .tx-b .md pre { padding-bottom: 4px; border-bottom: 4px solid transparent; }
 .md table { width: auto; font-size: 13px; }
 .md th { color: var(--hi); }
 .btwentry { border: 1px dashed var(--warn); background: var(--warn-bg); border-radius: var(--radius-lg); margin: 16px 0; padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; scroll-margin-top: calc(var(--head-h) + 3rem); }
@@ -801,6 +829,8 @@ dialog.details::backdrop { background: var(--scrim); }
 .mf .grow { flex: 1; }
 .mf .primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); font-weight: 600; }
 .muted-note { font-size: 12.5px; color: var(--muted); margin: 0; }
+/* keeps the place of a line that appears later, so the page below does not move (051) */
+.muted-note.hold { visibility: hidden; }
 table.cost-lines { width: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 table.cost-lines th, table.cost-lines td { padding: 3px 14px 3px 0; text-align: left; white-space: nowrap; }
 table.cost-lines th.n, table.cost-lines td.n { text-align: right; }
@@ -905,3 +935,30 @@ dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: t
 .change-head { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--hi); }
 .change-body pre.content { max-height: none; overflow: visible; }
 .change-body .diff { max-height: none; overflow: visible; }
+
+/* 051 #32 (D35): a box that scrolls vertically ends cleanly. A band at its bottom edge (a
+   sticky ::after, about a line tall) fades the text out to the box's own background, so no
+   line shows cut in half and it is plain there is more below. The band takes no space
+   (margin-top cancels its height) and is hidden unless fade.js marks the box "fades": its
+   content overflows and it is not scrolled to the end (D38). So a box that fits looks as
+   before, and at the end the last line shows whole. A sticky band stops at the padding
+   edge; bottom: -(the box's bottom padding, --pad-b) takes it to the box's edge, so no
+   text shows under it. left: 0 keeps it in view when the box also scrolls sideways (long
+   code lines, the sessions list). --fade-bg names the colour each box is painted with, so
+   light and dark both work. The paddings below are each box's own, unchanged. */
+pre, .mb pre { --fade-bg: var(--bg); }
+.md pre { --fade-bg: var(--panel2); }
+.reminder-list pre { --fade-bg: var(--panel); }
+.diff { --fade-bg: var(--bg); }
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list { --fade-bg: var(--card); }
+pre, .mb pre { padding-bottom: 10px; --pad-b: 10px; }
+.reminder-list pre { padding-bottom: 8px; --pad-b: 8px; }
+.md pre, .sessions-page > .sp-list { padding-bottom: 4px; --pad-b: 4px; }
+.chapter .tx > .tx-b { padding-bottom: 14px; --pad-b: 14px; }
+.call-reply.is-capped .tx-b, .diff { padding-bottom: 0px; --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after {
+  content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: 2.4em; margin-top: -2.4em; opacity: 0;
+  background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after { opacity: 1; }
+/* a box that drops the cap never scrolls on its own: no band */
+.chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }

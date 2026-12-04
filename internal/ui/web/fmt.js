@@ -47,6 +47,17 @@ export function el(tag, cls, text) {
   return e;
 }
 
+// reconcile makes parent's children exactly `want`, in order, touching only what differs, so
+// a node kept in the list stays in the document (no remove and re-insert, which would reset
+// its scroll position and focus).
+export function reconcile(parent, want) {
+  const keep = new Set(want);
+  for (const c of [...parent.children]) if (!keep.has(c)) c.remove();
+  want.forEach((node, i) => {
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] || null);
+  });
+}
+
 // skeleton is what a part of the page shows while its data loads (027 C4): one line saying
 // what is coming, read out as a status, over a few shimmering bars of the size of the
 // rows to come. cls adds a shape ("rows", "lines", "cards").
