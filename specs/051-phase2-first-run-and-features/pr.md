@@ -15,6 +15,14 @@ and at the end. `govulncheck@v1.10.0 ./...` reports no vulnerabilities.
 | `fix(ui): keep space below sideways scrollbars in cards` | #32 |
 | `fix(ui): patch the live session page in place instead of rebuilding it` | #31 |
 | `feat(install): record claude runs that miss the gateway` | #24 (F5) |
+| `docs(spec): reopen 051 after the #31 and #32 manual checks failed` | #31, #32 |
+| `fix(timeline): keep a running turn's hook-only tools pending` | #31 rework |
+| `fix(ui): hold the needs-a-look box still while a turn runs` | #31 rework |
+| `fix(ui): tick a running turn's clocks between live updates` | #31 rework |
+| `fix(ui): fade the bottom edge of boxes that scroll up and down` | #32 rework |
+
+#31 and #32 failed the human's manual checks on the branch build and were reworked in new
+commits on top; the earlier commits are unchanged.
 
 `internal/core/` is unchanged. #24 changes the Claude Code shell function in
 `internal/clients/claudecode/` and the client-neutral installer.
@@ -37,13 +45,17 @@ and at the end. `govulncheck@v1.10.0 ./...` reports no vulnerabilities.
 | AC12 (#22) | Measured on a copy of a real 6,117-call store (research.md, Notes #22): 30 days in 71 ms warm, 1.95 s on the first request after a restart, inside the D13 limits (250 ms / 2.5 s); docs/manual-checks/051-cost-over-time.md |
 | AC13 (#22) | `TestTodayDaily_UnpricedModelIsUnknownNotAnError` |
 | AC14 (#22) | `pickedRangeSurvivesAReload`, `rangeStorageFailuresFallBackToToday` |
-| AC15 (#32) | docs/manual-checks/051-scrollbar-spacing.md — **after screenshots still to take** (see Deviations) |
-| AC16 (#31) | Before: CLS 0.0447 over 56 s (research.md, Notes #31). **After: still to measure** with docs/manual-checks/051-live-session.md (see Deviations) |
+| AC15 (#32) | Kept after the rework (D36): code blocks, wide tables and the sessions list really scroll sideways. docs/manual-checks/051-scrollbar-spacing.md checks 2 and 4 — **after screenshots still to take** |
+| AC16 (#31) | Before: CLS 0.0447 over 56 s (research.md, Notes #31). First after, **failed**: CLS 0.4719 over 60 s at 900 px during a task over 60 s (the human, 2026-12-04; cause in D32). **Second after, on the rework: still to measure** with docs/manual-checks/051-live-session.md |
 | AC17 (#31) | `liveUpdateKeepsSummaryCardTilesAndNeedsLookNodes`, `liveUpdateKeepsTheRunningTurnsBoxAndHeader`, `liveUpdateKeepsAnOpenChipAndFocusInTheRunningTurn`, `activeSessionReservesTheMoreLine` (live-stable.test.js) |
 | AC18 (#24) | `TestShellFuncRecordsUncapturedRun` (real bash and zsh, with and without `set -e`, a path with a quote and a space; file 0600, folder 0700) |
 | AC19 (#24) | `TestShellFuncUnwritableRecord` (bash and zsh: Claude Code starts, nothing extra printed) |
-| AC20 (#24) | `TestDoctorUncapturedRuns` (gateway up: since its start; gateway down: every line, said so; old install: no check) |
-| AC21 (#24) | `TestUncaptured_CountsSinceAndSaysWhenUnknown`, `tilesShowTheUncapturedLineOnlyWhenThereAreRuns`, `uncapturedTextSaysNothingUnlessKnownAndAboveZero` |
+| AC20 (#24) | `TestDoctorUncapturedRuns` (gateway up: since its start; gateway down: every line, said so; old install: no check). **Manual check passed** (the human, 2026-12-04, branch build as the service): with the service stopped, `claude` started through the fallback, and `gateway doctor` and the UI both showed "1 run not captured: the gateway was down" |
+| AC21 (#24) | `TestUncaptured_CountsSinceAndSaysWhenUnknown`, `tilesShowTheUncapturedLineOnlyWhenThereAreRuns`, `uncapturedTextSaysNothingUnlessKnownAndAboveZero`; the same manual check as AC20 |
+| AC22 (#32) | **Reworked after a failed manual check** (D35). `everyVerticalScrollBoxIsKnown`, `eachScrollBoxEndsInAFadingBand`, `theBandFadesToTheBoxBackground`, `uncappedBoxesHaveNoBand` (scroll-ends.test.js); headless Chrome at 900 px, light and dark (research D35). **Manual check still to run**: docs/manual-checks/051-scrollbar-spacing.md checks 1 to 5 |
+| AC23 (#31) | `TestView_HookBeforeItsCallIsNotUnmatchedWhileTurnRuns`, `TestView_RunningTurnWithNoCallYetIsNotHooksOnlyItem`, `TestView_HookWithNoCallIsUnmatchedOnceTurnEnds`, `TestView_FinishedTurnUnmatchedListedWhileActive` (internal/timeline/look_race_test.go) |
+| AC24 (#31) | `activeSessionWithNothingToLookAtKeepsTheBoxPlace`, `needsLookChangesWaitForTheRunningTurnToEnd`, `aPageOpenedMidTurnShowsTheItemsItWasSent`, `endedSessionWithNothingToLookAtHasNoBox` (live-stable.test.js); manual check step 5 still to run |
+| AC25 (#31) | `runningTurnClocksTickWithoutNewData`, `finishedTurnClocksDoNotTick` (live-stable.test.js); manual check step 6 still to run |
 
 ## Deviations from the spec
 
@@ -59,3 +71,16 @@ and at the end. `govulncheck@v1.10.0 ./...` reports no vulnerabilities.
   install-state.json. Existing installs get it on their next `gateway install`.
 - **AC15 and AC16 still need a manual check (D30).** The after numbers need a live session in
   Chrome through a second gateway, so they are left to the human.
+- **#31 and #32 were reworked after failed manual checks (D31).** #31's first fix kept the
+  DOM nodes, but the "Needs a look" content itself came and went, because of a race
+  between hook events and the capture worker (D32). #32's first fix addressed sideways
+  scrollbars, while the fault seen at 900 px was half-cut lines in vertically scrolling
+  boxes (D35). The sideways spacing is kept (D36).
+- **#31 adds one field to the session view (D34).** Each turn says whether it is `running`.
+  The spec's non-goal said the view would not change. The page needs the field because a
+  hooks-only running turn has no end mark.
+- **A running turn's hook-only tools show as pending, not unmatched (D32).** In the session
+  view only; `/api/timeline` still says `unmatched`. A tool that still matches no call
+  after the turn ends, or after the session goes inactive, is unmatched as before.
+- **The "Needs a look" box holds its list while a turn runs (D33).** A failed tool shows in
+  its turn at once, but in the box only when the turn ends.
