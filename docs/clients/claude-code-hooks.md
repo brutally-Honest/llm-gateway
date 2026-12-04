@@ -98,7 +98,10 @@ Two more labels appear beside these:
   shown.
 - **`ran-not-asked-or-not-captured`** (chip `? unmatched`): a hook event names a call the
   gateway did not capture, for example because the exchange had not been stored yet. The
-  state changes to the matched one once the exchange is stored.
+  state changes to the matched one once the exchange is stored. The session page shows such
+  a call as `… pending` while its turn is still running (the last turn of an active session,
+  with no final answer yet), because the hook often arrives before the exchange is stored.
+  It raises no "Needs a look" item until the turn ends.
 
 Sessions known only from hook events are listed as `hooks only` (◇; ● while active), and one whose only hook events are `SessionEnd` is never shown as active.
 
