@@ -13,6 +13,8 @@
   real fault is half-cut lines at the bottom of vertically scrolling boxes). 051 reopened
   (D31)
 - [ ] #31 and #32 reworked; make verify and govulncheck pass
+- [x] 2026-12-04 #31 (D32, D33, D34) and #32 (D35, D36) reworked in new commits; make verify
+  passes (after D37); `govulncheck@v1.10.0 ./...` reports no vulnerabilities
 - [ ] the human re-checks #31 and #32 on the reinstalled branch build
 
 ## Decisions
