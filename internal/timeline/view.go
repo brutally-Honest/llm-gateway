@@ -126,7 +126,11 @@ type Overview struct {
 	// LookKinds counts every "Needs a look" item by kind, the ones past maxLook included,
 	// in a fixed order; empty when nothing needs a look (017 AC2).
 	LookKinds []LookKind `json:"look_kinds"`
-	Tokens    TokenLine  `json:"tokens"`
+	// HeldLook, in a view built as not active, counts by kind the items a live view would
+	// hold back while the last turn runs (051 D39). The sessions list's memo is built that
+	// way and takes them off while the session is active. Not sent to the page.
+	HeldLook []LookKind `json:"-"`
+	Tokens   TokenLine  `json:"tokens"`
 	// Empty is the empty-state line of a session with no turns; "" otherwise.
 	Empty string `json:"empty,omitempty"`
 }

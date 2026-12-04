@@ -83,3 +83,44 @@ func TestView_FinishedTurnUnmatchedListedWhileActive(t *testing.T) {
 	f.call(vcallSpec{id: "b1", from: 5, to: 6, msgs: []string{"u:Fix it", "a:Fixed.", "u:Look", "a:Seen."}})
 	eq(t, "look", lookKindsOf(x.view(t, true)), timeline.LookUnmatched)
 }
+
+// 051 (D39): the settled view (session not active) names the items that would be held back
+// if its last turn were still running, so the sessions list, whose memo cannot follow the
+// clock, can count what the live page shows.
+func TestView_SettledViewNamesItemsARunningTurnHolds(t *testing.T) {
+	kinds := func(ks []timeline.LookKind) string {
+		var out []string
+		for _, k := range ks {
+			out = append(out, k.Kind+"="+strings.Repeat("|", k.Count))
+		}
+		return strings.Join(out, ",")
+	}
+	eq(t, "held, last turn open", kinds(raceMidTurn(false).view(t, true).Overview.HeldLook), "unmatched=|")
+
+	f := newFake()
+	x := &fixture{f: f}
+	f.vhook(core.PhasePrompt, "", "", 0.9)
+	f.call(vcallSpec{id: "a1", from: 1, to: 2, msgs: []string{"u:Fix it", "a:Fixed."}})
+	f.vhook(core.PhasePrompt, "", "", 4.9)
+	f.vhook(core.PhasePreTool, "t1", "Bash", 6.1)
+	eq(t, "held, last turn hooks only", kinds(x.view(t, true).Overview.HeldLook), "hooks_only_turn=|")
+
+	done := raceMidTurn(false)
+	done.f.call(vcallSpec{id: "b3", from: 8, to: 9, msgs: []string{"u:Fix it", "a:Fixed.", "u:Look", "a:Running", "a:Done."}})
+	eq(t, "held, last turn answered", kinds(done.view(t, true).Overview.HeldLook), "")
+
+	// a live view holds them already, so it names none
+	eq(t, "held, live view", kinds(raceMidTurn(true).view(t, true).Overview.HeldLook), "")
+}
+
+// 051 (D39): taking the held items off a count by kind keeps the other kinds and their words.
+func TestWithoutHeld(t *testing.T) {
+	all := []timeline.LookKind{{Kind: timeline.LookFailedTool, Count: 2, Words: "2 failed tool calls"}, {Kind: timeline.LookUnmatched, Count: 2, Words: "2 unmatched tool calls"}}
+	got := timeline.WithoutHeld(all, []timeline.LookKind{{Kind: timeline.LookUnmatched, Count: 1}})
+	eq(t, "kinds", len(got), 2)
+	eq(t, "unmatched words", got[1].Words, "1 unmatched tool call")
+	got = timeline.WithoutHeld(all, []timeline.LookKind{{Kind: timeline.LookUnmatched, Count: 2}})
+	eq(t, "kinds once all are held", len(got), 1)
+	eq(t, "kept", got[0].Words, "2 failed tool calls")
+	eq(t, "count", timeline.LookCount(got), 2)
+}

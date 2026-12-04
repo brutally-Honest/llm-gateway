@@ -270,6 +270,21 @@
   long prompt fades at its edge; a long `pre` scrolled to its end shows no band.
   Rejected: CSS scroll-driven animations (`animation-timeline: scroll(self)`). They need
   no JS, but Firefox has them only behind a flag, and they can't be unit tested.
+- **D39** (2026-12-04) — The human asked for the sessions list to follow the same rule, so
+  its "needs a look" count matches the session page during a running turn. This replaces
+  D37's "left as it is". The list's memo is still built as not active, because it is
+  cached by store version, in memory and on disk, and must not depend on the clock. The
+  view built that way now also names `HeldLook`: the items a live view would hold back,
+  which are the last turn's unmatched tools and its hooks-only item, when that turn has no
+  final answer. The memo stores them (`held_look`). When the row is served, if the session
+  is active at that moment, `timeline.WithoutHeld` takes them off the count and the kinds
+  (with their words written again), so the "Needs a look" filter agrees too. Once the
+  session stops being active, the full count is back, with no rebuild. `diskFormat` stays
+  1: the cache's build identity includes the executable's hash, so a new build never reads
+  an old memo, and a memo without `held_look` decodes as "nothing held". Verified by
+  `TestView_SettledViewNamesItemsARunningTurnHolds`, `TestWithoutHeld`, the memo round
+  trip, and `TestRun_TaskNotificationsStayWithTheirCalls`, whose live list read failed
+  with the active flag ignored (a probe).
 
 ## Notes
 

@@ -164,8 +164,27 @@ func TestRun_TaskNotificationsStayWithTheirCalls(t *testing.T) {
 	// 051 #31 (AC23, E19): read while the session is still active, turn 3 is the running
 	// turn whose call may not be stored yet, so the page raises no item for it.
 	var live taskNoticeView
-	getJSON(t, ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules()}), "/api/sessions/"+page.Items[0].ID+"/view", &live)
+	hLive := ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules()})
+	getJSON(t, hLive, "/api/sessions/"+page.Items[0].ID+"/view", &live)
 	if l := live.Overview.NeedsLook; len(l) != 0 {
 		t.Errorf("needs a look while active = %+v, want none: turn 3 is still running", l)
+	}
+	// 051 (D39): the sessions list counts what the live page shows
+	var livePage struct {
+		Items []struct {
+			List struct {
+				NeedsLook int `json:"needs_look"`
+				LookKinds []struct {
+					Kind string `json:"kind"`
+				} `json:"look_kinds"`
+			} `json:"list"`
+		} `json:"items"`
+	}
+	getSessionsReady(t, hLive, &livePage)
+	if len(livePage.Items) != 1 {
+		t.Fatalf("live sessions = %d, want 1", len(livePage.Items))
+	}
+	if l := livePage.Items[0].List; l.NeedsLook != 0 || len(l.LookKinds) != 0 {
+		t.Errorf("live row list = %+v, want no needs a look, as on the page", l)
 	}
 }
