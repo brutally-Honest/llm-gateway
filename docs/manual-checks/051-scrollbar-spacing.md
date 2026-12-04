@@ -77,9 +77,13 @@ Seen: (to fill)
 
 ### 5. Boxes that fit (regression, E10)
 
-Open a short prompt, a short answer and a short `pre`.
+Open a one-line prompt, a short answer and a short `pre`. Then open the sessions list with
+the Active or Hooks only filter so it shows one or two rows. Then type into the search so
+the list grows past the card and shrinks back.
 
-Expected: no fade over any text, and only a little more space at the bottom than before.
+Expected: no band and no extra space under any box that fits, the list of one or two rows
+included. As the list grows past its card, the band appears at its bottom edge, and it
+goes when the list shrinks back or is scrolled to its end.
 
 Seen: (to fill)
 
@@ -97,3 +101,9 @@ Seen: (to fill)
   using the real `style.css` (a long prompt, a long answer with a wide code line, a long
   `pre`): the last visible line fades out and the cut edge is hidden; the code block shows
   its sideways bar with space around it. Not a substitute for checks 1 to 5.
+- 2026-12-04, the human's re-check on the rebuilt branch build, 900 px: scroll boxes fine,
+  with one bug. The fade band also drew on boxes that do not overflow: a one-line PROMPT
+  showed an empty dark band under its text, and the sessions list with one or two rows
+  (Active or Hooks only filter) a grey band under its last row. Fixed (D38, D40). The band
+  now shows only while the box overflows and is not at its end, and adds no space. Check 5
+  covers it. **The fade band's re-check on the branch build is still to run.**

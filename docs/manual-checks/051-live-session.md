@@ -94,5 +94,6 @@ pushing the page down and back up. A tool's hook arrives before the capture work
 the call that asked for it (research D32). Also seen: the running turn's clock sat at 38s
 and the session's Time at 53s for over a minute during a long final answer (D34).
 
-Second after, on the rework (D32, D33, D34): not yet measured. Record the score, the
-`removed` count, whether steps 5 to 7 held, the date and the commit here.
+Second after, on the rework (D32, D33, D34): **passed** (2026-12-04, the human, rebuilt
+branch build at `58967fe`, 900 px): cumulative layout shift 0.0005 over 60 s during a
+running turn. The "Needs a look" box stayed put, and the clocks ticked.
