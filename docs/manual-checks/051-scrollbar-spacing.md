@@ -1,88 +1,99 @@
-# 051: space under sideways scrollbars
+# 051: clean ends to scroll boxes, and space under sideways scrollbars
 
-Covers item #32 (AC15): when a card's content scrolls sideways, there is visible space below
-the content and below the scrollbar, in light and dark mode. The change is CSS only, in
-`internal/ui/web/style.css`: one rule for `.sp-list`, `.md pre`, `.md .md-table` and
-`.chapter .tx-b .md pre` (padding-bottom 4px, transparent 4px bottom border).
+Covers item #32 (AC22, AC15). Each check gives what to do, the expected result, then the
+result seen. Fill in "Seen" and attach the after screenshots when the check is run.
 
-Not run yet. Each check gives what to do, the expected result, then the result seen. Fill in
-"Seen" and attach the after screenshots when the check is run.
+- **AC22 (the rework):** every area inside a card that scrolls up and down ends cleanly. A
+  band at its bottom edge fades the text out to the box's own background, so no line shows
+  cut in half and it is plain there is more below. Scrolled to the end, the last line shows
+  whole. The boxes: the PROMPT and FINAL ANSWER bodies, `pre` blocks (tool input and
+  output, effect bodies, reminders, the call details' message bodies), diffs, a call's
+  capped reply, and the sessions list (research D35).
+- **AC15:** where content really scrolls sideways (a long code line, a wide Markdown table,
+  the sessions list), there is space below the content and below the scrollbar (D36 keeps
+  this).
+
+The change is CSS only, in `internal/ui/web/style.css`.
 
 ## Setup
 
-1. Use a throwaway gateway and store (see `046-ui-polish.md`, setup 1 to 3). Never point the
-   check at the running gateway or the real HOME.
-2. Browser: Linux Chrome, and macOS Chrome or Safari with "Show scroll bars: Always" in System
-   Settings > Appearance. Light and dark mode both, selected in the gateway's settings.
-3. Seed a long code line and a wide Markdown table in one reply, or use a session that has
-   them. `docs/manual-checks/seed-session.mjs` can seed sessions for the list.
-
-## Before screenshots
-
-Taken 2026-12-02 in Chrome on Linux, light mode, 900 px window wide. They are kept outside
-the repo and are not copied here:
-
-- code block in a reply: `/tmp/claude-chrome-screenshots-j6W02C/screenshot-1796222563743-0.png`
-- sessions list: `/tmp/claude-chrome-screenshots-j6W02C/screenshot-1796222574903-1.png`
-
-Before: the scrollbar sits flush on the box's bottom edge, with no space below it.
+1. Use a throwaway gateway and store (see `046-ui-polish.md`, setup 1 to 3), or the branch
+   build installed as the service. Never point a throwaway check at the real HOME.
+2. Browser: Chrome, window 900 px wide (`window.innerWidth` about 900). Light and dark mode
+   both, chosen in the gateway's settings. macOS: also with "Show scroll bars: Always".
+3. A session with a long prompt (more lines than the box shows) and a long final answer,
+   one of them with a code block whose line is wider than the card. Any real Claude Code
+   session where you pasted a long prompt and got a long answer will do.
 
 ## Checks
 
-### 1. Sessions list scrolls sideways (AC15)
+### 1. Long prompt at 900 px (AC22)
 
-Open the sessions list in a 900 px wide window, in light and dark mode.
+Open the session and find the turn with the long prompt. Do not scroll the box. Then scroll
+it part way, then to its end. Light, then dark.
 
-Expected: the table scrolls sideways inside the card. Below the table's last row there is
-about 4px of space above the scrollbar, and about 4px of the card's background below it. The
-card's outer height is the same as before (the pager does not move).
+Expected: untouched, the last visible line fades out into the box's background; no line
+shows crisp and cut in half at the bottom edge. Part way, the same. At the end, the last
+line shows whole, with a little space below it.
 
-Before (light, 900 px, 2026-12-02): bar flush on the card's bottom edge.
+Before (2026-12-04, the human): the box cut a line in half at its bottom edge.
 After light: ![after light](<!-- screenshot path -->)
 After dark: ![after dark](<!-- screenshot path -->)
 Seen: (to fill)
 
-### 2. Reply with a long code line (AC15)
+### 2. Long final answer at 900 px (AC22, AC15)
 
-Open a session whose reply has a code block with a line wider than the card. Check in light
-and dark mode.
+The same for the long final answer. If it has a code block with a long line, scroll that
+block sideways too.
 
-Expected: the code block scrolls sideways. About 4px of space sits between the code and the
-bar, and about 4px below the bar, still inside the block's background and rounded corners.
-A short code block that fits shows no scrollbar and only about 8px of extra space at its
-bottom.
+Expected: as check 1. The code block scrolls sideways with about 4px of space between the
+code and its bar, and about 4px below the bar. The fade at the answer's bottom edge stays in
+place when the code block is scrolled sideways.
 
-Before (light, 900 px, 2026-12-02): bar flush on the block's bottom edge.
+Before (2026-12-04, the human): half a line showed at the bottom edge.
 After light: ![after light](<!-- screenshot path -->)
 After dark: ![after dark](<!-- screenshot path -->)
 Seen: (to fill)
 
-### 3. Wide Markdown table (AC15)
+### 3. A long `pre` (AC22)
 
-Open a reply with a Markdown table wider than the card. Check in light and dark mode.
+Open a tool call with long output (the tool dialog, or the call details' message bodies),
+and a file change with a long diff.
 
-Expected: the table scrolls sideways inside its wrapper, with the same space below the bar
-as check 2. Nothing else in the reply moves.
-
-After light: ![after light](<!-- screenshot path -->)
-After dark: ![after dark](<!-- screenshot path -->)
-Seen: (to fill)
-
-### 4. Text that wraps does not change (regression)
-
-Open a prompt or answer that wraps its text (no sideways scroll), and a `pre` in a session
-view such as the call details. Check that these look as before: no sideways scrollbar, and no
-new band where the text is.
-
-Expected: the wrapped text looks as before. The call details' `.mb pre` and the `.diff`
-boxes keep their look, since this item does not change their rules.
+Expected: each box's bottom edge fades out with no half-cut line; at its end the last line
+shows whole.
 
 Seen: (to fill)
 
-### 5. macOS with "always show scrollbars"
+### 4. Sessions list (AC22, AC15)
 
-Repeat checks 1 to 3 in macOS Chrome and Safari with "Show scroll bars: Always".
+Open the sessions list at 900 px with enough sessions to scroll.
 
-Expected: the same space as on Linux, with the bar drawn on the card's bottom edge.
+Expected: the bottom row fades out at the card's edge. The table scrolls sideways inside the
+card, with about 4px of space above and below the bar; the fade stays in view when it is
+scrolled sideways. The card's outer height is unchanged (the pager does not move).
 
 Seen: (to fill)
+
+### 5. Boxes that fit (regression, E10)
+
+Open a short prompt, a short answer and a short `pre`.
+
+Expected: no fade over any text, and only a little more space at the bottom than before.
+
+Seen: (to fill)
+
+## Earlier results
+
+- 2026-12-02, before AC15's change (Linux Chrome, light, 900 px): a code block's scrollbar
+  sat flush on its bottom edge, and the sessions list's on the card's bottom border.
+  Screenshots kept outside the repo:
+  `/tmp/claude-chrome-screenshots-j6W02C/screenshot-1796222563743-0.png` (code block),
+  `/tmp/claude-chrome-screenshots-j6W02C/screenshot-1796222574903-1.png` (sessions list).
+- 2026-12-04, the human, branch build installed as the service, 900 px: **failed as
+  built**. No card on the session page showed a sideways scrollbar, and the real fault was
+  the half-cut line at the bottom of vertically scrolling boxes. Reworked (D35, D36).
+- 2026-12-04, during the rework, headless Chrome at 900 px, light and dark, on a test page
+  using the real `style.css` (a long prompt, a long answer with a wide code line, a long
+  `pre`): the last visible line fades out and the cut edge is hidden; the code block shows
+  its sideways bar with space around it. Not a substitute for checks 1 to 5.
