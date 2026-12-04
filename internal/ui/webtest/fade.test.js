@@ -81,3 +81,67 @@ test("theScriptWatchesTheBoxesTheStylesheetBands", () => {
   const banded = m[1].split(",").map((s) => s.trim().replace(/::after$/, "")).sort();
   assert.deepEqual(FADE_SELECTOR.split(",").map((s) => s.trim()).sort(), banded);
 });
+
+// pageWith installs the fades on a fake page holding the boxes given, with fake
+// ResizeObserver and MutationObserver whose callbacks the test fires; frames run on flush().
+function pageWith(...boxes) {
+  const obs = { resize: null, mutate: null, observed: [] };
+  const saved = { RO: globalThis.ResizeObserver, MO: globalThis.MutationObserver };
+  globalThis.ResizeObserver = class {
+    constructor(cb) { obs.resize = cb; }
+    observe(el) { obs.observed.push(el); }
+  };
+  globalThis.MutationObserver = class {
+    constructor(cb) { obs.mutate = cb; }
+    observe() {}
+  };
+  const frames = [];
+  const doc = { body: {}, addEventListener: () => {}, querySelectorAll: () => boxes };
+  try {
+    installFades(doc, { raf: (fn) => frames.push(fn) });
+  } finally {
+    globalThis.ResizeObserver = saved.RO;
+    globalThis.MutationObserver = saved.MO;
+  }
+  const flush = () => { while (frames.length) frames.shift()(); };
+  flush();
+  // a change inside a box: the mutation's target is a text node or element in it
+  const changed = (b, added = []) => { obs.mutate([{ target: { nodeType: 3, parentElement: b }, addedNodes: added }]); flush(); };
+  const resized = (b) => { obs.resize([{ target: b }]); flush(); };
+  return { obs, changed, resized };
+}
+
+// 051 #32 (D38, the human's addition): each box is watched for size changes, and the band
+// follows its content as live updates or filters add and remove it, with no polling.
+test("theBandFollowsContentAddedAndRemoved", () => {
+  const prompt = box({ scrollHeight: 40, clientHeight: 40 }); // a one-line prompt
+  const list = box({ scrollHeight: 120, clientHeight: 600 }); // the sessions list, 2 rows
+  const p = pageWith(prompt, list);
+  assert.deepEqual(p.obs.observed, [prompt, list], "every box is watched for size changes");
+  assert.equal(prompt.classes.has("fades"), false, "a prompt that fits: no band");
+  assert.equal(list.classes.has("fades"), false, "a list of two rows that fits: no band");
+
+  prompt.scrollHeight = 900; // a live update made the answer long
+  p.changed(prompt);
+  assert.equal(prompt.classes.has("fades"), true, "content added: the band shows");
+
+  list.scrollHeight = 2400; // the filter was cleared: many rows
+  p.changed(list);
+  assert.equal(list.classes.has("fades"), true);
+  list.scrollHeight = 80; // the Active filter: one row
+  p.changed(list);
+  assert.equal(list.classes.has("fades"), false, "content removed: the band goes");
+
+  prompt.clientHeight = 900; // the window grew, so the box fits again
+  p.resized(prompt);
+  assert.equal(prompt.classes.has("fades"), false, "resized to fit: the band goes");
+});
+
+test("aBoxAddedLaterIsWatched", () => {
+  const p = pageWith();
+  const later = box({ scrollHeight: 500, clientHeight: 100 });
+  later.querySelectorAll = () => [];
+  p.changed(null, [Object.assign(later, { nodeType: 1 })]);
+  assert.deepEqual(p.obs.observed, [later]);
+  assert.equal(later.classes.has("fades"), true);
+});
