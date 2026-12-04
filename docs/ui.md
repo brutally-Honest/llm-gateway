@@ -161,11 +161,14 @@ skips these and takes the first real prompt. A turn titled this way is still a t
 At the top of the page:
 
 - The status ("active" shows a pill), the time span, the folder, the models and the client.
-- **Time**, split into model, tools, waiting and between turns.
+- **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
+  and the turn's own clock tick once a second, even when nothing new has been stored.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
 - **Needs a look**: items worth a second look, each a button that takes you to the place. Up
   to 8 are shown, then "and N more". The kinds are listed in
-  [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded).
+  [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded). While the session is
+  active, the box is always shown ("Nothing so far" when empty), and while a turn runs its
+  list stays as it was and changes when the turn ends, so it never moves the story.
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
   prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
   left out. A model with no price is left out, and the cost is never an error.
@@ -180,7 +183,8 @@ At the top of the page:
   `? unmatched` or `– no hooks`
   ([claude-code-hooks.md](clients/claude-code-hooks.md#4-match-states)). File changes show
   `Diff` or `View`. Prompts and answers can be shown as **Preview** or **Raw**; the choice is
-  kept in the browser.
+  kept in the browser. A long prompt, answer or output scrolls inside its box, and the box's
+  bottom edge fades out to show there is more.
 - **Files** has **Changed**, **Read** and **Searched**, and switches between **By file** and
   **By turn**. Changes show added and removed lines and open a diff.
 - **Commands** lists the shell commands, with the longest one.
