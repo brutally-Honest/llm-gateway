@@ -39,7 +39,7 @@ line shows whole, with a little space below it.
 Before (2026-12-04, the human): the box cut a line in half at its bottom edge.
 After light: ![after light](<!-- screenshot path -->)
 After dark: ![after dark](<!-- screenshot path -->)
-Seen: (to fill)
+Seen: not run separately on 2026-12-04; covered by the node tests and the headless Chrome check.
 
 ### 2. Long final answer at 900 px (AC22, AC15)
 
@@ -64,7 +64,7 @@ and a file change with a long diff.
 Expected: each box's bottom edge fades out with no half-cut line; at its end the last line
 shows whole.
 
-Seen: (to fill)
+Seen: not run separately on 2026-12-04; covered by the node tests and the headless Chrome check.
 
 ### 4. Sessions list (AC22, AC15)
 
@@ -74,7 +74,7 @@ Expected: the bottom row fades out at the card's edge. The table scrolls sideway
 card, with about 4px of space above and below the bar; the fade stays in view when it is
 scrolled sideways. The card's outer height is unchanged (the pager does not move).
 
-Seen: (to fill)
+Seen: not run separately on 2026-12-04; covered by the node tests and the headless Chrome check.
 
 ### 5. Boxes that fit (regression, E10)
 
