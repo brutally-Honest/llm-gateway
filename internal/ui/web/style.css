@@ -543,6 +543,12 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
 .attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
   cursor: pointer; background: var(--card); }
+/* the empty list's placeholder row has an item's box and parts, so swapping the two moves
+   nothing (051 #31, D33) */
+.attn .none .row { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px;
+  border: 1px dashed var(--border); border-radius: var(--radius-md); }
+.attn .none .ic { background: var(--panel2); color: var(--muted); }
+.attn .none .t { color: var(--muted); font-weight: 400; }
 .attn button:hover { background: var(--panel); }
 .attn button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .attn .ic { width: 1.8rem; height: 1.8rem; border-radius: var(--radius); display: grid; place-items: center; font-weight: 700; }

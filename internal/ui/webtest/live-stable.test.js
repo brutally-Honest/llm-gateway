@@ -14,14 +14,14 @@ const look = (id, title) => ({ tone: "warn", glyph: "!", title, sub: `sub ${id}`
 const tool = (id, n) => ({ id, name: "Bash", kind: "command", state: mark("✓", "ok"), chip: "ok", summary: `cmd ${id}`, added: 0, removed: 0, dur_ms: 1000, call_n: n, turn: 1, effects: [] });
 const step = (n, tools) => ({ n, exchange_id: `e${n}`, at: "2026-11-10T10:00:05Z", dur_ms: 1000, did: "ran", tools });
 
-function view({ clock = 1000, tools = 1, needs = [look("e1", "First thing")], more = 0, status = mark("●", "active"), hash = "h1", answer = "", sideCalls = 1 } = {}) {
+function view({ clock = 1000, tools = 1, needs = [look("e1", "First thing")], more = 0, status = mark("●", "active"), hash = "h1", answer = "", sideCalls = 1, running = false } = {}) {
   const ts = Array.from({ length: tools }, (_, i) => tool(`t${i + 1}`, i + 1));
   return {
     version: "v1",
     overview: { title: "T", title_source: "generated", status, client: "c", key: "k", models: ["m1"], from: "2026-11-10T10:00:00Z", to: "2026-11-10T10:05:00Z", time: { clock_ms: clock, model_ms: 1, tool_ms: 1, wait_ms: 0, between_ms: 0 }, files: { changed: 0, added: 0, removed: 0, read: 0 }, commands: { count: 0, longest: "", longest_ms: 0 }, sites: { count: 0, connections: 0 }, context: { last: 1 }, needs_look: needs, more_look: more, tokens: {} },
     side_calls: Array.from({ length: sideCalls }, (_, i) => ({ n: 90 + i, name: "title", exchange_id: `s${i}`, at: "2026-11-10T10:00:01Z", dur_ms: 5, status: "200" })),
     turns: [{
-      n: 1, hash, prompt: "prompt 1", answer, at: "2026-11-10T10:00:00Z", clock_ms: clock, model_ms: 500, tool_ms: 500, wait_ms: 0,
+      n: 1, hash, running, prompt: "prompt 1", answer, at: "2026-11-10T10:00:00Z", clock_ms: clock, model_ms: 500, tool_ms: 500, wait_ms: 0,
       counts: { calls: tools, tools, changed: 0, read: 0, searched: 0, sites: 0, failed: 0 },
       steps: ts.map((x, i) => step(i + 1, [x])),
     }],
@@ -140,4 +140,54 @@ test("activeSessionReservesTheMoreLine", () => {
   assert.equal(withClass(b.attn, "hold").length, 0);
   assert.equal(withClass(b.attn, "muted-note")[0], hold[0], "the same line node now says 'and 2 more'");
   assert.match(textOf(b.attn), /and 2 more/);
+});
+
+// 051 #31 rework (D33): while the session is active the "Needs a look" box keeps one row's
+// place, a "Nothing so far" line when it has no item, so its first item does not push the
+// story down.
+test("activeSessionWithNothingToLookAtKeepsTheBoxPlace", () => {
+  const { page } = setup();
+  page.setView(view({ needs: [] }));
+  const a = grab(page);
+  assert.ok(a.attn, "the box shows while the session is active");
+  assert.equal(a.items.length, 1, "one placeholder row");
+  assert.ok(a.items[0].className.split(" ").includes("none"));
+  assert.match(textOf(a.attn), /Nothing so far/);
+
+  page.applyEvent({ ...view({ needs: [look("e1", "First thing")] }), full: false, order: [1] });
+  const b = grab(page);
+  assert.equal(b.attn, a.attn, "the box is the same node");
+  assert.equal(b.items.length, 1, "the item takes the placeholder's row");
+  assert.match(textOf(b.attn), /First thing/);
+  assert.doesNotMatch(textOf(b.attn), /Nothing so far/);
+});
+
+test("endedSessionWithNothingToLookAtHasNoBox", () => {
+  const { page } = setup();
+  page.setView(view({ needs: [], status: mark("■", "ended") }));
+  assert.equal(grab(page).attn, undefined);
+});
+
+// 051 #31 rework (D33): items that change while a turn runs wait for the turn's end, so
+// the box never moves the story during a live turn.
+test("needsLookChangesWaitForTheRunningTurnToEnd", () => {
+  const { page } = setup();
+  page.setView(view({ needs: [], running: true }));
+  page.applyEvent({ ...view({ needs: [look("e1", "Failed thing"), look("e2", "Other")], more: 2, running: true, hash: "h2" }), full: false, order: [1] });
+  let g = grab(page);
+  assert.equal(g.items.length, 1, "still the one placeholder row");
+  assert.match(textOf(g.attn), /Nothing so far/);
+  assert.doesNotMatch(textOf(g.attn), /Failed thing|and 2 more/);
+
+  page.applyEvent({ ...view({ needs: [look("e1", "Failed thing"), look("e2", "Other")], more: 2, answer: "Done.", hash: "h3" }), full: false, order: [1] });
+  g = grab(page);
+  assert.equal(g.items.length, 2, "the turn ended: the items show");
+  assert.match(textOf(g.attn), /Failed thing/);
+  assert.match(textOf(g.attn), /and 2 more/);
+});
+
+test("aPageOpenedMidTurnShowsTheItemsItWasSent", () => {
+  const { page } = setup();
+  page.setView(view({ needs: [look("e1", "Seen before")], running: true }));
+  assert.match(textOf(grab(page).attn), /Seen before/);
 });

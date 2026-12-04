@@ -179,6 +179,19 @@
   `unmatched`, because they describe what is stored and not what the page shows.
   Known limit: a client that dies mid-turn keeps its last tools pending until the session
   goes inactive.
+- **D33** (2026-12-04) — #31: the "Needs a look" box no longer moves the story during a live
+  turn. Two rules, both in the page only. (1) While a turn runs (any turn with
+  `running`), the list shown is held as it was. It changes once no turn runs, so a real
+  mid-turn item, such as a failed tool or an outside change, shows when the turn ends; the
+  turn itself still shows it at once with its chip. (2) While the session is active, the
+  box is always there. When empty, it holds one placeholder row ("Nothing so far"), built
+  from an item's parts so the two are the same height, and an item takes that row's place.
+  So 0→1 items moves nothing, and more than one moves the page once, at the turn's end. A
+  page opened mid-turn shows the items it was sent. Rejected: reserving room for all eight
+  items (a large empty box on every live session), and showing items at once (the
+  failed check). Trade-off: a failed tool waits until the turn's end to appear in the box.
+  This would flip if people watch the box to catch failures as they happen; then a
+  fixed-height box that scrolls is the next step.
 
 ## Notes
 
