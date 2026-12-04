@@ -285,6 +285,18 @@
   `TestView_SettledViewNamesItemsARunningTurnHolds`, `TestWithoutHeld`, the memo round
   trip, and `TestRun_TaskNotificationsStayWithTheirCalls`, whose live list read failed
   with the active flag ignored (a probe).
+- **D40** (2026-12-04) — The human's addition to the fade fix: the sessions list with 1-2
+  rows (Active or Hooks only filter) showed a grey band though nothing scrolls. D38's
+  mechanism already covers it: `.sessions-page > .sp-list` is one of the banded boxes, and
+  `fade.js` is the one mechanism for all of them. It re-checks on scroll, on resize
+  (ResizeObserver per box), and on content changes (MutationObserver on the body, which
+  covers live updates and filter changes), with no polling. Two node tests now drive those
+  observers: a band that shows and goes as content is added and removed (a one-line
+  prompt growing, a list going from two rows to many and back), on a resize, and for a box
+  added later. Both failed when the MutationObserver was disconnected, and again when the
+  ResizeObserver was (probes). They were written after the code, which was already in the
+  D38 commit. Headless Chrome at 900 px: a two-row list has no band in light or dark; a
+  40-row list fades its cut row.
 
 ## Notes
 
