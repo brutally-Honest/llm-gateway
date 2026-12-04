@@ -170,7 +170,8 @@ test("endedSessionWithNothingToLookAtHasNoBox", () => {
 
 // 051 #31 rework (D33): items that change while a turn runs wait for the turn's end, so
 // the box never moves the story during a live turn.
-test("needsLookChangesWaitForTheRunningTurnToEnd", () => {
+test("needsLookChangesWaitForTheRunningTurnToEnd", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { page } = setup();
   page.setView(view({ needs: [], running: true }));
   page.applyEvent({ ...view({ needs: [look("e1", "Failed thing"), look("e2", "Other")], more: 2, running: true, hash: "h2" }), full: false, order: [1] });
@@ -186,8 +187,54 @@ test("needsLookChangesWaitForTheRunningTurnToEnd", () => {
   assert.match(textOf(g.attn), /and 2 more/);
 });
 
-test("aPageOpenedMidTurnShowsTheItemsItWasSent", () => {
+test("aPageOpenedMidTurnShowsTheItemsItWasSent", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { page } = setup();
   page.setView(view({ needs: [look("e1", "Seen before")], running: true }));
   assert.match(textOf(grab(page).attn), /Seen before/);
+});
+
+// 051 #31 rework (D34): the clocks only moved when new data was stored, so a long final
+// answer froze them. A running turn's clock, its line in the turn list and the session's
+// Time tile now tick on their own, never backwards, in the same nodes.
+test("runningTurnClocksTickWithoutNewData", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-11-10T10:00:38Z") });
+  const { page } = setup();
+  page.setView(view({ clock: 38000, running: true }));
+  const a = grab(page);
+  const toc = () => withClass(page.el, "toc-item")[0];
+  assert.match(textOf(a.dur), /\b38s/);
+  assert.match(textOf(a.kpis[0]), /\b38s/);
+
+  t.mock.timers.tick(15000);
+  let g = grab(page);
+  assert.equal(g.dur, a.dur, "the duration block is the same node");
+  assert.equal(g.kpis[0], a.kpis[0], "the Time tile is the same node");
+  assert.match(textOf(g.dur), /\b53s/, "the turn's clock ticked");
+  assert.match(textOf(g.kpis[0]), /\b53s/, "the session's Time ticked");
+  assert.match(textOf(toc()), /\b53s/, "the turn list's line ticked");
+
+  // an update with no newer data does not take the clocks back
+  page.applyEvent({ ...view({ clock: 38000, running: true, hash: "h2" }), full: false, order: [1] });
+  g = grab(page);
+  assert.match(textOf(g.dur), /\b53s/);
+  assert.match(textOf(g.kpis[0]), /\b53s/);
+  assert.match(textOf(toc()), /\b53s/);
+
+  // the turn ends: the server's numbers show and stay
+  page.applyEvent({ ...view({ clock: 55000, answer: "Done.", hash: "h3" }), full: false, order: [1] });
+  t.mock.timers.tick(5000);
+  g = grab(page);
+  assert.match(textOf(g.dur), /\b55s/);
+  assert.match(textOf(g.kpis[0]), /\b55s/);
+});
+
+test("finishedTurnClocksDoNotTick", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-11-10T10:00:38Z") });
+  const { page } = setup();
+  page.setView(view({ clock: 38000 }));
+  t.mock.timers.tick(15000);
+  const g = grab(page);
+  assert.match(textOf(g.dur), /\b38s/);
+  assert.match(textOf(g.kpis[0]), /\b38s/);
 });
