@@ -134,6 +134,7 @@ type fixture struct {
 	labels  []timeline.EffectLabel
 	lines   map[string][2]int  // a change's line counts by path; src/a.js is 2 1 always
 	rules   timeline.ViewRules // the view's rules when it has them; viewRules{} when nil
+	active  bool               // the session is still active (ViewInput.Active)
 }
 
 func (x *fixture) effect(e store.EffectRow, l timeline.EffectLabel) {
@@ -245,6 +246,7 @@ func (x *fixture) view(t *testing.T, rules bool) timeline.View {
 			return 0, 0, false
 		},
 		Version: "v",
+		Active:  x.active,
 	}
 	if rules {
 		in.Rules, in.Summarizer = viewRules{}, viewSummarizer{}

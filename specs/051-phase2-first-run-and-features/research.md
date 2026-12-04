@@ -162,6 +162,23 @@
   the field. Each fix is a new commit on top, and the earlier commits stay as they are.
   Correction to D14 and D30: keeping the nodes was not the whole cause of #31. The content
   itself came and went (D32).
+- **D32** (2026-12-04) — #31 cause, from the human's screen recording: a tool's PreToolUse
+  hook reaches the gateway before the capture worker stores the model call that asked for
+  the tool. Until that call is stored, the tool matches no call and shows as unmatched, and
+  "Needs a look" appears with one item, then vanishes. The rule now: a turn is running
+  (`Turn.Running`, sent as `running`) when it is the last turn of an active session and
+  has no final answer, a hooks-only turn included. While a turn runs, its hook-only tools
+  are pending (… pending), not unmatched, and neither they nor the turn itself ("no model
+  calls captured", the same race on a turn's first call) become a "Needs a look" item.
+  Once the turn has its final answer, or the session stops being active, a tool still
+  matching no call is unmatched again and is listed. "Active" (last activity under
+  `ActiveWindow`, no SessionEnd) is the grace period, so there is no second timer.
+  Rejected: reading the capture queue's depth per session. Core would have to expose it to
+  the view, and a turn that has ended has, by the worker's FIFO order, stored every call
+  before its last. The rule is in the session view only; `/api/timeline` entries still say
+  `unmatched`, because they describe what is stored and not what the page shows.
+  Known limit: a client that dies mid-turn keeps its last tools pending until the session
+  goes inactive.
 
 ## Notes
 

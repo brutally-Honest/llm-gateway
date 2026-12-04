@@ -302,7 +302,8 @@ func (b *builder) needsLook(v *View) []LookItem {
 	hooksSession := len(b.in.Exchanges) == 0
 	hooksItem := map[int]int{} // a hooks-only turn's number -> its item's index in out
 	for _, t := range v.Turns {
-		if t.HooksOnly && !t.Background && !hooksSession { // a lone notice is no lost turn (018)
+		// a running turn's first call may not be stored yet (051 #31)
+		if t.HooksOnly && !t.Background && !hooksSession && !t.Running { // a lone notice is no lost turn (018)
 			hooksItem[t.N] = len(out)
 			out = append(out, LookItem{Kind: LookHooksOnly, Tone: "info", Glyph: "◇", Title: "Turn " + strconv.Itoa(t.N) + " has no model calls captured",
 				Sub: "only the hooks saw it: its tool calls show, the conversation does not", Go: "Show turn " + strconv.Itoa(t.N),
