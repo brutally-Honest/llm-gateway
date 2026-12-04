@@ -894,6 +894,7 @@ type rowFactsDTO struct {
 	ClockMS    int64               `json:"clock_ms"`
 	Look       int                 `json:"look"`
 	LookKinds  []timeline.LookKind `json:"look_kinds"`
+	HeldLook   []timeline.LookKind `json:"held_look,omitempty"`
 }
 
 func encodeMemo(m digestMemo) ([]byte, error) {
@@ -904,7 +905,7 @@ func encodeMemo(m digestMemo) ([]byte, error) {
 	r := m.row
 	return json.Marshal(memoDTO{Digest: m.digest, Stats: m.stats, Seen: seen, Row: rowFactsDTO{
 		Title: r.title, Folder: r.folder, FolderFull: r.folderFull, Prompts: r.prompts, MainCalls: r.mainCalls,
-		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds}})
+		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook}})
 }
 
 func decodeMemo(b []byte) (digestMemo, error) {
@@ -922,5 +923,5 @@ func decodeMemo(b []byte) (digestMemo, error) {
 	r := d.Row
 	return digestMemo{digest: d.Digest, stats: d.Stats, row: rowFacts{
 		title: r.Title, folder: r.Folder, folderFull: r.FolderFull, prompts: r.Prompts, mainCalls: r.MainCalls,
-		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds}}, nil
+		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook}}, nil
 }

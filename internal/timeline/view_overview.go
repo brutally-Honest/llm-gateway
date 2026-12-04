@@ -100,6 +100,7 @@ func (b *builder) overview(v *View) {
 	b.title(&o, v)
 	look := b.needsLook(v)
 	o.LookKinds = lookKinds(look)
+	o.HeldLook = heldLook(v, look, b.in.Active)
 	if len(look) > maxLook {
 		o.MoreLook = len(look) - maxLook
 		look = look[:maxLook]
@@ -332,6 +333,61 @@ func (b *builder) needsLook(v *View) []LookItem {
 		out[hooksItem[n]].Sub = "only the hooks saw it: " + strings.Join(titles, ", ")
 	}
 	return out
+}
+
+// heldLook is, in a settled view (the session not active), the items a live view would
+// hold back because its last turn is still running (051 D32, D39): that turn's unmatched
+// tools and its hooks-only item, when it has no final answer. A live view holds them
+// already, so it names none.
+func heldLook(v *View, look []LookItem, active bool) []LookKind {
+	if active || len(v.Turns) == 0 {
+		return nil
+	}
+	last := v.Turns[len(v.Turns)-1]
+	if last.AnswerCall != 0 {
+		return nil
+	}
+	var held []LookItem
+	for _, it := range look {
+		if (it.Kind == LookUnmatched || it.Kind == LookHooksOnly) && it.Target.Turn == last.N {
+			held = append(held, it)
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	return lookKinds(held)
+}
+
+// WithoutHeld is kinds with the held counts taken off, kinds that reach zero left out and
+// the words written again: the "Needs a look" counts of a session whose last turn runs.
+func WithoutHeld(kinds, held []LookKind) []LookKind {
+	if len(held) == 0 {
+		return kinds
+	}
+	n := map[string]int{}
+	for _, k := range kinds {
+		n[k.Kind] += k.Count
+	}
+	for _, h := range held {
+		n[h.Kind] = max(0, n[h.Kind]-h.Count)
+	}
+	out := []LookKind{}
+	for _, k := range lookOrder {
+		if c := n[k.kind]; c > 0 {
+			out = append(out, LookKind{Kind: k.kind, Count: c, Words: plural(c, k.one, k.many)})
+		}
+	}
+	return out
+}
+
+// LookCount is how many items the kinds count in all.
+func LookCount(kinds []LookKind) int {
+	n := 0
+	for _, k := range kinds {
+		n += k.Count
+	}
+	return n
 }
 
 // FolderDisplay is how a session's working folder shows: the full path, or "~/rel" when

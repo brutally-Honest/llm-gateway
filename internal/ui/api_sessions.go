@@ -161,8 +161,16 @@ type listJSON struct {
 	LookKinds  []timeline.LookKind `json:"look_kinds"`
 }
 
-func listToJSON(f rowFacts) *listJSON {
+// listToJSON is a row's list facts. While the session is active its last turn may still be
+// running, so the items the session page holds back for it are not counted either (051
+// D39): the memo is built as not active, because it is cached by store version and cannot
+// follow the clock, and says which items those are.
+func listToJSON(f rowFacts, active bool) *listJSON {
 	kinds := f.lookKinds
+	if active && len(f.heldLook) > 0 {
+		kinds = timeline.WithoutHeld(kinds, f.heldLook)
+		f.look = max(0, f.look-timeline.LookCount(f.heldLook))
+	}
 	if kinds == nil {
 		kinds = []timeline.LookKind{}
 	}
@@ -468,7 +476,7 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 		if memo.row.title != "" {
 			sum.Title = memo.row.title
 		}
-		sum.List = listToJSON(memo.row)
+		sum.List = listToJSON(memo.row, sum.Active)
 		full := folders[idents[i]]
 		sum.List.FolderFull, sum.List.Folder = full, timeline.FolderDisplay(full, home)
 		vj, pj := versionToJSON(ver), positionOf(ver)
@@ -584,7 +592,7 @@ func (d Deps) summarizeRowsNoWait(ctx context.Context, c *store.CtxReader, ids [
 		if memo.row.title != "" {
 			sum.Title = memo.row.title
 		}
-		sum.List = listToJSON(memo.row)
+		sum.List = listToJSON(memo.row, sum.Active)
 		sum.List.FolderFull, sum.List.Folder = full, timeline.FolderDisplay(full, home)
 		vj, pj := versionToJSON(memoVer), positionOf(memoVer)
 		sum.Version, sum.EventPosition, sum.RowVersion = &vj, &pj, &rv
