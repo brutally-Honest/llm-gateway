@@ -8,6 +8,12 @@
 - [x] 2026-12-03 wave 3: #24 finished in the main checkout; make verify passes
 - [x] 2026-12-03 docs, roadmap, pr.md, govulncheck (clean), final make verify
 - [ ] AC15 after screenshots and the AC16 after measurement: left to the human (D30)
+- [x] 2026-12-04 the human's manual checks on the branch build: #24 passed; #31 failed (CLS
+  0.4719 over 60 s at 900 px); #32 failed as built (no card scrolls sideways at 900 px; the
+  real fault is half-cut lines at the bottom of vertically scrolling boxes). 051 reopened
+  (D31)
+- [ ] #31 and #32 reworked; make verify and govulncheck pass
+- [ ] the human re-checks #31 and #32 on the reinstalled branch build
 
 ## Decisions
 - **D1** (2026-12-02) — One PR for the whole phase, one commit per item, ACs numbered AC1..AC21
@@ -150,6 +156,12 @@
   second gateway built from this branch, for 60 s, in Chrome. That spends the human's
   tokens and takes their browser, so it waits for them. AC17's tests show the nodes are
   kept, which was the cause found in D14.
+- **D31** (2026-12-04) — 051 is reopened after the human's manual checks failed #31 and #32.
+  The spec's status is `in progress` until the human reports both passing. That is the
+  human's word, not one of the two values AGENTS.md lists (`draft`, `done`); no check reads
+  the field. Each fix is a new commit on top, and the earlier commits stay as they are.
+  Correction to D14 and D30: keeping the nodes was not the whole cause of #31. The content
+  itself came and went (D32).
 
 ## Notes
 
