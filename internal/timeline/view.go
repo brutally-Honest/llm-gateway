@@ -286,7 +286,10 @@ type Turn struct {
 	// turn; FigureList, one line per call in the All panel, for a long one; empty when
 	// there is nothing to draw.
 	Figure string `json:"figure,omitempty"`
-	atNS   int64
+	// Running is set on the last turn of an active session while it has no final answer,
+	// a hooks-only one included (051 #31): its calls may still be on their way to the store.
+	Running bool `json:"running,omitempty"`
+	atNS    int64
 	// synthetic is set when Title names text the client added by itself.
 	synthetic bool
 }
