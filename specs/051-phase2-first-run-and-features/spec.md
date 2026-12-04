@@ -147,25 +147,38 @@ cut at local midnight. Cost stays API-equivalent and computed on read.
   one bucket is 23 or 25 hours (AC11).
 - **E9** — Today only → hourly buckets, as today (AC11).
 
-## #32 Space under sideways scrollbars
+## #32 Space under sideways scrollbars, and clean ends to scroll boxes
 
 ### Problem
 Where a card's content scrolls sideways, the scrollbar sits flush against the card's bottom
-edge.
+edge. Reworked 2026-12-04 after a failed manual check: the fault people see more is
+vertical. Areas inside cards that scroll up and down, such as the PROMPT and FINAL ANSWER
+boxes, cut a line of text in half at their bottom edge, so half a line shows and the rest
+only after scrolling.
 
 ### Goal
 One shared style for areas that really scroll sideways leaves space between the content and
-the scrollbar, and between the scrollbar and the card's edge.
+the scrollbar, and between the scrollbar and the card's edge. Every area inside a card that
+scrolls vertically ends cleanly: no half-cut line shows at its bottom edge, and it is plain
+there is more to scroll.
 
 ### Non-goals
-- Restyling the scrollbar itself, or areas that only scroll vertically.
+- Restyling the scrollbar itself.
+- Areas that scroll but are not inside a card: the turn list beside the story, and a
+  dialog's own body.
 
 ### Acceptance criteria
 - **AC15 (#32)** — When a card's content overflows sideways, there shall be visible space below
   the content and below the scrollbar, in light mode and in dark mode.
+- **AC22 (#32)** — When an area inside a card scrolls vertically, its bottom edge shall show
+  no half-cut line of text and shall show that there is more to scroll, in light mode and
+  in dark mode.
 
 ### Edge cases
 - **E10** — Content that fits → no extra empty band beyond the shared padding (AC15).
+- **E16** — The area is scrolled to its end → its last line shows whole (AC22).
+- **E17** — The area also scrolls sideways → the bottom edge stays clean wherever it is
+  scrolled to (AC22).
 
 ## #31 Live session page stops jumping
 
@@ -179,19 +192,30 @@ are kept, only changed text and attributes change, and space is reserved for par
 arrive later.
 
 ### Non-goals
-- No change to the server's view or the stream protocol (spec 040), nor to the failed catch-up
-  behaviour (spec 050 #14).
+- No change to the stream protocol (spec 040), nor to the failed catch-up behaviour (spec 050
+  #14). The rework adds one field to the session view: whether a turn is running.
 
 ### Acceptance criteria
 - **AC16 (#31)** — When live updates arrive for 60 s, the session page's cumulative layout
-  shift shall stay below 0.01.
+  shift shall stay below 0.01, measured at a 900 px window during a task that runs over
+  60 s, without touching the page.
 - **AC17 (#31)** — When an update changes one value, the summary card, its tiles, the "Needs a
   look" list and the running turn's header shall keep their DOM nodes.
+- **AC23 (#31)** — When a tool's hook event arrives before the model call that asked for the
+  tool is stored, the page shall not show a "Needs a look" item for it while its turn runs.
+- **AC24 (#31)** — While a turn runs, a change in the "Needs a look" list shall not move the
+  content below it.
+- **AC25 (#31)** — While a turn runs, its clock and the session's Time shall keep advancing
+  when no new data arrives, without moving the layout.
 
 ### Edge cases
 - **E11** — "Needs a look" goes from empty to one item → space for it does not push the story
   down on every later update (AC16).
 - **E12** — A failed catch-up → the page still drops its streams and reconnects (AC17).
+- **E18** — The turn has ended, or the session is no longer active, and a tool still matches
+  no stored call → it is listed as unmatched (AC23).
+- **E19** — The race hits a turn's first call → no "hooks-only turn" item while it runs
+  (AC23).
 
 ## #24 Record runs that bypassed the gateway (F5)
 
