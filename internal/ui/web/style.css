@@ -938,21 +938,27 @@ dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: t
 
 /* 051 #32 (D35): a box that scrolls vertically ends cleanly. A band at its bottom edge (a
    sticky ::after, about a line tall) fades the text out to the box's own background, so no
-   line shows cut in half and it is plain there is more below; scrolled to the end, the band
-   sits under the last line as its bottom space. The band replaces the bottom padding: a
-   sticky band stops at the padding edge, and text under the padding would show below it.
-   left: 0 keeps it in view when the box also scrolls sideways (long code lines, the
-   sessions list). --fade-bg names the colour each box is painted with, so light and dark
-   both work. */
+   line shows cut in half and it is plain there is more below. The band takes no space
+   (margin-top cancels its height) and is hidden unless fade.js marks the box "fades": its
+   content overflows and it is not scrolled to the end (D38). So a box that fits looks as
+   before, and at the end the last line shows whole. A sticky band stops at the padding
+   edge; bottom: -(the box's bottom padding, --pad-b) takes it to the box's edge, so no
+   text shows under it. left: 0 keeps it in view when the box also scrolls sideways (long
+   code lines, the sessions list). --fade-bg names the colour each box is painted with, so
+   light and dark both work. The paddings below are each box's own, unchanged. */
 pre, .mb pre { --fade-bg: var(--bg); }
 .md pre { --fade-bg: var(--panel2); }
 .reminder-list pre { --fade-bg: var(--panel); }
 .diff { --fade-bg: var(--bg); }
 .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list { --fade-bg: var(--card); }
-pre, .md pre, .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .diff, .sessions-page > .sp-list { padding-bottom: 0; }
+pre, .mb pre { padding-bottom: 10px; --pad-b: 10px; }
+.reminder-list pre { padding-bottom: 8px; --pad-b: 8px; }
+.md pre, .sessions-page > .sp-list { padding-bottom: 4px; --pad-b: 4px; }
+.chapter .tx > .tx-b { padding-bottom: 14px; --pad-b: 14px; }
+.call-reply.is-capped .tx-b, .diff { padding-bottom: 0px; --pad-b: 0px; }
 pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after {
-  content: ""; display: block; position: sticky; bottom: 0; left: 0; height: 2.4em; background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-/* a box that drops the cap never scrolls on its own: no band, and its bottom space back */
-.chapter .tx-b .md pre, .call-reply:not(.is-capped) .tx-b pre { padding-bottom: 4px; }
-.change-body pre.content { padding-bottom: 10px; }
+  content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: 2.4em; margin-top: -2.4em; opacity: 0;
+  background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after { opacity: 1; }
+/* a box that drops the cap never scrolls on its own: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
