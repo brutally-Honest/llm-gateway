@@ -254,6 +254,22 @@
   version and so cannot follow the clock). It counts the settled answer, so while a turn
   runs, the list row can count one item more than the page shows. Left as it is: the list
   does not shift the session page, and its memo must not depend on time.
+- **D38** (2026-12-04) — #32, after the human's re-check (scroll boxes fine; #31 passed at
+  CLS 0.0005): the band also drew on boxes that do not overflow, so a one-line PROMPT
+  showed an empty dark band under its text. This corrects D35. The band now takes no space
+  (`margin-top` cancels its height) and is hidden (`opacity: 0`) unless the box has the
+  class `fades`. `fade.js` sets that class while `scrollHeight > clientHeight` and the box
+  is not scrolled to its end, with 1px of slack. It runs on scroll (capture phase, since
+  scroll does not bubble), on box resize (ResizeObserver), and on DOM and class changes
+  inside a box (MutationObserver: live text, "Show all"), batched to one pass per frame.
+  Boxes keep their own bottom padding, named `--pad-b`. The band's `bottom` is
+  `-(--pad-b)`, which takes the sticky band past the padding edge to the box's edge, so no
+  text shows under it (checked in headless Chrome). So a box that fits looks exactly as
+  before 051, and at the end the last line shows whole above its usual padding. Headless
+  Chrome at 900 px, light and dark: a one-line prompt has no band and no extra space; a
+  long prompt fades at its edge; a long `pre` scrolled to its end shows no band.
+  Rejected: CSS scroll-driven animations (`animation-timeline: scroll(self)`). They need
+  no JS, but Firefox has them only behind a flag, and they can't be unit tested.
 
 ## Notes
 

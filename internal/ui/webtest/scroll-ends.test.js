@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 
 // 051 #32 rework (D35): a box that scrolls vertically ends cleanly. A band at its bottom
 // edge (a sticky ::after) fades the text out to the box's background, so no line shows cut
-// in half and it is plain there is more below. The band replaces the box's bottom padding:
-// a sticky band stops at the padding edge, so text under the padding would show below it.
+// in half and it is plain there is more below. It shows only while the box overflows and is
+// not at its end (fade.js), and takes no space (051 D38).
 
 const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, "");
@@ -68,13 +68,28 @@ test("eachScrollBoxEndsInAFadingBand", () => {
     const after = decl(`${sel}::after`);
     assert.equal(after.content, '""', `${sel}::after draws the band`);
     assert.equal(after.position, "sticky", `${sel}: the band stays at the bottom edge while the text scrolls`);
-    assert.equal(after.bottom, "0", sel);
+    // a sticky band stops at the padding edge; a negative inset of the box's own bottom
+    // padding takes it to the box's edge, so no text shows under it (051 D38)
+    assert.equal(after.bottom, "calc(-1 * var(--pad-b))", sel);
     assert.equal(after.left, "0", `${sel}: the band stays in view when the box scrolls sideways`);
     assert.match(after.background ?? "", /linear-gradient\(to bottom, transparent, var\(--fade-bg\) 70%\)/, sel);
     assert.equal(after["pointer-events"], "none", `${sel}: clicks go through the band`);
     assert.match(after.height ?? "", /em$/, `${sel}: the band is about a line tall`);
-    assert.equal(decl(sel)["padding-bottom"], "0", `${sel}: the band replaces the bottom padding`);
+    // 051 D38: the band takes no space (a box that fits is as tall as before) and is hidden
+    // unless fade.js marks the box as overflowing and not at its end
+    assert.equal(after["margin-top"], `-${after.height}`, `${sel}: the band adds no height`);
+    assert.equal(after.opacity, "0", `${sel}: no band unless the box overflows`);
+    assert.equal(decl(`${sel}.fades::after`).opacity, "1", `${sel}: .fades shows the band`);
     assert.ok(decl(sel)["--fade-bg"], `${sel}: the band fades to the box's own background`);
+  }
+});
+
+// each banded box keeps its bottom padding, and names it for the band's inset
+test("eachScrollBoxKeepsItsPaddingAndNamesIt", () => {
+  for (const sel of [...FADED, ".md pre", ".reminder-list pre", ".mb pre"]) {
+    const d = decl(sel);
+    assert.ok(d["--pad-b"], `${sel}: --pad-b is set`);
+    assert.equal(d["padding-bottom"], d["--pad-b"], `${sel}: --pad-b is its bottom padding`);
   }
 });
 
