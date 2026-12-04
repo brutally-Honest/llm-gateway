@@ -206,6 +206,40 @@
   Deviation from #31's non-goal ("no change to the server's view"): the view now carries
   `running` per turn (D32), which the page needs because a hooks-only running turn has no
   end mark.
+- **D35** (2026-12-04) — #32 rework: the fault the human saw is vertical. Boxes that scroll
+  up and down cut a line in half at their bottom edge. The full list, from every
+  `style.css` rule with a height cap and `overflow` auto or hidden:
+  - inside cards: `pre`, which covers tool inputs and outputs, `.effect-body`,
+    `.reminder-list pre`, `.mb pre` and a capped `.md pre`; `.chapter .tx > .tx-b` (PROMPT
+    and FINAL ANSWER); `.call-reply.is-capped .tx-b`; `.diff`; and the sessions list
+    `.sessions-page > .sp-list`, which is a card.
+  - not in a card, left as they are: `.toc` / `.toc .scroll` / `.scroll` (the turn list
+    beside the story), `dialog.details` and `.mb` (a dialog's body, which scrolls like a
+    page).
+  - uncapped again (`max-height: none`), so no band: `.chapter .tx-b .md pre`,
+    `.chapter .tx-b pre.raw`, `.change-body pre.content`,
+    `.call-reply:not(.is-capped) .tx-b pre`, `.change-body .diff`.
+  `scroll-ends.test.js` reads `style.css` and fails on any new capped scroll box that is
+  not on the list.
+  The fix: a sticky `::after` band, 2.4em tall, that fades from transparent to the box's own
+  background (`--fade-bg`, opaque for its last 30%). It sits on the bottom edge while the
+  text scrolls, so the cut line is hidden under it and the line above fades out, which
+  says there is more. At the end of the scroll it is the box's bottom space. The band
+  replaces the box's bottom padding: headless Chrome showed that a sticky band stops at
+  the padding edge, leaving a strip of cut text under it. `left: 0` keeps it in view when
+  the box also scrolls sideways. Checked in headless Chrome at 900 px, light and dark, on a
+  long prompt, a long final answer with a wide code line, and a long `pre`.
+  Rejected: a height in whole lines. Markdown mixes font sizes, so the lines don't line up
+  with the cap, and it would not show there is more. Also rejected: a JS class at the
+  scroll end, which needs a listener per box and the band does the same in CSS.
+  Trade-off: a box that fits has a bottom band about 1em taller than its old padding.
+- **D36** (2026-12-04) — #32: a3a4517 (space around sideways scrollbars) is kept, not
+  reverted. Content does scroll sideways: a code block keeps its lines (`.md pre code` is
+  `white-space: pre`), and the headless check above shows the bar under a long code line.
+  The sessions list's table has `min-width: 72rem`, wider than the list at 900 px (D15
+  measured 1,008 px in 805 px), and a wide Markdown table scrolls too. The human's 900 px
+  check looked at the session page's cards, where only a code block with a long line
+  scrolls sideways. AC15 stays, and the scroll-box ending is a new AC.
 
 ## Notes
 

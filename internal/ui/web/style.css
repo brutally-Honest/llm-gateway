@@ -935,3 +935,24 @@ dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: t
 .change-head { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--hi); }
 .change-body pre.content { max-height: none; overflow: visible; }
 .change-body .diff { max-height: none; overflow: visible; }
+
+/* 051 #32 (D35): a box that scrolls vertically ends cleanly. A band at its bottom edge (a
+   sticky ::after, about a line tall) fades the text out to the box's own background, so no
+   line shows cut in half and it is plain there is more below; scrolled to the end, the band
+   sits under the last line as its bottom space. The band replaces the bottom padding: a
+   sticky band stops at the padding edge, and text under the padding would show below it.
+   left: 0 keeps it in view when the box also scrolls sideways (long code lines, the
+   sessions list). --fade-bg names the colour each box is painted with, so light and dark
+   both work. */
+pre, .mb pre { --fade-bg: var(--bg); }
+.md pre { --fade-bg: var(--panel2); }
+.reminder-list pre { --fade-bg: var(--panel); }
+.diff { --fade-bg: var(--bg); }
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list { --fade-bg: var(--card); }
+pre, .md pre, .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .diff, .sessions-page > .sp-list { padding-bottom: 0; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after {
+  content: ""; display: block; position: sticky; bottom: 0; left: 0; height: 2.4em; background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
+/* a box that drops the cap never scrolls on its own: no band, and its bottom space back */
+.chapter .tx-b .md pre, .call-reply:not(.is-capped) .tx-b pre { padding-bottom: 4px; }
+.change-body pre.content { padding-bottom: 10px; }
+.chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
