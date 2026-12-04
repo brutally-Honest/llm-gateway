@@ -59,6 +59,8 @@ type rowFacts struct {
 	clockMS    int64
 	look       int
 	lookKinds  []timeline.LookKind
+	// heldLook is what a live view holds back while the last turn runs (051 D39)
+	heldLook []timeline.LookKind
 }
 
 // rowFactsOf reads a row's facts off a session view.
@@ -68,7 +70,7 @@ func rowFactsOf(v timeline.View) rowFacts {
 		title: o.Title, folder: o.Folder, folderFull: o.FolderFull,
 		prompts: o.Turns, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
 		commands: o.Commands.Count, clockMS: o.Time.ClockMS,
-		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds,
+		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds, heldLook: o.HeldLook,
 	}
 }
 
@@ -184,6 +186,7 @@ func cloneDigest(d timeline.Digest) timeline.Digest {
 func cloneMemo(m digestMemo) digestMemo {
 	m.digest = cloneDigest(m.digest)
 	m.row.lookKinds = append([]timeline.LookKind(nil), m.row.lookKinds...)
+	m.row.heldLook = append([]timeline.LookKind(nil), m.row.heldLook...)
 	return m
 }
 

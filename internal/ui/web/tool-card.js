@@ -31,19 +31,3 @@ export function truncatedLink(entry) {
   a.textContent = "truncated — open raw";
   return a;
 }
-
-function span(cls, text, title) {
-  const s = document.createElement("span");
-  s.className = cls;
-  s.textContent = text;
-  if (title) s.title = title;
-  return s;
-}
-
-// chipNode is a chip as glyph plus text; the hover title carries the full state, reason
-// and outcome, and the label keeps it readable without hover.
-export function chipNode(chip) {
-  const s = span(`chip chip-${chip.key}`, `${chip.glyph} ${chip.text}`, chip.title);
-  s.setAttribute("aria-label", `${chip.text}: ${chip.title}`);
-  return s;
-}

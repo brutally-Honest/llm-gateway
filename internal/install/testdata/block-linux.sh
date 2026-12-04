@@ -5,6 +5,7 @@ claude() {
     command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
   else
     echo "llm-gateway is not running: starting plain Claude Code" >&2
+    ( umask 077; mkdir -p '/home/u/.local/state/llm-gateway' && date +%s >>'/home/u/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :
     command claude "$@"
   fi
 }

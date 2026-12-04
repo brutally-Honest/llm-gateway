@@ -293,6 +293,17 @@ claude() {
 }
 ```
 
+`gateway install` writes one more line into the `else` branch. It adds the time to a small
+record file each time a run misses the gateway:
+
+```sh
+    ( umask 077; mkdir -p '/home/you/.local/state/llm-gateway' && date +%s >>'/home/you/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :
+```
+
+If that write fails, nothing is printed and Claude Code still starts. `gateway doctor` and the
+sessions page count these lines (see [Check: uncaptured](../install.md#check-uncaptured)). A
+function you add by hand can leave the line out; nothing else depends on it.
+
 Change the address if `listen_addr` is not the default. Claude Code started from an IDE
 extension or the Claude app does not run this function, so those sessions are not captured.
 

@@ -1,5 +1,6 @@
 import { button, bytes, clock, dur, el, num, plural, skeleton } from "./fmt.js";
 import { diffNode } from "./dialog.js";
+import { chipTitle, termHelp } from "./terms.js";
 
 // The right card (spec 016 AC9, AC10): the session's Files, Commands, Sites and Context
 // as four tabs. Every row, count and sentence comes from the view; rows open the details
@@ -215,9 +216,10 @@ function commandsPanel(c, ctx) {
     const ok = it.chip === "ok";
     const ic = el("span", `ic ${ok ? "ok" : it.chip === "failed" ? "bad" : ""}`.trim(), it.state.glyph);
     ic.setAttribute("aria-label", it.state.word);
+    ic.title = chipTitle(it);
     const time = it.dur_ms === undefined || it.dur_ms === null ? "—" : `${it.approx ? "≈" : ""}${dur(it.dur_ms)}`;
     const t2 = [it.turn ? `turn ${it.turn}` : "", it.did, it.hooks_only ? "seen by hooks only" : ""].filter(Boolean).join(" · ");
-    return row(ctx, { key: `tool:${it.tool_id}`, ic, t1: t1(it.summary || "(no command text)", Boolean(it.summary)), r: el("span", "r", time), t2: el("span", "t2", t2) });
+    return row(ctx, { key: `tool:${it.tool_id}`, ic, t1: t1(it.summary || "(no command text)", Boolean(it.summary)), r: el("span", "r", time), t2: Object.assign(el("span", "t2", t2), { title: it.hooks_only ? termHelp("seen-by-hooks") : "" }) });
   })));
   return out;
 }

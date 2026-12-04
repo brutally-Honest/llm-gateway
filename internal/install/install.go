@@ -191,7 +191,7 @@ effects:
 
 func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) (plan, config.Config, error) {
 	p := pre.Paths
-	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}}}
+	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured}}
 	if prev != nil {
 		pl.state.ConfigCreated = prev.ConfigCreated
 	}

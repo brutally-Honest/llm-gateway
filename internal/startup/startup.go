@@ -47,14 +47,25 @@ func UnderService(lookupEnv func(string) (string, bool), pid int) bool {
 // ~/.local/state/llm-gateway/startup-error.json, on both OSes. False when neither is an
 // absolute path.
 func Path(lookupEnv func(string) (string, bool)) (string, bool) {
+	dir, ok := StateDir(lookupEnv)
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(dir, fileName), true
+}
+
+// StateDir is the gateway's state folder: $XDG_STATE_HOME/llm-gateway, else
+// ~/.local/state/llm-gateway. False when neither XDG_STATE_HOME nor HOME is an absolute
+// path. Other state files (the uncaptured-runs record) sit beside the startup record.
+func StateDir(lookupEnv func(string) (string, bool)) (string, bool) {
 	if lookupEnv == nil {
 		return "", false
 	}
 	if v, ok := lookupEnv("XDG_STATE_HOME"); ok && filepath.IsAbs(v) {
-		return filepath.Join(v, dirName, fileName), true
+		return filepath.Join(v, dirName), true
 	}
 	if v, ok := lookupEnv("HOME"); ok && filepath.IsAbs(v) {
-		return filepath.Join(v, ".local", "state", dirName, fileName), true
+		return filepath.Join(v, ".local", "state", dirName), true
 	}
 	return "", false
 }

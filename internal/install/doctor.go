@@ -13,6 +13,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
+	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
 
 // DocsURL is docs/install.md on GitHub; doctor links each check to its section there.
@@ -208,6 +209,11 @@ func Diagnose(e *Env, c Client) []Result {
 		add("hooks", "Hooks", Fail, hooks+" answered 404", "upgrade the gateway: run install.sh again")
 	} else {
 		add("hooks", "Hooks", Pass, hooks+" reachable", "")
+	}
+
+	// Runs that missed the gateway (spec 051 AC20).
+	if r, found := uncapturedCheck(e, cfg, cfgOK, st); found {
+		out = append(out, r)
 	}
 
 	// The store.
@@ -462,4 +468,49 @@ func startupLoop(e *Env, p Paths, cfg config.Config, cfgOK bool) (string, bool) 
 		}
 	}
 	return r.Error, true
+}
+
+// uncapturedCheck counts the runs the shell function recorded because the gateway did not
+// answer (spec 051 AC20). With the gateway up it counts those since its last start, read
+// from /healthz; with it down, every line, and says which (E15). found is false for an
+// install from before 051, which has no record path, so doctor shows nothing rather than
+// a 0 it cannot vouch for (E14).
+func uncapturedCheck(e *Env, cfg config.Config, cfgOK bool, st *State) (Result, bool) {
+	if st == nil || st.Uncaptured == "" {
+		return Result{}, false
+	}
+	r := Result{ID: "uncaptured", Name: "Uncaptured runs", Link: anchor("uncaptured")}
+	var since time.Time
+	if cfgOK && e.Fetch != nil {
+		if body, err := e.Fetch("http://" + cfg.ListenAddr + "/healthz"); err == nil {
+			var h observability.Health
+			if json.Unmarshal([]byte(body), &h) == nil {
+				since = h.Since
+			}
+		}
+	}
+	n, err := uncaptured.Count(st.Uncaptured, since)
+	if err != nil {
+		r.Level, r.Detail = Warn, "could not read "+st.Uncaptured+": "+err.Error()
+		r.Fix = "check the file's permissions; the claude function only appends to it"
+		return r, true
+	}
+	when := "since the gateway started at " + since.UTC().Format(time.RFC3339)
+	if since.IsZero() {
+		when = "in total (the gateway is not answering, so this counts every run ever recorded)"
+	}
+	r.Detail = fmt.Sprintf("%d %s missed the gateway %s", n, plural(n, "run", "runs"), when)
+	r.Level = Pass
+	if n > 0 {
+		r.Level = Warn
+		r.Fix = "keep the gateway running (see Login service); a run that misses it is not captured"
+	}
+	return r, true
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

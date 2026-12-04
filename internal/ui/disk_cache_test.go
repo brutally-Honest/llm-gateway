@@ -1491,7 +1491,8 @@ func TestMemoDTO_RoundTrip(t *testing.T) {
 		stats: timeline.Stats{ModelCalls: 3, ToolCalls: 4, Errors: 3, Usage: timeline.Summary{Calls: 3, Total: g,
 			Models: []timeline.NamedGroup{{Model: "m1", Group: h}, {Model: "m2"}}}},
 		row: rowFacts{title: "T", folder: "f", folderFull: "/f", prompts: 1, mainCalls: 2, sideCalls: 3, commands: 4, clockMS: 5,
-			look: 6, lookKinds: []timeline.LookKind{{Kind: "k", Count: 1, Words: "w"}}},
+			look: 6, lookKinds: []timeline.LookKind{{Kind: "k", Count: 1, Words: "w"}},
+			heldLook: []timeline.LookKind{{Kind: "unmatched", Count: 1, Words: "1 unmatched tool call"}}},
 	})
 }
 

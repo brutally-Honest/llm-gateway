@@ -29,9 +29,31 @@ cache is empty, so details fill in over a few seconds
 
 ## Sessions page
 
-The page title is "Sessions" with the word "today" beside it. Tiles under the title are the
-day's totals since local midnight: sessions, model calls, files changed, sites, input,
-output and API-equivalent cost. Two tiles carry a small chart of the hours.
+The page title is "Sessions" with the range's name beside it ("today", "last 7 days" or
+"last 30 days"). Tiles under the title are the totals for that range: sessions, model calls,
+files changed, sites, input, output and API-equivalent cost. Two tiles carry a small chart:
+one bar per hour for Today, one per day for the longer ranges.
+
+A picker beside the title chooses the range: **Today**, **7 days** or **30 days**. A range
+starts at local midnight in the browser: today, 6 days ago, or 29 days ago, so 7 days is the
+sum of those 7 local days, today included. The pick is kept in the browser's storage like the
+theme, so a reload keeps it. While a range loads the tiles show "…" instead of numbers, never
+the old range's figures under the new name. A model with no price is left out of the cost
+and named in its hover; the cost reads "—" when nothing was priced, and is never an error.
+
+The browser asks `GET /api/today?since=<RFC 3339>`. A range over two days adds
+`bucket=day`, and the answer carries a `daily` series (`start`, `starts`, `calls`,
+`sessions`, `peak_calls`, `peak_sessions`) in place of `hourly`, one entry per local day
+of the gateway process's time zone. Each day starts at local midnight, so a day across a
+daylight-saving change is 23 or 25 hours long. At most 366 days are returned.
+
+If you ran `claude` while the gateway was down, a line under the tiles says so: "2 runs not
+captured: the gateway was down". It counts only runs inside the picked range. The browser reads
+the count from `GET /api/uncaptured?since=<RFC 3339>`, which answers
+`{"known": true, "count": 2}`. If you installed before this feature, or started the gateway by
+hand, the gateway doesn't know where the record is. It then answers `"known": false` and the
+page shows no line, rather than a 0 it can't back up. See
+[Check: uncaptured](install.md#check-uncaptured) for where the record lives.
 
 ### The list
 
@@ -76,7 +98,21 @@ server does the filtering and searching.
 
 If nothing matches, the list says `No sessions match the filter "Needs a look" and the
 search "..."` (it names whichever applies) and shows a **Clear** button that resets both.
-With no sessions at all it says "No sessions captured yet."
+With no sessions at all the page says "No sessions captured yet." and guides the first run:
+three steps (open a new terminal, run your LLM client after `gateway install` points it here, reload this page), a live line from
+`/api/health` ("Gateway up since 14:02 · capture ok", or "capture degraded: N lost since
+start"), and "Still empty? Run `gateway doctor` in a terminal." If calls were seen but none
+belongs to a session, the line says so. If the health check cannot be read, the steps stay
+and the line says that. This differs from the "No sessions match" state above, which keeps
+its Clear button.
+
+### Labels and the Legend
+
+Hover **hooks only** (the list's status mark and filter, and a turn's label in the session
+page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
+**Unassigned connections** for a one-line explanation. The **Legend** button in the header
+opens a dialog that lists the same labels with the same words, on every page; Esc or Close
+shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
 
@@ -125,11 +161,14 @@ skips these and takes the first real prompt. A turn titled this way is still a t
 At the top of the page:
 
 - The status ("active" shows a pill), the time span, the folder, the models and the client.
-- **Time**, split into model, tools, waiting and between turns.
+- **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
+  and the turn's own clock tick once a second, even when nothing new has been stored.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
 - **Needs a look**: items worth a second look, each a button that takes you to the place. Up
   to 8 are shown, then "and N more". The kinds are listed in
-  [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded).
+  [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded). While the session is
+  active, the box is always shown ("Nothing so far" when empty), and while a turn runs its
+  list stays as it was and changes when the turn ends, so it never moves the story.
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
   prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
   left out. A model with no price is left out, and the cost is never an error.
@@ -144,7 +183,8 @@ At the top of the page:
   `? unmatched` or `– no hooks`
   ([claude-code-hooks.md](clients/claude-code-hooks.md#4-match-states)). File changes show
   `Diff` or `View`. Prompts and answers can be shown as **Preview** or **Raw**; the choice is
-  kept in the browser.
+  kept in the browser. A long prompt, answer or output scrolls inside its box, and the box's
+  bottom edge fades out to show there is more.
 - **Files** has **Changed**, **Read** and **Searched**, and switches between **By file** and
   **By turn**. Changes show added and removed lines and open a diff.
 - **Commands** lists the shell commands, with the longest one.
@@ -164,7 +204,9 @@ The call is kept, and the rest of the page works. The cause and the fix are in
 ## Live updates
 
 An active session page updates by itself. New calls, hook events and effects appear without
-a reload, and only the turns that changed are redrawn. The sessions list updates the same
+a reload. Only the text that changed is rewritten: the summary card, its tiles, the "Needs a
+look" list and a running turn keep their place, so nothing blinks or jumps, and an open
+side-calls list, a chosen chip or a focused control stays as you left it. The sessions list updates the same
 way. A dot in the header is green while the connection is up. If it drops, the dot turns
 red and the word **reconnecting…** shows beside it. The page then retries by itself, a bit
 more slowly each time, up to every 30 seconds. If the live snapshot fails, the dot turns

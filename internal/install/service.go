@@ -92,14 +92,14 @@ Description=LLM gateway
 Documentation=https://github.com/brutally-Honest/llm-gateway/blob/main/docs/install.md
 
 [Service]
-ExecStart=%s -config %s
+ExecStart=%s -config %s%s
 Restart=on-failure
 # Room for shutdown_timeout (10s) and the capture drain; systemd's default is 90s.
 TimeoutStopSec=%d
 
 [Install]
 WantedBy=default.target
-`, managedMark, p.Binary, p.Config, stopTimeoutS)
+`, managedMark, p.Binary, p.Config, systemdRecordArg(p), stopTimeoutS)
 }
 
 func (s *systemd) StartCommands(Paths, bool) [][]string {
@@ -201,7 +201,7 @@ func (l *launchd) Render(p Paths) []byte {
   <array>
     <string>%s</string>
     <string>-config</string>
-    <string>%s</string>
+    <string>%s</string>%s
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>
@@ -214,7 +214,7 @@ func (l *launchd) Render(p Paths) []byte {
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), stopTimeoutS, throttleS, xmlEscape(logFile), xmlEscape(logFile))
+`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), launchdRecordArgs(p), stopTimeoutS, throttleS, xmlEscape(logFile), xmlEscape(logFile))
 	return b.Bytes()
 }
 
@@ -446,4 +446,23 @@ func (noService) LogHint(Paths) string       { return "" }
 // manualStart is how to run the gateway without a service (spec AC8).
 func manualStart(p Paths) string {
 	return p.tilde(p.Binary) + " -config " + p.tilde(p.Config)
+}
+
+// systemdRecordArg is the -uncaptured-runs part of ExecStart, or "" with no path (spec
+// 051 D9). The path is double-quoted, with \ and " escaped and % doubled (a systemd
+// specifier), as systemd reads quoted words.
+func systemdRecordArg(p Paths) string {
+	if p.Uncaptured == "" {
+		return ""
+	}
+	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(p.Uncaptured)
+	return ` -uncaptured-runs "` + q + `"`
+}
+
+// launchdRecordArgs is the plist's -uncaptured-runs arguments, or "" with no path.
+func launchdRecordArgs(p Paths) string {
+	if p.Uncaptured == "" {
+		return ""
+	}
+	return "\n    <string>-uncaptured-runs</string>\n    <string>" + xmlEscape(p.Uncaptured) + "</string>"
 }

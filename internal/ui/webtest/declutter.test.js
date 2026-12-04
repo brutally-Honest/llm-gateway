@@ -343,7 +343,7 @@ test("leanContextBarTellsInputFromCacheRead", () => {
 test("dialogsFocusThemselvesOnOpen", () => {
   const { head } = shell();
   const dialogs = byTag(head, "dialog");
-  assert.equal(dialogs.length, 2, "settings and shortcuts");
+  assert.equal(dialogs.length, 3, "settings, shortcuts and the legend (spec 051)");
   for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
   const settings = dialogs.find((d) => d.className === "settings");
   settings.showModal = () => { settings.open = true; };

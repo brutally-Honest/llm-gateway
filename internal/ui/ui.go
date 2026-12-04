@@ -33,6 +33,9 @@ type Deps struct {
 	Hub *Hub
 	// Now is the clock for the active flag; nil is time.Now.
 	Now func() time.Time
+	// Loc is the zone whose midnights bound the days of the daily totals (spec 051); nil is
+	// time.Local. Tests set a fixed zone.
+	Loc *time.Location
 	// Rules maps a client name to its rules; nil means no side calls and whole prompts.
 	Rules map[string]ClientRules
 	// Digests memoises session digests; nil gets a fresh cache from Handler and NewHub.
@@ -62,6 +65,10 @@ type Deps struct {
 	// Metrics is the gateway's own metrics (spec 021): /metrics, the UI's request counts
 	// and view build times. Nil is metrics off.
 	Metrics *observability.Metrics
+	// UncapturedRuns is the file the client's shell function appends to when a run misses
+	// the gateway (spec 051 #24), from the -uncaptured-runs flag; "" means not known, and
+	// /api/uncaptured says so.
+	UncapturedRuns string
 }
 
 // ClientRules is the client-specific knowledge the UI needs, implemented by a client
@@ -139,6 +146,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 				observability.Health
 			}{true, h})
 		})
+		mountUncaptured(api, d)
 		if d.Reader != nil {
 			mountSessions(api, d)
 			mountToday(api, d)
