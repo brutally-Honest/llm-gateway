@@ -861,6 +861,8 @@ func (c *captureRun) observe(m *observability.Metrics, log *zap.Logger) {
 	}
 	m.GaugeFunc("gateway_capture_queue_depth", "Exchanges waiting in the capture queue.",
 		func() float64 { return float64(c.sink.QueueDepth()) })
+	m.GaugeFunc("gateway_capture_worker_bytes", "Joined body bytes the capture workers hold now; their reservation stays in the memory budget until the exchange is stored.",
+		func() float64 { return float64(c.sink.WorkerBytes()) })
 	m.GaugeFunc("gateway_capture_queue_capacity", "The capture queue's size, capture.queue_size.",
 		func() float64 { return float64(c.sink.QueueCapacity()) })
 	m.CounterFunc("gateway_capture_dropped_total", "Exchanges dropped from capture, by reason.",
