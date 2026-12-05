@@ -336,11 +336,11 @@ func listenerChecks(e *Env, cfg config.Config, cfgOK bool) []Result {
 		health         string // the health path, "" for a TCP connect
 	}
 	ls := []l{{"listener-api", "API listener", cfg.ListenAddr, "/healthz"}}
-	if cfg.UI.Enabled {
+	if config.UIServed(cfg) {
 		// The UI's own health route; it has no /healthz (spec 009).
 		ls = append(ls, l{"listener-ui", "UI listener", cfg.UI.ListenAddr, uiHealthPath})
 	}
-	if cfg.Effects.Enabled && cfg.Effects.Network.Enabled {
+	if config.ProxiesServed(cfg) {
 		ls = append(ls, l{"listener-http-proxy", "HTTP proxy", cfg.Effects.Network.HTTPProxyAddr, ""})
 		if cfg.Effects.Network.SocksProxyAddr != "" {
 			ls = append(ls, l{"listener-socks", "SOCKS proxy", cfg.Effects.Network.SocksProxyAddr, ""})

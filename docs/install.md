@@ -298,6 +298,9 @@ in the config and whether another process holds one (`ss -ltnp` or `lsof -iTCP -
 The UI answers as soon as the gateway starts. While the API answers and the gateway started
 under 2 minutes ago, a silent UI is a **warn**, "warming up, about N s since the gateway
 started" (from the API's `/metrics`); after that it is a **fail**.
+With `capture.enabled: false` the gateway starts only the API listener, so doctor checks only
+that one, and the settings file `gateway install` writes carries no proxy variables, even if
+`effects.network.enabled` and `ui.enabled` are on in the config.
 
 ### The UI's view cache
 The UI keeps a per-session cache of list rows and session views in `<capture.dir>/view-cache/`

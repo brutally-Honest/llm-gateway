@@ -693,7 +693,7 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 		e.printf("Installed, but the gateway did not answer /healthz. See its log: %s\n", svc.LogHint(p))
 		e.printf("Then run `gateway doctor`.\n")
 	}
-	if cfg.UI.Enabled {
+	if config.UIServed(cfg) {
 		e.printf("  UI         http://%s\n", cfg.UI.ListenAddr)
 	}
 	if prev != nil {
@@ -726,7 +726,7 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 			e.printf("    note     %s\n", n)
 		}
 	}
-	if c.NetworkNote != "" && cfg.Effects.Enabled && cfg.Effects.Network.Enabled {
+	if c.NetworkNote != "" && config.ProxiesServed(cfg) {
 		e.printf("    note     %s\n", c.NetworkNote)
 	}
 	if len(pl.off) > 0 {
