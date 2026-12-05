@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 )
@@ -353,12 +355,6 @@ func isUnknownHolder(holder string) bool {
 	return holder == "" || strings.HasPrefix(holder, unknownHolder)
 }
 
-// The bodies of this gateway's health routes: the API's /healthz and the UI's /api/health.
-const (
-	apiHealthBody = `{"status":"ok"}`
-	uiHealthBody  = `{"ok":true}`
-)
-
 // gatewayAnswers says whether this gateway holds the probed ports. The health routes are
 // asked once, on the configured API and UI addresses: if either answers as this gateway,
 // all its listener ports are its own. The proxies have no health route, and the UI holds
@@ -368,19 +364,48 @@ func (p *Preflight) gatewayAnswers() func() bool {
 	return func() bool {
 		if !asked {
 			asked = true
-			ours = p.answersWith("http://"+p.cfg.ListenAddr+"/healthz", apiHealthBody) ||
-				(config.UIServed(p.cfg) && p.answersWith("http://"+p.cfg.UI.ListenAddr+"/api/health", uiHealthBody))
+			ours = p.answersWith("http://"+p.cfg.ListenAddr+"/healthz", isAPIHealth) ||
+				(config.UIServed(p.cfg) && p.answersWith("http://"+p.cfg.UI.ListenAddr+"/api/health", isUIHealth))
 		}
 		return ours
 	}
 }
 
-func (p *Preflight) answersWith(url, want string) bool {
+func (p *Preflight) answersWith(url string, ours func(body string) bool) bool {
 	if p.env.Fetch == nil {
 		return false
 	}
 	body, err := p.env.Fetch(url)
-	return err == nil && strings.TrimSpace(body) == want
+	return err == nil && ours(body)
+}
+
+// healthBody is the part of this gateway's health bodies preflight reads. GET /healthz is
+// observability.Health; GET /api/health is that object with "ok" beside it. Every other
+// field (counts, reason, unwatched_folders) is ignored, so adding one never breaks this.
+type healthBody struct {
+	OK     bool       `json:"ok"`
+	Status string     `json:"status"`
+	Since  *time.Time `json:"since"`
+}
+
+// isAPIHealth says whether body is the API's /healthz answer. Its status is "ok", or
+// "degraded" when capture lost something: a degraded gateway still serves, so it is still
+// ours. The shape is a non-empty status and since, the process start that every answer
+// carries; a bare {"status":"ok"} from some other service is not taken for this gateway.
+// Invalid JSON is not ours.
+func isAPIHealth(body string) bool {
+	var h healthBody
+	if json.Unmarshal([]byte(body), &h) != nil {
+		return false
+	}
+	return h.Status != "" && h.Since != nil
+}
+
+// isUIHealth says whether body is the UI's /api/health answer: "ok" true says the UI is
+// serving. Invalid JSON is not ours.
+func isUIHealth(body string) bool {
+	var h healthBody
+	return json.Unmarshal([]byte(body), &h) == nil && h.OK
 }
 
 // checkAppArmor passes unless Ubuntu's unprivileged-userns restriction is on with no

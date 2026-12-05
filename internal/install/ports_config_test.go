@@ -107,7 +107,7 @@ func TestPortsOwnGatewayOnMovedPorts(t *testing.T) {
 	f.busy[7297] = unknownHolder
 	f.env.Fetch = func(url string) (string, error) {
 		if url == "http://127.0.0.1:7297/healthz" {
-			return `{"status":"ok"}`, nil
+			return realAPIBody(t, nil), nil
 		}
 		return "", os.ErrDeadlineExceeded
 	}
