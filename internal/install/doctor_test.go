@@ -39,6 +39,32 @@ func results(f *fake) map[string]Result {
 	return out
 }
 
+// Spec 052 AC5, E7: with capture off the gateway starts neither the proxies nor the UI,
+// so doctor does not check them, whatever the config says about effects and the UI, and
+// an otherwise healthy install exits 0.
+func TestDoctorCaptureOffSkipsProxyAndUIListeners(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(".config/llm-gateway/config.yaml", "capture:\n  enabled: false\neffects:\n  network:\n    enabled: true\nui:\n  enabled: true\n")
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	f.path["gateway"] = true
+	f.env.Dial = func(addr string) bool { return addr == "127.0.0.1:7197" }
+	got := results(f)
+	for _, id := range []string{"listener-ui", "listener-http-proxy", "listener-socks"} {
+		if r, ok := got[id]; ok {
+			t.Errorf("%s checked with capture off: %+v", id, r)
+		}
+	}
+	if r, ok := got["listener-api"]; !ok || r.Level != Pass {
+		t.Errorf("listener-api = %+v, want pass", r)
+	}
+	f.out.Reset()
+	if code := Doctor(f.env, testClient(), DoctorOptions{}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+}
+
 // A fresh install passes every check that matters, and doctor exits 0.
 func TestDoctorAllPass(t *testing.T) {
 	f := installed(t)

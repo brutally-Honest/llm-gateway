@@ -8,7 +8,21 @@ import (
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
+
+// Spec 052 AC5, E7: with capture off no proxy is started, so the settings carry no proxy
+// variables even with network effects on in the config.
+func TestNetSettings_NoneWithCaptureOff(t *testing.T) {
+	cfg := config.Defaults()
+	if netSettings(cfg) == nil {
+		t.Fatal("defaults: want network settings")
+	}
+	cfg.Capture.Enabled = false
+	if n := netSettings(cfg); n != nil {
+		t.Errorf("capture off: %+v, want nil", n)
+	}
+}
 
 // networkKey turns the network sensor on or off for hooks print (spec 014).
 const networkKey = "GATEWAY_EFFECTS_NETWORK_ENABLED"
