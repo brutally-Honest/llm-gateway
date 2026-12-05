@@ -416,22 +416,19 @@ func serve(ctx context.Context, d deps) int {
 		d.started()
 	}
 
+	serveFailed := false
 wait:
 	for {
 		select {
 		case <-ctx.Done():
 			break wait
 		case err := <-serveErr:
+			// Spec 052 AC27: the stop below is the signal path's, so in-flight calls get
+			// the grace period and a gateway_shutdown record, and the shutdown metrics
+			// are written. The exit stays an error exit.
 			log.Error("serve failed", zap.Error(err))
-			// Tunnels never end by themselves: cut them now, as the signal path does,
-			// so they do not hold the exit for the whole grace period.
-			capt.cutProxy()
-			stopCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-			defer cancel()
-			stopUI(stopCtx, uiSrv, capt, log)
-			capt.stop(stopCtx, log)
-			stopHooks()
-			return exitRuntime
+			serveFailed = true
+			break wait
 		case err := <-uiErr:
 			// The UI never fails proxying or capture: only the UI stops. Closing the hub
 			// makes later commits a no-op; the reader closes with capture at shutdown.
@@ -491,6 +488,9 @@ wait:
 	capt.stop(drainCtx, log)
 	stopHooks()
 	capt.recordShutdown(stopStart, 0, tunnelsCut, log)
+	if serveFailed {
+		return exitRuntime // already logged where the failure arrived
+	}
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("serve failed", zap.Error(err))
 		return exitRuntime
