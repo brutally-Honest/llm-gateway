@@ -95,6 +95,9 @@ type Runner struct {
 	git      *gitRunner
 	ignore   map[string]bool
 	maxCopy  int64
+	maxFiles int           // effects.files.max_files: scan-mode folders with more files are too big to watch
+	budget   time.Duration // effects.files.scan_budget: a scan-mode folder is given up after this long
+	batch    int           // effects.files.batch_size: snapshot rows to a transaction in a first snapshot
 	extra    []string
 	window   time.Duration
 	retain   time.Duration
@@ -114,10 +117,11 @@ type Runner struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu       sync.Mutex
-	closed   bool
-	sessions map[store.SessionIdent]*session
-	active   map[store.SessionIdent]time.Time // last hook of each session with no end
+	mu        sync.Mutex
+	closed    bool
+	sessions  map[store.SessionIdent]*session
+	active    map[store.SessionIdent]time.Time            // last hook of each session with no end
+	unwatched map[store.SessionIdent]map[string]time.Time // folders too big to watch, by session, with when
 
 	checkpoints, effectsStored, gitFailures atomic.Int64
 }
@@ -135,11 +139,12 @@ func NewRunner(cfg config.Effects, st CheckpointStore, rules Rules, onSaved Save
 	}
 	r := &Runner{
 		store: st, rules: rules, onSaved: onSaved, log: log,
-		git: newGitRunner(cfg.Files.GitTimeout), ignore: ignore, maxCopy: cfg.Files.MaxCopyBytes,
+		git: newGitRunner(cfg.Files.GitTimeout), ignore: ignore, maxCopy: cfg.Files.MaxCopyBytes, maxFiles: cfg.Files.MaxFiles, budget: cfg.Files.ScanBudget, batch: cfg.Files.BatchSize,
 		extra: cfg.Files.ExtraDirs, window: cfg.Network.ActiveWindow, retain: cfg.Files.SnapshotRetention,
 		files: cfg.Files.Enabled, home: home, temps: defaultTemps(), now: time.Now, evictAge: evictAfter,
 		ctx: ctx, cancel: cancel,
 		sessions: map[store.SessionIdent]*session{}, active: map[store.SessionIdent]time.Time{},
+		unwatched: map[store.SessionIdent]map[string]time.Time{},
 	}
 	r.check = r.runCheckpoint
 	r.scanSlots = make(chan struct{}, defaultScanSlots)
@@ -184,6 +189,7 @@ func (r *Runner) sweep() {
 	if _, err := r.store.SweepSnapshots(ctx, r.now().Add(-r.retain)); err != nil && r.ctx.Err() == nil {
 		r.log.Warn("effects: snapshot sweep failed", zap.Error(err))
 	}
+	r.forgetUnwatched(r.now().Add(-r.retain))
 	cutoff := r.now().Add(-r.evictAge)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -351,8 +357,19 @@ func (r *Runner) runCheckpoint(ctx context.Context, s *session) error {
 		}
 		s.roots = newRootSet(r.home, r.temps)
 		s.snap = map[string]map[string]fileState{}
+		// A root is a snapshot only with its marker row, which a baseline writes last
+		// (spec 052 AC20); rows without one are what a stopped baseline left behind.
+		marked := map[string]bool{}
+		for _, row := range rows {
+			if row.Path == "" {
+				marked[resolve(row.Root)] = true
+			}
+		}
 		for _, row := range rows {
 			root := resolve(row.Root) // a root saved before spec 024 may be unresolved
+			if !marked[root] {
+				continue
+			}
 			m := s.snap[root]
 			if m == nil {
 				m = map[string]fileState{}

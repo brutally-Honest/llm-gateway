@@ -29,6 +29,12 @@ type EffectFiles struct {
 	MaxCopyBytes      int64
 	GitTimeout        time.Duration
 	SnapshotRetention time.Duration
+	// MaxFiles, ScanBudget and BatchSize limit a checkpoint of a folder without git (spec 052):
+	// more files than MaxFiles, or a checkpoint longer than ScanBudget, marks the folder too big
+	// to watch; the first snapshot is saved BatchSize rows to a transaction.
+	MaxFiles   int
+	ScanBudget time.Duration
+	BatchSize  int
 }
 
 // EffectNetwork is effects.network: the forward proxy listeners.
@@ -72,6 +78,9 @@ type effectsFilesFile struct {
 	MaxCopyBytes      *string   `yaml:"max_copy_bytes"`
 	GitTimeout        *string   `yaml:"git_timeout"`
 	SnapshotRetention *string   `yaml:"snapshot_retention"`
+	MaxFiles          *string   `yaml:"max_files"`
+	ScanBudget        *string   `yaml:"scan_budget"`
+	BatchSize         *string   `yaml:"batch_size"`
 }
 
 // effectsNetworkFile is effects.network.
@@ -112,6 +121,9 @@ func defaultEffects() Effects {
 			MaxCopyBytes:      256 << 10,
 			GitTimeout:        10 * time.Second,
 			SnapshotRetention: 7 * 24 * time.Hour,
+			MaxFiles:          10000,
+			ScanBudget:        2 * time.Second,
+			BatchSize:         2000,
 		},
 		Network: EffectNetwork{
 			Enabled:        true,
@@ -268,6 +280,16 @@ func effectsSettings() []setting {
 			return ""
 		}}
 	}
+	count := func(key string, set func(*Effects, int)) setting {
+		return setting{key, func(c *Config, v string) string {
+			n, ok := parsePositive(v, strconv.IntSize)
+			if !ok {
+				return reasonInvalidValue
+			}
+			set(&c.Effects, int(n))
+			return ""
+		}}
+	}
 	address := func(key string, empty bool, set func(*Effects, string)) setting {
 		return setting{key, func(c *Config, v string) string {
 			if (v != "" || !empty) && !validAddress(v) {
@@ -308,6 +330,9 @@ func effectsSettings() []setting {
 			c.Effects.Files.MaxCopyBytes = n
 			return ""
 		}},
+		count(effectsFilesKey("max_files"), func(e *Effects, n int) { e.Files.MaxFiles = n }),
+		count(effectsFilesKey("batch_size"), func(e *Effects, n int) { e.Files.BatchSize = n }),
+		duration(effectsFilesKey("scan_budget"), func(e *Effects, d time.Duration) { e.Files.ScanBudget = d }),
 		duration(effectsFilesKey("git_timeout"), func(e *Effects, d time.Duration) { e.Files.GitTimeout = d }),
 		duration(effectsFilesKey("snapshot_retention"), func(e *Effects, d time.Duration) { e.Files.SnapshotRetention = d }),
 		boolean(effectsNetworkKey("enabled"), func(e *Effects, b bool) { e.Network.Enabled = b }),

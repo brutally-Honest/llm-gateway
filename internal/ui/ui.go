@@ -47,6 +47,9 @@ type Deps struct {
 	// Views memoises session views (spec 016); nil gets a fresh memo from Handler and
 	// NewHub. The server passes one instance to both.
 	Views *ViewCache
+	// Unwatched lists a session's folders the file sensor marked too big to watch (spec 052
+	// AC21), shown on its session page; nil is none.
+	Unwatched func(store.SessionIdent) []string
 	// Health reports what capture has lost since start, for /api/health (spec 045); nil
 	// is ok with zero counts.
 	Health func() observability.Health

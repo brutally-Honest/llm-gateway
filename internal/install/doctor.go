@@ -376,41 +376,64 @@ func listenerChecks(e *Env, cfg config.Config, cfgOK bool) []Result {
 		}
 		out = append(out, r)
 		if x.id == "listener-api" && ok {
-			if h, found := captureHealth(e, cfg); found {
-				out = append(out, h)
+			// one read of /healthz feeds both checks
+			if h, found := readHealth(e, cfg); found {
+				out = append(out, captureHealth(h))
+				if w, warn := watchLimits(h); warn {
+					out = append(out, w)
+				}
 			}
 		}
 	}
 	return out
 }
 
-// captureHealth reads the API's /healthz body (spec 045 D11) and reports what capture
-// has lost since the gateway started. found is false when there is nothing to say: no
-// Fetch, no answer, or a body that is not the health shape (an older gateway answered
-// {"status":"ok"} alone), so doctor stays silent rather than guess.
-func captureHealth(e *Env, cfg config.Config) (Result, bool) {
+// readHealth fetches and parses the API's /healthz body; false when there is no usable one.
+func readHealth(e *Env, cfg config.Config) (observability.Health, bool) {
+	var h observability.Health
 	if e.Fetch == nil {
-		return Result{}, false
+		return h, false
 	}
 	body, err := e.Fetch("http://" + cfg.ListenAddr + "/healthz")
 	if err != nil {
-		return Result{}, false
+		return h, false
 	}
-	var h observability.Health
 	if json.Unmarshal([]byte(body), &h) != nil || (h.Status != "ok" && h.Status != "degraded") || h.Since.IsZero() {
+		return h, false
+	}
+	return h, true
+}
+
+// watchLimits warns when the gateway marked folders too big to watch (spec 052 AC21): the
+// file sensor stopped tracking them for those sessions. found is false when none are
+// marked, so doctor stays silent.
+func watchLimits(h observability.Health) (Result, bool) {
+	if h.UnwatchedFolders == 0 {
 		return Result{}, false
 	}
+	return Result{
+		ID: "watch-limits", Name: "Folders too big to watch", Link: anchor("watch-limits"), Level: Warn,
+		Detail: fmt.Sprintf("%d folder(s) without git went past effects.files.max_files or scan_budget; their file changes are not tracked for those sessions until the mark expires (effects.files.snapshot_retention) or the gateway restarts", h.UnwatchedFolders),
+		Fix:    "work in a git folder or a smaller one, or raise effects.files.max_files and scan_budget in the config and restart the gateway (docs/install.md, Check: watch-limits)",
+	}, true
+}
+
+// captureHealth reports what capture has lost since the gateway started, from the
+// /healthz body readHealth parsed (spec 045 D11). readHealth says nothing when there is
+// no Fetch, no answer, or a body that is not the health shape (an older gateway answered
+// {"status":"ok"} alone), so doctor stays silent rather than guess.
+func captureHealth(h observability.Health) Result {
 	r := Result{ID: "capture-health", Name: "Capture health", Link: anchor("capture-health")}
 	since := h.Since.UTC().Format(time.RFC3339)
 	if h.Status == "ok" {
 		r.Level, r.Detail = Pass, "no capture data lost since "+since
-		return r, true
+		return r
 	}
 	r.Level = Warn
 	r.Detail = fmt.Sprintf("%d lost since %s: %s (hook events dropped %d, captures dropped %d, store writes failed %d, blob writes failed %d)",
 		h.Lost, since, h.Reason, h.Counts.HookEventsDropped, h.Counts.CapturesDropped, h.Counts.StoreWriteFailures, h.Counts.BlobWriteFailures)
 	r.Fix = "see the gateway's log for the cause (docs/observability.md, Capture health); counts are since start, a restart clears them once the cause is fixed"
-	return r, true
+	return r
 }
 
 func functionChecks(e *Env, c Client, p Paths, st *State) []Result {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -556,6 +557,8 @@ type captureRun struct {
 	disk *ui.DiskCache
 	// effects is the effect sensors; nil when effects are off (spec 014, E15).
 	effects *effectsRun
+	// unwatched reads the checkpoint runner's folders marked too big to watch (spec 052).
+	unwatched *runnerRef
 	// skew is effects.attribution.skew, for labelling effects in the UI (spec 015).
 	skew time.Duration
 	// stopBG cancels the context the UI's background work (builds, view jobs, the hub's
@@ -616,7 +619,7 @@ func (c *captureRun) bgOr(ctx context.Context) context.Context {
 func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) ui.Deps {
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
-		Rules: uiRules(), Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
+		Rules: uiRules(), Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
 		AttributionSkew: c.skew, Metrics: c.metrics,
 	}
 }
@@ -650,6 +653,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	cfg := capture.Config{QueueSize: c.QueueSize, Workers: c.Workers, DecodeLimit: c.MaxBodyBytes, Metrics: m}
 	var reader *store.Reader
 	var hub *ui.Hub
+	ref := &runnerRef{} // the hub is built before the runner; the ref lets it read the runner later
 	var timelines *ui.TimelineCache
 	var digests *ui.DigestCache
 	var views *ui.ViewCache
@@ -678,7 +682,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		digests = ui.NewDigestCache(ctx, log).WithDisk(disk)
 		views = ui.NewViewCache()
 		hub = ui.NewHub(ui.Deps{Ctx: ctx, Log: log, Reader: reader, Rules: uiRules(), Timelines: timelines, Digests: digests,
-			Views: views, Disk: disk, AttributionSkew: e.Attribution.Skew, Metrics: m})
+			Views: views, Disk: disk, AttributionSkew: e.Attribution.Skew, Metrics: m, Unwatched: ref.unwatched})
 		cfg.OnCommit = hub.Publish
 	}
 	sink := capture.NewSink(cfg, st, log)
@@ -692,6 +696,9 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 			onStored = append(onStored, func(s hooks.HookStored) { hub.PublishHook(s.Principal, s.Client, s.SessionKey) })
 		}
 		eff = startEffects(e, st, hub, profiles, log)
+		if eff != nil {
+			ref.runner.Store(eff.runner)
+		}
 		onStored = append(onStored, eff.callbacks()...)
 		if len(onStored) > 0 {
 			hcfg.OnStored = func(s hooks.HookStored) {
@@ -704,7 +711,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	return &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
-		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff,
+		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
 		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx,
 	}, exitOK
 }
@@ -930,7 +937,13 @@ func (c *captureRun) loss() observability.Loss {
 
 // health is the provider /healthz and /api/health read; since is the process start.
 func (c *captureRun) health(since time.Time) func() observability.Health {
-	return func() observability.Health { return observability.HealthOf(c.loss(), since) }
+	return func() observability.Health {
+		h := observability.HealthOf(c.loss(), since)
+		if c != nil { // capture off: no run, nothing marked
+			h.UnwatchedFolders = c.unwatched.unwatchedFolders()
+		}
+		return h
+	}
 }
 
 // openTunnels is how many proxy tunnels are open now; 0 with the proxy off.
@@ -1116,4 +1129,34 @@ var _ timeline.PromptTitler = claudecode.Profile{}
 // uiRules maps each client with UI rules to them.
 func uiRules() map[string]ui.ClientRules {
 	return map[string]ui.ClientRules{claudecode.Name: claudecode.Profile{}}
+}
+
+// runnerRef is the checkpoint runner, once it exists. The UI hub is built before the
+// runner (the runner publishes to the hub), so it reads the runner's folders marked too
+// big to watch through this.
+type runnerRef struct {
+	runner atomic.Pointer[effects.Runner]
+}
+
+// unwatched lists the session's folders marked too big to watch; none before the runner
+// exists, with effects off, or on a nil ref.
+func (r *runnerRef) unwatched(id store.SessionIdent) []string {
+	if r == nil {
+		return nil
+	}
+	if rn := r.runner.Load(); rn != nil {
+		return rn.Unwatched(id)
+	}
+	return nil
+}
+
+// unwatchedFolders is how many folders are marked, across sessions.
+func (r *runnerRef) unwatchedFolders() int {
+	if r == nil {
+		return 0
+	}
+	if rn := r.runner.Load(); rn != nil {
+		return rn.UnwatchedFolders()
+	}
+	return 0
 }

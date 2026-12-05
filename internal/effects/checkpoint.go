@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"go.uber.org/zap"
@@ -43,10 +44,16 @@ func (r *Runner) checkpoint(ctx context.Context, s *session) error {
 	cp := store.Checkpoint{}
 	// next holds the rows of each root as they will be after this checkpoint.
 	next := map[string]map[string]fileState{}
+	baselines := map[string]bool{}
 	for _, root := range s.roots.list() {
+		if r.isUnwatched(s.ident, root) {
+			continue // too big to watch for this session: never scanned again (spec 052 AC18)
+		}
 		rows, baseline := s.snap[root], false
+		before := markOf(cp)
 		if rows == nil {
 			baseline = true
+			baselines[root] = true
 			rows = map[string]fileState{}
 			cp.Upserts = append(cp.Upserts, store.SnapshotRow{Root: root})
 		}
@@ -54,6 +61,15 @@ func (r *Runner) checkpoint(ctx context.Context, s *session) error {
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			var big *tooBigError
+			if errors.As(err, &big) {
+				// Nothing of this folder is saved; its old rows go with the "no longer
+				// watched" sweep below.
+				cp = before.cut(cp)
+				delete(baselines, root)
+				r.markUnwatched(s.ident, root, big)
+				continue
 			}
 			r.gitFailures.Add(1)
 			failed = true
@@ -67,16 +83,15 @@ func (r *Runner) checkpoint(ctx context.Context, s *session) error {
 		}
 		next[root] = out
 	}
-	// Roots no longer watched (folded into a wider one) lose their rows.
-	for root, rows := range s.snap {
-		if _, ok := next[root]; ok {
-			continue
-		}
-		cp.Deletes = append(cp.Deletes, store.SnapshotRow{Root: root})
-		for p := range rows {
-			cp.Deletes = append(cp.Deletes, store.SnapshotRow{Root: root, Path: p})
+	// Roots no longer watched (folded into a wider one, or too big to watch) lose their
+	// rows in one indexed delete, not one statement per row, so a big old snapshot never
+	// holds the writer for long (spec 052 AC20).
+	for root := range s.snap {
+		if _, ok := next[root]; !ok {
+			cp.ClearRoots = append(cp.ClearRoots, root)
 		}
 	}
+	sort.Strings(cp.ClearRoots)
 	// Each change happened after the previous checkpoint started looking and before this
 	// one finished: that is its window (spec 015 AC1).
 	end := r.now()
@@ -91,11 +106,11 @@ func (r *Runner) checkpoint(ctx context.Context, s *session) error {
 			s.prevStart = now
 		}
 	}
-	if len(cp.Effects) == 0 && len(cp.Upserts) == 0 && len(cp.Deletes) == 0 {
+	if len(cp.Effects) == 0 && len(cp.Upserts) == 0 && len(cp.Deletes) == 0 && len(cp.ClearRoots) == 0 {
 		advance()
 		return nil
 	}
-	if err := r.store.SaveCheckpoint(ctx, s.ident, cp); err != nil {
+	if err := r.saveCheckpoint(ctx, s.ident, cp, baselines); err != nil {
 		return err
 	}
 	s.snap = map[string]map[string]fileState{}
@@ -110,6 +125,61 @@ func (r *Runner) checkpoint(ctx context.Context, s *session) error {
 		r.onSaved(s.ident.Principal, s.ident.Client, s.ident.Key)
 	}
 	return nil
+}
+
+// cpMark is how much of a checkpoint was built when a folder's turn began.
+type cpMark struct{ upserts, deletes, effects, copies int }
+
+func markOf(cp store.Checkpoint) cpMark {
+	return cpMark{len(cp.Upserts), len(cp.Deletes), len(cp.Effects), len(cp.Copies)}
+}
+
+// cut drops what was added to cp since m.
+func (m cpMark) cut(cp store.Checkpoint) store.Checkpoint {
+	cp.Upserts, cp.Deletes, cp.Effects, cp.Copies = cp.Upserts[:m.upserts], cp.Deletes[:m.deletes], cp.Effects[:m.effects], cp.Copies[:m.copies]
+	return cp
+}
+
+// saveCheckpoint saves cp. A baseline's rows are written first, batch rows to a
+// transaction, so the one database writer is never held for a whole big folder (spec 052
+// AC20). The folder's root marker goes last, in the final transaction with the effects:
+// rows without a marker are not a snapshot (see runCheckpoint), so a stop between batches
+// leaves nothing that is believed. baselines are the roots saved for the first time.
+func (r *Runner) saveCheckpoint(ctx context.Context, id store.SessionIdent, cp store.Checkpoint, baselines map[string]bool) error {
+	if len(baselines) == 0 {
+		return r.store.SaveCheckpoint(ctx, id, cp)
+	}
+	roots := make([]string, 0, len(baselines))
+	for root := range baselines {
+		roots = append(roots, root)
+	}
+	sort.Strings(roots)
+	if r.batch <= 0 || len(cp.Upserts)+len(cp.Deletes)+len(cp.Effects) <= r.batch {
+		cp.ClearRoots = append(cp.ClearRoots, roots...)
+		return r.store.SaveCheckpoint(ctx, id, cp)
+	}
+	var bulk, rest []store.SnapshotRow
+	for _, row := range cp.Upserts {
+		if baselines[row.Root] && row.Path != "" {
+			bulk = append(bulk, row)
+		} else {
+			rest = append(rest, row)
+		}
+	}
+	for i := 0; i < len(bulk); i += r.batch {
+		part := store.Checkpoint{Upserts: bulk[i:min(i+r.batch, len(bulk))]}
+		if i == 0 {
+			part.ClearRoots = roots
+		}
+		if err := r.store.SaveCheckpoint(ctx, id, part); err != nil {
+			return err
+		}
+	}
+	if len(bulk) == 0 {
+		cp.ClearRoots = append(cp.ClearRoots, roots...)
+	}
+	cp.Upserts = rest
+	return r.store.SaveCheckpoint(ctx, id, cp)
 }
 
 // openDirRoot opens dir as a root. Anything that is not a directory is reported as
@@ -167,6 +237,14 @@ func (r *Runner) checkRoot(ctx context.Context, s *session, root string, saved m
 	mode := "scan"
 	tracked := map[string]bool{}
 	var candidates []string
+	// Only a folder without git is limited (spec 052 E16): git lists its files itself.
+	var lim scanLimit
+	if !isGit {
+		lim = scanLimit{max: r.maxFiles, now: r.now}
+		if r.budget > 0 {
+			lim.deadline = r.now().Add(r.budget)
+		}
+	}
 	if isGit {
 		mode = "git"
 		entries, err := r.git.candidates(ctx, top)
@@ -195,7 +273,7 @@ func (r *Runner) checkRoot(ctx context.Context, s *session, root string, saved m
 		}
 	} else {
 		var err error
-		if candidates, err = scan(ctx, root, r.ignore); err != nil {
+		if candidates, err = scan(ctx, root, r.ignore, lim); err != nil {
 			return nil, err
 		}
 		for p := range saved {
@@ -214,6 +292,9 @@ func (r *Runner) checkRoot(ctx context.Context, s *session, root string, saved m
 		}
 		done[rel] = true
 		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := lim.late(); err != nil {
 			return nil, err
 		}
 		abs := filepath.Join(root, rel)

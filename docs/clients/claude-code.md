@@ -322,6 +322,12 @@ The settings file now carries everything the shell exports and user-scope hooks 
 - Files: the result at each checkpoint, not every write; the session's starting folder, the
   `additionalDirectories` of Claude Code's settings, folders learned from Claude's write and
   read paths, and `effects.files.extra_dirs`. Never `/tmp`, the home folder or `/`.
+- Big folders without git: a folder walk is limited by `effects.files.max_files` (10000
+  files) and `effects.files.scan_budget` (2s). Past either, the folder is "too big to watch"
+  for that session: its file changes are not recorded, it is not scanned again, and the
+  Files tab and `gateway doctor` say so. Git folders are not limited. The first snapshot of
+  a folder is saved `effects.files.batch_size` rows (2000) to a transaction so capture
+  writes are never held up behind it. The mark is kept in memory, so a restart starts over.
 - Reads: Claude's own Read, Grep and Glob only, not `cat` or scripts.
 - Network: traffic through the gateway's proxy only. HTTPS shows host, port, bytes, timing
   and outcome; it is never decrypted. With the sandbox on, all Bash commands; MCP servers
