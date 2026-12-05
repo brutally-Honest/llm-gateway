@@ -126,7 +126,7 @@ func paths(e *Env, c Client) Paths {
 		v := e.Getenv(k)
 		return v, v != ""
 	}
-	data, _ := config.DefaultCaptureDir(lookup)
+	data := serviceDataDir(e, false) // the service's folder, never the shell's (spec 052 #3)
 	startErr, _ := startup.Path(lookup)
 	record, _ := uncaptured.Path(lookup)
 	return Paths{

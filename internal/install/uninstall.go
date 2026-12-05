@@ -35,6 +35,25 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 		e.printf("Stopped: cannot read %s: %v\n", p.tilde(p.State), err)
 		return ExitStopped
 	}
+	// The data folder is the one the config names, which the service reads; else the
+	// service's own default, never the shell's (spec 052 AC3, ADR 0025).
+	p.DataDir = configuredDataDir(e, p)
+	if o.Purge && !safeToDelete(p.DataDir, e.Home) {
+		e.printf("Stopped: --purge would delete %s, which is empty, relative, the root, or your home\n", p.DataDir)
+		e.printf("folder or a parent of it (also through a link). Nothing was changed.\n")
+		return ExitStopped
+	}
+	// Purge deletes that folder only when every entry in it is one the gateway makes: a
+	// capture.dir pointing at a folder of other files, or at a symlink, must not take
+	// them with it.
+	delData, keepWhy := false, ""
+	if o.Purge {
+		delData, keepWhy = purgeVerdict(p.DataDir)
+	}
+	target := p.tilde(p.ConfigDir)
+	if delData {
+		target += " and " + p.tilde(p.DataDir)
+	}
 	svc := e.service()
 	var steps []removal
 	var stop, restart [][]string
@@ -85,7 +104,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	// With --purge, a settings file inside the config or data folder is deleted with
 	// it, so it is named on the purge line, not in the keep list (unless purge is declined).
 	var purgedOwn, declinedKeep []string
-	inPurge := func(path string) bool { return within(path, p.ConfigDir) || within(path, p.DataDir) }
+	inPurge := func(path string) bool { return within(path, p.ConfigDir) || (delData && within(path, p.DataDir)) }
 	if _, ok, _ := readMaybe(p.Settings); ok {
 		if st.owns(p.Settings) {
 			r := removal{label: "settings", path: p.Settings, remove: true, restore: existingBackup(st, p.Settings)}
@@ -112,6 +131,9 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	if !o.Purge {
 		keep = append(keep, p.tilde(p.Config)+" (your config)", p.tilde(p.DataDir)+" (captured data, "+humanBytes(dirSize(p.DataDir))+")")
 	} else {
+		if keepWhy != "" {
+			keep = append(keep, p.tilde(p.DataDir)+" ("+keepWhy+")")
+		}
 		keep = append(keep, purgeKept(e, p, svc)...)
 	}
 	keep = append(keep, "every dependency ("+strings.Join(installedDeps(e, c), ", ")+")")
@@ -148,7 +170,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 		e.printf("    run     %s\n", strings.Join(cmd, " "))
 	}
 	if o.Purge {
-		e.printf("    purge   %s and %s%s\n", p.tilde(p.ConfigDir), p.tilde(p.DataDir), purgeNote)
+		e.printf("    purge   %s%s\n", target, purgeNote)
 	}
 	e.printf("  Will keep\n")
 	for _, k := range keep {
@@ -173,8 +195,11 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	}
 	purge := false
 	if o.Purge {
-		size := humanBytes(dirSize(p.DataDir))
-		q := fmt.Sprintf("Delete %s of captured data in %s and the config in %s? This cannot be undone.", size, p.tilde(p.DataDir), p.tilde(p.ConfigDir))
+		q := fmt.Sprintf("Delete the config in %s? This cannot be undone.", p.tilde(p.ConfigDir))
+		if delData {
+			q = fmt.Sprintf("Delete %s of captured data in %s and the config in %s? This cannot be undone.",
+				humanBytes(dirSize(p.DataDir)), p.tilde(p.DataDir), p.tilde(p.ConfigDir))
+		}
 		if o.Yes {
 			e.printf("%s yes (--yes)\n", q)
 			purge = true
@@ -230,7 +255,25 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 		}
 	}
 	if purge {
-		for _, dir := range []string{p.ConfigDir, p.DataDir} {
+		dirs := []string{p.ConfigDir}
+		if delData {
+			// The question may have sat open for minutes: look again right before
+			// deleting, so a file dropped in meanwhile is not taken with the folder.
+			ok, why := purgeVerdict(p.DataDir)
+			if ok && !safeToDelete(p.DataDir, e.Home) {
+				ok, why = false, "no longer safe to delete; not deleted"
+			}
+			if ok {
+				dirs = append(dirs, p.DataDir)
+			} else {
+				if why == "" {
+					why = "changed while asking; not deleted"
+				}
+				keep = append(keep, p.tilde(p.DataDir)+" ("+why+")")
+				target = p.tilde(p.ConfigDir)
+			}
+		}
+		for _, dir := range dirs {
 			if err := os.RemoveAll(dir); err != nil {
 				failed = append(failed, fmt.Sprintf("%s: %v", p.tilde(dir), err))
 			}
@@ -245,7 +288,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	}
 	e.printf("Uninstalled.\n")
 	if purge {
-		e.printf("  Deleted %s and %s%s.\n", p.tilde(p.ConfigDir), p.tilde(p.DataDir), purgeNote)
+		e.printf("  Deleted %s%s.\n", target, purgeNote)
 	}
 	if restored != "" {
 		e.printf("%s", restored)
@@ -255,17 +298,22 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	return ExitOK
 }
 
-// purgeKept lists what --purge leaves behind, so the "keep" list does not imply that
-// everything else is gone: a custom capture.dir, the macOS logs and the startup-error
-// record. --purge deletes only the config folder and the default data folder.
-func purgeKept(e *Env, p Paths, svc ServiceManager) []string {
-	var keep []string
+// configuredDataDir is the capture folder the config names (the value the service
+// reads); with no readable config or no capture.dir, the folder the service resolves.
+func configuredDataDir(e *Env, p Paths) string {
 	if _, ok, _ := readMaybe(p.Config); ok && e.LoadConfig != nil {
-		if cfg, err := e.LoadConfig(p.Config); err == nil && cfg.Capture.Dir != "" &&
-			!within(cfg.Capture.Dir, p.DataDir) && !within(cfg.Capture.Dir, p.ConfigDir) {
-			keep = append(keep, p.tilde(cfg.Capture.Dir)+" (capture.dir from your config; --purge deletes only the default data folder)")
+		if cfg, err := e.LoadConfig(p.Config); err == nil && cfg.Capture.Dir != "" {
+			return filepath.Clean(cfg.Capture.Dir)
 		}
 	}
+	return p.DataDir
+}
+
+// purgeKept lists what --purge leaves behind, so the "keep" list does not imply that
+// everything else is gone: the macOS logs and the startup-error record. --purge deletes
+// the config folder and the data folder the config names.
+func purgeKept(e *Env, p Paths, svc ServiceManager) []string {
+	var keep []string
 	if svc.Kind() == "launchd" {
 		if _, err := os.Stat(logDir(p)); err == nil {
 			keep = append(keep, p.tilde(logDir(p))+" (the service logs)")

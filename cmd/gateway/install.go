@@ -62,9 +62,10 @@ settings file. The config, the captured data and the gateway binary are kept (se
   --yes    do not ask; run from a session routed through this gateway it still asks
            before stopping the service, since that cuts the session off
   --force  with --yes, do not ask that either
-  --purge  also delete the config folder (~/.config/llm-gateway) and the default data
-           folder; asks once more, naming the size. A capture.dir of your own, the macOS
-           logs and the startup-error record are kept
+  --purge  also delete the config folder (~/.config/llm-gateway) and the data folder
+           the config's capture.dir names (the one the service stores in); asks once
+           more, naming both and the size. The macOS logs and the startup-error record
+           are kept
 
 A replaced service file of your own is put back as it was before install: enabled at
 login and running again if it was.
@@ -158,8 +159,10 @@ func installEnv(d deps) *install.Env {
 func loadInstallConfig(lookupEnv func(string) (string, bool)) func(string) (config.Config, error) {
 	return func(path string) (config.Config, error) {
 		adapters, _ := registered()
+		// HOME only: this shell's XDG_DATA_HOME is not the service's (spec 052 #3), so
+		// an unset capture.dir stays "" and the installer resolves it from the service.
 		env := func(k string) (string, bool) {
-			if k == "HOME" || k == "XDG_DATA_HOME" {
+			if k == "HOME" {
 				return lookupEnv(k)
 			}
 			return "", false
@@ -172,9 +175,6 @@ func loadInstallConfig(lookupEnv func(string) (string, bool)) func(string) (conf
 				msg += fmt.Sprintf(" (line %d)", ce.Line)
 			}
 			return cfg, errors.New(msg)
-		}
-		if err == nil && cfg.Capture.Dir == "" {
-			cfg.Capture.Dir, _ = config.DefaultCaptureDir(env)
 		}
 		return cfg, err
 	}
