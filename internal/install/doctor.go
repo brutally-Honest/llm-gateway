@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
@@ -63,12 +64,14 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 	} else {
 		width := 0
 		for _, r := range results {
-			width = max(width, len(r.Name))
+			width = max(width, utf8.RuneCountInString(r.Name))
 		}
 		for _, r := range results {
-			e.printf("%-4s  %-*s  %s\n", r.Level, width, r.Name, r.Detail)
+			e.hang(mark(r.Level)+" "+pad(r.Name, width)+"  ", r.Detail)
 			if r.Level != Pass {
-				e.printf("      %-*s  fix: %s\n      %-*s  %s\n", width, "", r.Fix, width, "", r.Link)
+				rest := strings.Repeat(" ", 2+width+2)
+				e.hang(rest+"fix: ", r.Fix)
+				e.hang(rest, r.Link)
 			}
 		}
 		if failed {
@@ -81,6 +84,18 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 		return ExitStopped
 	}
 	return ExitOK
+}
+
+// mark is the marker of a check's level: ✓ pass, – warn (the gateway works), ! fail.
+func mark(l Level) string {
+	switch l {
+	case Pass:
+		return markOK
+	case Warn:
+		return markOff
+	default:
+		return markTodo
+	}
 }
 
 // Diagnose is every check: the preflight's (with no offers) and the live install's (AC22).

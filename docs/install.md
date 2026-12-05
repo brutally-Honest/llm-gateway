@@ -13,7 +13,7 @@ approved.
 
 ## Requirements
 
-The installer checks all of these first and prints them as one table: `✓` found, `✗`
+The installer checks all of these first and prints them as one table: `✓` found, `!`
 missing and required, `–` optional and missing. Where a package manager can install a
 missing item it shows the exact command and asks `Run it now? [y/N]`; `--install-deps`
 answers yes to all of them. It never installs a package manager: without one (macOS with
@@ -144,7 +144,79 @@ A function in another shell's file (say `~/.bashrc` while you use zsh) is report
 alone.
 
 It ends by waiting for `/healthz` and printing the UI address, what was installed, what is
-off and why, and "open a new terminal, then run claude".
+off and why. "Open a new terminal, then run claude" is printed only when the shell's startup
+file changed; an upgrade that left it as it was does not say it. A fresh install prints this
+(the paths and versions are the ones of a test machine):
+
+<!-- golden: install-fresh.txt -->
+```text
+Preflight
+  ✓ OS and CPU        required   linux/amd64
+  ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
+  ✓ curl              required   8.5.0 /usr/bin/curl
+  ✓ Service manager   required   systemd user session
+  ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
+  ✓ Shell             optional   zsh ~/.zshrc
+  ✓ git               optional   2.43.0
+  ✓ bwrap             optional   /usr/bin/bwrap
+  ✓ socat             optional   /usr/bin/socat
+  ✓ AppArmor (bwrap)  optional   no restriction
+  ✓ docker            optional   /usr/bin/docker
+
+Environment
+    Install location  ~/.local/bin
+    Config            ~/.config/llm-gateway
+    Data              ~/.local/share/llm-gateway
+    Free disk         100.0 GiB
+    Package manager   apt
+
+Plan
+  ✓ binary            copy       ~/.local/bin/gateway
+                                 from this gateway binary
+  ✓ config            write      ~/.config/llm-gateway/config.yaml
+  ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
+  ✓ service           write      ~/.config/systemd/user/llm-gateway.service
+  ✓ shell             write      ~/.zshrc
+      --- ~/.zshrc
+      +++ ~/.zshrc (new)
+      @@ -1,0 +1,6 @@
+      +# >>> llm-gateway >>>
+      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
+      +claude() {
+      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
+      +}
+      +# <<< llm-gateway <<<
+  ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user start llm-gateway.service
+
+Waiting for http://127.0.0.1:7197/healthz ok
+
+Summary
+    UI                http://127.0.0.1:7199
+
+Installed
+  ✓ binary            copied     ~/.local/bin/gateway
+  ✓ config            new        ~/.config/llm-gateway/config.yaml
+  ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
+  ✓ service           new        ~/.config/systemd/user/llm-gateway.service
+                                 systemd, starts at login
+                                 log: journalctl --user -u llm-gateway.service -f
+  ✓ shell             new        ~/.zshrc
+  ✓ state             new        ~/.config/llm-gateway/install-state.json
+
+Done: llm-gateway 1.2.3 is installed.
+Open a new terminal, then run claude.
+```
+<!-- /golden -->
+
+Every section has a heading and uses the same columns and markers: `✓` done or found, `–`
+optional, skipped or kept, `!` needs action. Each fact is said once: a missing tool is
+reported in Preflight, and what to do about it is in "Do by hand". Long lines wrap at 80
+columns. A path, a command, and a line of code or of a diff are never broken, so such a line
+may be longer; the diff shows exactly the bytes written to your shell file.
+`gateway uninstall` and `gateway doctor` use the same markers; in doctor `pass` is `✓`, `warn`
+(the gateway still works) is `–` and `fail` is `!`. The reason a shell file is left alone, and every
+manual step, is printed once, before `Proceed?`, so a declined run or `--dry-run` shows them too.
 
 On Linux, if lingering is off the summary says so: the gateway then runs while you are
 logged in. `loginctl enable-linger $USER` keeps it running without a session; the

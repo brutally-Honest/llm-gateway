@@ -35,6 +35,9 @@ type PortProbe func(host string, port int) (free bool, holder string)
 
 // Env is everything the installer takes from the machine, so tests can fake each part.
 type Env struct {
+	// verbatim holds each line over the width that the printer let through: a line of code, a
+	// diff or a command, or one unbreakable path. Tests read it (spec 052 AC31).
+	verbatim     map[string]bool
 	GOOS, GOARCH string
 	Home         string
 	User         string

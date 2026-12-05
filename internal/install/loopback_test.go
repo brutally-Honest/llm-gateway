@@ -67,7 +67,7 @@ func TestInstallRefusesNonLoopbackConfig(t *testing.T) {
 			if code := f.install(InstallOptions{Yes: true}); code != ExitStopped {
 				t.Fatalf("exit %d, want %d\n%s", code, ExitStopped, f.out)
 			}
-			contains(t, f.out.String(), c.msg)
+			containsFlat(t, f.out.String(), c.msg)
 			contains(t, f.out.String(), "Nothing was written.")
 			if after := f.snapshot(); !maps.Equal(before, after) {
 				t.Fatalf("files changed: %v → %v", keys(before), keys(after))

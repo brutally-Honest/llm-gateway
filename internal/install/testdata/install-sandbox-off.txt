@@ -1,0 +1,68 @@
+Preflight
+  ✓ OS and CPU        required   linux/amd64
+  ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
+  ✓ curl              required   8.5.0 /usr/bin/curl
+  ✓ Service manager   required   systemd user session
+  ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
+  ✓ Shell             optional   zsh ~/.zshrc
+  ✓ git               optional   2.43.0
+  ✓ bwrap             optional   /usr/bin/bwrap
+  ✓ socat             optional   /usr/bin/socat
+  – AppArmor (bwrap)  optional   unprivileged user namespaces restricted, no
+                                 bwrap profile
+                                 → no sandbox: Claude Code runs Bash unsandboxed
+                                 until bwrap has a profile
+  ✓ docker            optional   /usr/bin/docker
+
+Environment
+    Install location  ~/.local/bin
+    Config            ~/.config/llm-gateway
+    Data              ~/.local/share/llm-gateway
+    Free disk         100.0 GiB
+    Package manager   apt
+
+Plan
+  ✓ binary            copy       ~/.local/bin/gateway
+                                 from this gateway binary
+  ✓ config            write      ~/.config/llm-gateway/config.yaml
+  ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
+  ✓ service           write      ~/.config/systemd/user/llm-gateway.service
+  ✓ shell             write      ~/.zshrc
+      --- ~/.zshrc
+      +++ ~/.zshrc (new)
+      @@ -1,0 +1,6 @@
+      +# >>> llm-gateway >>>
+      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
+      +claude() {
+      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
+      +}
+      +# <<< llm-gateway <<<
+  ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user start llm-gateway.service
+
+Do by hand
+  – AppArmor (bwrap)  optional   add the bwrap AppArmor profile from
+                                 https://code.claude.com/docs/en/sandboxing
+                                 (needs sudo; the installer never does it)
+
+Waiting for http://127.0.0.1:7197/healthz ok
+
+Summary
+    UI                http://127.0.0.1:7199
+
+Installed
+  ✓ binary            copied     ~/.local/bin/gateway
+  ✓ config            new        ~/.config/llm-gateway/config.yaml
+  ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
+  ✓ service           new        ~/.config/systemd/user/llm-gateway.service
+                                 systemd, starts at login
+                                 log: journalctl --user -u llm-gateway.service -f
+  ✓ shell             new        ~/.zshrc
+  ✓ state             new        ~/.config/llm-gateway/install-state.json
+
+Off
+  – network effects, sandbox part: off; only programs that honour HTTPS_PROXY
+    are seen
+
+Done: llm-gateway 1.2.3 is installed.
+Open a new terminal, then run claude.

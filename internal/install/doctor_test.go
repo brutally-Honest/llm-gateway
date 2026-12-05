@@ -157,7 +157,7 @@ func TestDoctorCaptureHealth(t *testing.T) {
 	if code := Doctor(f.env, testClient(), DoctorOptions{}); code != ExitOK { // a warn is not a fail
 		t.Fatalf("degraded exit %d", code)
 	}
-	if !strings.Contains(f.out.String(), wantDetail) {
+	if !strings.Contains(squash(f.out.String()), wantDetail) {
 		t.Fatalf("plain output lacks the degraded line:\n%s", f.out)
 	}
 	f.out.Reset()

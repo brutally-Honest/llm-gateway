@@ -1,0 +1,44 @@
+Preflight
+  ✓ OS and CPU        required   linux/amd64
+  ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
+  ✓ curl              required   8.5.0 /usr/bin/curl
+  ✓ Service manager   required   systemd user session
+  ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
+  ✓ Shell             optional   zsh ~/.zshrc
+  ✓ git               optional   2.43.0
+  ✓ bwrap             optional   /usr/bin/bwrap
+  ✓ socat             optional   /usr/bin/socat
+  ✓ AppArmor (bwrap)  optional   no restriction
+  ✓ docker            optional   /usr/bin/docker
+
+Environment
+    Install location  ~/.local/bin
+    Config            ~/.config/llm-gateway
+    Data              ~/.local/share/llm-gateway
+    Free disk         100.0 GiB
+    Package manager   apt
+
+Plan
+  – config            keep       ~/.config/llm-gateway/config.yaml
+  – settings          keep       ~/.config/llm-gateway/claude-settings.json
+  – service           keep       ~/.config/systemd/user/llm-gateway.service
+  – shell             keep       ~/.zshrc
+  – state             keep       ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user start llm-gateway.service
+
+Waiting for http://127.0.0.1:7197/healthz ok
+
+Summary
+    UI                http://127.0.0.1:7199
+    Upgrade           1.2.3 → 1.2.3
+
+Installed
+  – config            unchanged  ~/.config/llm-gateway/config.yaml
+  – settings          unchanged  ~/.config/llm-gateway/claude-settings.json
+  – service           unchanged  ~/.config/systemd/user/llm-gateway.service
+                                 systemd, starts at login
+                                 log: journalctl --user -u llm-gateway.service -f
+  – shell             unchanged  ~/.zshrc
+  – state             unchanged  ~/.config/llm-gateway/install-state.json
+
+Done: llm-gateway 1.2.3 is installed.

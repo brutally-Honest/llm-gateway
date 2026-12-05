@@ -172,7 +172,7 @@ func TestPortsOwnGatewayRecognisedFromRealBodyWithoutTools(t *testing.T) {
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d, want the gateway recognised\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "7197 held by the running gateway")
+	containsFlat(t, f.out.String(), "7197 held by the running gateway")
 	lacks(t, f.out.String(), "unknown process")
 }
 
@@ -183,7 +183,7 @@ func TestPortsOwnGatewayDegradedStillRecognised(t *testing.T) {
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "held by the running gateway")
+	containsFlat(t, f.out.String(), "held by the running gateway")
 	lacks(t, f.out.String(), "unknown process")
 }
 
@@ -195,8 +195,8 @@ func TestPortsOwnGatewayFoundByHealth(t *testing.T) {
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "7195, 7197, 7198, 7199 held by the running gateway")
-	contains(t, f.out.String(), "it answers its health routes")
+	containsFlat(t, f.out.String(), "7195, 7197, 7198, 7199 held by the running gateway")
+	containsFlat(t, f.out.String(), "it answers its health routes")
 	lacks(t, f.out.String(), "unknown process")
 }
 
@@ -230,5 +230,5 @@ func TestPortsOwnGatewayWhileUIWarmsUp(t *testing.T) {
 	if slices.Contains(f.probed, "127.0.0.1:7196") {
 		t.Errorf("7196 was probed: %v", f.probed)
 	}
-	contains(t, f.out.String(), "7195, 7197, 7198, 7199 held by the running gateway")
+	containsFlat(t, f.out.String(), "7195, 7197, 7198, 7199 held by the running gateway")
 }
