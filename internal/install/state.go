@@ -127,6 +127,52 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+// resolveLink follows every symlink in path and returns the real file. A path that is
+// not a link comes back as it is. dangling is true when path is a link whose chain ends
+// at nothing, so there is no file to edit.
+func resolveLink(path string) (real string, dangling bool, err error) {
+	st, err := os.Lstat(path)
+	if err != nil || st.Mode()&os.ModeSymlink == 0 {
+		return path, false, nil
+	}
+	real, err = filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, true, nil
+	}
+	return real, false, err
+}
+
+func pathIsLink(path string) bool {
+	st, err := os.Lstat(path)
+	return err == nil && st.Mode()&os.ModeSymlink != 0
+}
+
+// dirWritable reports whether a file can be created in dir, by making and removing one:
+// the rename that replaces the target needs exactly that.
+func dirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".gateway.probe-*")
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	_ = os.Remove(f.Name())
+	return true
+}
+
+// writeThrough is writeAtomic for a file the user may keep as a symlink (a dotfiles
+// manager's link): the temp file goes beside the real target, so the link stays a link
+// and the target keeps its mode.
+func writeThrough(path string, data []byte, mode os.FileMode) error {
+	real, dangling, err := resolveLink(path)
+	if err != nil {
+		return err
+	}
+	if dangling {
+		return fmt.Errorf("%s is a link to a file that does not exist", path)
+	}
+	return writeAtomic(real, data, mode)
+}
+
 // copyAtomic copies src to dst as an executable, through a temp file and a rename.
 func copyAtomic(src, dst string) error {
 	in, err := os.Open(src)
