@@ -223,7 +223,7 @@ capture:
 
 func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, aside string, stateErr error) (plan, config.Config, error) {
 	p := pre.Paths
-	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured}}
+	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured, Token: p.Token}}
 	if aside != "" {
 		pl.rebuild = true
 		pl.moveAside = aside
@@ -347,8 +347,8 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	}
 
 	// The shell (AC15, AC16).
-	health := "http://" + cfg.ListenAddr + "/healthz"
-	block := shellBlock(e, c, p, health)
+	api := "http://" + cfg.ListenAddr
+	block := shellBlock(e, c, p, api)
 	sh, rc := shellRC(e)
 	switch {
 	case o.NoShell:

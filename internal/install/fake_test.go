@@ -301,8 +301,8 @@ func testClient() Client {
 			}
 			return ""
 		},
-		ShellFunc: func(health, settings, _ string) string {
-			return "claude() {\n  curl -fsS " + health + " && command claude --settings \"" + settings + "\" \"$@\"\n}\n"
+		ShellFunc: func(api, settings, _, binary, token string) string {
+			return "claude() {\n  " + binary + " probe -url " + api + " -token-file " + token + " && command claude --settings \"" + settings + "\" \"$@\"\n}\n"
 		},
 		HooksPath: "/_gateway/hooks/claude-code",
 		Routed: func(getenv func(string) string, cfg config.Config) string {

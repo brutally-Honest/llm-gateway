@@ -642,7 +642,7 @@ func TestExistingConfigKept(t *testing.T) {
 		t.Fatalf("config:\n%s\nwant:\n%s", got, want)
 	}
 	contains(t, f.read(".config/llm-gateway/claude-settings.json"), "127.0.0.1:8197")
-	contains(t, f.read(".zshrc"), "http://127.0.0.1:8197/healthz")
+	contains(t, f.read(".zshrc"), "probe -url http://127.0.0.1:8197 ")
 }
 
 // The sandbox goes in the settings only when its prerequisites passed (AC13).

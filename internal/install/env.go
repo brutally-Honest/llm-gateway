@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
@@ -82,10 +83,12 @@ type Client struct {
 	// CheckSettings says why data differs from want, the document Settings gives for cfg
 	// (spec 052 AC6), or "".
 	CheckSettings func(data, want []byte, cfg config.Config) string
-	// ShellFunc is the shell function, given the health URL, the settings file as
-	// written in the shell (with $HOME), and the absolute path of the record of runs that
-	// missed the gateway ("" for none; spec 051 D8).
-	ShellFunc func(healthURL, settingsPath, record string) string
+	// ShellFunc is the shell function, given the API listener's base URL, the settings
+	// file as written in the shell (with $HOME), the absolute path of the record of runs
+	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written
+	// in the shell (with $HOME) and the absolute path of the identity token file (spec 052
+	// #29).
+	ShellFunc func(apiURL, settingsPath, record, binary, tokenFile string) string
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -114,6 +117,10 @@ type Paths struct {
 	// written into the shell block, the service's command line and install-state.json, so
 	// the shell and the service agree on it (spec 051 D8, D9); "" when no HOME places it.
 	Uncaptured string
+	// Token is the file the gateway writes its identity token to at each start, resolved
+	// once here and written into the shell block, the service's command line and
+	// install-state.json (spec 052 #29, ADR 0024); "" when no HOME places it.
+	Token string
 	// StopTimeoutS is the service's stop limit in seconds, worked out at install from the
 	// config's shutdown_timeout (spec 052 D2); 0 means the default config's.
 	StopTimeoutS int
@@ -131,9 +138,11 @@ func paths(e *Env, c Client) Paths {
 	data := serviceDataDir(e, false) // the service's folder, never the shell's (spec 052 #3)
 	startErr, _ := startup.Path(lookup)
 	record, _ := uncaptured.Path(lookup)
+	token, _ := identity.Path(lookup)
 	return Paths{
 		StartupError: startErr,
 		Uncaptured:   record,
+		Token:        token,
 		Home:         e.Home,
 		BinDir:       filepath.Join(e.Home, ".local", "bin"),
 		Binary:       filepath.Join(e.Home, ".local", "bin", "gateway"),

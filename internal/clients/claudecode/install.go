@@ -193,14 +193,18 @@ func Routed(getenv func(string) string, baseURL string) string {
 }
 
 // ShellFunc is the `claude` function: it loads the gateway's settings only when the
-// gateway answers, so a stopped gateway means plain Claude Code, never a broken one
-// (docs/clients/claude-code.md §6). When record is not "", a run that misses the gateway
-// also appends the time (Unix seconds) to that file, created 0600 in a 0700 folder; any
-// failure there is silent and never stops the launch (spec 051 AC18, AC19, D10).
-func ShellFunc(healthURL, settingsPath, record string) string {
+// gateway proves its identity, so a stopped gateway, or another program holding its port,
+// means plain Claude Code, never a broken or a leaking one (docs/clients/claude-code.md
+// §6). The proof is `gateway probe`, run from the installed binary by the path in binary
+// (as written in the shell, with $HOME) against apiURL with the token file at tokenFile (an
+// absolute path; spec 052 #29, ADR 0024). A missing binary or token file fails like a wrong
+// answer. When record is not "", a run that misses the gateway also appends the time (Unix
+// seconds) to that file, created 0600 in a 0700 folder; any failure there is silent and
+// never stops the launch (spec 051 AC18, AC19, D10).
+func ShellFunc(apiURL, settingsPath, record, binary, tokenFile string) string {
 	lines := []string{
 		"claude() {",
-		"  if curl -fsS --max-time 1 " + healthURL + " >/dev/null 2>&1; then",
+		`  if "` + binary + `" probe -url ` + shQuote(apiURL) + " -token-file " + shQuote(tokenFile) + " >/dev/null 2>&1; then",
 		`    command claude --settings "` + settingsPath + `" "$@"`,
 		"  else",
 		`    echo "llm-gateway is not running: starting plain Claude Code" >&2`,

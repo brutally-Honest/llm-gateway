@@ -280,11 +280,16 @@ launchctl kickstart -k gui/$(id -u)/dev.llm-gateway
 Put this in the startup file of the shell you actually use: `~/.zshrc` for zsh, `~/.bashrc`
 for bash (`echo $SHELL` tells you which). In the wrong file it is never defined, `claude`
 runs plain Claude Code, and nothing is captured. It loads the gateway settings only when the
-gateway answers, so a stopped gateway means plain Claude Code, never a broken one:
+real gateway proves who it is, so a stopped gateway, or another program that took its port,
+means plain Claude Code, never a broken or a leaking one. The proof is `gateway probe`: it
+reads the token file the gateway wrote at start (`-token-file`), sends a fresh random nonce
+to `GET /api/identity` and accepts only the matching HMAC-SHA256 answer, within 1 second.
+A replayed answer fails because the nonce is new each time, and no route returns the token.
+The function calls the installed binary by its path, not `gateway` from PATH:
 
 ```sh
 claude() {
-  if curl -fsS --max-time 1 http://127.0.0.1:7197/healthz >/dev/null 2>&1; then
+  if "$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' >/dev/null 2>&1; then
     command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
   else
     echo "llm-gateway is not running: starting plain Claude Code" >&2

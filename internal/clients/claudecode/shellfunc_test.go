@@ -12,29 +12,47 @@ import (
 
 const notRunning = "llm-gateway is not running: starting plain Claude Code\n"
 
+// missingBinary is the probeExit that leaves no installed gateway binary at all (spec 052
+// E15).
+const missingBinary = -1
+
 // shellRun is one run of the real generated function in a real shell.
 type shellRun struct {
 	marker string // written by the fake claude with its arguments
+	gwArgs string // written by the fake installed gateway with its arguments
+	token  string // the token path the function was generated with
 	stderr string
 	err    error
 }
 
-// runFunc sources ShellFunc(record) in shell (bash or zsh) and calls claude. PATH holds a
-// fake curl (exit curlExit: 1 is a gateway that is down) and a fake claude that writes its
-// arguments to a marker file. Nothing outside t.TempDir() is touched.
-func runFunc(t *testing.T, shell string, record string, curlExit int, setE bool) shellRun {
+// runFunc sources ShellFunc(record) in shell (bash or zsh) and calls claude. The fake
+// installed gateway at $HOME/.local/bin/gateway exits probeExit (1 is a gateway that is
+// down or not the real one; missingBinary leaves no binary). PATH also holds a decoy
+// `gateway` that always succeeds, which must never stand in (research D10), and a fake
+// claude that writes its arguments to a marker file. Nothing outside t.TempDir() is touched.
+func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool) shellRun {
 	t.Helper()
 	bin := t.TempDir()
-	marker := filepath.Join(t.TempDir(), "marker")
-	script := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+	home := t.TempDir()
+	scratch := t.TempDir()
+	marker := filepath.Join(scratch, "marker")
+	gwArgs := filepath.Join(scratch, "gwargs")
+	token := filepath.Join(scratch, "it's a dir", "gateway-token")
+	script := func(dir, name, body string) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	script("curl", "exit "+string(rune('0'+curlExit)))
-	script("claude", `echo "$@" >`+"'"+marker+"'")
+	script(bin, "gateway", "exit 0")
+	script(bin, "claude", `echo "$@" >`+"'"+marker+"'")
+	if probeExit != missingBinary {
+		script(filepath.Join(home, ".local", "bin"), "gateway", `echo "$@" >`+"'"+gwArgs+"'; exit "+string(rune('0'+probeExit)))
+	}
 	fn := filepath.Join(t.TempDir(), "fn.sh")
-	if err := os.WriteFile(fn, []byte(ShellFunc("http://127.0.0.1:7197/healthz", "$HOME/s.json", record)), 0o600); err != nil {
+	if err := os.WriteFile(fn, []byte(ShellFunc("http://127.0.0.1:7197", "$HOME/s.json", record, "$HOME/.local/bin/gateway", token)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	prefix := ""
@@ -46,14 +64,14 @@ func runFunc(t *testing.T, shell string, record string, curlExit int, setE bool)
 		args = append([]string{"-f"}, args...)
 	}
 	cmd := exec.Command(shell, args...)
-	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home}
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	out, err := cmd.Output()
 	if err == nil && !strings.Contains(string(out), "reached-end") {
 		t.Fatalf("the shell stopped before the end: %q", out)
 	}
-	return shellRun{marker: marker, stderr: errb.String(), err: err}
+	return shellRun{marker: marker, gwArgs: gwArgs, token: token, stderr: errb.String(), err: err}
 }
 
 func needShell(t *testing.T, shell string) {
@@ -167,9 +185,55 @@ func TestShellFuncUnwritableRecord(t *testing.T) {
 	}
 }
 
+// Spec 052 AC13: with the probe passing the function routes through the gateway, and it
+// asks the installed binary (not a PATH entry) with the API URL and the token file.
+func TestShellFuncProbePassRoutes(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh"} {
+		t.Run(shell, func(t *testing.T) {
+			needShell(t, shell)
+			r := runFunc(t, shell, "", 0, false)
+			data, err := os.ReadFile(r.marker)
+			if err != nil || !strings.HasPrefix(string(data), "--settings ") {
+				t.Fatalf("marker %q (%v)", data, err)
+			}
+			got, err := os.ReadFile(r.gwArgs)
+			want := "probe -url http://127.0.0.1:7197 -token-file " + r.token + "\n"
+			if err != nil || string(got) != want {
+				t.Fatalf("the probe ran with %q (%v), want %q", got, err, want)
+			}
+		})
+	}
+}
+
+// Spec 052 AC12, AC16: a failed probe, or no installed binary at all (E15), starts plain
+// claude and records the run. A decoy `gateway` on PATH that succeeds changes nothing.
+func TestShellFuncProbeFailureFallsBack(t *testing.T) {
+	for name, exit := range map[string]int{"probe fails": 1, "binary missing": missingBinary} {
+		for _, shell := range []string{"bash", "zsh"} {
+			for _, setE := range []bool{false, true} {
+				t.Run(name+"/"+shell+map[bool]string{true: "/set-e", false: ""}[setE], func(t *testing.T) {
+					needShell(t, shell)
+					record := filepath.Join(t.TempDir(), "state", "uncaptured-runs")
+					r := runFunc(t, shell, record, exit, setE)
+					if r.err != nil {
+						t.Fatalf("shell failed: %v (stderr %q)", r.err, r.stderr)
+					}
+					started(t, r) // plain: args are exactly "one two"
+					if r.stderr != notRunning {
+						t.Fatalf("stderr %q", r.stderr)
+					}
+					if data, err := os.ReadFile(record); err != nil || !digits.Match(data) {
+						t.Fatalf("record %q (%v)", data, err)
+					}
+				})
+			}
+		}
+	}
+}
+
 // With no record path the function is the old one: nothing is recorded, nothing breaks.
 func TestShellFuncNoRecordPath(t *testing.T) {
-	if strings.Contains(ShellFunc("http://x/healthz", "$HOME/s.json", ""), "date") {
+	if strings.Contains(ShellFunc("http://x", "$HOME/s.json", "", "$HOME/.local/bin/gateway", "/t"), "date") {
 		t.Fatal("a function with no record path still records")
 	}
 }

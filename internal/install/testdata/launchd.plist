@@ -11,6 +11,8 @@
     <string>/Users/u/.config/llm-gateway/config.yaml</string>
     <string>-uncaptured-runs</string>
     <string>/Users/u/.local/state/llm-gateway/uncaptured-runs</string>
+    <string>-token-file</string>
+    <string>/Users/u/.local/state/llm-gateway/gateway-token</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>

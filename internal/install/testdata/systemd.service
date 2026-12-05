@@ -4,7 +4,7 @@ Description=LLM gateway
 Documentation=https://github.com/brutally-Honest/llm-gateway/blob/main/docs/install.md
 
 [Service]
-ExecStart=/home/u/.local/bin/gateway -config /home/u/.config/llm-gateway/config.yaml -uncaptured-runs "/home/u/.local/state/llm-gateway/uncaptured-runs"
+ExecStart=/home/u/.local/bin/gateway -config /home/u/.config/llm-gateway/config.yaml -uncaptured-runs "/home/u/.local/state/llm-gateway/uncaptured-runs" -token-file "/home/u/.local/state/llm-gateway/gateway-token"
 Restart=on-failure
 # Room for shutdown_timeout, the 2 s tunnel cut and the capture drain: max(30, 2 x
 # shutdown_timeout + 15) s, set by gateway install; systemd's default is 90s.

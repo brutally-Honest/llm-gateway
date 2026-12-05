@@ -30,6 +30,9 @@ type State struct {
 	// shell function and the service's command line (spec 051 D9); "" for an install from
 	// before 051, so doctor says nothing about it (E14).
 	Uncaptured string `json:"uncaptured,omitempty"`
+	// Token is the identity token file the service's command line and the shell block name
+	// (spec 052 #29, ADR 0024); "" for an install from before it.
+	Token string `json:"token,omitempty"`
 }
 
 // ShellState is the startup file install put its block in.
