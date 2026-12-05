@@ -171,9 +171,10 @@ func checkVerdict(e *Env, pre *Preflight) int {
 
 // defaultConfig is the config install writes when there is none: loopback only, with
 // the sandbox on only when its prerequisites passed (research D6).
-func defaultConfig(sandbox bool) []byte {
+func defaultConfig(sandbox bool, dir string) []byte {
 	return fmt.Appendf(nil, `# llm-gateway config, written by `+"`gateway install`"+` because there was none. It is
-# yours now: install never overwrites it, and uninstall keeps it (unless --purge, which deletes the whole config folder).
+# yours now: install never rewrites it, except to add capture.dir when that is missing,
+# and uninstall keeps it (unless --purge, which deletes the whole config folder).
 # Every other key and its default is in config.example.yaml:
 # https://github.com/brutally-Honest/llm-gateway/blob/main/config.example.yaml
 # Loopback only: the gateway has no auth.
@@ -189,7 +190,12 @@ effects:
     # Claude Code's Bash sandbox, so every command's traffic reaches the proxy. true only
     # when its prerequisites were found (docs/install.md, Requirements).
     sandbox: %t
-`, sandbox)
+
+# Where captures are stored: the folder the login service uses. uninstall --purge
+# deletes this folder.
+capture:
+  %s
+`, sandbox, captureLine(dir))
 }
 
 func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) (plan, config.Config, error) {
@@ -215,21 +221,46 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	}
 	var cfg config.Config
 	cfgDir := filepath.Dir(p.Config)
+	// The folder the service will store in, never the shell's (spec 052 #3, ADR 0025).
+	var dataNote string
+	p.DataDir, dataNote = serviceDataDirNote(e, o.NoService)
+	if dataNote != "" {
+		pl.notes = append(pl.notes, dataNote)
+	}
+	capNote := captureNote(p, p.DataDir, shellDataDir(e))
+	if capNote != "" {
+		pl.notes = append(pl.notes, capNote)
+	}
 	if cfgExists {
 		if cfg, err = e.LoadConfig(p.Config); err != nil {
 			return pl, cfg, fmt.Errorf("the config %s is not valid (%w); fix it or move it away", p.tilde(p.Config), err)
 		}
-		pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept as it is.")
-		// Listed as unchanged, or updated when a looser mode on the file or its folder is
-		// tightened; the content is never written (tightenOnly).
 		old, _, _ := readMaybe(p.Config)
 		fix := looser(p.Config, 0o600) || looser(cfgDir, 0o700)
-		pl.changes = append(pl.changes, change{label: "config", path: p.Config, old: old, exists: true,
-			data: old, private: true, modeFix: fix, tightenOnly: true})
+		edited := ""
+		if cfg.Capture.Dir == "" && p.DataDir != "" {
+			var why string
+			if edited, why = captureEdit(e, p.Config, old, cfg, p.DataDir); why != "" {
+				pl.notes = append(pl.notes, handEdit(p, p.DataDir, why))
+			}
+		}
+		if edited != "" {
+			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added (a .bak is kept).")
+			ch := fileChange(prev, "config", p.Config, []byte(edited), &pl)
+			ch.private, ch.modeFix = true, fix
+			pl.changes = append(pl.changes, ch)
+		} else {
+			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept as it is.")
+			// Listed as unchanged, or updated when a looser mode on the file or its folder is
+			// tightened; the content is not written (tightenOnly).
+			pl.changes = append(pl.changes, change{label: "config", path: p.Config, old: old, exists: true,
+				data: old, private: true, modeFix: fix, tightenOnly: true})
+		}
 	} else {
 		cfg = config.Defaults()
 		cfg.Effects.Network.Sandbox = sandboxOK
-		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK), private: true})
+		cfg.Capture.Dir = p.DataDir
+		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK, p.DataDir), private: true})
 		pl.state.ConfigCreated = true
 	}
 	// The same rule the gateway starts with (spec 022), before anything is written.

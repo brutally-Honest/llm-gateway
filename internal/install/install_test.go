@@ -370,11 +370,11 @@ func TestUninstallKeepsLaterEdits(t *testing.T) {
 func TestUninstallPurge(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
-	f.write(".local/share/llm-gateway/store.db", strings.Repeat("x", 2048))
+	f.write(".local/share/llm-gateway/gateway.db", strings.Repeat("x", 2048))
 	f.answer("y", "n")
 	f.uninstall(UninstallOptions{Purge: true})
 	contains(t, f.out.String(), "Delete 2.0 KiB of captured data")
-	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/store.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
 		t.Fatal("data deleted after no")
 	}
 	f.install(InstallOptions{Yes: true})
@@ -387,14 +387,14 @@ func TestUninstallPurge(t *testing.T) {
 	}
 }
 
-// --purge deletes only the config folder and the default data folder: a capture.dir of
-// the user's own and the startup-error record are listed as kept and stay on disk.
+// --purge deletes the config folder and the folder capture.dir names; the startup-error
+// record and the run record are listed as kept and stay on disk.
 func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
 	custom := filepath.Join(f.env.Home, "mydata")
-	f.write("mydata/store.db", "keep me")
-	f.write(".local/share/llm-gateway/store.db", "gone")
+	f.write("mydata/gateway.db", "gone")
+	f.write(".local/share/llm-gateway/gateway.db", "keep me: not what the config names")
 	rec := f.write(".local/state/llm-gateway/startup-error.json", "{}")
 	runs := f.write(".local/state/llm-gateway/uncaptured-runs", "1700000000\n")
 	f.env.LoadConfig = func(string) (config.Config, error) {
@@ -404,17 +404,16 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
-	contains(t, out, "~/mydata (capture.dir from your config; --purge deletes only the default data folder)")
 	contains(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
 	contains(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway.")
-	for _, path := range []string{filepath.Join(custom, "store.db"), rec, runs} {
+	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata.")
+	for _, path := range []string{filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db"), rec, runs} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("%s deleted by --purge: %v", path, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway")); err == nil {
-		t.Fatal("default data folder kept after purge")
+	if _, err := os.Stat(filepath.Join(custom, "gateway.db")); err == nil {
+		t.Fatal("the folder capture.dir names kept after purge")
 	}
 }
 
@@ -427,6 +426,7 @@ func TestUninstallPurgeNamesUnownedSettingsAsDeleted(t *testing.T) {
 		f.install(InstallOptions{Yes: true})
 		f.uninstall(UninstallOptions{Yes: true})
 		f.write(".config/llm-gateway/claude-settings.json", `{"mine":true}`)
+		f.write(".local/share/llm-gateway/gateway.db", "x")
 		return f
 	}
 	const keepLine = "~/.config/llm-gateway/claude-settings.json (not made by install)"
@@ -462,7 +462,7 @@ func TestUninstallPurgeDoesNotListCaptureDirInsideDataFolder(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
 	inside := filepath.Join(f.env.Home, ".local/share/llm-gateway/captures")
-	f.write(".local/share/llm-gateway/captures/store.db", "gone")
+	f.write(".local/share/llm-gateway/captures/gateway.db", "gone")
 	f.env.LoadConfig = func(string) (config.Config, error) {
 		cfg := config.Defaults()
 		cfg.Capture.Dir = inside
@@ -470,7 +470,7 @@ func TestUninstallPurgeDoesNotListCaptureDirInsideDataFolder(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	lacks(t, f.out.String(), "~/.local/share/llm-gateway/captures (capture.dir")
-	if _, err := os.Stat(filepath.Join(inside, "store.db")); err == nil {
+	if _, err := os.Stat(filepath.Join(inside, "gateway.db")); err == nil {
 		t.Fatal("capture.dir inside the data folder kept after purge")
 	}
 }
@@ -629,14 +629,17 @@ func TestNoTerminalNeedsYes(t *testing.T) {
 	}
 }
 
-// An existing config is never overwritten, and the settings come from it.
+// An existing config is never overwritten (only capture.dir is added, spec 052 AC4),
+// and the settings come from it.
 func TestExistingConfigKept(t *testing.T) {
 	f := newFake(t, "linux")
 	cfg := "listen_addr: 127.0.0.1:8197\n"
 	f.write(".config/llm-gateway/config.yaml", cfg)
 	f.install(InstallOptions{Yes: true})
-	if f.read(".config/llm-gateway/config.yaml") != cfg {
-		t.Fatal("config overwritten")
+	want := cfg + "\n# Where captures are stored, written by `gateway install` (docs/install.md).\n" +
+		"capture:\n  dir: \"" + filepath.Join(f.env.Home, ".local/share/llm-gateway") + "\"\n"
+	if got := f.read(".config/llm-gateway/config.yaml"); got != want {
+		t.Fatalf("config:\n%s\nwant:\n%s", got, want)
 	}
 	contains(t, f.read(".config/llm-gateway/claude-settings.json"), "127.0.0.1:8197")
 	contains(t, f.read(".zshrc"), "http://127.0.0.1:8197/healthz")
@@ -738,6 +741,7 @@ func TestUninstallPurgeNamesRestoredSettingsAsDeleted(t *testing.T) {
 	f.install(InstallOptions{Yes: true})
 	f.uninstall(UninstallOptions{Yes: true})
 	f.write(".config/llm-gateway/claude-settings.json", `{"mine":true}`) // differs from install's
+	f.write(".local/share/llm-gateway/gateway.db", "x")
 	f.out.Reset()
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)

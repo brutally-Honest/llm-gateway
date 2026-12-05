@@ -97,7 +97,16 @@ What it writes:
 
 - `~/.local/bin/gateway`, the binary.
 - `~/.config/llm-gateway/config.yaml`, loopback only, **only if there is none**. An existing
-  config is never overwritten. Every key is in [config.example.yaml](../config.example.yaml).
+  config is never overwritten, with one exception: when `capture.dir` is not set, install adds
+  it, set to the folder the login service stores in (a text edit that keeps your comments and
+  order, with a `.bak` of the file and mode 0600). The service does not read `~/.zshrc`, so
+  that folder comes from the service manager's environment (`XDG_DATA_HOME` in
+  `systemctl --user show-environment`, or `launchctl getenv XDG_DATA_HOME`), else
+  `~/.local/share/llm-gateway`; with `--no-service`, from `HOME` alone. Your shell's
+  `XDG_DATA_HOME` is never used. A store found at the shell's path is named in the plan and
+  left alone. A `capture.dir` you set is never changed. When the file's form can't be edited
+  safely (flow style, anchors), install leaves it and prints the line to add by hand. Every
+  key is in [config.example.yaml](../config.example.yaml).
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
   prerequisites passed. It is rewritten from your config on every install.
@@ -160,9 +169,19 @@ service cuts that session off, and asks first, even with `--yes`. Answer no and 
 changes; run it from a plain terminal instead, or pass `--yes --force` to skip the question.
 
 `gateway uninstall --purge` also deletes the config folder (`~/.config/llm-gateway`, which holds
-`config.yaml`, the Claude Code settings file and `install-state.json`) and the default data folder
-(`$XDG_DATA_HOME/llm-gateway`, else `~/.local/share/llm-gateway`); it asks once more, naming the
-size. It keeps a data folder set with `capture.dir`, on macOS the logs in
+`config.yaml`, the Claude Code settings file and `install-state.json`) and the data folder
+that `capture.dir` in the config names, which is the folder the service stores in (install writes
+it, see above); it asks once more, naming that folder and its size. If the config can't be read or
+has no `capture.dir`, it uses the folder the service would resolve, never your shell's
+`XDG_DATA_HOME`. It deletes that folder only when every entry in it is one the gateway makes
+(`gateway.db` and its `-wal`, `-shm` and `-journal` files, `blobs`, `view-cache` and
+`last-shutdown.json`), or when it is empty. A folder that holds anything else is kept untouched and
+listed ("holds files the gateway did not make; delete it by hand"). A `capture.dir` that is itself a
+symlink is kept and listed ("a symlink; not deleted"), and so is a folder whose entry is a symlink;
+purge never follows a link. Purge stops before changing anything when the folder is empty, relative,
+the root, your home folder or a parent of it, and this holds when the path reaches those through a
+symlink or a differently cased name (the check compares the folders themselves, not their spelling).
+It keeps, on macOS, the logs in
 `~/Library/Logs/llm-gateway`, the startup-error record (`startup-error.json` under
 `$XDG_STATE_HOME/llm-gateway`, else `~/.local/state/llm-gateway`), the `gateway` binary and every
 dependency; the "Will keep" list shows the ones that exist. `--yes` answers both questions.
@@ -284,8 +303,8 @@ started" (from the API's `/metrics`); after that it is a **fail**.
 The UI keeps a per-session cache of list rows and session views in `<capture.dir>/view-cache/`
 (by default `~/.local/share/llm-gateway/view-cache/`). It holds only results built from the
 store, so it is disposable: delete the folder at any time, even while the gateway runs. It is
-rebuilt in the background after a start. `gateway uninstall --purge` removes it only with the
-default data folder; a custom `capture.dir` and its `view-cache/` are kept. Restoring an older `gateway.db` from a backup is detected, and that
+rebuilt in the background after a start. `gateway uninstall --purge` removes it with the
+data folder (the `capture.dir` folder). Restoring an older `gateway.db` from a backup is detected, and that
 build's cache is dropped; deleting `view-cache/` when you restore is the simple rule. A view
 over 32 MiB is not cached, and the folder is kept under 1 GiB (the oldest views go first).
 Folders are 0700 and files 0600. There is no config key for it.
@@ -350,7 +369,7 @@ rewrite it.
 | Config | `~/.config/llm-gateway/config.yaml` | `~/.config/llm-gateway/config.yaml` |
 | Claude Code settings | `~/.config/llm-gateway/claude-settings.json` | `~/.config/llm-gateway/claude-settings.json` |
 | Install state | `~/.config/llm-gateway/install-state.json` | `~/.config/llm-gateway/install-state.json` |
-| Captured data | `$XDG_DATA_HOME/llm-gateway`, else `~/.local/share/llm-gateway` (or `capture.dir`) | the same |
+| Captured data | `capture.dir`, which install sets to the service's folder: `$XDG_DATA_HOME/llm-gateway` from the service manager's environment, else `~/.local/share/llm-gateway` | the same |
 | Login service | `~/.config/systemd/user/llm-gateway.service` | `~/Library/LaunchAgents/dev.llm-gateway.plist` |
 | Logs | `journalctl --user -u llm-gateway.service` | `~/Library/Logs/llm-gateway/gateway.log` |
 | Shell function | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bashrc` | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bash_profile` |

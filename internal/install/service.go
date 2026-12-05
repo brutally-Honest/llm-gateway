@@ -56,6 +56,10 @@ type ServiceManager interface {
 	Notes() []string
 	// LogHint says where the gateway's log is.
 	LogHint(p Paths) string
+	// DataHome is XDG_DATA_HOME in the manager's own environment, which the service
+	// inherits: "" when unset or unreadable. The shell's is never the service's. ok is
+	// false when it is set but could not be parsed.
+	DataHome() (value string, ok bool)
 }
 
 const (
@@ -83,6 +87,84 @@ func (s *systemd) Check() (bool, string) {
 		return false, "no systemd user session"
 	}
 	return true, "systemd user session"
+}
+
+func (s *systemd) DataHome() (string, bool) {
+	if s.env.Run == nil {
+		return "", true
+	}
+	out, err := s.env.Run.Output("systemctl", "--user", "show-environment")
+	if err != nil {
+		return "", true
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "XDG_DATA_HOME="); ok {
+			return unquoteShowEnv(v)
+		}
+	}
+	return "", true
+}
+
+// unquoteShowEnv undoes systemd's quoting of a value with special characters in
+// show-environment: $'...' with \\ \' \" \n \t \r and \xHH. A plain value is as is.
+// ok is false for a quoted value it cannot parse.
+func unquoteShowEnv(v string) (string, bool) {
+	if !strings.HasPrefix(v, "$'") {
+		if strings.ContainsAny(v, "'\"\\") {
+			return "", false
+		}
+		return v, true
+	}
+	if len(v) < 3 || !strings.HasSuffix(v, "'") {
+		return "", false
+	}
+	body := v[2 : len(v)-1]
+	var b strings.Builder
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c == '\'' {
+			return "", false
+		}
+		if c != '\\' {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		if i >= len(body) {
+			return "", false
+		}
+		switch body[i] {
+		case '\\', '\'', '"':
+			b.WriteByte(body[i])
+		case 'a':
+			b.WriteByte('\a')
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		case 'v':
+			b.WriteByte('\v')
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case 'r':
+			b.WriteByte('\r')
+		case 'x':
+			if i+3 > len(body) {
+				return "", false
+			}
+			n, err := strconv.ParseUint(body[i+1:i+3], 16, 8)
+			if err != nil {
+				return "", false
+			}
+			b.WriteByte(byte(n))
+			i += 2
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
 }
 
 func (s *systemd) File(p Paths) string {
@@ -199,6 +281,17 @@ func (l *launchd) Check() (bool, string) {
 		return false, "launchctl cannot reach " + l.domain()
 	}
 	return true, "launchd (" + l.domain() + ")"
+}
+
+func (l *launchd) DataHome() (string, bool) {
+	if l.env.Run == nil {
+		return "", true
+	}
+	out, err := l.env.Run.Output("launchctl", "getenv", "XDG_DATA_HOME")
+	if err != nil {
+		return "", true
+	}
+	return strings.TrimSpace(out), true
 }
 
 func (l *launchd) domain() string { return "gui/" + strconv.Itoa(l.env.UID) }
@@ -468,6 +561,7 @@ func (noService) StartHint(Paths) string     { return "" }
 func (noService) Status(Paths) ServiceStatus { return ServiceStatus{} }
 func (noService) Notes() []string            { return nil }
 func (noService) LogHint(Paths) string       { return "" }
+func (noService) DataHome() (string, bool)   { return "", true }
 
 // manualStart is how to run the gateway without a service (spec AC8).
 func manualStart(p Paths) string {
