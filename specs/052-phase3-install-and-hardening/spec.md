@@ -365,3 +365,6 @@ rule. Their section layout stays as it is (research D-entry for #33).
 ### Edge cases
 - **E18** — A path longer than 80 columns → it is printed whole on its own line, never broken;
   AC31's check allows such a line only when it is one unbroken path (AC31).
+- **E19** — A line the user copies (a command, a line of the shell block, a diff line) longer
+  than 80 columns → printed verbatim, never wrapped, because wrapping corrupts what is pasted.
+  AC31's check allows it as it allows E18's path. Added during the build (research D42).
