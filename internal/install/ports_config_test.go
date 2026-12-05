@@ -43,7 +43,7 @@ const movedProxy = "effects:\n  network:\n    http_proxy_addr: 127.0.0.1:7298\n"
 // checked, so a busy 7198 does not stop the install.
 func TestPortsFollowMovedListener(t *testing.T) {
 	f, out := portsCheck(t, movedProxy, 7198)
-	contains(t, out, "Ports 7195, 7197, 7199, 7298")
+	containsFlat(t, out, "7195, 7197, 7199, 7298 free on")
 	lacks(t, out, "7198")
 	if !slices.Contains(f.probed, "127.0.0.1:7298") || slices.Contains(f.probed, "127.0.0.1:7198") {
 		t.Errorf("probed %v", f.probed)
@@ -59,7 +59,7 @@ func TestPortsMovedListenerBusyNamed(t *testing.T) {
 // Spec 052 E9: no config yet, the defaults are probed, and 7196 never is.
 func TestPortsNoConfigProbesDefaults(t *testing.T) {
 	f, out := portsCheck(t, "")
-	contains(t, out, "Ports 7195, 7197, 7198, 7199")
+	containsFlat(t, out, "7195, 7197, 7198, 7199 free on")
 	if !slices.Equal(f.probed, defaultProbes) {
 		t.Errorf("probed %v, want %v", f.probed, defaultProbes)
 	}
@@ -78,13 +78,13 @@ func TestPortsInvalidConfigProbesDefaults(t *testing.T) {
 	if n := strings.Count(out, "is not valid"); n != 1 {
 		t.Errorf("config error reported %d times\n%s", n, out)
 	}
-	contains(t, out, "Ports 7195, 7197, 7198, 7199")
+	containsFlat(t, out, "7195, 7197, 7198, 7199 free on")
 }
 
 // Spec 052 #6: with capture off only the API listens, so only its port is probed.
 func TestPortsCaptureOffProbesAPIOnly(t *testing.T) {
 	f, out := portsCheck(t, "capture:\n  enabled: false\n", 7198, 7199)
-	contains(t, out, "Ports 7197")
+	containsFlat(t, out, "7197 free on")
 	if want := []string{"127.0.0.1:7197"}; !slices.Equal(f.probed, want) {
 		t.Errorf("probed %v, want %v", f.probed, want)
 	}
@@ -114,5 +114,5 @@ func TestPortsOwnGatewayOnMovedPorts(t *testing.T) {
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "7297 held by the running gateway")
+	containsFlat(t, f.out.String(), "7297 held by the running gateway")
 }

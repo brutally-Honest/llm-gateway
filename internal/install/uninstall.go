@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
@@ -65,7 +66,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	u.planKeep()
 
 	if len(u.steps) == 0 && !o.Purge {
-		e.printf("Nothing to uninstall: no service, shell block or settings file made by install was found.\n")
+		e.hang("", "Nothing to uninstall: no service, shell block or settings file made by install was found.")
 		printKeep(e, u.keep)
 		return ExitOK
 	}
@@ -85,19 +86,21 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	if len(failed) > 0 {
 		e.printf("Uninstall finished with errors:\n")
 		for _, f := range failed {
-			e.printf("  %s\n", f)
+			e.item(2, markTodo, f)
 		}
 		return ExitStopped
 	}
 	e.printf("Uninstalled.\n")
 	if purge {
-		e.printf("  Deleted %s%s.\n", u.target, u.purgeNote)
+		e.hang("  ", fmt.Sprintf("Deleted %s%s.", u.target, u.purgeNote))
 	}
 	if restored != "" {
-		e.printf("%s", restored)
+		e.indented(restored)
 	}
 	printKeep(e, u.keep)
-	e.printf("Open a new terminal: %s then runs plain %s.\n", c.Binary, c.Name)
+	if slices.ContainsFunc(u.steps, func(s removal) bool { return s.label == "shell" }) {
+		e.printf("Open a new terminal: %s then runs plain %s.\n", c.Binary, c.Name)
+	}
 	return ExitOK
 }
 
@@ -222,7 +225,7 @@ func (u *uninstaller) planSettings() {
 // planKeep lists what uninstall leaves in place.
 func (u *uninstaller) planKeep() {
 	e, c, o, p := u.e, u.c, u.o, u.p
-	u.keep = append(u.keep, p.tilde(p.Binary)+" (the gateway binary; remove it last with rm "+p.tilde(p.Binary)+")")
+	u.keep = append(u.keep, p.tilde(p.Binary)+" (the gateway binary; remove it last with `rm "+p.tilde(p.Binary)+"`)")
 	if !o.Purge {
 		u.keep = append(u.keep, p.tilde(p.Config)+" (your config)", p.tilde(p.DataDir)+" (captured data, "+humanBytes(dirSize(p.DataDir))+")")
 	} else {
@@ -245,17 +248,17 @@ func (u *uninstaller) printPlan() {
 		switch {
 		case s.rewrite != nil:
 			old, _, _ := readMaybe(s.path)
-			e.printf("    %-7s the marker block from %s\n", s.label, p.linkLabel(s.path))
+			e.hang(fmt.Sprintf("    %-7s ", s.label), "the marker block from "+p.linkLabel(s.path))
 			if d := unifiedDiff(p.tilde(s.path), string(old), string(s.rewrite)); d != "" {
-				e.printf("%s", indent(d, "        "))
+				e.code("        ", d)
 			}
 		default:
 			e.printf("    %-7s %s\n", s.label, p.tilde(s.path))
 		}
 		if s.restore != "" {
-			e.printf("            and put back the original from %s\n", p.tilde(s.restore))
+			e.hang("            ", "and put back the original from "+p.tilde(s.restore))
 			if s.label == "service" && u.prior != nil {
-				e.printf("            as it was before install: %s\n", priorWords(*u.prior))
+				e.hang("            ", "as it was before install: "+priorWords(*u.prior))
 			}
 		}
 	}
@@ -263,11 +266,11 @@ func (u *uninstaller) printPlan() {
 		e.printf("    run     %s\n", strings.Join(cmd, " "))
 	}
 	if u.o.Purge {
-		e.printf("    purge   %s%s\n", u.target, u.purgeNote)
+		e.hang("    purge   ", u.target+u.purgeNote)
 	}
 	e.printf("  Will keep\n")
 	for _, k := range u.keep {
-		e.printf("    %s\n", k)
+		e.item(4, markOff, k)
 	}
 	e.printf("\n")
 }
@@ -284,10 +287,11 @@ func (u *uninstaller) confirm() (code int, stopped bool) {
 	// Claude Code session running this command; --yes still asks, --force does not (D27).
 	if len(u.stop) > 0 && c.Routed != nil && !o.Force {
 		if why := c.Routed(e.Getenv, uninstallConfig(e, u.p)); why != "" {
-			e.printf("\nWarning: this command runs in a session routed through this gateway (%s).\n", why)
-			e.printf("Stopping the service cuts that session off: its model calls fail until the gateway runs again.\n")
+			e.printf("\n")
+			e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
+			e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
 			if !e.ask("Stop the service anyway?", false) {
-				e.printf("Stopped. Nothing was changed. Run gateway uninstall from a terminal outside that session, or pass --yes --force.\n")
+				e.hang("", "Stopped. Nothing was changed. Run gateway uninstall from a terminal outside that session, or pass --yes --force.")
 				return ExitStopped, true
 			}
 		}
@@ -470,7 +474,7 @@ func uninstallConfig(e *Env, p Paths) config.Config {
 func printKeep(e *Env, keep []string) {
 	e.printf("  Kept\n")
 	for _, k := range keep {
-		e.printf("    %s\n", k)
+		e.item(4, markOff, k)
 	}
 }
 

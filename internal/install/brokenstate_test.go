@@ -85,7 +85,7 @@ func TestBrokenStateDryRunAndCheckDoNotMove(t *testing.T) {
 		if code := f.install(o); code != ExitOK {
 			t.Fatalf("%+v exit %d\n%s", o, code, f.out)
 		}
-		contains(t, f.out.String(), "moves it aside")
+		containsFlat(t, f.out.String(), "moves it aside")
 		contains(t, f.out.String(), "install-state.json.broken-")
 		if !maps.Equal(before, f.snapshot()) {
 			t.Fatalf("%+v wrote something", o)
@@ -99,7 +99,7 @@ func TestDoctorBrokenStateFixText(t *testing.T) {
 	f.write(brokenState, "{not json")
 	f.out.Reset()
 	Doctor(f.env, testClient(), DoctorOptions{})
-	contains(t, f.out.String(), "run gateway install: it moves the broken file aside and rebuilds it")
+	containsFlat(t, f.out.String(), "run gateway install: it moves the broken file aside and rebuilds it")
 }
 
 // Uninstall still refuses on a broken state file and names the fix (E13).
