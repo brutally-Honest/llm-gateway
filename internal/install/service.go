@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
 // managedMark is in every service file install writes, so a lost state file still tells
@@ -58,7 +61,8 @@ type ServiceManager interface {
 const (
 	systemdUnit  = "llm-gateway.service"
 	launchdLabel = "dev.llm-gateway"
-	stopTimeoutS = 30
+	// minStopTimeoutS is the least the stop limit is; stopLimitS raises it with shutdown_timeout.
+	minStopTimeoutS = 30
 	// throttleS is the plist's ThrottleInterval: launchd starts the job no sooner than
 	// this after its last start. Its default of 10 s held a reinstall soon after a start
 	// down for up to 10 s (spec 025 AC1, macos-v1-retest.md B15; research D2).
@@ -85,6 +89,22 @@ func (s *systemd) File(p Paths) string {
 	return filepath.Join(p.Home, unitDirSuffix, systemdUnit)
 }
 
+// stopLimitS is the stop limit, in seconds, a shutdown_timeout needs: the grace, a 2 s
+// tunnel cut and the capture drain on a fresh budget equal to the grace (spec 019 D3, D5)
+// come to about 2 x shutdown_timeout + 2, plus 15 s of room (spec 052 D2).
+func stopLimitS(shutdown time.Duration) int {
+	return max(minStopTimeoutS, int(math.Ceil(2*shutdown.Seconds()))+15)
+}
+
+// stopLimit is the limit Render writes: the one install worked out from the config, or
+// the default config's when none was set.
+func (p Paths) stopLimit() int {
+	if p.StopTimeoutS > 0 {
+		return p.StopTimeoutS
+	}
+	return stopLimitS(config.Defaults().ShutdownTimeout)
+}
+
 func (s *systemd) Render(p Paths) []byte {
 	return fmt.Appendf(nil, `# %s; `+"`gateway uninstall`"+` removes it. Edits here are overwritten.
 [Unit]
@@ -94,12 +114,13 @@ Documentation=https://github.com/brutally-Honest/llm-gateway/blob/main/docs/inst
 [Service]
 ExecStart=%s -config %s%s
 Restart=on-failure
-# Room for shutdown_timeout (10s) and the capture drain; systemd's default is 90s.
+# Room for shutdown_timeout, the 2 s tunnel cut and the capture drain: max(30, 2 x
+# shutdown_timeout + 15) s, set by gateway install; systemd's default is 90s.
 TimeoutStopSec=%d
 
 [Install]
 WantedBy=default.target
-`, managedMark, p.Binary, p.Config, systemdRecordArg(p), stopTimeoutS)
+`, managedMark, p.Binary, p.Config, systemdRecordArg(p), p.stopLimit())
 }
 
 func (s *systemd) StartCommands(Paths, bool) [][]string {
@@ -214,7 +235,7 @@ func (l *launchd) Render(p Paths) []byte {
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), launchdRecordArgs(p), stopTimeoutS, throttleS, xmlEscape(logFile), xmlEscape(logFile))
+`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), launchdRecordArgs(p), p.stopLimit(), throttleS, xmlEscape(logFile), xmlEscape(logFile))
 	return b.Bytes()
 }
 
@@ -266,13 +287,12 @@ func (l *launchd) bootstrapCmd(p Paths) []string {
 }
 
 // Waits of a launchd start: bootout returns before launchd has removed the job, so it is
-// polled for up to the job's ExitTimeOut and a little more; bootstrap can still fail with
-// EIO just after, so it is retried with a backoff.
+// polled for up to the job's stop limit and a little more (goneLimit); bootstrap can still
+// fail with EIO just after, so it is retried with a backoff.
 const (
-	launchdPoll      = 200 * time.Millisecond
-	launchdGoneLimit = (stopTimeoutS + 5) * time.Second
-	launchdTries     = 5
-	launchdBackoff   = 250 * time.Millisecond
+	launchdPoll    = 200 * time.Millisecond
+	launchdTries   = 5
+	launchdBackoff = 250 * time.Millisecond
 )
 
 func (l *launchd) Start(p Paths, changed bool) error {
@@ -286,9 +306,9 @@ func (l *launchd) Start(p Paths, changed bool) error {
 		case cmd[0] == "launchctl" && cmd[1] == "bootout":
 			// Fails harmlessly if the job left in the meantime; the poll decides.
 			_, _ = l.env.Run.Output(cmd[0], cmd[1:]...)
-			if !l.waitGone() {
+			if !l.waitGone(goneLimit(p)) {
 				e := start()
-				e.Err = fmt.Errorf("%s: launchd had not removed the old job after %s", line, launchdGoneLimit)
+				e.Err = fmt.Errorf("%s: launchd had not removed the old job after %s", line, goneLimit(p))
 				return e
 			}
 		case cmd[0] == "launchctl" && cmd[1] == "bootstrap":
@@ -311,8 +331,14 @@ func (l *launchd) Start(p Paths, changed bool) error {
 	return nil
 }
 
-func (l *launchd) waitGone() bool {
-	for waited := time.Duration(0); waited <= launchdGoneLimit; waited += launchdPoll {
+// goneLimit is how long to wait for the old job: the longest stop limit of the old and new
+// plist (Paths.StopTimeoutS, set by install) plus 5 s.
+func goneLimit(p Paths) time.Duration {
+	return time.Duration(p.stopLimit()+5) * time.Second
+}
+
+func (l *launchd) waitGone(limit time.Duration) bool {
+	for waited := time.Duration(0); waited <= limit; waited += launchdPoll {
 		if !l.loaded() {
 			return true
 		}

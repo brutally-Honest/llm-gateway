@@ -101,7 +101,7 @@ What it writes:
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
   prerequisites passed. It is rewritten from your config on every install.
-- The login service (see [Paths](#paths)), with a 30 s stop timeout.
+- The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on
   PATH. Nothing outside the markers is edited.
@@ -261,6 +261,16 @@ service restarts it about every 10 s, not every second, and writes the same star
 to the log at most once every 10 minutes. The last error is kept in
 `~/.local/state/llm-gateway/startup-error.json` for doctor and removed once a start
 succeeds. Run by hand, outside the service, a failed start exits at once.
+
+### Check: stop-limit
+How long the service manager waits for the gateway to stop (`TimeoutStopSec` in the
+systemd unit, `ExitTimeOut` in the launchd plist). A stop can take `shutdown_timeout`, a
+2 s tunnel cut and the capture drain, which gets a fresh budget of `shutdown_timeout`. So
+`gateway install` writes `max(30, 2 × shutdown_timeout + 15)` seconds, rounded up: 35 s
+with the default 10 s, 55 s with 20 s. Doctor reads the number back and warns when it is
+below what the current config needs, or when it cannot read it (a hand-edited file). A low
+limit loses queued captures only on a slow stop; the gateway still works. **Fix:** run
+`gateway install` again after changing `shutdown_timeout`.
 
 ### Check: listeners
 Each listener answers on loopback: the API (`/healthz`), the UI (`/api/health`), the HTTP

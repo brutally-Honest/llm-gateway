@@ -112,6 +112,9 @@ type Paths struct {
 	// written into the shell block, the service's command line and install-state.json, so
 	// the shell and the service agree on it (spec 051 D8, D9); "" when no HOME places it.
 	Uncaptured string
+	// StopTimeoutS is the service's stop limit in seconds, worked out at install from the
+	// config's shutdown_timeout (spec 052 D2); 0 means the default config's.
+	StopTimeoutS int
 }
 
 func paths(e *Env, c Client) Paths {
