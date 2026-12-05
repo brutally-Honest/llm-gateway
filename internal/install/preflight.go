@@ -13,35 +13,60 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
-// gatewayPorts is the loopback ports preflight checks: the ports of the default listeners
-// (config.Listeners of config.Defaults(): 7195 SOCKS, 7197 API, 7198 HTTP proxy, 7199 UI),
-// and 7196 kept free as the range's reserved slot (research, Dependencies). Spec 052 #6
-// replaces this with the configured listeners and drops 7196.
-var gatewayPorts = sortedPorts(append(listenerPorts(config.Defaults()), 7196))
+// probe is one address preflight binds for a moment: a listener of the config.
+type probe struct {
+	host string
+	port int
+}
 
-// listenerPorts is the port of each listener cfg binds, in config.Listeners order.
-func listenerPorts(cfg config.Config) []int {
-	var ports []int
+// label is the port alone on 127.0.0.1, the host and port otherwise.
+func (q probe) label() string {
+	if q.host == "127.0.0.1" {
+		return strconv.Itoa(q.port)
+	}
+	return net.JoinHostPort(q.host, strconv.Itoa(q.port))
+}
+
+// listenerProbes is the address of each listener cfg binds (config.Listeners: the API, the
+// UI and the proxies that are on), by port, without repeats. An address that does not
+// split into host and port, or that config.CheckListenAddr refuses (off loopback), is left
+// out even if the loader let it through; config loading refuses it where it is reported.
+func listenerProbes(cfg config.Config) []probe {
+	var out []probe
 	for _, l := range config.Listeners(cfg) {
-		ports = append(ports, portOf(l.Addr))
+		host, p, err := net.SplitHostPort(l.Addr)
+		port, convErr := strconv.Atoi(p)
+		if err != nil || convErr != nil || config.CheckListenAddr(l.Key, l.Addr) != nil {
+			continue // a refused address is never bound; the plan reports it
+		}
+		if q := (probe{host, port}); !slices.Contains(out, q) {
+			out = append(out, q)
+		}
 	}
-	return ports
+	slices.SortFunc(out, func(a, b probe) int {
+		if a.port != b.port {
+			return a.port - b.port
+		}
+		return strings.Compare(a.host, b.host)
+	})
+	return out
 }
 
-// portOf is the port of a host:port address. The addresses it sees are config defaults,
-// so a malformed one is a bug in config.Defaults and fails at start.
-func portOf(addr string) int {
-	_, p, err := net.SplitHostPort(addr)
-	n, convErr := strconv.Atoi(p)
-	if err != nil || convErr != nil {
-		panic("install: default address has no port: " + addr)
+// preflightConfig is the config the service will read, for the addresses to probe. With no
+// config file yet, or one that cannot be read, it is the defaults: the plan reports an
+// unreadable config once, where it refuses it (spec 052 AC8, E9, E10).
+func preflightConfig(e *Env, path string) config.Config {
+	if e.LoadConfig == nil {
+		return config.Defaults()
 	}
-	return n
-}
-
-func sortedPorts(ports []int) []int {
-	slices.Sort(ports)
-	return ports
+	if _, err := os.Stat(path); err != nil {
+		return config.Defaults()
+	}
+	cfg, err := e.LoadConfig(path)
+	if err != nil {
+		return config.Defaults()
+	}
+	return cfg
 }
 
 // Dep is one row of the preflight table.
@@ -78,6 +103,8 @@ type Preflight struct {
 	FreeKnown bool
 	PkgMgr    string // apt, dnf, pacman, brew or ""
 
+	cfg    config.Config // what the ports check probes: the config, or the defaults
+	probes []probe
 	env    *Env
 	client Client
 	opts   checkOpts
@@ -91,6 +118,8 @@ type checkOpts struct {
 func runPreflight(e *Env, c Client, o checkOpts) *Preflight {
 	p := &Preflight{Paths: paths(e, c), env: e, client: c, opts: o}
 	p.PkgMgr = detectPkgMgr(e)
+	p.cfg = preflightConfig(e, p.Paths.Config)
+	p.probes = listenerProbes(p.cfg)
 	for _, id := range p.ids() {
 		p.Deps = append(p.Deps, p.check(id))
 	}
@@ -267,39 +296,49 @@ func (p *Preflight) checkClient() Dep {
 }
 
 func (p *Preflight) checkPorts() Dep {
-	d := Dep{ID: "ports", Name: "Ports 7195–7199", Required: true}
+	labels := make([]string, 0, len(p.probes))
+	hosts := make([]string, 0, 1)
+	for _, q := range p.probes {
+		labels = append(labels, q.label())
+		if !slices.Contains(hosts, q.host) {
+			hosts = append(hosts, q.host)
+		}
+	}
+	d := Dep{ID: "ports", Name: "Ports " + strings.Join(labels, ", "), Required: true}
+	where := strings.Join(hosts, ", ")
 	var busy, gw []string
 	byHealth := false
 	answers := p.gatewayAnswers()
-	for _, port := range gatewayPorts {
-		free, holder := p.env.Ports(port)
+	for _, q := range p.probes {
+		free, holder := p.env.Ports(q.host, q.port)
 		switch {
 		case free:
 		case isGatewayHolder(holder):
-			gw = append(gw, strconv.Itoa(port)) // the running gateway: an upgrade (spec E2)
-		case isUnknownHolder(holder) && answers(port):
+			gw = append(gw, q.label()) // the running gateway: an upgrade (spec E2)
+		case isUnknownHolder(holder) && answers():
 			// No tool named the owner, but this gateway answers there (spec 025 AC3).
-			gw = append(gw, strconv.Itoa(port))
+			gw = append(gw, q.label())
 			byHealth = true
 		default:
 			if holder == "" {
 				holder = unknownHolder
 			}
-			busy = append(busy, fmt.Sprintf("%d held by %s", port, holder))
+			busy = append(busy, fmt.Sprintf("%s held by %s", q.label(), holder))
 		}
 	}
 	if len(busy) > 0 {
 		d.Detail = strings.Join(busy, "; ")
-		d.Meaning = "the gateway listens on 127.0.0.1:7195–7199"
-		d.Manual = "stop the process holding the port, then run the installer again"
+		d.Meaning = "the gateway listens on " + where + ", ports " + strings.Join(labels, ", ")
+		d.Manual = "stop the process holding the port, or move that listener in the config " +
+			"(docs/install.md, Troubleshooting), then run the installer again"
 		return d
 	}
 	d.Found = true
-	d.Detail = "free on 127.0.0.1"
+	d.Detail = "free on " + where
 	if len(gw) > 0 {
-		d.Detail = "free on 127.0.0.1 (" + strings.Join(gw, ", ") + " held by the running gateway)"
+		d.Detail = "free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway)"
 		if byHealth {
-			d.Detail = "free on 127.0.0.1 (" + strings.Join(gw, ", ") + " held by the running gateway: " +
+			d.Detail = "free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway: " +
 				"no lsof or ss to name the owner, but it answers its health routes)"
 		}
 	}
@@ -314,35 +353,23 @@ func isUnknownHolder(holder string) bool {
 	return holder == "" || strings.HasPrefix(holder, unknownHolder)
 }
 
-// The health routes and bodies of this gateway's API and UI listeners on their default
-// addresses (internal/server healthz, internal/ui /api/health), from config.Defaults().
-var (
-	apiHealthURL = "http://" + config.Defaults().ListenAddr + "/healthz"
-	uiHealthURL  = "http://" + config.Defaults().UI.ListenAddr + "/api/health"
-)
-
+// The bodies of this gateway's health routes: the API's /healthz and the UI's /api/health.
 const (
 	apiHealthBody = `{"status":"ok"}`
 	uiHealthBody  = `{"ok":true}`
 )
 
-// ownPorts are the ports of the gateway's default listeners: 7195, 7197, 7198, 7199.
-var ownPorts = listenerPorts(config.Defaults())
-
-// gatewayAnswers says, per port, whether this gateway holds it. The health routes are
-// asked once, on the first listener port: if either answers as this gateway, all four of
-// its listener ports (7195, 7197, 7198, 7199) are its own. The proxies have no health
-// route, and the UI holds its port without answering while it warms up after a restart
-// (research D6). 7196 is never the gateway's: nothing binds it.
-func (p *Preflight) gatewayAnswers() func(port int) bool {
+// gatewayAnswers says whether this gateway holds the probed ports. The health routes are
+// asked once, on the configured API and UI addresses: if either answers as this gateway,
+// all its listener ports are its own. The proxies have no health route, and the UI holds
+// its port without answering while it warms up after a restart (research D6).
+func (p *Preflight) gatewayAnswers() func() bool {
 	var asked, ours bool
-	return func(port int) bool {
-		if !slices.Contains(ownPorts, port) {
-			return false
-		}
+	return func() bool {
 		if !asked {
 			asked = true
-			ours = p.answersWith(apiHealthURL, apiHealthBody) || p.answersWith(uiHealthURL, uiHealthBody)
+			ours = p.answersWith("http://"+p.cfg.ListenAddr+"/healthz", apiHealthBody) ||
+				(config.UIServed(p.cfg) && p.answersWith("http://"+p.cfg.UI.ListenAddr+"/api/health", uiHealthBody))
 		}
 		return ours
 	}
