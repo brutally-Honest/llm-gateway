@@ -33,7 +33,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	p := paths(e, c)
 	st, err := readState(p.State)
 	if err != nil {
-		e.printf("Stopped: cannot read %s: %v\n", p.tilde(p.State), err)
+		e.printf("Stopped: cannot read %s: %v\nNothing was changed. Install first (%s), then uninstall can run.\n", p.tilde(p.State), err, brokenFix)
 		return ExitStopped
 	}
 	// The data folder is the one the config names, which the service reads; else the

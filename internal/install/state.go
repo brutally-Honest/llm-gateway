@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // State is what install made, kept in install-state.json for uninstall and doctor
@@ -69,6 +70,33 @@ func readState(path string) (*State, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &s, nil
+}
+
+// brokenFix is what install does about an unreadable state file; doctor and uninstall
+// quote it as the fix.
+const brokenFix = "run gateway install: it moves the broken file aside and rebuilds it"
+
+// brokenAside is where an unreadable state file goes: beside it, named by the UTC time,
+// and never onto an existing file.
+func brokenAside(e *Env, path string) string {
+	now := time.Now
+	if e.Now != nil {
+		now = e.Now
+	}
+	base := path + ".broken-" + now().UTC().Format("20060102T150405Z")
+	cand := base
+	for n := 1; ; n++ {
+		if _, err := os.Lstat(cand); errors.Is(err, fs.ErrNotExist) {
+			return cand
+		}
+		cand = base + "." + strconv.Itoa(n)
+	}
+}
+
+// brokenNote is the plan line for an unreadable state file.
+func brokenNote(p Paths, err error, aside string) string {
+	return fmt.Sprintf("Cannot read %s (%v). Install moves it aside to %s (never deleted by install) and rebuilds the state.",
+		p.tilde(p.State), err, p.tilde(aside))
 }
 
 func (s *State) encode() []byte {

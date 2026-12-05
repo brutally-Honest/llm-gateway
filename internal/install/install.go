@@ -89,6 +89,10 @@ type plan struct {
 	// stopWaitS is the longest stop limit of the old and the new service file: the loaded
 	// job still runs under the old one, and the old file is overwritten before Start.
 	stopWaitS int
+	// moveAside is where the unreadable state file is moved before the state is rebuilt
+	// (spec 052 AC11); rebuild says there is no state to tell which files are install's.
+	moveAside string
+	rebuild   bool
 }
 
 // Install runs `gateway install` and returns its exit code.
@@ -96,6 +100,9 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	pre := runPreflight(e, c, checkOpts{noService: o.NoService})
 	pre.render()
 	if o.Check {
+		if _, err := readState(pre.Paths.State); err != nil {
+			e.printf("%s\n", brokenNote(pre.Paths, err, brokenAside(e, pre.Paths.State)))
+		}
 		return checkVerdict(e, pre)
 	}
 	if !o.DryRun {
@@ -121,15 +128,17 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	}
 
 	p := pre.Paths
-	prev, err := readState(p.State)
-	if err != nil {
-		e.printf("Stopped: cannot read %s: %v\n", p.tilde(p.State), err)
-		return ExitStopped
+	prev, stateErr := readState(p.State)
+	aside := ""
+	if stateErr != nil {
+		// Move the broken file aside and rebuild, as for a fresh install (spec 052 AC11).
+		aside = brokenAside(e, p.State)
+		prev = nil
 	}
 	if o.DryRun {
 		e.printf("Dry run: nothing is written or run.\n")
 	}
-	pl, cfg, err := buildPlan(e, c, pre, prev, o)
+	pl, cfg, err := buildPlan(e, c, pre, prev, o, aside, stateErr)
 	if err != nil {
 		e.printf("Stopped: %v. Nothing was written.\n", err)
 		return ExitStopped
@@ -212,9 +221,14 @@ capture:
 		sandbox, captureLine(dir))
 }
 
-func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) (plan, config.Config, error) {
+func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, aside string, stateErr error) (plan, config.Config, error) {
 	p := pre.Paths
 	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured}}
+	if aside != "" {
+		pl.rebuild = true
+		pl.moveAside = aside
+		pl.notes = append(pl.notes, brokenNote(p, stateErr, aside))
+	}
 	if prev != nil {
 		pl.state.ConfigCreated = prev.ConfigCreated
 	}
@@ -370,9 +384,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	if len(pl.state.Backups) == 0 {
 		pl.state.Backups = nil
 	}
-	pl.changes = append(pl.changes, change{label: "state", path: p.State, data: pl.state.encode()})
+	pl.changes = append(pl.changes, change{label: "state", path: p.State, data: pl.state.encode(), private: true})
 	last := &pl.changes[len(pl.changes)-1]
-	last.old, last.exists, _ = readMaybe(p.State)
+	if !pl.rebuild { // the broken file is moved away, so the new state replaces nothing
+		last.old, last.exists, _ = readMaybe(p.State)
+	}
 	return pl, cfg, nil
 }
 
@@ -414,7 +430,9 @@ func fileChange(prev *State, label, path string, data []byte, pl *plan) change {
 	// A file install did not write is kept as a .bak before install takes it over (AC16),
 	// even when its content is already the same, so uninstall can put the user's own file
 	// back instead of deleting it (AC19).
-	if exists && !managedFile(prev, path, old) {
+	// With no readable state (a rebuild), a file byte-identical to what install would
+	// write is install's own: a copy of it would only be restored on uninstall.
+	if exists && !managedFile(prev, path, old) && (!pl.rebuild || !bytes.Equal(old, data)) {
 		ch.backup = true
 	}
 	if ch.backup {
@@ -497,6 +515,13 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	st := &ShellState{File: rc, Created: !exists}
 	if prev != nil && prev.Shell != nil && prev.Shell.File == rc {
 		st.Replaced, st.Created = prev.Shell.Replaced, prev.Shell.Created
+	}
+	// A link is never marked Created: uninstall would remove the link (spec 052 #9).
+	if lst, lerr := os.Lstat(rc); pl.rebuild && exists && lerr == nil && lst.Mode().IsRegular() &&
+		f.block != nil && strings.TrimSpace(f.withoutBlock("")) == "" {
+		// Nothing but our block: the lost state cannot say install made the file, but a
+		// file of only its block is install's, so uninstall removes it again.
+		st.Created = true
 	}
 	replace := false
 	if len(f.defs) > 0 {
@@ -617,6 +642,12 @@ func indent(s, pre string) string {
 }
 
 func apply(e *Env, p Paths, pl plan) error {
+	if pl.moveAside != "" {
+		if err := os.Rename(p.State, pl.moveAside); err != nil {
+			return fmt.Errorf("moving %s aside: %w", p.State, err)
+		}
+		_ = chmod(pl.moveAside, 0o600)
+	}
 	for _, ch := range pl.changes {
 		if !ch.changed() && !ch.backup {
 			continue
