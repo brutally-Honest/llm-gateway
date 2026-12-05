@@ -567,26 +567,59 @@ func (noService) Notes() []string            { return nil }
 func (noService) LogHint(Paths) string       { return "" }
 func (noService) DataHome() (string, bool)   { return "", true }
 
-// manualStart is how to run the gateway without a service (spec AC8).
-func manualStart(p Paths) string {
-	return p.tilde(p.Binary) + " -config " + p.tilde(p.Config)
+// manualArg writes path for a command line the user pastes: with ~ when it needs no
+// quoting, otherwise single-quoted and absolute (a quoted ~ is not expanded).
+func manualArg(p Paths, path string) string {
+	t := p.tilde(path)
+	plain := t != ""
+	for _, r := range t {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !letter && !strings.ContainsRune("/._-~+=,:@%", r) {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return t
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
-// systemdRecordArg is the -uncaptured-runs part of ExecStart, or "" with no path (spec
+// manualStart is how to run the gateway without a service (spec AC8).
+func manualStart(p Paths) string {
+	cmd := p.tilde(p.Binary) + " -config " + manualArg(p, p.Config)
+	if p.Token != "" {
+		// without it the gateway writes no token and the claude function never trusts it
+		cmd += " -token-file " + manualArg(p, p.Token)
+	}
+	return cmd
+}
+
+// systemdRecordArg is the -uncaptured-runs and -token-file part of ExecStart, or "" with no path (spec
 // 051 D9). The path is double-quoted, with \ and " escaped and % doubled (a systemd
 // specifier), as systemd reads quoted words.
 func systemdRecordArg(p Paths) string {
-	if p.Uncaptured == "" {
-		return ""
-	}
-	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(p.Uncaptured)
-	return ` -uncaptured-runs "` + q + `"`
+	return systemdPathArg("-uncaptured-runs", p.Uncaptured) + systemdPathArg("-token-file", p.Token)
 }
 
-// launchdRecordArgs is the plist's -uncaptured-runs arguments, or "" with no path.
-func launchdRecordArgs(p Paths) string {
-	if p.Uncaptured == "" {
+// systemdPathArg is " flag "path"" with the quoting systemd needs, or "" with no path.
+func systemdPathArg(flag, path string) string {
+	if path == "" {
 		return ""
 	}
-	return "\n    <string>-uncaptured-runs</string>\n    <string>" + xmlEscape(p.Uncaptured) + "</string>"
+	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path)
+	return " " + flag + ` "` + q + `"`
+}
+
+// launchdRecordArgs is the plist's -uncaptured-runs and -token-file arguments, or "" with
+// no path.
+func launchdRecordArgs(p Paths) string {
+	return launchdPathArgs("-uncaptured-runs", p.Uncaptured) + launchdPathArgs("-token-file", p.Token)
+}
+
+func launchdPathArgs(flag, path string) string {
+	if path == "" {
+		return ""
+	}
+	return "\n    <string>" + flag + "</string>\n    <string>" + xmlEscape(path) + "</string>"
 }

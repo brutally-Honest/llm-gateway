@@ -197,7 +197,7 @@ func (p *Preflight) check(id string) Dep {
 	case "client":
 		return p.checkClient()
 	case "curl":
-		d := p.checkCmd(id, "curl", true, "curl", "the claude function uses it to find the gateway")
+		d := p.checkCmd(id, "curl", true, "curl", "kept for install.sh and the Claude Code installer; the claude function no longer uses it")
 		if d.Found {
 			if out, err := e.Run.Output(d.Detail, "--version"); err == nil {
 				if f := strings.Fields(firstLine(out)); len(f) >= 2 {

@@ -31,7 +31,7 @@ written.
 | tar | yes | built in | install.sh unpacks the release | install.sh stops with the install hint |
 | sha256sum or shasum | either (coreutils) | built in (shasum) | install.sh verifies the download | install.sh stops with the install hint |
 | ssh-keygen with `-Y verify` (OpenSSH 8.1 or later) | yes (openssh-client) | built in | install.sh verifies the signature on `SHA256SUMS`, so the checksum comes from the release's owner | install.sh stops and says so; `LLM_GATEWAY_SKIP_SIGNATURE=1` goes on with the checksum only, which proves nothing about who made the release |
-| curl | yes | built in | the `claude` function asks the gateway's `/healthz` before loading its settings | `apt-get`/`dnf`/`pacman`/`brew install curl` |
+| curl | yes | built in | install.sh and the Claude Code installer use it (the `claude` function no longer does) | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
 | Ports (the addresses the config binds: by default 7195, 7197, 7198, 7199) free | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy. Preflight reads the config first, so a moved listener (say `effects.network.http_proxy_addr: 127.0.0.1:7298`) is probed at its new address; with no config, or one that cannot be read, the defaults are probed. A listener that is off (capture off, the UI or network effects disabled) is not probed | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
@@ -122,6 +122,21 @@ What it writes:
   file, or into a read-only place, is left alone and the lines are printed to add by hand.
 - `~/.config/llm-gateway/install-state.json`, what install made, for uninstall and doctor.
 
+Install also picks two paths once, under `~/.local/state/llm-gateway` (or
+`$XDG_STATE_HOME/llm-gateway` if you set it when you installed), and gives the same ones to the
+login service, the `claude` function and `install-state.json`. The service's command line
+carries them as `-uncaptured-runs <file>` (see [Check: uncaptured](#check-uncaptured)) and
+`-token-file <file>`. At each start a gateway given `-token-file` writes 32 fresh random bytes
+there (the file is mode 0600, its folder 0700). The `claude` function runs `gateway probe`,
+which asks `GET /api/identity?nonce=<hex>` on the API listener for HMAC-SHA256(token, nonce);
+only the real gateway can answer, and the answer is bound to the `listen_addr` it was started with
+(change `listen_addr` and run install again). The probe trusts the token file only when it is a
+regular file (not a link or pipe) that you own with mode 0600, in a folder you own that others
+cannot write; the gateway refuses to write it into any other folder. Nothing returns the token. A gateway you start by hand needs
+the same flag (`gateway -config <file> -token-file <file>`); without it the function starts
+plain Claude Code and counts the run as uncaptured. Shell blocks written before this keep their
+`curl` check until you run install again.
+
 **An older, hand-made setup** (a `claude` function you wrote, or a unit or plist install did
 not make) is shown and replaced only if you say yes; the original is kept as `.bak` next to
 it. The managed block goes where your function was, so there is never a second definition.
@@ -210,7 +225,7 @@ Claude Code is on PATH (or in `~/.local/bin`), with its version. **Fix:** run
 `curl -fsSL https://claude.ai/install.sh | bash`, then `claude` once to log in.
 
 ### Check: curl
-The `claude` function needs curl. **Fix:** install the `curl` package.
+curl is no longer needed by the `claude` function (it runs `gateway probe`); the check remains for now. **Fix:** install the `curl` package.
 
 ### Check: service-manager
 A systemd user session (`systemctl --user show-environment` works) or launchd

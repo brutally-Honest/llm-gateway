@@ -23,6 +23,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/cost"
 	"github.com/brutally-honest/llm-gateway/internal/effects"
 	"github.com/brutally-honest/llm-gateway/internal/hooks"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/install"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/netproxy"
@@ -174,6 +175,9 @@ func run(ctx context.Context, d deps) int {
 	if len(d.args) > 0 && d.args[0] == "export" {
 		return runExport(ctx, d)
 	}
+	if len(d.args) > 0 && d.args[0] == "probe" {
+		return runProbe(d)
+	}
 	if len(d.args) > 0 && d.args[0] == "hooks" {
 		return runHooks(d)
 	}
@@ -208,6 +212,9 @@ func serve(ctx context.Context, d deps) int {
 	// the file the shell function appends to when a run misses the gateway; install puts
 	// it in the service's command line (spec 051 D9). Empty: the UI shows no count.
 	uncapturedRuns := fs.String("uncaptured-runs", "", "file of runs that missed the gateway (set by gateway install)")
+	// the file the gateway writes a fresh identity token to at each start, which the
+	// claude function's `gateway probe` reads (spec 052 #29, ADR 0024). Empty: no token.
+	tokenFile := fs.String("token-file", "", "file for the identity token written at start (set by gateway install)")
 	switch err := fs.Parse(d.args); {
 	case errors.Is(err, flag.ErrHelp):
 		return runHelp(d) // -h with other flags; nothing is loaded or bound
@@ -366,7 +373,7 @@ func serve(ctx context.Context, d deps) int {
 		registry.AddAdapter(a, cfg.Upstreams[a.Name()])
 	}
 	// The adapters' prefixes first, then the test-only routes.
-	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount}, d.mount...)
+	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount, identity.Mount(startToken(log, *tokenFile), cfg.ListenAddr)}, d.mount...)
 	capt.observe(metrics, log)
 	health := capt.health(started)
 	srv := server.NewWithHealth(log, metrics, health, mounts...)

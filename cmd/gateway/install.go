@@ -24,6 +24,7 @@ Usage:
   gateway uninstall [flags]    remove what install set up; keeps your config and data
   gateway doctor [--json]      check the install and the running gateway
   gateway hooks print          print the Claude Code settings document
+  gateway probe                check that the real gateway answers (the claude function runs it)
   gateway dump                 read the capture store
   gateway export <session-id>  write one session as Markdown (-o <file>, mode 0600)
   gateway help                 this text (also -h, --help)
