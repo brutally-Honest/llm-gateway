@@ -199,10 +199,14 @@ func Diagnose(e *Env, c Client) []Result {
 	// The settings file.
 	if data, ok, _ := readMaybe(p.Settings); !ok {
 		add("settings", c.Name+" settings", Fail, p.tilde(p.Settings)+" not found", "run gateway install")
-	} else if why := c.CheckSettings(data, cfg); why != "" {
-		add("settings", c.Name+" settings", Fail, why, "run gateway install (it rewrites the settings file from your config)")
+	} else if !cfgOK {
+		// Not the defaults: install refuses an invalid config, so it is no fix yet.
+		add("settings", c.Name+" settings", Warn, "not checked: the config does not load", "fix the config, then run gateway doctor again")
+	} else if why := c.CheckSettings(data, c.Settings(cfg, pre.SandboxOK()), cfg); why != "" {
+		add("settings", c.Name+" settings", Fail, p.tilde(p.Settings)+" differs from what this config and machine give: "+why,
+			"run gateway install (it rewrites the settings file from your config)")
 	} else {
-		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" points at "+cfg.ListenAddr, "")
+		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" matches what this config and machine give (points at "+cfg.ListenAddr+")", "")
 	}
 
 	// The shell function.

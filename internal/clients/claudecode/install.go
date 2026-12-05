@@ -3,7 +3,10 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -38,9 +41,105 @@ func InstallSettings(hooksAddr, baseURL string, net *NetSettings) []byte {
 	return append(out, '\n')
 }
 
-// CheckSettings says why a settings file does not point at the gateway on hooksAddr with
-// baseURL, or "" when it does.
-func CheckSettings(data []byte, hooksAddr, baseURL string) string {
+// ownedEnv are the env variables the gateway writes (SettingsDoc): one present in the file
+// but absent from the expected document is stale, and is named with its value, a proxy
+// address. Any other variable is the user's own and is ignored.
+var ownedEnv = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"}
+
+// CheckSettings says why a settings file differs from what the current config produces,
+// or "" when it matches. want is that document (InstallSettings for the config). Only what
+// the expected document holds is compared, as decoded JSON values, so key order and
+// whitespace never matter (spec 052 AC6, E8) and keys the user added (a permission, a
+// model, an extra env variable, sandbox.network.allowAllUnixSockets) are ignored. The
+// exceptions are the gateway's own proxy variables and sandbox settings: still in the file
+// after network effects or capture went off, or after the proxy moved, they name a port
+// nothing serves. A value is printed only for a key the expected document or the gateway
+// owns; any other key is named without its value, so a credential never reaches the output.
+func CheckSettings(data, want []byte, hooksAddr, baseURL string) string {
+	if why := checkPointsAtGateway(data, hooksAddr, baseURL); why != "" {
+		return why
+	}
+	var got, exp map[string]any
+	if json.Unmarshal(data, &got) != nil || json.Unmarshal(want, &exp) != nil {
+		return "not valid JSON"
+	}
+	return diffSettings(got, exp)
+}
+
+// diffSettings names the first thing the file (got) lacks of the expected document (exp),
+// or holds of the gateway's own settings that exp does not.
+func diffSettings(got, exp map[string]any) string {
+	ge, _ := got["env"].(map[string]any)
+	ee, _ := exp["env"].(map[string]any)
+	for _, k := range slices.Sorted(maps.Keys(ee)) {
+		g, ok := ge[k]
+		switch {
+		case !ok:
+			return fmt.Sprintf("%s is not set, the config gives %v", k, ee[k])
+		case !reflect.DeepEqual(g, ee[k]):
+			return fmt.Sprintf("%s is %v, the config gives %v", k, g, ee[k])
+		}
+	}
+	for _, k := range ownedEnv {
+		if g, ok := ge[k]; ok {
+			if _, want := ee[k]; !want {
+				return fmt.Sprintf("%s is %v, the config gives none", k, g)
+			}
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(exp)) {
+		if k != "env" && !contains(exp[k], got[k]) {
+			return k + " differs"
+		}
+	}
+	if _, ok := exp["sandbox"]; !ok && ownsSandbox(got["sandbox"]) {
+		return "sandbox is set up for the gateway's proxy, the config gives none"
+	}
+	if en, _ := exp["sandbox"].(map[string]any); en != nil {
+		gn, _ := got["sandbox"].(map[string]any)
+		gnet, _ := gn["network"].(map[string]any)
+		enet, _ := en["network"].(map[string]any)
+		if _, has := gnet["socksProxyPort"]; has {
+			if _, want := enet["socksProxyPort"]; !want {
+				return "sandbox differs"
+			}
+		}
+	}
+	return ""
+}
+
+// ownsSandbox says whether a sandbox block carries what SettingsDoc writes: enabled, or a
+// proxy port.
+func ownsSandbox(v any) bool {
+	sb, _ := v.(map[string]any)
+	net, _ := sb["network"].(map[string]any)
+	_, http := net["httpProxyPort"]
+	_, socks := net["socksProxyPort"]
+	return sb["enabled"] == true || http || socks
+}
+
+// contains says whether got holds everything exp does: objects by key, recursively, any
+// other value (a list, a string, a number) equal.
+func contains(exp, got any) bool {
+	em, ok := exp.(map[string]any)
+	if !ok {
+		return reflect.DeepEqual(exp, got)
+	}
+	gm, ok := got.(map[string]any)
+	if !ok {
+		return false
+	}
+	for k, v := range em {
+		if !contains(v, gm[k]) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkPointsAtGateway says why a settings file does not point at the gateway on hooksAddr
+// with baseURL, or "" when it does.
+func checkPointsAtGateway(data []byte, hooksAddr, baseURL string) string {
 	var doc struct {
 		Env   map[string]string `json:"env"`
 		Hooks map[string][]struct {

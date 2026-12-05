@@ -288,7 +288,7 @@ func testClient() Client {
 			}, "", "  ")
 			return append(out, '\n')
 		},
-		CheckSettings: func(data []byte, cfg config.Config) string {
+		CheckSettings: func(data, _ []byte, cfg config.Config) string {
 			if !bytes.Contains(data, []byte("http://"+cfg.ListenAddr+"/anthropic")) {
 				return "does not point at " + cfg.ListenAddr
 			}

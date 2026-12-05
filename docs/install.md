@@ -352,9 +352,18 @@ An install made before this check existed has no path, so doctor skips the check
 `gateway uninstall` keeps it, like the startup-error record next to it.
 
 ### Check: settings
-`~/.config/llm-gateway/claude-settings.json` exists and points at this gateway (its
-`ANTHROPIC_BASE_URL` and every hook URL). **Fix:** `gateway install` rewrites it from your
-config, for example after you change `listen_addr`.
+`~/.config/llm-gateway/claude-settings.json` exists and matches what your current config
+produces: doctor builds the document the way `gateway install` does (with the sandbox part
+on only when its prerequisites pass) and compares the two as JSON values, so key order and
+whitespace do not matter. It fails when the file lacks something the config gives, or holds
+a proxy variable or sandbox setting of the gateway's that the config no longer gives, and
+names the first one, such as `HTTPS_PROXY is http://127.0.0.1:7198, the config gives none`
+after you turned network effects or capture off, or moved `http_proxy_addr`. Keys you add
+yourself (a permission, a model, an extra env variable, the `allowAllUnixSockets` line of
+the Ubuntu 24.04 workaround) are ignored, and their values are never printed. With a config
+that does not load, the check is skipped until you fix the config. **Fix:** `gateway
+install` rewrites the gateway's part from your config, for example after you change
+`listen_addr`.
 
 ### Check: function
 The `claude` function is in your shell's startup file, in the managed block, exactly once.

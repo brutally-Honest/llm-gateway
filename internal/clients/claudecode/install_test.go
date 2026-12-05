@@ -31,7 +31,7 @@ func TestInstallSettingsAlwaysHasBaseURL(t *testing.T) {
 
 func TestCheckSettings(t *testing.T) {
 	good := InstallSettings(addr, base, nil)
-	if why := CheckSettings(good, addr, base); why != "" {
+	if why := CheckSettings(good, good, addr, base); why != "" {
 		t.Fatalf("good settings: %s", why)
 	}
 	cases := map[string][]byte{
@@ -42,8 +42,75 @@ func TestCheckSettings(t *testing.T) {
 		"no hooks":                               []byte(`{"env":{"ANTHROPIC_BASE_URL":"` + base + `"}}`),
 	}
 	for want, data := range cases {
-		if why := CheckSettings(data, addr, base); !strings.HasPrefix(why, want) {
+		if why := CheckSettings(data, good, addr, base); !strings.HasPrefix(why, want) {
 			t.Errorf("want %q, got %q", want, why)
+		}
+	}
+}
+
+// A file written for another config differs from what the current config produces, in the
+// proxy variables, the sandbox or any other part, and is named in a short form; the same
+// content reordered or re-indented does not (spec 052 AC6, E8).
+func TestCheckSettingsAgainstCurrentConfig(t *testing.T) {
+	net := &NetSettings{BaseURL: base, HTTPProxyAddr: "127.0.0.1:7198", HTTPProxyPort: 7198, SocksProxyPort: 7199, Sandbox: true}
+	withNet := InstallSettings(addr, base, net)
+	noNet := InstallSettings(addr, base, nil)
+	moved := *net
+	moved.HTTPProxyAddr, moved.HTTPProxyPort = "127.0.0.1:7298", 7298
+	noSandbox := *net
+	noSandbox.Sandbox = false
+	cases := []struct{ name, got, want, why string }{
+		{"proxy moved", string(withNet), string(InstallSettings(addr, base, &moved)), "HTTPS_PROXY is http://127.0.0.1:7198, the config gives http://127.0.0.1:7298"},
+		{"network off", string(withNet), string(noNet), "HTTPS_PROXY is http://127.0.0.1:7198, the config gives none"},
+		{"network on later", string(noNet), string(withNet), "HTTPS_PROXY is not set, the config gives http://127.0.0.1:7198"},
+		{"sandbox off", string(withNet), string(InstallSettings(addr, base, &noSandbox)), "sandbox is set up for the gateway's proxy, the config gives none"},
+	}
+	for _, c := range cases {
+		if why := CheckSettings([]byte(c.got), []byte(c.want), addr, base); !strings.HasPrefix(why, c.why) {
+			t.Errorf("%s: got %q, want prefix %q", c.name, why, c.why)
+		}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(withNet, &doc); err != nil {
+		t.Fatal(err)
+	}
+	compact, _ := json.Marshal(doc) // keys sorted, no whitespace
+	if why := CheckSettings(compact, withNet, addr, base); why != "" {
+		t.Errorf("reordered and compacted: %s", why)
+	}
+	if why := CheckSettings(withNet, withNet, addr, base); why != "" {
+		t.Errorf("same: %s", why)
+	}
+}
+
+// Keys the user added (the allowAllUnixSockets workaround of docs/clients/claude-code.md,
+// a permission, an extra env variable) never fail the check; a credential in the file is
+// never echoed, whatever else differs.
+func TestCheckSettingsIgnoresUserKeys(t *testing.T) {
+	net := &NetSettings{BaseURL: base, HTTPProxyAddr: "127.0.0.1:7198", HTTPProxyPort: 7198, Sandbox: true}
+	want := InstallSettings(addr, base, net)
+	var doc map[string]any
+	if err := json.Unmarshal(want, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["env"].(map[string]any)["MY_VAR"] = "x"
+	doc["env"].(map[string]any)["ANTHROPIC_API_KEY"] = "sk-secret-1"
+	doc["permissions"] = map[string]any{"allow": []any{"Bash(ls)"}}
+	doc["sandbox"].(map[string]any)["network"].(map[string]any)["allowAllUnixSockets"] = true
+	mine, _ := json.Marshal(doc)
+	if why := CheckSettings(mine, want, addr, base); why != "" {
+		t.Fatalf("user keys fail: %s", why)
+	}
+	// Stale proxy variables still fail with network off, and the secret stays out.
+	stale := InstallSettings(addr, base, nil)
+	why := CheckSettings(mine, stale, addr, base)
+	if !strings.HasPrefix(why, "HTTPS_PROXY is http://127.0.0.1:7198, the config gives none") || strings.Contains(why, "sk-secret-1") {
+		t.Fatalf("got %q", why)
+	}
+	// A user's own secret that differs is named without its value elsewhere too.
+	for _, w := range [][]byte{want, stale} {
+		if why := CheckSettings(mine, w, addr, base); strings.Contains(why, "sk-secret-1") {
+			t.Fatalf("secret in %q", why)
 		}
 	}
 }
