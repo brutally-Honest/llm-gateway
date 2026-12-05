@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
 // managedMark is in every service file install writes, so a lost state file still tells
@@ -62,9 +63,12 @@ type ServiceManager interface {
 	DataHome() (value string, ok bool)
 }
 
+// launchdLabel is the launchd job's label, read from the one exported copy in startup
+// (research D7). The plist, launchctl and doctor all use it.
+const launchdLabel = startup.LaunchdLabel
+
 const (
-	systemdUnit  = "llm-gateway.service"
-	launchdLabel = "dev.llm-gateway"
+	systemdUnit = "llm-gateway.service"
 	// minStopTimeoutS is the least the stop limit is; stopLimitS raises it with shutdown_timeout.
 	minStopTimeoutS = 30
 	// throttleS is the plist's ThrottleInterval: launchd starts the job no sooner than

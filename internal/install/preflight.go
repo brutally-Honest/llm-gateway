@@ -2,16 +2,47 @@ package install
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
-// The loopback ports the gateway uses: 7195 SOCKS, 7197 API, 7198 HTTP proxy, 7199 UI,
-// and 7196 kept free as the range's reserved slot (research, Dependencies).
-var gatewayPorts = []int{7195, 7196, 7197, 7198, 7199}
+// gatewayPorts is the loopback ports preflight checks: the ports of the default listeners
+// (config.Listeners of config.Defaults(): 7195 SOCKS, 7197 API, 7198 HTTP proxy, 7199 UI),
+// and 7196 kept free as the range's reserved slot (research, Dependencies). Spec 052 #6
+// replaces this with the configured listeners and drops 7196.
+var gatewayPorts = sortedPorts(append(listenerPorts(config.Defaults()), 7196))
+
+// listenerPorts is the port of each listener cfg binds, in config.Listeners order.
+func listenerPorts(cfg config.Config) []int {
+	var ports []int
+	for _, l := range config.Listeners(cfg) {
+		ports = append(ports, portOf(l.Addr))
+	}
+	return ports
+}
+
+// portOf is the port of a host:port address. The addresses it sees are config defaults,
+// so a malformed one is a bug in config.Defaults and fails at start.
+func portOf(addr string) int {
+	_, p, err := net.SplitHostPort(addr)
+	n, convErr := strconv.Atoi(p)
+	if err != nil || convErr != nil {
+		panic("install: default address has no port: " + addr)
+	}
+	return n
+}
+
+func sortedPorts(ports []int) []int {
+	slices.Sort(ports)
+	return ports
+}
 
 // Dep is one row of the preflight table.
 type Dep struct {
@@ -284,13 +315,19 @@ func isUnknownHolder(holder string) bool {
 }
 
 // The health routes and bodies of this gateway's API and UI listeners on their default
-// ports (internal/server healthz, internal/ui /api/health).
+// addresses (internal/server healthz, internal/ui /api/health), from config.Defaults().
+var (
+	apiHealthURL = "http://" + config.Defaults().ListenAddr + "/healthz"
+	uiHealthURL  = "http://" + config.Defaults().UI.ListenAddr + "/api/health"
+)
+
 const (
-	apiHealthURL  = "http://127.0.0.1:7197/healthz"
 	apiHealthBody = `{"status":"ok"}`
-	uiHealthURL   = "http://127.0.0.1:7199/api/health"
 	uiHealthBody  = `{"ok":true}`
 )
+
+// ownPorts are the ports of the gateway's default listeners: 7195, 7197, 7198, 7199.
+var ownPorts = listenerPorts(config.Defaults())
 
 // gatewayAnswers says, per port, whether this gateway holds it. The health routes are
 // asked once, on the first listener port: if either answers as this gateway, all four of
@@ -300,9 +337,7 @@ const (
 func (p *Preflight) gatewayAnswers() func(port int) bool {
 	var asked, ours bool
 	return func(port int) bool {
-		switch port {
-		case 7195, 7197, 7198, 7199:
-		default:
+		if !slices.Contains(ownPorts, port) {
 			return false
 		}
 		if !asked {

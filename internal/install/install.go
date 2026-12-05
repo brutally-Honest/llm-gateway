@@ -170,23 +170,25 @@ func checkVerdict(e *Env, pre *Preflight) int {
 }
 
 // defaultConfig is the config install writes when there is none: loopback only, with
-// the sandbox on only when its prerequisites passed (research D6).
+// the sandbox on only when its prerequisites passed (research D6). Its addresses are the
+// defaults of config.Defaults(), so they cannot drift from the loader's (research D7).
 func defaultConfig(sandbox bool, dir string) []byte {
+	d := config.Defaults()
 	return fmt.Appendf(nil, `# llm-gateway config, written by `+"`gateway install`"+` because there was none. It is
 # yours now: install never rewrites it, except to add capture.dir when that is missing,
 # and uninstall keeps it (unless --purge, which deletes the whole config folder).
 # Every other key and its default is in config.example.yaml:
 # https://github.com/brutally-Honest/llm-gateway/blob/main/config.example.yaml
 # Loopback only: the gateway has no auth.
-listen_addr: 127.0.0.1:7197
+listen_addr: %s
 
 ui:
-  listen_addr: 127.0.0.1:7199
+  listen_addr: %s
 
 effects:
   network:
-    http_proxy_addr: 127.0.0.1:7198
-    socks_proxy_addr: 127.0.0.1:7195
+    http_proxy_addr: %s
+    socks_proxy_addr: %s
     # Claude Code's Bash sandbox, so every command's traffic reaches the proxy. true only
     # when its prerequisites were found (docs/install.md, Requirements).
     sandbox: %t
@@ -195,7 +197,8 @@ effects:
 # deletes this folder.
 capture:
   %s
-`, sandbox, captureLine(dir))
+`, d.ListenAddr, d.UI.ListenAddr, d.Effects.Network.HTTPProxyAddr, d.Effects.Network.SocksProxyAddr,
+		sandbox, captureLine(dir))
 }
 
 func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) (plan, config.Config, error) {
