@@ -30,6 +30,7 @@ written.
 | curl or wget | either | built in (curl) | install.sh downloads the release | install.sh stops with the install hint |
 | tar | yes | built in | install.sh unpacks the release | install.sh stops with the install hint |
 | sha256sum or shasum | either (coreutils) | built in (shasum) | install.sh verifies the download | install.sh stops with the install hint |
+| ssh-keygen with `-Y verify` (OpenSSH 8.1 or later) | yes (openssh-client) | built in | install.sh verifies the signature on `SHA256SUMS`, so the checksum comes from the release's owner | install.sh stops and says so; `LLM_GATEWAY_SKIP_SIGNATURE=1` goes on with the checksum only, which proves nothing about who made the release |
 | curl | yes | built in | the `claude` function asks the gateway's `/healthz` before loading its settings | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
@@ -72,7 +73,9 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 ```
 
 install.sh checks curl or wget, tar and a checksum tool, downloads `SHA256SUMS` and the
-archive for your OS and CPU from the latest release, verifies the checksum and runs
+archive for your OS and CPU from the latest release, verifies the release signature on
+`SHA256SUMS` (`SHA256SUMS.sig`, checked with `ssh-keygen -Y verify` against the key
+embedded in the script), then the archive's checksum, and runs
 `gateway install` from the download. That command prints the preflight table, makes its
 offers, shows the plan and asks `Proceed? [Y/n]`. The first step of the plan copies the
 binary to `~/.local/bin/gateway`.
@@ -418,6 +421,8 @@ rewrite it.
 | The UI does not load right after install or a restart | the gateway is still starting (the UI serves as soon as it binds its port) | wait a few seconds, then reload; if it still fails, run `gateway doctor` |
 | "llm-gateway is not running: starting plain Claude Code" | the gateway is stopped | `gateway doctor`; then `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
 | `install.sh: checksum mismatch` | a corrupted or tampered download | run it again; if it repeats, report it and do not install |
+| `install.sh: the signature on SHA256SUMS does not verify …` or `… this release is not signed` | the checksums were changed, signed with another key, or the release has no `SHA256SUMS.sig` | do not install; report it. An old install.sh holds an old key, so after a key rotation fetch the current script |
+| `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
 | `install.sh: this release has no build for …` | an unsupported OS or CPU | build from source |
 | The installer asked nothing and stopped at "Proceed?" | no terminal to ask on (CI, a pipe with no tty) | run with `--yes` (and `--install-deps` to install dependencies) |
 | Preflight: a port held by another process | something else uses 7195–7199 | stop it, or change the ports in the config, then install again |
@@ -435,8 +440,9 @@ rewrite it.
 
 For maintainers: `make dist` builds what install.sh downloads, and a release publishes
 exactly these files: `llm-gateway_<version>_<os>_<arch>.tar.gz` for linux and darwin on
-amd64 and arm64, each holding `gateway`, and `SHA256SUMS`. `<version>` is the tag without
-its `v`. The steps before every release are in [the release checklist](release-checklist.md).
+amd64 and arm64, each holding `gateway`, and `SHA256SUMS`, plus `SHA256SUMS.sig`, the
+signature the maintainer adds with `ssh-keygen -Y sign -n llm-gateway-release`
+(`make dist` does not make it). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
 To try install.sh before a release exists, serve `dist/` and point it there:
 
 ```sh
@@ -444,3 +450,8 @@ make dist
 (cd dist && python3 -m http.server 8765) &
 LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh install.sh --dry-run
 ```
+
+`make dist` writes no `SHA256SUMS.sig`, and install.sh trusts only the embedded release
+key, so sign `dist/SHA256SUMS` with that key first (release checklist, step 2). Nothing
+swaps the key: to try it with your own, run a copy of install.sh whose `RELEASE_KEY`
+line holds your public key, as the tests do.
