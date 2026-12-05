@@ -160,8 +160,9 @@ On a stop signal the gateway:
 6. closes the reader and the store.
 
 If the API listener fails on its own (a non-temporary accept error, such as ENOMEM), the
-gateway cuts proxy tunnels at once, stops the UI and drains capture as above, and exits with
-an error so the service manager restarts it; it does not wait `shutdown_timeout` for tunnels.
+gateway stops as it does on a signal (the steps above: tunnels cut at once, in-flight calls
+get the grace period and are then cut as `gateway_shutdown`, capture drains, the shutdown
+record is written) and exits with an error so the service manager restarts it.
 
 Capture drains before the UI's work is waited for, and the UI wait never uses the drain's
 budget, so observability ranks above the UI. The wait before closing exists because a build
