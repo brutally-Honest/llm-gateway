@@ -234,7 +234,7 @@ func Diagnose(e *Env, c Client) []Result {
 	out = append(out, leftoverCheck(e, c, p, st))
 
 	if stErr != nil {
-		add("state", "Install state", Warn, stErr.Error(), "run gateway install to rewrite it")
+		add("state", "Install state", Warn, stErr.Error(), brokenFix)
 	}
 	return out
 }

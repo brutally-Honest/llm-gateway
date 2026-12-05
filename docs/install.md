@@ -175,7 +175,8 @@ service cuts that session off, and asks first, even with `--yes`. Answer no and 
 changes; run it from a plain terminal instead, or pass `--yes --force` to skip the question.
 
 `gateway uninstall --purge` also deletes the config folder (`~/.config/llm-gateway`, which holds
-`config.yaml`, the Claude Code settings file and `install-state.json`) and the data folder
+`config.yaml`, the Claude Code settings file, `install-state.json` and any
+`install-state.json.broken-*` copy) and the data folder
 that `capture.dir` in the config names, which is the folder the service stores in (install writes
 it, see above); it asks once more, naming that folder and its size. If the config can't be read or
 has no `capture.dir`, it uses the folder the service would resolve, never your shell's
@@ -387,8 +388,15 @@ An older install left over: a unit or plist install did not make, or a hand-writ
 one in your shell's file; remove one in another shell's file by hand.
 
 ### Check: state
-`~/.config/llm-gateway/install-state.json` is readable. **Fix:** run `gateway install` to
-rewrite it.
+`~/.config/llm-gateway/install-state.json` is readable. **Fix:** run `gateway install`: it
+moves the broken file aside (to `install-state.json.broken-<UTC time>` beside it, never
+deleted by install; `uninstall --purge` deletes it with the config folder) and rebuilds it. The plan, `--dry-run` and `--check` show the move first. The
+rebuilt state owns the service file (it carries the "Managed by gateway install" mark), the
+shell block, and a settings file identical to what install writes; any other settings file
+is kept as a `.bak`. Anything only the old state knew is not restored automatically: earlier
+`.bak` copies, a `claude` function install replaced, your own earlier service file. The
+`.broken` copy and the `.bak` files are kept for you to restore by hand. `gateway uninstall` refuses while the file is unreadable and says to
+install first.
 
 ## Paths
 
