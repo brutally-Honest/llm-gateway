@@ -276,6 +276,17 @@ func (r *Runner) signalLocked(s *session) {
 // loop runs checkpoints for s while it is dirty, each holding one scan slot, then ends; a
 // session that ended has its snapshot deleted after its last checkpoint (E16).
 func (r *Runner) loop(s *session) {
+	// A checkpoint that panics unwinds through here to logging.Go, which logs it. Reset
+	// running and dirty on the way, so the session's next hook event starts a new
+	// checkpoint instead of only marking it dirty for good.
+	inCheck := false
+	defer func() {
+		if inCheck {
+			r.mu.Lock()
+			s.running, s.dirty = false, false
+			r.mu.Unlock()
+		}
+	}()
 	for {
 		if r.ctx.Err() != nil {
 			r.mu.Lock()
@@ -291,7 +302,10 @@ func (r *Runner) loop(s *session) {
 			r.mu.Unlock()
 			return
 		}
-		if err := r.checkHeld(s); err != nil && r.ctx.Err() == nil {
+		inCheck = true
+		err := r.checkHeld(s)
+		inCheck = false
+		if err != nil && r.ctx.Err() == nil {
 			r.log.Warn("effects: checkpoint failed", zap.Error(err))
 		}
 		r.checkpoints.Add(1)
