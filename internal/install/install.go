@@ -75,6 +75,9 @@ type plan struct {
 	// serviceChanged says the service file is new or changed, so the job is reloaded, not
 	// only restarted (spec 024 AC1).
 	serviceChanged bool
+	// stopWaitS is the longest stop limit of the old and the new service file: the loaded
+	// job still runs under the old one, and the old file is overwritten before Start.
+	stopWaitS int
 }
 
 // Install runs `gateway install` and returns its exit code.
@@ -249,6 +252,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	if !o.NoService {
 		svc := e.service()
 		file := svc.File(p)
+		p.StopTimeoutS = stopLimitS(cfg.ShutdownTimeout)
+		pl.stopWaitS = p.StopTimeoutS
+		if old, ok := readStopLimit(svc, p); ok {
+			pl.stopWaitS = max(old, p.StopTimeoutS)
+		}
 		ch := fileChange(prev, "service", file, svc.Render(p), &pl)
 		var prior *PriorService
 		if prev != nil && prev.Service != nil {
@@ -578,6 +586,7 @@ func apply(e *Env, p Paths, pl plan) error {
 		}
 	}
 	if pl.service {
+		p.StopTimeoutS = pl.stopWaitS
 		return e.service().Start(p, pl.serviceChanged)
 	}
 	return nil

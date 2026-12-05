@@ -186,6 +186,13 @@ func Diagnose(e *Env, c Client) []Result {
 		}
 	}
 
+	// The stop limit the installed unit or plist gives the gateway (spec 052 AC2).
+	if !noService && cfgOK && svc.Kind() != "none" {
+		if r, ok := stopLimitCheck(svc, p, cfg); ok {
+			out = append(out, r)
+		}
+	}
+
 	// The listeners.
 	out = append(out, listenerChecks(e, cfg, cfgOK)...)
 
@@ -226,6 +233,56 @@ func Diagnose(e *Env, c Client) []Result {
 		add("state", "Install state", Warn, stErr.Error(), "run gateway install to rewrite it")
 	}
 	return out
+}
+
+var (
+	unitStopLimit  = regexp.MustCompile(`(?m)^TimeoutStopSec=([0-9]+)\s*$`)
+	plistStopLimit = regexp.MustCompile(`<key>ExitTimeOut</key>\s*<integer>([0-9]+)</integer>`)
+)
+
+// readStopLimit is the stop limit in seconds written in the installed service file.
+func readStopLimit(svc ServiceManager, p Paths) (int, bool) {
+	data, err := os.ReadFile(svc.File(p))
+	if err != nil {
+		return 0, false
+	}
+	re := unitStopLimit
+	if svc.Kind() == "launchd" {
+		re = plistStopLimit
+	}
+	m := re.FindSubmatch(data)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	return n, err == nil
+}
+
+// stopLimitCheck warns when the installed stop limit is below what shutdown_timeout needs,
+// or cannot be read (a hand-edited file): a stop that takes the full time is killed
+// during the capture drain and loses queued captures (spec 052 AC2, E2). found is false
+// when there is no service file to read; the Login service check says so.
+func stopLimitCheck(svc ServiceManager, p Paths, cfg config.Config) (Result, bool) {
+	if _, err := os.Stat(svc.File(p)); err != nil {
+		return Result{}, false
+	}
+	r := Result{ID: "stop-limit", Name: "Stop limit", Link: anchor("stop-limit")}
+	need := stopLimitS(cfg.ShutdownTimeout)
+	have, ok := readStopLimit(svc, p)
+	switch {
+	case !ok:
+		r.Level = Warn
+		r.Detail = "could not read the stop limit in " + p.tilde(svc.File(p)) + "; shutdown_timeout " + cfg.ShutdownTimeout.String() + " needs " + strconv.Itoa(need) + " s"
+		r.Fix = "run gateway install"
+	case have < need:
+		r.Level = Warn
+		r.Detail = fmt.Sprintf("the service is stopped after %d s, but shutdown_timeout %s needs %d s: a slow stop is killed during the capture drain", have, cfg.ShutdownTimeout, need)
+		r.Fix = "run gateway install"
+	default:
+		r.Level = Pass
+		r.Detail = fmt.Sprintf("%d s, enough for shutdown_timeout %s", have, cfg.ShutdownTimeout)
+	}
+	return r, true
 }
 
 // uiHealthPath is the UI listener's health route.
