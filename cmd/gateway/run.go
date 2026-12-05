@@ -206,32 +206,13 @@ func run(ctx context.Context, d deps) int {
 func serve(ctx context.Context, d deps) int {
 	started := time.Now()
 	boot := logging.Bootstrap(d.stdout)
-	fs := flag.NewFlagSet("gateway", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // the flag package never prints usage text
-	configPath := fs.String("config", "", "path to the config file (default ./config.yaml if present)")
-	// the file the shell function appends to when a run misses the gateway; install puts
-	// it in the service's command line (spec 051 D9). Empty: the UI shows no count.
-	uncapturedRuns := fs.String("uncaptured-runs", "", "file of runs that missed the gateway (set by gateway install)")
-	// the file the gateway writes a fresh identity token to at each start, which the
-	// claude function's `gateway probe` reads (spec 052 #29, ADR 0024). Empty: no token.
-	tokenFile := fs.String("token-file", "", "file for the identity token written at start (set by gateway install)")
-	switch err := fs.Parse(d.args); {
-	case errors.Is(err, flag.ErrHelp):
-		return runHelp(d) // -h with other flags; nothing is loaded or bound
-	case err != nil:
-		// A person typed this, so it is plain text, not a log line (spec 024 AC10). It goes
-		// to the terminal only, never to the store.
-		_, _ = fmt.Fprintf(d.stdout, "gateway: %v\n\n%s", err, helpText)
-		return exitConfig
-	case fs.NArg() > 0:
-		// The gateway takes no arguments; -config is the only way to name a file. The
-		// argument itself can be anything, a path or a secret, so it is not echoed.
-		_, _ = fmt.Fprintf(d.stdout, "gateway: unexpected argument (the gateway takes none; -config names the config file)\n\n%s", helpText)
-		return exitConfig
+	flags, code, ok := parseServeFlags(d)
+	if !ok {
+		return code
 	}
 
 	adapters, profiles := registered()
-	cfg, src, ok := loadConfig(boot, *configPath, d.lookupEnv, adapters)
+	cfg, src, ok := loadConfig(boot, flags.configPath, d.lookupEnv, adapters)
 	if !ok {
 		return exitConfig
 	}
@@ -242,24 +223,13 @@ func serve(ctx context.Context, d deps) int {
 		protocols = append(protocols, a.Name())
 	}
 	metrics := observability.NewMetrics(version, protocols...)
-	var tracing *observability.Tracing // nil: tracing off (spec 021 AC12)
-	if cfg.Tracing.Enabled {
-		var err error
-		if tracing, err = observability.StartTracing(cfg.Tracing.OTLPEndpoint, version, log); err != nil {
-			log.Error("invalid config", zap.String("key", "tracing.otlp_endpoint"), zap.String("reason", reasonInvalidValue))
-			return exitConfig
-		}
-		// Deferred first, so it runs last: after capture has drained and ended the
-		// capture spans, the spans still queued get a short flush.
-		defer func() {
-			flushCtx, cancel := context.WithTimeout(context.Background(), traceFlushTimeout)
-			defer cancel()
-			if err := tracing.Shutdown(flushCtx); err != nil {
-				log.Warn("trace flush failed", zap.Error(err))
-			}
-		}()
-		log.Info("tracing on", zap.String("otlp_endpoint", cfg.Tracing.OTLPEndpoint.String()))
+	tracing, flushTracing, ok := startTracing(cfg, log)
+	if !ok {
+		return exitConfig
 	}
+	// Deferred first, so it runs last: after capture has drained and ended the
+	// capture spans, the spans still queued get a short flush.
+	defer flushTracing()
 
 	// The store opens before bind, so a gateway that can't capture never serves
 	// (spec 002, Store: Startup).
@@ -273,88 +243,13 @@ func serve(ctx context.Context, d deps) int {
 		log.Warn("ui is off because capture is disabled", zap.String("key", "capture.enabled"))
 	}
 
-	ln, err := d.listen("tcp", cfg.ListenAddr)
-	if err != nil {
-		// Nothing was served, so nothing was queued: the store just closes.
-		_, _ = capt.close(context.Background())
-		// The address is valid (config checked it), so this is the OS refusing. The
-		// error names the address, so only a fixed reason is logged.
-		reason := "bind failed"
-		if errors.Is(err, syscall.EADDRINUSE) {
-			reason = "address in use"
-		}
-		log.Error("cannot bind", zap.String("key", "listen_addr"), zap.String("reason", reason))
-		return exitRuntime
-	}
-
-	opts := capt.options()
-	if cfg.RateLimit.Enabled {
-		limiter, err := ratelimit.New(cfg.RateLimit)
-		if err != nil {
-			_, _ = capt.close(context.Background())
-			_ = ln.Close()
-			log.Error("invalid config", zap.String("key", "ratelimit.strategy"), zap.String("reason", reasonInvalidValue))
-			return exitConfig
-		}
-		var rlOpts []ratelimit.Option
-		if d.rateClock != nil {
-			rlOpts = append(rlOpts, ratelimit.WithClock(d.rateClock))
-		}
-		opts = append(opts, core.WithGuard(func(a core.Adapter) func(http.Handler) http.Handler {
-			return ratelimit.Middleware(limiter, a, log, rlOpts...)
-		}))
-	}
-	// The UI binds before anything serves, so a taken port stops the proxy too (E17).
-	var uiLn net.Listener
-	if capt.hasUI() {
-		uiLn, err = d.listen("tcp", cfg.UI.ListenAddr)
-		if err != nil {
-			_, _ = capt.close(context.Background())
-			_ = ln.Close()
-			reason := "bind failed"
-			if errors.Is(err, syscall.EADDRINUSE) {
-				reason = "address in use"
-			}
-			log.Error("cannot bind", zap.String("key", "ui.listen_addr"), zap.String("reason", reason))
-			return exitRuntime
-		}
-	}
-	// The proxy listeners bind before anything serves too, so a taken port stops the
-	// gateway with one line (spec 014, E14).
-	// The gateway's own listeners, so traffic to them is not stored as effects (spec 024).
-	own := []string{cfg.ListenAddr, ln.Addr().String()}
-	if uiLn != nil {
-		own = append(own, cfg.UI.ListenAddr, uiLn.Addr().String())
-	}
-	if code := capt.startProxy(cfg.Effects, d.listen, own, log); code != exitOK {
-		_, _ = capt.close(context.Background())
-		_ = ln.Close()
-		if uiLn != nil {
-			_ = uiLn.Close()
-		}
+	ln, uiLn, opts, code, ok := bindListeners(d, cfg, capt, log)
+	if !ok {
 		return code
 	}
-	// The hook route is always mounted; with capture off it answers and counts only.
-	hookSink, hookOn := capt.hookSink(), true
-	stopHooks := func() {} // capture on: the sink stops with capture
-	if hookSink == nil {
-		hookOn = false
-		hookSink = hooks.NewSink(hookConfig(cfg.Hooks, profiles), nil, log)
-		// No "capture stopped" line is written with capture off, so the hook counters
-		// (capture_off above all) get a line of their own.
-		stopHooks = func() {
-			hookSink.Close(context.Background())
-			hc := hookSink.Counts()
-			log.Info("hook ingest stopped",
-				zap.Int64("hooks_queue_full", hc.QueueFull),
-				zap.Int64("hooks_memory", hc.Memory),
-				zap.Int64("hooks_oversize", hc.Oversize),
-				zap.Int64("hooks_unreadable", hc.Unreadable),
-				zap.Int64("hooks_capture_off", hc.CaptureOff),
-				zap.Int64("hooks_not_json", hc.NotJSON),
-				zap.Int64("hooks_store_failed", hc.StoreFailed),
-			)
-		}
+
+	hookSink, hookOn, stopHooks := newHookSink(cfg, profiles, capt, log)
+	if !hookOn {
 		defer hookSink.Close(context.Background()) // the early returns; Close is idempotent
 	}
 	hookHandler := hooks.NewHandler(hookSink, log, cfg.Capture.MaxBodyBytes, hookOn)
@@ -365,42 +260,15 @@ func serve(ctx context.Context, d deps) int {
 		// Upstream calls never loop back through the gateway's own proxy (spec 014 AC11).
 		opts = append(opts, core.WithOwnProxies(cfg.Effects.Network.HTTPProxyAddr, cfg.Effects.Network.SocksProxyAddr))
 	}
-	registry := core.NewRegistry(log, opts...)
-	for _, p := range profiles {
-		registry.AddProfile(p)
-	}
-	for _, a := range adapters {
-		registry.AddAdapter(a, cfg.Upstreams[a.Name()])
-	}
+	registry := newRegistry(cfg, adapters, profiles, opts, log)
 	// The adapters' prefixes first, then the test-only routes.
-	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount, identity.Mount(startToken(log, *tokenFile), cfg.ListenAddr)}, d.mount...)
+	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount, identity.Mount(startToken(log, flags.tokenFile), cfg.ListenAddr)}, d.mount...)
 	capt.observe(metrics, log)
 	health := capt.health(started)
 	srv := server.NewWithHealth(log, metrics, health, mounts...)
 	serveErr := logging.Go(log, "serve", func() error { return srv.Serve(ln) })
 
-	var uiSrv *http.Server
-	var uiErr <-chan error // nil, so never ready, when the UI is off
-	if uiLn != nil {
-		deps := capt.uiDeps(ctx, uiLn.Addr().String(), log)
-		deps.Health = health
-		deps.UncapturedRuns = *uncapturedRuns
-		uiSrv = &http.Server{
-			Handler:           ui.Handler(deps),
-			ReadHeaderTimeout: 10 * time.Second,
-		}
-		srvUI := uiSrv
-		// Spec 030: the UI serves as soon as it binds. Its sessions and views come from the
-		// on-disk cache or are built on demand; a background pass builds what is missing.
-		uiErr = logging.Go(log, "ui_serve", func() error {
-			warm := time.Since(started)
-			metrics.Warmup(warm)
-			log.Info("ui ready", zap.Int64("warm_ms", warm.Milliseconds()))
-			logging.Go(log, "ui_prefill", func() error { ui.Prefill(deps.Ctx, deps); return nil })
-			return srvUI.Serve(uiLn)
-		})
-		log.Info("ui started", zap.String("addr", uiLn.Addr().String()))
-	}
+	uiSrv, uiErr := startUI(ctx, capt, uiLn, health, flags.uncapturedRuns, started, metrics, log)
 
 	configSource := src.File
 	if configSource == "" {
@@ -416,19 +284,219 @@ func serve(ctx context.Context, d deps) int {
 		d.started()
 	}
 
-	serveFailed := false
-wait:
+	serveFailed, uiSrv := waitForStop(ctx, serveErr, uiErr, uiSrv, capt, log)
+	return shutdownGateway(cfg, srv, uiSrv, capt, stopHooks, serveFailed, serveErr, log)
+}
+
+// serveFlags are the command-line options of the gateway process.
+type serveFlags struct {
+	configPath     string // -config: the config file (default ./config.yaml if present)
+	uncapturedRuns string // -uncaptured-runs: the file of runs that missed the gateway
+	tokenFile      string // -token-file: where the identity token is written at start
+}
+
+// parseServeFlags reads d.args. When ok is false the run ends with the returned exit
+// code, after any help or error text is written.
+func parseServeFlags(d deps) (flags serveFlags, code int, ok bool) {
+	fs := flag.NewFlagSet("gateway", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // the flag package never prints usage text
+	configPath := fs.String("config", "", "path to the config file (default ./config.yaml if present)")
+	// the file the shell function appends to when a run misses the gateway; install puts
+	// it in the service's command line (spec 051 D9). Empty: the UI shows no count.
+	uncapturedRuns := fs.String("uncaptured-runs", "", "file of runs that missed the gateway (set by gateway install)")
+	// the file the gateway writes a fresh identity token to at each start, which the
+	// claude function's `gateway probe` reads (spec 052 #29, ADR 0024). Empty: no token.
+	tokenFile := fs.String("token-file", "", "file for the identity token written at start (set by gateway install)")
+	switch err := fs.Parse(d.args); {
+	case errors.Is(err, flag.ErrHelp):
+		return flags, runHelp(d), false // -h with other flags; nothing is loaded or bound
+	case err != nil:
+		// A person typed this, so it is plain text, not a log line (spec 024 AC10). It goes
+		// to the terminal only, never to the store.
+		_, _ = fmt.Fprintf(d.stdout, "gateway: %v\n\n%s", err, helpText)
+		return flags, exitConfig, false
+	case fs.NArg() > 0:
+		// The gateway takes no arguments; -config is the only way to name a file. The
+		// argument itself can be anything, a path or a secret, so it is not echoed.
+		_, _ = fmt.Fprintf(d.stdout, "gateway: unexpected argument (the gateway takes none; -config names the config file)\n\n%s", helpText)
+		return flags, exitConfig, false
+	}
+	return serveFlags{configPath: *configPath, uncapturedRuns: *uncapturedRuns, tokenFile: *tokenFile}, exitOK, true
+}
+
+// startTracing starts tracing when the config turns it on and returns the function that
+// flushes the queued spans. Tracing off gives a nil Tracing and a no-op flush. When ok
+// is false the endpoint was invalid and the run ends with exitConfig.
+func startTracing(cfg config.Config, log *zap.Logger) (tracing *observability.Tracing, flush func(), ok bool) {
+	if !cfg.Tracing.Enabled {
+		return nil, func() {}, true // nil tracing: tracing off (spec 021 AC12)
+	}
+	tracing, err := observability.StartTracing(cfg.Tracing.OTLPEndpoint, version, log)
+	if err != nil {
+		log.Error("invalid config", zap.String("key", "tracing.otlp_endpoint"), zap.String("reason", reasonInvalidValue))
+		return nil, nil, false
+	}
+	flush = func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), traceFlushTimeout)
+		defer cancel()
+		if err := tracing.Shutdown(flushCtx); err != nil {
+			log.Warn("trace flush failed", zap.Error(err))
+		}
+	}
+	log.Info("tracing on", zap.String("otlp_endpoint", cfg.Tracing.OTLPEndpoint.String()))
+	return tracing, flush, true
+}
+
+// logBindFailed logs that the listener for config key could not bind. The error names
+// the address, so only a fixed reason is logged.
+func logBindFailed(log *zap.Logger, key string, err error) {
+	reason := "bind failed"
+	if errors.Is(err, syscall.EADDRINUSE) {
+		reason = "address in use"
+	}
+	log.Error("cannot bind", zap.String("key", key), zap.String("reason", reason))
+}
+
+// bindListeners binds the proxy, UI and capture-proxy listeners before anything serves,
+// so a taken port stops the whole gateway, and builds the registry options that go with
+// them (capture, rate limit). On failure the store is closed, the bound listeners are
+// released and the run ends with the returned exit code.
+func bindListeners(d deps, cfg config.Config, capt *captureRun, log *zap.Logger) (ln, uiLn net.Listener, opts []core.RegistryOption, code int, ok bool) {
+	ln, err := d.listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		// Nothing was served, so nothing was queued: the store just closes.
+		_, _ = capt.close(context.Background())
+		// The address is valid (config checked it), so this is the OS refusing.
+		logBindFailed(log, "listen_addr", err)
+		return nil, nil, nil, exitRuntime, false
+	}
+
+	opts = capt.options()
+	if cfg.RateLimit.Enabled {
+		limiter, err := ratelimit.New(cfg.RateLimit)
+		if err != nil {
+			_, _ = capt.close(context.Background())
+			_ = ln.Close()
+			log.Error("invalid config", zap.String("key", "ratelimit.strategy"), zap.String("reason", reasonInvalidValue))
+			return nil, nil, nil, exitConfig, false
+		}
+		var rlOpts []ratelimit.Option
+		if d.rateClock != nil {
+			rlOpts = append(rlOpts, ratelimit.WithClock(d.rateClock))
+		}
+		opts = append(opts, core.WithGuard(func(a core.Adapter) func(http.Handler) http.Handler {
+			return ratelimit.Middleware(limiter, a, log, rlOpts...)
+		}))
+	}
+	// The UI binds before anything serves, so a taken port stops the proxy too (E17).
+	if capt.hasUI() {
+		uiLn, err = d.listen("tcp", cfg.UI.ListenAddr)
+		if err != nil {
+			_, _ = capt.close(context.Background())
+			_ = ln.Close()
+			logBindFailed(log, "ui.listen_addr", err)
+			return nil, nil, nil, exitRuntime, false
+		}
+	}
+	// The proxy listeners bind before anything serves too, so a taken port stops the
+	// gateway with one line (spec 014, E14).
+	// The gateway's own listeners, so traffic to them is not stored as effects (spec 024).
+	own := []string{cfg.ListenAddr, ln.Addr().String()}
+	if uiLn != nil {
+		own = append(own, cfg.UI.ListenAddr, uiLn.Addr().String())
+	}
+	if code := capt.startProxy(cfg.Effects, d.listen, own, log); code != exitOK {
+		_, _ = capt.close(context.Background())
+		_ = ln.Close()
+		if uiLn != nil {
+			_ = uiLn.Close()
+		}
+		return nil, nil, nil, code, false
+	}
+	return ln, uiLn, opts, exitOK, true
+}
+
+// newHookSink returns the sink the hook route feeds, whether capture backs it, and the
+// function that stops it at shutdown. The hook route is always mounted; with capture
+// off it answers and counts only.
+func newHookSink(cfg config.Config, profiles []core.Profile, capt *captureRun, log *zap.Logger) (sink *hooks.Sink, hookOn bool, stop func()) {
+	sink, hookOn = capt.hookSink(), true
+	stop = func() {} // capture on: the sink stops with capture
+	if sink != nil {
+		return sink, hookOn, stop
+	}
+	hookOn = false
+	sink = hooks.NewSink(hookConfig(cfg.Hooks, profiles), nil, log)
+	// No "capture stopped" line is written with capture off, so the hook counters
+	// (capture_off above all) get a line of their own.
+	stop = func() {
+		sink.Close(context.Background())
+		hc := sink.Counts()
+		log.Info("hook ingest stopped",
+			zap.Int64("hooks_queue_full", hc.QueueFull),
+			zap.Int64("hooks_memory", hc.Memory),
+			zap.Int64("hooks_oversize", hc.Oversize),
+			zap.Int64("hooks_unreadable", hc.Unreadable),
+			zap.Int64("hooks_capture_off", hc.CaptureOff),
+			zap.Int64("hooks_not_json", hc.NotJSON),
+			zap.Int64("hooks_store_failed", hc.StoreFailed),
+		)
+	}
+	return sink, hookOn, stop
+}
+
+// newRegistry builds the proxy registry with every profile and adapter added.
+func newRegistry(cfg config.Config, adapters []core.Adapter, profiles []core.Profile, opts []core.RegistryOption, log *zap.Logger) *core.Registry {
+	registry := core.NewRegistry(log, opts...)
+	for _, p := range profiles {
+		registry.AddProfile(p)
+	}
+	for _, a := range adapters {
+		registry.AddAdapter(a, cfg.Upstreams[a.Name()])
+	}
+	return registry
+}
+
+// startUI serves the UI on uiLn, when there is one. With the UI off both results are
+// nil, and the nil error channel is never ready.
+func startUI(ctx context.Context, capt *captureRun, uiLn net.Listener, health func() observability.Health, uncapturedRuns string, started time.Time, metrics *observability.Metrics, log *zap.Logger) (*http.Server, <-chan error) {
+	if uiLn == nil {
+		return nil, nil
+	}
+	deps := capt.uiDeps(ctx, uiLn.Addr().String(), log)
+	deps.Health = health
+	deps.UncapturedRuns = uncapturedRuns
+	uiSrv := &http.Server{
+		Handler:           ui.Handler(deps),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	// Spec 030: the UI serves as soon as it binds. Its sessions and views come from the
+	// on-disk cache or are built on demand; a background pass builds what is missing.
+	uiErr := logging.Go(log, "ui_serve", func() error {
+		warm := time.Since(started)
+		metrics.Warmup(warm)
+		log.Info("ui ready", zap.Int64("warm_ms", warm.Milliseconds()))
+		logging.Go(log, "ui_prefill", func() error { ui.Prefill(deps.Ctx, deps); return nil })
+		return uiSrv.Serve(uiLn)
+	})
+	log.Info("ui started", zap.String("addr", uiLn.Addr().String()))
+	return uiSrv, uiErr
+}
+
+// waitForStop blocks until ctx ends or the proxy server fails, and reports whether it
+// failed. A UI failure is logged and the UI dropped (the returned UI server is then
+// nil) while the proxy keeps running.
+func waitForStop(ctx context.Context, serveErr, uiErr <-chan error, uiSrv *http.Server, capt *captureRun, log *zap.Logger) (serveFailed bool, _ *http.Server) {
 	for {
 		select {
 		case <-ctx.Done():
-			break wait
+			return false, uiSrv
 		case err := <-serveErr:
 			// Spec 052 AC27: the stop below is the signal path's, so in-flight calls get
 			// the grace period and a gateway_shutdown record, and the shutdown metrics
 			// are written. The exit stays an error exit.
 			log.Error("serve failed", zap.Error(err))
-			serveFailed = true
-			break wait
+			return true, uiSrv
 		case err := <-uiErr:
 			// The UI never fails proxying or capture: only the UI stops. Closing the hub
 			// makes later commits a no-op; the reader closes with capture at shutdown.
@@ -440,7 +508,11 @@ wait:
 			uiSrv, uiErr = nil, nil
 		}
 	}
+}
 
+// shutdownGateway stops everything in order and returns the exit code: tunnels are cut,
+// the proxy and UI stop, in-flight calls get the grace period, then capture drains.
+func shutdownGateway(cfg config.Config, srv *server.Server, uiSrv *http.Server, capt *captureRun, stopHooks func(), serveFailed bool, serveErr <-chan error, log *zap.Logger) int {
 	// Spec 019: nothing new is accepted, and what never ends by itself ends now: the
 	// proxy's tunnels are cut (stored as closed early) and the UI's live streams close.
 	// Only in-flight model calls get the grace period (shutdown_timeout).
