@@ -142,6 +142,10 @@ function fileRow(it, ctx, scope) {
 
 function filesPanel(f, ctx) {
   const out = [el("p", "lead", f.coverage)];
+  // folders the gateway gave up watching (spec 052 AC21): their changes are not in this list
+  if ((f.unwatched || []).length) {
+    out.push(el("p", "muted-note pad", `Too big to watch: ${f.unwatched.join(", ")}. File changes there are not tracked in this session.`));
+  }
   if (f.sum) out.push(sumLine(el("span", "a", `+${f.sum.added ?? 0}`), " ", el("span", "d", `−${f.sum.removed ?? 0}`), ` lines · ${f.sum.read ?? 0} read`));
   if (f.empty) {
     out.push(el("p", "muted-note pad", f.empty));

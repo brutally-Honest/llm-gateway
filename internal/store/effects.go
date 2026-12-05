@@ -30,6 +30,9 @@ type Checkpoint struct {
 	Copies  [][]byte // stored as content; an effect's AfterHash or BeforeHash names one
 	Upserts []SnapshotRow
 	Deletes []SnapshotRow // only Root and Path are read
+	// ClearRoots are roots whose saved rows are all dropped first, in the same transaction.
+	// A baseline written in batches starts with it, so an earlier partial one leaves nothing.
+	ClearRoots []string
 }
 
 // SaveEffects stores effects, and copies as content, in one transaction.
@@ -45,6 +48,13 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 		items = append(items, content{hash: hashOf(c), data: c})
 	}
 	return s.counted(s.write(ctx, items, func(tx *sql.Tx) error {
+		for _, root := range cp.ClearRoots {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
+				WHERE principal_id = ? AND client = ? AND session_key = ? AND root = ?`,
+				session.Principal, session.Client, session.Key, root); err != nil {
+				return fmt.Errorf("clear snapshot root: %w", err)
+			}
+		}
 		if err := insertEffects(ctx, tx, cp.Effects); err != nil {
 			return err
 		}

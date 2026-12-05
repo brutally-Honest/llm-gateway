@@ -321,6 +321,17 @@ Reads the `/healthz` body. **Pass** when no capture data was lost since the gate
 **warn** when it is degraded, with the lost count and the reason. The gateway still proxies
 while degraded. See [Capture health](observability.md#capture-health) for each counter and its fix.
 
+### Check: watch-limits
+Reads the `unwatched_folders` count in the `/healthz` body. Silent when it is 0. **Warn** when
+the file sensor gave up on folders that are not git folders: more files than
+`effects.files.max_files` (10000), or a checkpoint that took longer than
+`effects.files.scan_budget` (2s). Those folders are not scanned again for that session, so
+their file changes are not recorded; the session page says which folder (Files tab). Model
+calls, tool calls and network effects are unaffected. Fix: work in a git folder or a smaller
+one, or raise the two keys in the config and restart the gateway. The mark is kept in memory:
+it lasts for `effects.files.snapshot_retention` (7 days) from when it was set, or until the
+gateway restarts, whichever comes first.
+
 ### Check: uncaptured
 Counts the times `claude` ran while the gateway was down. Those runs went straight to the
 provider, so nothing was captured. The `claude` function writes one line (the time) to

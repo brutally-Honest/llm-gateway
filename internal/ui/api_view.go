@@ -194,6 +194,9 @@ func (d Deps) cachedView(ctx context.Context, who sessIdent, fresh bool) (timeli
 	v, cached, err := d.buildView(ctx, who, fresh)
 	if err == nil {
 		d.Metrics.ViewBuild(cached, time.Since(start))
+		if d.Unwatched != nil { // a copy of the cached view's Files: the cache itself is untouched
+			v.Files.Unwatched = d.Unwatched(store.SessionIdent{Principal: who.principal, Client: who.client, Key: who.name})
+		}
 	}
 	return v, err
 }

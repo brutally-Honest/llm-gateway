@@ -415,6 +415,10 @@ type FilesList struct {
 	ByTurn   []FileGroup `json:"by_turn"`
 	Coverage string      `json:"coverage"`
 	Empty    string      `json:"empty,omitempty"`
+	// Unwatched are the session's folders the file sensor gave up on as too big to watch
+	// (spec 052 AC21). The API fills it at request time from the running sensor; a stored
+	// or cached view never carries it.
+	Unwatched []string `json:"unwatched,omitempty"`
 }
 
 // FileGroup is the files changed in one turn, or between two turns.
