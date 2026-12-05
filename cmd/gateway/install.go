@@ -199,8 +199,8 @@ func claudeClient() install.Client {
 			}
 			return claudecode.InstallSettings(cfg.ListenAddr, baseURL(cfg), n)
 		},
-		CheckSettings: func(data []byte, cfg config.Config) string {
-			return claudecode.CheckSettings(data, cfg.ListenAddr, baseURL(cfg))
+		CheckSettings: func(data, want []byte, cfg config.Config) string {
+			return claudecode.CheckSettings(data, want, cfg.ListenAddr, baseURL(cfg))
 		},
 		ShellFunc:   claudecode.ShellFunc,
 		NetworkNote: claudecode.NodeNote,

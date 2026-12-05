@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
@@ -62,6 +63,44 @@ func TestDoctorCaptureOffSkipsProxyAndUIListeners(t *testing.T) {
 	f.out.Reset()
 	if code := Doctor(f.env, testClient(), DoctorOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+}
+
+// Spec 052 AC6, D6: doctor hands the client's check the document Settings gives for the
+// current config, with the sandbox flag the preflight it just ran gives, and fails with the
+// reason and the fix when the check names a difference.
+func TestDoctorSettingsComparedWithCurrentConfig(t *testing.T) {
+	f := installed(t)
+	c := testClient()
+	var want []byte
+	c.CheckSettings = func(_, w []byte, _ config.Config) string {
+		want = w
+		return "HTTPS_PROXY is http://127.0.0.1:7198, the config gives none"
+	}
+	got := map[string]Result{}
+	for _, r := range Diagnose(f.env, c) {
+		got[r.ID] = r
+	}
+	cfg := config.Defaults()
+	if string(want) != string(c.Settings(cfg, true)) { // the fake linux machine has bwrap, socat, apparmor
+		t.Fatalf("want document %s", want)
+	}
+	if r := got["settings"]; r.Level != Fail || !strings.Contains(r.Detail, "the config gives none") || !strings.Contains(r.Fix, "gateway install") {
+		t.Fatalf("settings = %+v", r)
+	}
+}
+
+// With a config that does not load, the settings are not compared against the defaults and
+// the fix is not "run gateway install" (it refuses an invalid config).
+func TestDoctorSettingsNotComparedWhenConfigFails(t *testing.T) {
+	f := installed(t)
+	f.env.LoadConfig = func(string) (config.Config, error) { return config.Config{}, fmt.Errorf("bad key") }
+	c := testClient()
+	c.CheckSettings = func(_, _ []byte, _ config.Config) string { t.Error("compared against defaults"); return "x" }
+	for _, r := range Diagnose(f.env, c) {
+		if r.ID == "settings" && (r.Level != Warn || !strings.Contains(r.Detail, "not checked") || strings.Contains(r.Fix, "gateway install")) {
+			t.Fatalf("settings = %+v", r)
+		}
 	}
 }
 

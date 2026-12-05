@@ -78,8 +78,9 @@ type Client struct {
 	// Settings is the settings document for cfg; sandbox says whether its prerequisites
 	// passed preflight.
 	Settings func(cfg config.Config, sandbox bool) []byte
-	// CheckSettings says why data does not point at the gateway configured in cfg, or "".
-	CheckSettings func(data []byte, cfg config.Config) string
+	// CheckSettings says why data differs from want, the document Settings gives for cfg
+	// (spec 052 AC6), or "".
+	CheckSettings func(data, want []byte, cfg config.Config) string
 	// ShellFunc is the shell function, given the health URL, the settings file as
 	// written in the shell (with $HOME), and the absolute path of the record of runs that
 	// missed the gateway ("" for none; spec 051 D8).
