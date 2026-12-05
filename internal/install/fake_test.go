@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +93,7 @@ type fake struct {
 	out     *bytes.Buffer
 	path    map[string]bool // commands on PATH
 	busy    map[int]string  // port → holder
+	probed  []string        // host:port of each port probe, in order
 	healthy bool
 }
 
@@ -135,8 +138,12 @@ func newFake(t *testing.T, goos string) *fake {
 			}
 			return "", os.ErrNotExist
 		},
-		Run:   f.run,
-		Ports: func(p int) (bool, string) { h, ok := f.busy[p]; return !ok, h },
+		Run: f.run,
+		Ports: func(host string, p int) (bool, string) {
+			f.probed = append(f.probed, net.JoinHostPort(host, strconv.Itoa(p)))
+			h, ok := f.busy[p]
+			return !ok, h
+		},
 		HTTPStatus: func(url string) (int, error) {
 			if f.healthy {
 				return 200, nil

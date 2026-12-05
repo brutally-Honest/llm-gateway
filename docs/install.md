@@ -34,7 +34,7 @@ written.
 | curl | yes | built in | the `claude` function asks the gateway's `/healthz` before loading its settings | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
-| Ports 7195–7199 free on 127.0.0.1 | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy; 7196 kept free | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
+| Ports (the addresses the config binds: by default 7195, 7197, 7198, 7199) free | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy. Preflight reads the config first, so a moved listener (say `effects.network.http_proxy_addr: 127.0.0.1:7298`) is probed at its new address; with no config, or one that cannot be read, the defaults are probed. A listener that is off (capture off, the UI or network effects disabled) is not probed | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
 
 ### Optional
 
@@ -434,8 +434,8 @@ rewrite it.
 | `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
 | `install.sh: this release has no build for …` | an unsupported OS or CPU | build from source |
 | The installer asked nothing and stopped at "Proceed?" | no terminal to ask on (CI, a pipe with no tty) | run with `--yes` (and `--install-deps` to install dependencies) |
-| Preflight: a port held by another process | something else uses 7195–7199 | stop it, or change the ports in the config, then install again |
-| Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or change the ports in the config, and install again |
+| Preflight: a port held by another process | something else uses a port the config binds (7195, 7197, 7198, 7199 by default) | stop it, or move that listener in the config (for example `effects.network.http_proxy_addr: 127.0.0.1:7298`), then install again; preflight probes the new address |
+| Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or move the listener in the config, and install again |
 | Preflight: no systemd user session | a container, WSL or a minimal distro | `--no-service`, then start the gateway by hand |
 | The gateway stops when you log out (Linux) | lingering is off | `loginctl enable-linger $USER` |
 | Bash commands fail with `apply-seccomp: … nested userns is capability-restricted` | Claude Code's sandbox on Ubuntu 24.04+ | see [Check: apparmor](#check-apparmor); or set `effects.network.sandbox: false` and run `gateway install` |

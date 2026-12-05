@@ -1,6 +1,7 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
@@ -71,7 +73,7 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 		LoadConfig:  loadConfig,
 		Sleep:       time.Sleep,
 	}
-	e.Ports = func(port int) (bool, string) { return probePort(e, port) }
+	e.Ports = func(host string, port int) (bool, string) { return probePort(e, host, port) }
 	return e
 }
 
@@ -120,11 +122,15 @@ func fetchBody(url string) (string, error) {
 
 // probePort binds the port for a moment to see if it is free; a busy port's holder is
 // named with lsof or ss when either is there (research D13).
-func probePort(e *Env, port int) (bool, string) {
-	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+func probePort(e *Env, host string, port int) (bool, string) {
+	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err == nil {
 		_ = l.Close()
 		return true, ""
+	}
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		// The address is not usable here (not on this machine, IPv6 off): not a holder.
+		return false, "cannot bind " + host + ": " + err.Error()
 	}
 	return false, portHolder(e, port)
 }

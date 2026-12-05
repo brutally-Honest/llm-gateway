@@ -28,8 +28,9 @@ type Runner interface {
 	Shell(line string, out io.Writer) error
 }
 
-// PortProbe says whether a loopback port is free, and if not, which process holds it.
-type PortProbe func(port int) (free bool, holder string)
+// PortProbe says whether port is free on host (a loopback host from the config), and if
+// not, which process holds it.
+type PortProbe func(host string, port int) (free bool, holder string)
 
 // Env is everything the installer takes from the machine, so tests can fake each part.
 type Env struct {

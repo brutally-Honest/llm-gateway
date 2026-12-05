@@ -1,9 +1,11 @@
 package install
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
@@ -40,20 +42,19 @@ func TestStarterConfigMatchesDefaults(t *testing.T) {
 	}
 }
 
-// TestPreflightFollowsDefaults checks that preflight's ports and health URLs come from the
-// same defaults as the starter config: every default listener port is probed, and each
-// health URL is the default address of its listener (spec 052 AC7, research D7).
+// TestPreflightFollowsDefaults checks that with no config preflight probes the address of
+// every default listener (spec 052 AC7, AC8, research D7).
 func TestPreflightFollowsDefaults(t *testing.T) {
 	d := config.Defaults()
+	probes := listenerProbes(d)
 	for _, l := range config.Listeners(d) {
-		if !slices.Contains(gatewayPorts, portOf(l.Addr)) {
-			t.Errorf("%s = %s is not probed by preflight (gatewayPorts %v)", l.Key, l.Addr, gatewayPorts)
+		host, p, _ := net.SplitHostPort(l.Addr)
+		port, _ := strconv.Atoi(p)
+		if !slices.Contains(probes, probe{host, port}) {
+			t.Errorf("%s = %s is not probed by preflight (%v)", l.Key, l.Addr, probes)
 		}
 	}
-	if apiHealthURL != "http://"+d.ListenAddr+"/healthz" {
-		t.Errorf("apiHealthURL %q is not the API's default address", apiHealthURL)
-	}
-	if uiHealthURL != "http://"+d.UI.ListenAddr+"/api/health" {
-		t.Errorf("uiHealthURL %q is not the UI's default address", uiHealthURL)
+	if len(probes) != len(config.Listeners(d)) {
+		t.Errorf("probes %v, want one per default listener", probes)
 	}
 }

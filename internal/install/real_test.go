@@ -3,9 +3,26 @@ package install
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// A bind that fails for a reason other than a busy port (the address is not on this
+// machine) keeps the port blocking, says so, and is not an unknown holder or the gateway.
+func TestProbePortBindErrorIsNotUnknownHolder(t *testing.T) {
+	f := newFake(t, "linux")
+	free, holder := probePort(f.env, "203.0.113.1", 7298)
+	if free {
+		t.Fatal("an address not on this machine reported free")
+	}
+	if !strings.HasPrefix(holder, "cannot bind 203.0.113.1: ") {
+		t.Errorf("holder = %q", holder)
+	}
+	if isUnknownHolder(holder) || isGatewayHolder(holder) {
+		t.Errorf("holder %q taken for unknown or the gateway", holder)
+	}
+}
 
 // /dev/null is a character device but no terminal: questions read from it would only
 // see end of file, so the installer must say there is no terminal instead (D14; found
@@ -116,18 +133,14 @@ func TestPortsUnknownProcessNotTakenForGateway(t *testing.T) {
 
 // Spec 025 AC3, research D6: right after a restart the UI holds 7199 but does not answer
 // while it warms up. The API answering is enough for all four of the gateway's ports, so
-// a second reinstall soon after the first goes on. 7196 is never the gateway's.
+// a second reinstall soon after the first goes on. 7196 is not probed at all (spec 052 #6).
 func TestPortsOwnGatewayWhileUIWarmsUp(t *testing.T) {
 	f := ownGatewayFake(t, `{"status":"ok"}`, "")
-	f.busy[7196] = portHolder(f.env, 7196)
-	f.install(InstallOptions{Check: true})
-	contains(t, f.out.String(), "7196 held by an unknown process")
-	lacks(t, f.out.String(), "7199 held by an unknown process")
-	lacks(t, f.out.String(), "7195 held by an unknown process")
-
-	f = ownGatewayFake(t, `{"status":"ok"}`, "")
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	if slices.Contains(f.probed, "127.0.0.1:7196") {
+		t.Errorf("7196 was probed: %v", f.probed)
 	}
 	contains(t, f.out.String(), "7195, 7197, 7198, 7199 held by the running gateway")
 }
