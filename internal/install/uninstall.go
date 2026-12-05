@@ -25,6 +25,7 @@ type removal struct {
 	restore string // a .bak to move back into place after the removal
 	rewrite []byte // instead of removing: the file's new content (the shell file)
 	remove  bool
+	viaLink bool // the file may be the user's symlink: written through it, never removed
 }
 
 // Uninstall runs `gateway uninstall` and returns its exit code (spec AC19, AC20).
@@ -91,8 +92,10 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 			f := parseRC(string(data), c.Binary)
 			if f.block != nil {
 				out := f.withoutBlock(replaced)
-				r := removal{label: "shell", path: rc, rewrite: []byte(out)}
-				if st != nil && st.Shell != nil && st.Shell.Created && strings.TrimSpace(out) == "" {
+				r := removal{label: "shell", path: rc, rewrite: []byte(out), viaLink: true}
+				// A file install created and the user has since linked is emptied, not
+				// removed: removing it would delete the link and leave the block in the target.
+				if st != nil && st.Shell != nil && st.Shell.Created && strings.TrimSpace(out) == "" && !pathIsLink(rc) {
 					r = removal{label: "shell", path: rc, remove: true}
 				}
 				steps = append(steps, r)
@@ -152,7 +155,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 		switch {
 		case s.rewrite != nil:
 			old, _, _ := readMaybe(s.path)
-			e.printf("    %-7s the marker block from %s\n", s.label, p.tilde(s.path))
+			e.printf("    %-7s the marker block from %s\n", s.label, p.linkLabel(s.path))
 			if d := unifiedDiff(p.tilde(s.path), string(old), string(s.rewrite)); d != "" {
 				e.printf("%s", indent(d, "        "))
 			}
@@ -373,6 +376,9 @@ func existingBackup(st *State, path string) string {
 
 func doRemoval(s removal) error {
 	if s.rewrite != nil {
+		if s.viaLink {
+			return writeThrough(s.path, s.rewrite, 0o644)
+		}
 		return writeAtomic(s.path, s.rewrite, 0o644)
 	}
 	if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {

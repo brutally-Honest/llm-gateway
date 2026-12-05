@@ -43,6 +43,17 @@ type change struct {
 	// tightenOnly says an existing private file is never rewritten: apply only chmods the
 	// folder and the file (through a symlink too, so its real target is tightened).
 	tightenOnly bool
+	// viaLink says the file may be the user's symlink: it is written through the link,
+	// which stays.
+	viaLink bool
+}
+
+// shown is the path for display; a file that may be a link also names its target.
+func (c change) shown(p Paths) string {
+	if c.viaLink {
+		return p.linkLabel(c.path)
+	}
+	return p.tilde(c.path)
 }
 
 func (c change) changed() bool {
@@ -458,6 +469,26 @@ func otherRCs(e *Env, rc string) []string {
 }
 
 func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, block string, pl *plan) error {
+	real, dangling, err := resolveLink(rc)
+	if err != nil {
+		return err
+	}
+	// Writing to a missing target would replace the link (spec E11), and a target in a
+	// read-only place (a Nix store, a read-only mount) would fail after other files were
+	// written. Either way the file is left alone and the lines are printed.
+	why := ""
+	switch {
+	case dangling:
+		why = "is a link to a file that does not exist"
+	case real != rc && !dirWritable(filepath.Dir(real)):
+		why = "is a link into a read-only location"
+	}
+	if why != "" {
+		pl.notes = append(pl.notes, p.tilde(rc)+" "+why+": left alone.")
+		pl.off = append(pl.off, "claude function: "+p.tilde(rc)+" "+why+"; fix that and run install again, or add the lines printed below by hand")
+		pl.manual = block
+		return nil
+	}
 	data, exists, err := readMaybe(rc)
 	if err != nil {
 		return err
@@ -486,7 +517,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	if replaced != "" {
 		st.Replaced = replaced
 	}
-	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace}
+	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true}
 	if replace {
 		pl.state.Backups[rc] = backupPath(rc)
 	} else if b := prev.backup(rc); b != "" {
@@ -532,7 +563,7 @@ func describe(p Paths, ch change) string {
 	case ch.exists:
 		verb = "update"
 	}
-	s := fmt.Sprintf("%-5s %s  (%s)", verb, p.tilde(ch.path), ch.label)
+	s := fmt.Sprintf("%-5s %s  (%s)", verb, ch.shown(p), ch.label)
 	if ch.backup {
 		s += ", keeping a .bak of the current one"
 	}
@@ -560,7 +591,7 @@ func printDryRun(e *Env, p Paths, pl plan) {
 			if ch.backup {
 				e.printf("\n== %s (%s): changed; the current one is kept as %s\n", p.tilde(ch.path), ch.label, p.tilde(backupPath(ch.path)))
 			} else {
-				e.printf("\n== %s (%s): changed\n", p.tilde(ch.path), ch.label)
+				e.printf("\n== %s (%s): changed\n", ch.shown(p), ch.label)
 			}
 			e.printf("%s", unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)))
 		}
@@ -612,6 +643,8 @@ func apply(e *Env, p Paths, pl plan) error {
 			err = copyAtomic(ch.copyFrom, ch.path)
 		case ch.private:
 			err = writePrivate(ch.path, ch.data)
+		case ch.viaLink:
+			err = writeThrough(ch.path, ch.data, 0o644)
 		default:
 			err = writeAtomic(ch.path, ch.data, 0o644)
 		}
@@ -717,7 +750,7 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 		case ch.changed():
 			what = "updated"
 		}
-		line := fmt.Sprintf("    %-8s %-9s %s", ch.label, what, p.tilde(ch.path))
+		line := fmt.Sprintf("    %-8s %-9s %s", ch.label, what, ch.shown(p))
 		if ch.backup {
 			line += "  (original kept as " + p.tilde(pl.state.Backups[ch.path]) + ")"
 		}

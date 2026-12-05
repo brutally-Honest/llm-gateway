@@ -145,15 +145,34 @@ func paths(e *Env, c Client) Paths {
 	}
 }
 
-// tilde writes p with ~ for the home folder, for display.
+// tilde writes p with ~ for the home folder, for display. A path under HOME's resolved
+// form counts too: a resolved link target is under it when HOME itself goes through a
+// link (macOS: /var is a link to /private/var).
 func (p Paths) tilde(path string) string {
-	if path == p.Home {
-		return "~"
+	if p.Home == "" {
+		return path
 	}
-	if rel, ok := strings.CutPrefix(path, p.Home+string(filepath.Separator)); ok {
-		return "~/" + rel
+	homes := []string{p.Home}
+	if real, err := filepath.EvalSymlinks(p.Home); err == nil && real != p.Home {
+		homes = append(homes, real)
+	}
+	for _, h := range homes {
+		if path == h {
+			return "~"
+		}
+		if rel, ok := strings.CutPrefix(path, h+string(filepath.Separator)); ok {
+			return "~/" + rel
+		}
 	}
 	return path
+}
+
+// linkLabel is tilde(path), followed by "(→ target)" when path is a symlink, for display.
+func (p Paths) linkLabel(path string) string {
+	if real, dangling, err := resolveLink(path); err == nil && !dangling && real != path {
+		return p.tilde(path) + " (→ " + p.tilde(real) + ")"
+	}
+	return p.tilde(path)
 }
 
 // shellPath writes path with $HOME for the home folder, for shell files.

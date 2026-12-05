@@ -116,7 +116,10 @@ What it writes:
 - The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on
-  PATH. Nothing outside the markers is edited.
+  PATH. Nothing outside the markers is edited. If the file is a symlink (GNU stow,
+  chezmoi, yadm), install and uninstall edit the file it points to and leave the link in
+  place; a `.bak` goes beside the link, not into your dotfiles folder; a link to a missing
+  file, or into a read-only place, is left alone and the lines are printed to add by hand.
 - `~/.config/llm-gateway/install-state.json`, what install made, for uninstall and doctor.
 
 **An older, hand-made setup** (a `claude` function you wrote, or a unit or plist install did
