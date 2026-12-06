@@ -17,7 +17,6 @@ func TestRequiredMissingStopsNothingWritten(t *testing.T) {
 	cases := map[string]func(f *fake){
 		"platform":        func(f *fake) { f.env.GOARCH = "386" },
 		"client":          func(f *fake) { delete(f.path, "claude") },
-		"curl":            func(f *fake) { delete(f.path, "curl") },
 		"service-manager": func(f *fake) { f.svc.ok = false },
 		"ports":           func(f *fake) { f.busy[7197] = "nginx (pid 42)" },
 	}
@@ -118,7 +117,7 @@ func TestOfferNoOptionalContinuesRequiredStops(t *testing.T) {
 		t.Fatalf("optional: exit %d\n%s", code, f.out)
 	}
 	f = newFake(t, "linux")
-	delete(f.path, "curl")
+	delete(f.path, "claude")
 	f.answer("n")
 	if code := f.install(InstallOptions{}); code != ExitStopped {
 		t.Fatalf("required: exit %d\n%s", code, f.out)
@@ -240,13 +239,15 @@ func TestNoPackageManagerPrintsManualSteps(t *testing.T) {
 	contains(t, f.out.String(), "Do by hand\n")
 	containsFlat(t, f.out.String(), "install Homebrew (https://brew.sh), then `brew install git`; the installer never installs a package manager")
 
+	// curl is no longer a dependency, so the linux case uses an optional package (socat):
+	// a missing optional item gets manual steps and the install goes on.
 	l := newFake(t, "linux")
 	delete(l.path, "apt-get")
-	delete(l.path, "curl")
-	if code := l.install(InstallOptions{InstallDeps: true, Yes: true}); code != ExitStopped {
+	delete(l.path, "socat")
+	if code := l.install(InstallOptions{InstallDeps: true, Yes: true}); code != ExitOK {
 		t.Fatalf("linux exit %d\n%s", code, l.out)
 	}
-	containsFlat(t, l.out.String(), "install the `curl` package with your distribution's package manager")
+	containsFlat(t, l.out.String(), "install the `socat` package with your distribution's package manager")
 }
 
 // --check and --dry-run write nothing and run nothing (spec AC9, AC10).

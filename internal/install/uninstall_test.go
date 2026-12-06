@@ -178,8 +178,8 @@ func TestUninstallWarnsBeforeCuttingOffItsSession(t *testing.T) {
 // B11 (spec 024 AC8): the keep list names only this OS's dependencies.
 func TestUninstallKeepListPerOS(t *testing.T) {
 	for goos, want := range map[string]string{
-		"linux":  "every dependency (Claude Code, curl, git, bubblewrap, socat, Docker)",
-		"darwin": "every dependency (Claude Code, curl, git, Docker)",
+		"linux":  "every dependency (Claude Code, git, bubblewrap, socat, Docker)",
+		"darwin": "every dependency (Claude Code, git, Docker)",
 	} {
 		f := newFake(t, goos)
 		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {

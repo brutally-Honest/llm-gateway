@@ -1,7 +1,6 @@
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
-  ✓ curl              required   8.5.0 /usr/bin/curl
   ✓ Service manager   required   systemd user session
   ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
   ✓ Shell             optional   zsh ~/.zshrc
