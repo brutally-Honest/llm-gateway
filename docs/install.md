@@ -575,15 +575,21 @@ amd64 and arm64, each holding `gateway`, and `SHA256SUMS`, plus `SHA256SUMS.sig`
 signature the maintainer adds by running `make dist-sign` after `make dist` (it signs with
 `~/.ssh/llm-gateway-release`, or `SIGNING_KEY=<path>`, and checks the result against the key
 install.sh embeds). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
-To try install.sh before a release exists, serve `dist/` and point it there:
+
+### Testing
+
+To try install.sh before a release exists, point it at a local copy of one.
+`LLM_GATEWAY_BASE_URL` is for tests only. It points install.sh at a folder that holds
+`SHA256SUMS`, `SHA256SUMS.sig` and the archives. It never skips the signature check
+against the embedded key: only `LLM_GATEWAY_SKIP_SIGNATURE=1` does, and only when
+`ssh-keygen -Y verify` is missing. So sign the local release with the release key first:
 
 ```sh
 make dist
-(cd dist && python3 -m http.server 8765) &
-LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh install.sh --dry-run
+make dist-sign
+(cd dist && python3 -m http.server 8765 --bind 127.0.0.1) &
+cat install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh -s -- --dry-run
 ```
 
-`make dist` writes no `SHA256SUMS.sig`, and install.sh trusts only the embedded release
-key, so sign `dist/SHA256SUMS` with that key first (release checklist, step 2). Nothing
-swaps the key: to try it with your own, run a copy of install.sh whose `RELEASE_KEY`
-line holds your public key, as the tests do.
+Nothing swaps the key: to try it with your own, run a copy of install.sh whose
+`RELEASE_KEY` line holds your public key, as the tests do.
