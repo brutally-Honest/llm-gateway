@@ -264,18 +264,24 @@ func (p *Preflight) checkCmd(id, cmd string, required bool, pkg, meaning string)
 	return d
 }
 
+// clientPath finds the client's binary on PATH, or in binDir when it was just installed by
+// the offer but ~/.local/bin is not on this PATH yet (spec E5).
+func clientPath(e *Env, c Client, binDir string) (string, bool) {
+	if path, err := e.LookPath(c.Binary); err == nil {
+		return path, true
+	}
+	local := filepath.Join(binDir, c.Binary)
+	if st, err := os.Stat(local); err == nil && !st.IsDir() {
+		return local, true
+	}
+	return "", false
+}
+
 func (p *Preflight) checkClient() Dep {
 	e, c := p.env, p.client
 	d := Dep{ID: "client", Name: c.Name, Required: true, Offer: c.InstallerCmd}
-	path, err := e.LookPath(c.Binary)
-	if err != nil {
-		// Just installed by the offer, but ~/.local/bin is not on this PATH yet (spec E5).
-		local := filepath.Join(p.Paths.BinDir, c.Binary)
-		if st, serr := os.Stat(local); serr == nil && !st.IsDir() {
-			path, err = local, nil
-		}
-	}
-	if err != nil {
+	path, found := clientPath(e, c, p.Paths.BinDir)
+	if !found {
 		d.Detail = "not found"
 		d.Meaning = "required: the gateway wires " + c.Name + "; " + c.LoginNote
 		d.Manual = c.InstallerCmd
@@ -648,15 +654,29 @@ func humanBytes(n uint64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-// installedDeps names the dependencies preflight checks on this OS that a user installs
-// as packages, in preflight order, for uninstall's keep list (spec 024 AC8). The OS, the
+// installedDeps names the dependencies that are installed on this machine, in preflight
+// order, for uninstall's keep list (spec 024 AC8, spec AC13). A dependency counts only when
+// its command is found: the client as checkClient finds it, the others on PATH. The OS, the
 // service manager, ports, the shell and built-in parts are left out.
-func installedDeps(e *Env, c Client) []string {
-	names := map[string]string{"client": c.Name, "git": "git", "bwrap": "bubblewrap", "socat": "socat", "docker": "Docker"}
+func installedDeps(e *Env, c Client, binDir string) []string {
+	commands := map[string]struct{ name, cmd string }{
+		"git":    {"git", "git"},
+		"bwrap":  {"bubblewrap", "bwrap"},
+		"socat":  {"socat", "socat"},
+		"docker": {"Docker", "docker"},
+	}
 	var out []string
 	for _, id := range (&Preflight{env: e}).ids() {
-		if n, ok := names[id]; ok {
-			out = append(out, n)
+		if id == "client" {
+			if _, found := clientPath(e, c, binDir); found {
+				out = append(out, c.Name)
+			}
+			continue
+		}
+		if dep, ok := commands[id]; ok {
+			if _, err := e.LookPath(dep.cmd); err == nil {
+				out = append(out, dep.name)
+			}
 		}
 	}
 	return out
