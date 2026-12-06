@@ -25,7 +25,7 @@ Each check gives what to do, the expected result, then the result seen.
 
 Run `claude -p "say hi"`.
 
-Expected: no "llm-gateway is not running" line, and the session appears on the sessions page
+Expected: no "llm-gateway: … starting plain Claude Code" line, and the session appears on the sessions page
 (`http://127.0.0.1:7199`). `wc -l ~/.local/state/llm-gateway/uncaptured-runs` doesn't grow.
 
 Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): pass. No fallback line, the capture store grew and `uncaptured-runs` was unchanged.
@@ -50,7 +50,7 @@ gui/$UID/dev.llm-gateway` on macOS. Run `claude -p "say hi"`, then time the chec
 `time "$HOME/.local/bin/gateway" probe -url http://127.0.0.1:7197 -token-file
 ~/.local/state/llm-gateway/gateway-token`.
 
-Expected: "llm-gateway is not running: starting plain Claude Code" on stderr, then Claude Code
+Expected: "llm-gateway: gateway not answering, starting plain Claude Code; run gateway doctor" on stderr, then Claude Code
 answers. `uncaptured-runs` gains one line, and `./gateway doctor` counts it. The probe exits 1
 in well under a second.
 
