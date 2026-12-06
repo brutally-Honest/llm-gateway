@@ -191,7 +191,7 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc: adds the claude function (6 lines)
+  ✓ shell             write      ~/.zshrc: adds the claude function (15 lines)
                                  see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
@@ -209,6 +209,16 @@ Changes
                                  log: journalctl --user -u llm-gateway.service -f
   ✓ shell             new        ~/.zshrc
   ✓ state             new        ~/.config/llm-gateway/install-state.json
+
+Notes
+  – Lingering is off: the gateway starts when you log in and stops when your
+    last session ends.
+  – To keep it running without a login session (for example over ssh), run:
+    loginctl enable-linger u
+  – Node programs' network calls are seen on Node 22.21+ or 24+ (fetch;
+    http/https from 22.21 or 24.5), through NODE_USE_ENV_PROXY=1 in the
+    settings. Older Node ignores it: with the sandbox off its calls are not
+    seen, with it on they fail (ENOTFOUND).
 
 Installed
     Version           1.2.3
