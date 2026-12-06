@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -300,7 +301,7 @@ func TestInstallTwiceIdentical(t *testing.T) {
 		t.Fatalf("second install changed files:\n%v\n%v", first, second)
 	}
 	out := f.out.String()
-	containsFlat(t, out, "Upgrade 1.2.3 → 1.2.3")
+	containsFlat(t, out, "Version 1.2.3 (unchanged)")
 	containsFlat(t, out, "settings unchanged")
 	containsFlat(t, out, "shell unchanged")
 	if !strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc start") {
@@ -325,8 +326,81 @@ func TestUpgradeKeepsConfigAndData(t *testing.T) {
 	if f.read(".config/llm-gateway/config.yaml") != cfg || f.read(".local/share/llm-gateway/store.db") != "data" {
 		t.Fatal("config or data changed")
 	}
-	containsFlat(t, f.out.String(), "Upgrade 1.2.3 → 1.3.0")
+	containsFlat(t, f.out.String(), "Version 1.3.0 (was 1.2.3)")
 	containsFlat(t, f.out.String(), "state updated")
+}
+
+// summarySection is the Summary part of an install's output, from its heading to Installed.
+func summarySection(t *testing.T, out string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(out, "\nSummary\n")
+	if !ok {
+		t.Fatalf("no Summary heading:\n%s", out)
+	}
+	sec, _, _ := strings.Cut(rest, "\nInstalled\n")
+	return sec
+}
+
+// AC21: the Summary always has a Version row first: the version alone on a fresh install,
+// "(unchanged)" on a same-version run, "(was …)" on an upgrade. No Upgrade row, no arrow.
+func TestSummaryVersionRow(t *testing.T) {
+	check := func(t *testing.T, out, want string) {
+		t.Helper()
+		sec := summarySection(t, out)
+		first, _, _ := strings.Cut(strings.TrimPrefix(sec, "\nSummary\n"), "\n")
+		if squash(first) != "Version "+want {
+			t.Fatalf("first Summary row = %q, want Version %q:\n%s", first, want, out)
+		}
+		lacks(t, out, "Upgrade")
+		lacks(t, sec, "→")
+	}
+
+	t.Run("fresh", func(t *testing.T) {
+		f := newFake(t, "linux")
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.3")
+	})
+
+	t.Run("same version", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.3 (unchanged)")
+	})
+
+	t.Run("upgrade", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		f.env.Version = "1.2.4"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.4 (was 1.2.3)")
+	})
+
+	t.Run("unknown old version", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		var st map[string]any
+		if err := json.Unmarshal([]byte(f.read(brokenState)), &st); err != nil {
+			t.Fatal(err)
+		}
+		st["version"] = ""
+		data, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(brokenState, string(data))
+		f.env.Version = "1.2.4"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.4 (was unknown)")
+	})
 }
 
 // Uninstall removes exactly what install added: everything but the kept config and
