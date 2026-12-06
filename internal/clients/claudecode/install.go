@@ -123,6 +123,14 @@ func ownsSandbox(v any) bool {
 func contains(exp, got any) bool {
 	em, ok := exp.(map[string]any)
 	if !ok {
+		// A list holds each expected item, in any position: the user's own hook entries
+		// sit beside the gateway's (install keeps them).
+		if el, isList := exp.([]any); isList {
+			gl, _ := got.([]any)
+			return len(gl) >= len(el) && !slices.ContainsFunc(el, func(x any) bool {
+				return !slices.ContainsFunc(gl, func(y any) bool { return reflect.DeepEqual(x, y) })
+			})
+		}
 		return reflect.DeepEqual(exp, got)
 	}
 	gm, ok := got.(map[string]any)
@@ -162,6 +170,10 @@ func checkPointsAtGateway(data []byte, hooksAddr, baseURL string) string {
 	for _, matchers := range doc.Hooks {
 		for _, m := range matchers {
 			for _, h := range m.Hooks {
+				// A hook of the user's own (another URL) is not the gateway's to judge.
+				if !isGatewayHook(map[string]any{"url": h.URL}) {
+					continue
+				}
 				if h.URL != want {
 					return "a hook points at " + h.URL + ", want " + want
 				}

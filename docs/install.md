@@ -111,7 +111,17 @@ What it writes:
   key is in [config.example.yaml](../config.example.yaml).
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
-  prerequisites passed. It is rewritten from your config on every install.
+  prerequisites passed. Install owns only the keys it writes: `env.ANTHROPIC_BASE_URL` and
+  the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`), the
+  gateway's hook entries (any whose URL path is `/_gateway/hooks/claude-code`, at any
+  address), and `sandbox.enabled`, `sandbox.network.httpProxyPort` and
+  `sandbox.network.socksProxyPort`. Each install rewrites those from your config, keeps
+  every other key you added at any depth (an env variable, a permission, a hook of your
+  own, `sandbox.network.allowAllUnixSockets`), and removes an owned key your config no
+  longer gives (the proxy variables once network effects are off). If you edited an owned
+  key, install's value wins. The keys are written in sorted order; the first time that
+  reorders your file, install says so once. A file that is not valid JSON is replaced and
+  kept as a `.bak`.
 - The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on

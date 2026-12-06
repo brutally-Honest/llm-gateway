@@ -46,6 +46,21 @@ type change struct {
 	// viaLink says the file may be the user's symlink: it is written through the link,
 	// which stays.
 	viaLink bool
+	// view, when set, reduces old and data to what may be printed before they are diffed.
+	view func([]byte) []byte
+}
+
+// diff is the unified diff shown for the change, "" when there is nothing to show.
+func (c change) diff(p Paths) string {
+	a, b := c.old, c.data
+	if c.view != nil {
+		if va := c.view(a); va != nil || len(a) == 0 {
+			a, b = va, c.view(b)
+		} else {
+			return "" // the old file cannot be read: nothing of it is shown, a note says so
+		}
+	}
+	return unifiedDiff(p.tilde(c.path), string(a), string(b))
 }
 
 // shown is the path for display; a file that may be a link also names its target.
@@ -307,7 +322,7 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		pl.off = append(pl.off, "network effects, sandbox part: effects.network.sandbox is false in your config")
 	}
 	settings := c.Settings(cfg, sandbox)
-	pl.changes = append(pl.changes, fileChange(prev, "settings", p.Settings, settings, &pl))
+	pl.changes = append(pl.changes, settingsChange(c, prev, p, settings, &pl))
 	pl.state.Files = append(pl.state.Files, p.Settings)
 
 	// The service (AC14, AC16).
@@ -429,6 +444,31 @@ func fileChange(prev *State, label, path string, data []byte, pl *plan) change {
 		pl.state.Backups[path] = backupPath(path)
 	} else if b := prev.backup(path); b != "" {
 		pl.state.Backups[path] = b
+	}
+	return ch
+}
+
+// settingsChange is the client's settings file. An existing file is merged with want, so
+// the keys install does not own stay; one that cannot be merged is replaced, with a .bak
+// kept and a note.
+func settingsChange(c Client, prev *State, p Paths, want []byte, pl *plan) change {
+	old, exists, _ := readMaybe(p.Settings)
+	if !exists || c.MergeSettings == nil {
+		return withView(c, fileChange(prev, "settings", p.Settings, want, pl))
+	}
+	merged, reordered, err := c.MergeSettings(old, want)
+	if err != nil {
+		ch := withView(c, fileChange(prev, "settings", p.Settings, want, pl))
+		ch.backup = true
+		bak := backupPath(p.Settings)
+		pl.state.Backups[p.Settings] = bak
+		pl.notes = append(pl.notes, fmt.Sprintf("%s is not valid JSON: replaced with install's settings; the old file is kept as %s",
+			p.tilde(p.Settings), p.tilde(bak)))
+		return ch
+	}
+	ch := withView(c, fileChange(prev, "settings", p.Settings, merged, pl))
+	if ch.changed() && reordered {
+		pl.notes = append(pl.notes, p.tilde(p.Settings)+": its keys were put in a stable order; nothing of yours was removed.")
 	}
 	return ch
 }
@@ -570,8 +610,8 @@ func printPlan(e *Env, p Paths, pl plan) {
 		if ch.backup {
 			e.more("keeping a .bak of the current one")
 		}
-		if ch.label == "shell" && ch.changed() {
-			if d := unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)); d != "" {
+		if (ch.label == "shell" || (ch.label == "settings" && ch.exists)) && ch.changed() {
+			if d := ch.diff(p); d != "" {
 				e.code("      ", d)
 			}
 		}
@@ -619,7 +659,9 @@ func printDryRun(e *Env, p Paths, pl plan) {
 			} else {
 				e.printf("\n== %s (%s): changed\n", ch.shown(p), ch.label)
 			}
-			e.code("", unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)))
+			if d := ch.diff(p); d != "" {
+				e.code("", d)
+			}
 		}
 	}
 	if len(pl.commands) > 0 {
@@ -817,4 +859,11 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 	if pl.shellChanged() {
 		e.printf("Open a new terminal, then run %s.\n", c.Binary)
 	}
+}
+
+// withView limits the printed diff of the settings change to what install owns, so a key
+// of the user's, which may hold a secret, is never shown.
+func withView(c Client, ch change) change {
+	ch.view = c.OwnedSettings
+	return ch
 }

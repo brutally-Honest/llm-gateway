@@ -203,9 +203,11 @@ func claudeClient() install.Client {
 		CheckSettings: func(data, want []byte, cfg config.Config) string {
 			return claudecode.CheckSettings(data, want, cfg.ListenAddr, baseURL(cfg))
 		},
-		ShellFunc:   claudecode.ShellFunc,
-		NetworkNote: claudecode.NodeNote,
-		HooksPath:   claudecode.HooksPath(),
+		MergeSettings: claudecode.MergeSettings,
+		OwnedSettings: claudecode.OwnedSettings,
+		ShellFunc:     claudecode.ShellFunc,
+		NetworkNote:   claudecode.NodeNote,
+		HooksPath:     claudecode.HooksPath(),
 		Routed: func(getenv func(string) string, cfg config.Config) string {
 			return claudecode.Routed(getenv, baseURL(cfg))
 		},

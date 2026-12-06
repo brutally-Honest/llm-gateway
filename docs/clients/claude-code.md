@@ -193,7 +193,8 @@ direct. Without it, only programs that honour `HTTPS_PROXY` / `HTTP_PROXY` are s
   ([anthropics/claude-code#43454](https://github.com/anthropics/claude-code/issues/43454)).
   An untested workaround is adding `"allowAllUnixSockets": true` under `sandbox.network` in
   the saved settings file (`sandbox.network.allowAllUnixSockets`); otherwise leave the
-  sandbox off.
+  sandbox off. `gateway install` keeps that key when it rewrites the file: it only
+  rewrites the keys it owns.
 
 ### Run the gateway as a login service
 
