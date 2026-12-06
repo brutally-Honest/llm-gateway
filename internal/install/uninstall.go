@@ -205,14 +205,9 @@ func (u *uninstaller) planService() {
 		return
 	}
 	if st.owns(file) || bytes.Contains(data, []byte(managedMark)) {
-		u.stop = svc.StopCommands(p)
-		r := removal{label: "service", path: file, remove: true, restore: existingBackup(st, file)}
-		// The user's own service goes back to how install found it (D25).
-		if r.restore != "" && st != nil && st.Service != nil && st.Service.Prior != nil {
-			u.prior = st.Service.Prior
-			u.restart = svc.RestoreCommands(p, u.prior.Enabled, u.prior.Running)
-		}
-		u.steps = append(u.steps, r)
+		sr := planServiceRemoval(svc, p, st, file)
+		u.stop, u.restart, u.prior = sr.stop, sr.restart, sr.prior
+		u.steps = append(u.steps, sr.step)
 	} else {
 		u.keep = append(u.keep, p.tilde(file)+" (a service file not made by install)")
 	}
@@ -366,10 +361,7 @@ func (u *uninstaller) confirm() (code int, stopped bool) {
 	// Stopping the gateway cuts off a client session routed through it, such as the
 	// Claude Code session running this command; --yes still asks, --force does not (D27).
 	if len(u.stop) > 0 && c.Routed != nil && !o.Force {
-		if why := c.Routed(e.Getenv, uninstallConfig(e, u.p)); why != "" {
-			e.printf("\n")
-			e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
-			e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
+		if warnRouted(e, c, uninstallConfig(e, u.p)) {
 			if !e.ask("Stop the service anyway?", false) {
 				e.hang("", "Stopped. Nothing was changed. Run gateway uninstall from a terminal outside that session, or pass --yes --force.")
 				return ExitStopped, true
@@ -436,11 +428,7 @@ func (u *uninstaller) askPurge() bool {
 // apply stops the service and carries out each removal; it returns what failed.
 func (u *uninstaller) apply() []string {
 	e, p := u.e, u.p
-	for _, cmd := range u.stop {
-		if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
-			e.printf("  %s: %v %s (continuing)\n", strings.Join(cmd, " "), err, strings.TrimSpace(out))
-		}
-	}
+	runStop(e, u.stop)
 	var failed []string
 	for _, s := range u.steps {
 		if err := doRemoval(s); err != nil {
@@ -453,27 +441,7 @@ func (u *uninstaller) apply() []string {
 // restoreService reloads the service manager and starts the user's own service again;
 // it adds failures to failed and returns the line to print about it.
 func (u *uninstaller) restoreService(failed *[]string) string {
-	e, p, svc := u.e, u.p, u.svc
-	if svc.Kind() == "systemd" && len(u.stop) > 0 {
-		_, _ = e.Run.Output("systemctl", "--user", "daemon-reload")
-	}
-	var restored string
-	if len(u.restart) > 0 {
-		ok := true
-		for _, cmd := range u.restart {
-			if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
-				ok = false
-				*failed = append(*failed, fmt.Sprintf("%s: %v %s", strings.Join(cmd, " "), err, strings.TrimSpace(out)))
-			}
-		}
-		if ok {
-			restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n  To stop it: %s\n",
-				priorWords(*u.prior), svc.StopHint(p))
-		}
-	} else if u.prior != nil {
-		restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n", priorWords(*u.prior))
-	}
-	return restored
+	return restoreUsersService(u.e, u.p, u.svc, len(u.stop) > 0, u.restart, u.prior, failed)
 }
 
 // dropShellBackup removes the rc file's .bak once its lines are back, if it holds
@@ -618,4 +586,73 @@ func doRemoval(s removal) error {
 		return os.Rename(s.restore, s.path)
 	}
 	return nil
+}
+
+// serviceRemoval is what taking install's service away needs: the commands that stop it,
+// the file's removal (putting a user's own file back when install replaced one) and the
+// commands that bring the user's own service back to how install found it (D25). Uninstall
+// and `install --no-service` share it.
+type serviceRemoval struct {
+	stop    [][]string
+	step    removal
+	restart [][]string
+	prior   *PriorService
+}
+
+// planServiceRemoval plans removing file, the service install made, per the saved state.
+func planServiceRemoval(svc ServiceManager, p Paths, st *State, file string) serviceRemoval {
+	sr := serviceRemoval{stop: svc.StopCommands(p)}
+	sr.step = removal{label: "service", path: file, remove: true, restore: existingBackup(st, file)}
+	if sr.step.restore != "" && st != nil && st.Service != nil && st.Service.Prior != nil {
+		sr.prior = st.Service.Prior
+		sr.restart = svc.RestoreCommands(p, sr.prior.Enabled, sr.prior.Running)
+	}
+	return sr
+}
+
+// runStop runs the stop commands; a failure is printed and the rest still runs.
+func runStop(e *Env, stop [][]string) {
+	for _, cmd := range stop {
+		if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
+			e.printf("  %s: %v %s (continuing)\n", strings.Join(cmd, " "), err, strings.TrimSpace(out))
+		}
+	}
+}
+
+// restoreUsersService reloads the service manager (when a service was stopped) and starts
+// the user's own service again; it adds failures to failed and returns the line to print.
+func restoreUsersService(e *Env, p Paths, svc ServiceManager, stopped bool, restart [][]string, prior *PriorService, failed *[]string) string {
+	if svc.Kind() == "systemd" && stopped {
+		_, _ = e.Run.Output("systemctl", "--user", "daemon-reload")
+	}
+	var restored string
+	if len(restart) > 0 {
+		ok := true
+		for _, cmd := range restart {
+			if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
+				ok = false
+				*failed = append(*failed, fmt.Sprintf("%s: %v %s", strings.Join(cmd, " "), err, strings.TrimSpace(out)))
+			}
+		}
+		if ok {
+			restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n  To stop it: %s\n",
+				priorWords(*prior), svc.StopHint(p))
+		}
+	} else if prior != nil {
+		restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n", priorWords(*prior))
+	}
+	return restored
+}
+
+// warnRouted prints the warning and returns true when this command runs in a session routed
+// through the gateway, whose service is about to stop.
+func warnRouted(e *Env, c Client, cfg config.Config) bool {
+	why := c.Routed(e.Getenv, cfg)
+	if why == "" {
+		return false
+	}
+	e.printf("\n")
+	e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
+	e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
+	return true
 }
