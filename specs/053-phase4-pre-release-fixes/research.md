@@ -30,6 +30,42 @@
   (`MergeSettings`), reached through a new `Client.MergeSettings` field, so `internal/install`
   still names no client. → ADR-0026.
 
+- **D8** (2026-12-06) — #4/#22: doctor's `CheckSettings` changed after all, in two small ways:
+  it judges only hooks whose URL path is the gateway's route, and a list in the expected
+  document matches when the file holds every expected item in any position. Without that, a
+  user hook kept beside the gateway's reads as "hooks differs". This keeps the human's rule
+  ("doctor ignores user keys"), so it is not a deviation.
+- **D9** (2026-12-06) — #4/#22: the Plan and the dry run diff only the keys install owns
+  (`claudecode.OwnedSettings`), never the whole file. A user key can hold a secret
+  (`env.ANTHROPIC_API_KEY`, `apiKeyHelper`), and a first-time reorder would show every line.
+  A reorder-only change prints no diff; the Notes line covers it. Found in the main session's
+  review of the subagent's first version.
+- **D10** (2026-12-06) — #7: five phase-3 tests were deleted, not edited, because their premise
+  was the behaviour this item removes (a health answer credits a port):
+  `TestPortsOwnGatewayRecognisedFromRealBodyWithoutTools`, `…DegradedStillRecognised`,
+  `…FoundByHealth`, `TestPortsUnknownProcessNotTakenForGateway`,
+  `TestPortsOwnGatewayWhileUIWarmsUp`. `TestPortsHealthAnswerAloneDoesNotCreditAnotherPort`
+  covers the case now. The fake's identity check answers yes by default (doctor's tests rely on
+  it); port tests that need it to fail set `identityErr`.
+- **D11** (2026-12-06) — #7: a wildcard or v4-mapped listener in `/proc` counts as holding a
+  loopback host's port, since a bind there would collide. A `/proc` holder whose `comm` is
+  unreadable is "an unknown process (pid N)": it has a pid, so it is judged by pid, not by the
+  identity check.
+- **D12** (2026-12-06) — #10/#21: the state file names come from the packages that write them
+  (`identity.Path`, `uncaptured.Path`, `startup.Path`, through `statenames.go`), not literals,
+  so purge's check of "only files the gateway makes" cannot drift. When purge is declined, the
+  state folder and its records stay and are listed under Will keep.
+  `TestUninstallPurgeListsWhatItKeeps` asserted the old purge behaviour (records kept) and was
+  changed to AC12's.
+- **D13** (2026-12-06) — #19: uninstall's `run` rows go through `e.command`, not `e.hang`, so a
+  long command is never wrapped (the subagent's first version wrapped them).
+- **D14** (2026-12-06) — #6 uses commit scope `capture`, as the earlier `internal/effects`
+  commits do (AGENTS.md has no `effects` scope).
+- **D15** (2026-12-06) — Wave 1 ran in worktrees off `main`. The subagents did not commit; the
+  main session applied each diff with `git apply -3`, ran `make verify` and committed. #24 and
+  #11 came from one worktree and were split into two commits. `make verify` ran on the tree
+  holding both, not on the #24 commit alone.
+
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature
   check: only `LLM_GATEWAY_SKIP_SIGNATURE=1` does, and only when `ssh-keygen -Y verify` is
