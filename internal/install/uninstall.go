@@ -315,7 +315,8 @@ func (u *uninstaller) printPlan() {
 	}
 	row := func(label string) string { return fmt.Sprintf("    %-*s ", w, label) }
 	indent := strings.Repeat(" ", len(row("")))
-	e.printf("Uninstall\n  Will remove\n")
+	e.heading("Uninstall")
+	e.printf("  %s\n", e.bold("Will remove"))
 	for _, cmd := range u.stop {
 		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
@@ -343,7 +344,7 @@ func (u *uninstaller) printPlan() {
 	if u.o.Purge {
 		e.hang(row("purge"), u.target+u.purgeNote)
 	}
-	e.printf("  Will keep\n")
+	e.printf("  %s\n", e.bold("Will keep"))
 	for _, k := range u.keep {
 		e.item(4, markOff, k)
 	}
@@ -555,7 +556,7 @@ func uninstallConfig(e *Env, p Paths) config.Config {
 }
 
 func printKeep(e *Env, keep []string) {
-	e.printf("  Kept\n")
+	e.printf("  %s\n", e.bold("Kept"))
 	for _, k := range keep {
 		e.item(4, markOff, k)
 	}

@@ -152,13 +152,20 @@ it. The managed block goes where your function was, so there is never a second d
 A function in another shell's file (say `~/.bashrc` while you use zsh) is reported and left
 alone.
 
-It ends by waiting for `/healthz` and printing the UI address, what was installed, what is
-off and why. "Open a new terminal, then run claude" is printed only when the shell's startup
-file changed; an upgrade that left it as it was does not say it. A fresh install prints this
-(the paths and versions are the ones of a test machine):
+It starts with a one-line banner (skipped when `install.sh` already printed one), then waits
+for `/healthz` and prints `✓ Gateway answers on <address>`, the files it changed (`Changes`),
+the notes, what is off and why, and a closing `Installed` section with the version and the UI
+address. "Open a new terminal, then run claude" is in that section only when the shell's
+startup file changed; an upgrade that left it as it was does not say it. In the plan, the
+shell row says `adds the claude function (N lines)` or `updates the claude function` and
+points at `gateway install --dry-run`, which prints the exact lines; a block install cannot
+write is printed in full under "Do by hand". A fresh install prints this (the paths and
+versions are the ones of a test machine):
 
 <!-- golden: install-fresh.txt -->
 ```text
+llm-gateway installer · 1.2.3
+
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
@@ -184,28 +191,16 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc
-      --- ~/.zshrc
-      +++ ~/.zshrc (new)
-      @@ -1,0 +1,6 @@
-      +# >>> llm-gateway >>>
-      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
-      +claude() {
-      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-      +}
-      +# <<< llm-gateway <<<
+  ✓ shell             write      ~/.zshrc: adds the claude function (6 lines)
+                                 see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
   ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
-Waiting for http://127.0.0.1:7197/healthz ok
+✓ Gateway answers on 127.0.0.1:7197
 
-Summary
-    Version           1.2.3
-    UI                http://127.0.0.1:7199
-
-Installed
+Changes
   ✓ binary            copied     ~/.local/bin/gateway
   ✓ config            new        ~/.config/llm-gateway/config.yaml
   ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
@@ -215,8 +210,10 @@ Installed
   ✓ shell             new        ~/.zshrc
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
-Done: llm-gateway 1.2.3 is installed.
-Open a new terminal, then run claude.
+Installed
+    Version           1.2.3
+    UI                http://127.0.0.1:7199
+    Open a new terminal, then run claude.
 ```
 <!-- /golden -->
 
@@ -224,7 +221,14 @@ Every section has a heading and uses the same columns and markers: `✓` done or
 optional, skipped or kept, `!` needs action. Each fact is said once: a missing tool is
 reported in Preflight, and what to do about it is in "Do by hand". Long lines wrap at 80
 columns. A path, a command, and a line of code or of a diff are never broken, so such a line
-may be longer; the diff shows exactly the bytes written to your shell file.
+may be longer; the `--dry-run` diff shows exactly the bytes written to your shell file.
+On a terminal the banner and the `Installed` section are in thin boxes, headings are bold,
+`✓` is green, `–` yellow, `!` and `✗` red, explanations are dim, and a spinner shows while
+the gateway starts; the commands and lines you copy are never coloured or boxed. When the
+output is not a terminal, or `NO_COLOR` is set, it is the plain text shown above, with no
+escape codes. Questions (`Proceed?`, the offers) are read from the terminal, or from
+`/dev/tty` when the script is piped into `sh`; with neither, and no `--yes`, `--check` or
+`--dry-run`, install stops before the preflight and says to use one of them.
 `gateway uninstall` and `gateway doctor` use the same markers; in doctor `pass` is `✓`, `warn`
 (the gateway still works) is `–` and `fail` is `!`. The reason a shell file is left alone, and every
 manual step, is printed once, before `Proceed?`, so a declined run or `--dry-run` shows them too.
@@ -555,7 +559,7 @@ install first.
 | `install.sh: the signature on SHA256SUMS does not verify …` or `… this release is not signed` | the checksums were changed, signed with another key, or the release has no `SHA256SUMS.sig` | do not install; report it. An old install.sh holds an old key, so after a key rotation fetch the current script |
 | `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
 | `install.sh: this release has no build for …` | an unsupported OS or CPU | build from source |
-| The installer asked nothing and stopped at "Proceed?" | no terminal to ask on (CI, a pipe with no tty) | run with `--yes` (and `--install-deps` to install dependencies) |
+| "No terminal to answer questions on" | no terminal and no `/dev/tty` (CI, a container with no tty), and none of `--yes`, `--check`, `--dry-run` | run with `--yes` (and `--install-deps` to install dependencies), or with `--check` or `--dry-run` to look first |
 | Preflight: a port held by another process | something else uses a port the config binds (7195, 7197, 7198, 7199 by default) | stop it, or move that listener in the config (for example `effects.network.http_proxy_addr: 127.0.0.1:7298`), then install again; preflight probes the new address |
 | Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or move the listener in the config, and install again |
 | Preflight: no systemd user session | a container, WSL or a minimal distro | `--no-service`, then start the gateway by hand |

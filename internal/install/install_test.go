@@ -331,26 +331,26 @@ func TestUpgradeKeepsConfigAndData(t *testing.T) {
 	containsFlat(t, f.out.String(), "state updated")
 }
 
-// summarySection is the Summary part of an install's output, from its heading to Installed.
+// summarySection is the Installed section that closes an install's output (it took the
+// facts of the old Summary section, spec 053 F): from its heading to the end.
 func summarySection(t *testing.T, out string) string {
 	t.Helper()
-	_, rest, ok := strings.Cut(out, "\nSummary\n")
+	_, rest, ok := strings.Cut(out, "\nInstalled\n")
 	if !ok {
-		t.Fatalf("no Summary heading:\n%s", out)
+		t.Fatalf("no Installed heading:\n%s", out)
 	}
-	sec, _, _ := strings.Cut(rest, "\nInstalled\n")
-	return sec
+	return rest
 }
 
-// AC21: the Summary always has a Version row first: the version alone on a fresh install,
+// AC21: the Installed section always has a Version row first: the version alone on a fresh install,
 // "(unchanged)" on a same-version run, "(was …)" on an upgrade. No Upgrade row, no arrow.
 func TestSummaryVersionRow(t *testing.T) {
 	check := func(t *testing.T, out, want string) {
 		t.Helper()
 		sec := summarySection(t, out)
-		first, _, _ := strings.Cut(strings.TrimPrefix(sec, "\nSummary\n"), "\n")
+		first, _, _ := strings.Cut(sec, "\n")
 		if squash(first) != "Version "+want {
-			t.Fatalf("first Summary row = %q, want Version %q:\n%s", first, want, out)
+			t.Fatalf("first Installed row = %q, want Version %q:\n%s", first, want, out)
 		}
 		lacks(t, out, "Upgrade")
 		lacks(t, sec, "→")

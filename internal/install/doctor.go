@@ -69,7 +69,7 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 			width = max(width, utf8.RuneCountInString(r.Name))
 		}
 		for _, r := range results {
-			e.hang(mark(r.Level)+" "+pad(r.Name, width)+"  ", r.Detail)
+			e.hang(e.mark(mark(r.Level))+" "+pad(r.Name, width)+"  ", r.Detail)
 			if r.Level != Pass {
 				rest := strings.Repeat(" ", 2+width+2)
 				e.hang(rest+"fix: ", r.Fix)

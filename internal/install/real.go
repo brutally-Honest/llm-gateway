@@ -67,6 +67,8 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 		In:          in,
 		Out:         out,
 		Interactive: isTerminal(in),
+		Style:       styleWanted(outIsTerminal(out), os.Getenv("NO_COLOR")),
+		OpenTTY:     func() (io.Reader, error) { return os.Open("/dev/tty") },
 		Exe:         exe,
 		Version:     version,
 		LoadConfig:  loadConfig,
@@ -118,3 +120,13 @@ func fetchBody(url string) (string, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	return string(body), err
 }
+
+// outIsTerminal says out is a terminal, where colour, boxes and a spinner make sense.
+func outIsTerminal(out io.Writer) bool {
+	f, ok := out.(*os.File)
+	return ok && isatty(f)
+}
+
+// styleWanted is the one decision of the style: a terminal, and NO_COLOR unset or empty
+// (no-color.org).
+func styleWanted(terminal bool, noColor string) bool { return terminal && noColor == "" }
