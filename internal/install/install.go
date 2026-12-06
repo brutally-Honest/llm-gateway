@@ -105,6 +105,9 @@ type plan struct {
 	manualTo string   // where they go
 	paths    Paths    // for the manual start command
 	service  bool
+	// unservice is the service install made earlier, taken away by --no-service (spec 053
+	// #13); nil when there is none or its file is already gone.
+	unservice *serviceRemoval
 	// restart is what changed of what the service reads: the unit (reloaded, spec 024 AC1)
 	// and the binary or config content (restarted). Settings and shell never count.
 	restart restartWhy
@@ -165,6 +168,11 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	}
 	if o.DryRun {
 		printDryRun(e, p, pl)
+		// The hand-start command the real run prints (spec 053 #14); the lines to add are
+		// already under "== lines to add".
+		q := pl
+		q.manual = ""
+		pre.printManual(nil, &q)
 		return ExitOK
 	}
 	printPlan(e, p, pl)
@@ -175,6 +183,14 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		}
 		e.printf("Stopped. Nothing was written.\n")
 		return ExitStopped
+	}
+	// Stopping the service cuts off a session routed through the gateway; --yes still asks
+	// (spec 053 E1, as uninstall).
+	if sr := pl.unservice; sr != nil && len(sr.stop) > 0 && c.Routed != nil {
+		if warnRouted(e, c, cfg) && !e.ask("Stop the service anyway?", false) {
+			e.hang("", "Stopped. Nothing was changed. Run gateway install --no-service from a terminal outside that session.")
+			return ExitStopped
+		}
 	}
 	if err := apply(e, p, pl); err != nil {
 		e.hang("", fmt.Sprintf("Install failed: %v", err))
@@ -375,6 +391,17 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	}
 	if o.NoService {
 		pl.off = append(pl.off, "start at login: --no-service")
+		// The service install made is stopped and removed, not left running and unlisted
+		// (spec 053 #13, ADR 0027). The state drops it either way.
+		if prev != nil && prev.Service != nil {
+			svc := e.service()
+			if file := svc.File(p); file != "" {
+				if data, ok, _ := readMaybe(file); ok && (prev.owns(file) || bytes.Contains(data, []byte(managedMark))) {
+					sr := planServiceRemoval(svc, p, prev, file)
+					pl.unservice = &sr
+				}
+			}
+		}
 	}
 
 	// The shell (AC15, AC16).
@@ -407,6 +434,9 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 
 	if prev != nil {
 		for k, v := range prev.Backups {
+			if o.NoService && prev.Service != nil && k == prev.Service.File {
+				continue // the service is gone and the user's own file is back
+			}
 			if _, ok := pl.state.Backups[k]; !ok {
 				pl.state.Backups[k] = v
 			}
@@ -635,6 +665,18 @@ func printPlan(e *Env, p Paths, pl plan) {
 	for _, cmd := range pl.commands {
 		e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
 	}
+	if sr := pl.unservice; sr != nil {
+		for _, cmd := range sr.stop {
+			e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
+		}
+		e.row(markOK, "service", "remove", p.tilde(sr.step.path))
+		if sr.step.restore != "" {
+			e.more("putting back your own service file")
+		}
+		for _, cmd := range sr.restart {
+			e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
+		}
+	}
 	e.printf("\n")
 }
 
@@ -680,9 +722,18 @@ func printDryRun(e *Env, p Paths, pl plan) {
 			}
 		}
 	}
-	if len(pl.commands) > 0 {
+	cmds := slices.Clone(pl.commands)
+	if sr := pl.unservice; sr != nil {
+		cmds = append(append(cmds, sr.stop...), sr.restart...)
+		if sr.step.restore != "" {
+			e.printf("\n== %s (service): removed; your own file is put back from %s\n", p.tilde(sr.step.path), p.tilde(sr.step.restore))
+		} else {
+			e.printf("\n== %s (service): removed\n", p.tilde(sr.step.path))
+		}
+	}
+	if len(cmds) > 0 {
 		e.printf("\n== commands\n")
-		for _, cmd := range pl.commands {
+		for _, cmd := range cmds {
 			e.command("   ", strings.Join(cmd, " "))
 		}
 	}
@@ -699,6 +750,17 @@ func apply(e *Env, p Paths, pl plan) error {
 			return fmt.Errorf("moving %s aside: %w", p.State, err)
 		}
 		_ = chmod(pl.moveAside, 0o600)
+	}
+	if sr := pl.unservice; sr != nil {
+		runStop(e, sr.stop)
+		var failed []string
+		if err := doRemoval(sr.step); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", p.tilde(sr.step.path), err))
+		}
+		_ = restoreUsersService(e, p, e.service(), true, sr.restart, sr.prior, &failed)
+		if len(failed) > 0 {
+			return fmt.Errorf("removing the service: %s", strings.Join(failed, "; "))
+		}
 	}
 	for _, ch := range pl.changes {
 		if !ch.changed() && !ch.backup {
@@ -850,6 +912,12 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 			if healthy { // an unhealthy install names the log once, in its closing line
 				e.command(strings.Repeat(" ", detailCol), "log: "+svc.LogHint(p))
 			}
+		}
+	}
+	if sr := pl.unservice; sr != nil {
+		e.row(markOK, "service", "removed", p.tilde(sr.step.path))
+		if sr.step.restore != "" {
+			e.more("your own service file is back")
 		}
 	}
 	var notes []string
