@@ -7,6 +7,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
@@ -14,7 +15,8 @@ import (
 
 // Config sizes the sink: capture.queue_size and capture.workers, both greater than 0
 // (config rejects anything else), and DecodeLimit, capture.max_body_bytes, which the
-// pipeline hands each parser to cap its decoded bodies.
+// pipeline hands each parser to cap its decoded bodies. DecodeLimit 0 means the default
+// of capture.max_body_bytes (config.Defaults), not a zero limit that decodes nothing.
 //
 // OnCommit, when set, is called once per exchange whose raw row was stored, as the
 // last step of its pipeline and after SaveParse has returned, whether or not the
@@ -85,10 +87,14 @@ var _ core.CaptureSink = (*Sink)(nil)
 // storing through st.
 func NewSink(cfg Config, st Store, log *zap.Logger) *Sink {
 	ctx, cancel := context.WithCancel(context.Background())
+	decodeLimit := cfg.DecodeLimit
+	if decodeLimit == 0 {
+		decodeLimit = config.Defaults().Capture.MaxBodyBytes
+	}
 	s := &Sink{
 		store:       st,
 		log:         log,
-		decodeLimit: cfg.DecodeLimit,
+		decodeLimit: decodeLimit,
 		onCommit:    cfg.OnCommit,
 		metrics:     cfg.Metrics,
 		queue:       make(chan *core.Exchange, cfg.QueueSize),
