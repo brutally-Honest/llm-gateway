@@ -4,7 +4,8 @@ Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
   ✓ Service manager   required   systemd user session
-  ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
+  ✓ Ports             required   7195, 7197, 7198, 7199 on 127.0.0.1: held by
+                                 the running gateway (pid 4242), reused
   ✓ Shell             optional   zsh ~/.zshrc
   ✓ git               optional   2.43.0
   ✓ bwrap             optional   /usr/bin/bwrap
