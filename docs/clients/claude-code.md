@@ -289,20 +289,31 @@ The function calls the installed binary by its path, not `gateway` from PATH:
 
 ```sh
 claude() {
-  if "$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' >/dev/null 2>&1; then
+  local why
+  if [ ! -x "$HOME/.local/bin/gateway" ]; then
+    why="gateway binary missing"
+  elif why=$("$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' 2>&1 >/dev/null); then
     command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-  else
-    echo "llm-gateway is not running: starting plain Claude Code" >&2
-    command claude "$@"
+    return
   fi
+  echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2
+  command claude "$@"
 }
 ```
 
-`gateway install` writes one more line into the `else` branch. It adds the time to a small
-record file each time a run misses the gateway:
+The line on stderr says why the run is plain. The reason is what `gateway probe` printed:
+`gateway not answering`; `token file refused (missing)`, `(not a regular file)`, `(not owned
+by you)`, `(readable by group or others)`, `(wrong size)`, `(its folder is not owned by you)`
+or `(its folder is writable by group or others)`; `identity check failed (wrong answer)`,
+`(the gateway has no token)`, `(status <code>)`, `(unreadable answer)`. A reason never holds
+the token or a path. `gateway doctor` shows the same text in its
+[identity check](../install.md#check-identity).
+
+`gateway install` writes one more line before the last `command claude`. It adds the time to
+a small record file each time a run misses the gateway:
 
 ```sh
-    ( umask 077; mkdir -p '/home/you/.local/state/llm-gateway' && date +%s >>'/home/you/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :
+  ( umask 077; mkdir -p '/home/you/.local/state/llm-gateway' && date +%s >>'/home/you/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :
 ```
 
 If that write fails, nothing is printed and Claude Code still starts. `gateway doctor` and the

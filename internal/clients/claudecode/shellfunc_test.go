@@ -6,11 +6,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-const notRunning = "llm-gateway is not running: starting plain Claude Code\n"
+// fallback is the one stderr line of a launch that misses the gateway, for a reason.
+func fallback(why string) string {
+	return "llm-gateway: " + why + ", starting plain Claude Code; run gateway doctor\n"
+}
+
+// silentProbe is the line for a probe that exits 1 and says nothing.
+var silentProbe = fallback("identity check failed")
 
 // missingBinary is the probeExit that leaves no installed gateway binary at all (spec 052
 // E15).
@@ -22,6 +29,7 @@ type shellRun struct {
 	gwArgs string // written by the fake installed gateway with its arguments
 	token  string // the token path the function was generated with
 	stderr string
+	status int // the status the call of claude returned
 	err    error
 }
 
@@ -31,6 +39,13 @@ type shellRun struct {
 // `gateway` that always succeeds, which must never stand in (research D10), and a fake
 // claude that writes its arguments to a marker file. Nothing outside t.TempDir() is touched.
 func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool) shellRun {
+	t.Helper()
+	return runFuncSays(t, shell, record, probeExit, setE, "", 0)
+}
+
+// runFuncSays is runFunc with a probe that prints says on stderr, and a fake claude that
+// exits claudeExit. status is the exit status the call of claude left.
+func runFuncSays(t *testing.T, shell string, record string, probeExit int, setE bool, says string, claudeExit int) shellRun {
 	t.Helper()
 	bin := t.TempDir()
 	home := t.TempDir()
@@ -47,9 +62,9 @@ func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool
 		}
 	}
 	script(bin, "gateway", "exit 0")
-	script(bin, "claude", `echo "$@" >`+"'"+marker+"'")
+	script(bin, "claude", `echo "$@" >`+"'"+marker+"'; exit "+strconv.Itoa(claudeExit))
 	if probeExit != missingBinary {
-		script(filepath.Join(home, ".local", "bin"), "gateway", `echo "$@" >`+"'"+gwArgs+"'; exit "+string(rune('0'+probeExit)))
+		script(filepath.Join(home, ".local", "bin"), "gateway", `echo "$@" >`+"'"+gwArgs+"'; echo '"+says+"' >&2; exit "+strconv.Itoa(probeExit))
 	}
 	fn := filepath.Join(t.TempDir(), "fn.sh")
 	if err := os.WriteFile(fn, []byte(ShellFunc("http://127.0.0.1:7197", "$HOME/s.json", record, "$HOME/.local/bin/gateway", token)), 0o600); err != nil {
@@ -59,7 +74,7 @@ func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool
 	if setE {
 		prefix = "set -e; "
 	}
-	args := []string{"-c", prefix + `. "` + fn + `"; claude one two; echo reached-end`}
+	args := []string{"-c", prefix + `. "` + fn + `"; claude one two; echo "reached-end $?"`}
 	if shell == "zsh" {
 		args = append([]string{"-f"}, args...)
 	}
@@ -71,7 +86,11 @@ func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool
 	if err == nil && !strings.Contains(string(out), "reached-end") {
 		t.Fatalf("the shell stopped before the end: %q", out)
 	}
-	return shellRun{marker: marker, gwArgs: gwArgs, token: token, stderr: errb.String(), err: err}
+	status := -1
+	if i := strings.Index(string(out), "reached-end "); i >= 0 {
+		status, _ = strconv.Atoi(strings.TrimSpace(string(out)[i+len("reached-end "):]))
+	}
+	return shellRun{marker: marker, gwArgs: gwArgs, token: token, stderr: errb.String(), err: err, status: status}
 }
 
 func needShell(t *testing.T, shell string) {
@@ -108,7 +127,7 @@ func TestShellFuncRecordsUncapturedRun(t *testing.T) {
 					t.Fatalf("shell failed: %v (stderr %q)", r.err, r.stderr)
 				}
 				started(t, r)
-				if r.stderr != notRunning {
+				if r.stderr != silentProbe {
 					t.Fatalf("stderr %q", r.stderr)
 				}
 				data, err := os.ReadFile(record)
@@ -176,7 +195,7 @@ func TestShellFuncUnwritableRecord(t *testing.T) {
 						t.Fatalf("shell failed: %v (stderr %q)", r.err, r.stderr)
 					}
 					started(t, r)
-					if r.stderr != notRunning {
+					if r.stderr != silentProbe {
 						t.Fatalf("stderr %q", r.stderr)
 					}
 				})
@@ -219,8 +238,12 @@ func TestShellFuncProbeFailureFallsBack(t *testing.T) {
 						t.Fatalf("shell failed: %v (stderr %q)", r.err, r.stderr)
 					}
 					started(t, r) // plain: args are exactly "one two"
-					if r.stderr != notRunning {
-						t.Fatalf("stderr %q", r.stderr)
+					want := silentProbe
+					if exit == missingBinary {
+						want = fallback("gateway binary missing")
+					}
+					if r.stderr != want {
+						t.Fatalf("stderr %q, want %q", r.stderr, want)
 					}
 					if data, err := os.ReadFile(record); err != nil || !digits.Match(data) {
 						t.Fatalf("record %q (%v)", data, err)
@@ -235,5 +258,73 @@ func TestShellFuncProbeFailureFallsBack(t *testing.T) {
 func TestShellFuncNoRecordPath(t *testing.T) {
 	if strings.Contains(ShellFunc("http://x", "$HOME/s.json", "", "$HOME/.local/bin/gateway", "/t"), "date") {
 		t.Fatal("a function with no record path still records")
+	}
+}
+
+// Spec 053 #24: the one stderr line names the cause: what the probe said, or that it said
+// nothing, or that the binary is missing. The record is appended on a fallback only, the
+// arguments pass through, and claude's exit status is the function's.
+func TestShellFuncSaysWhy(t *testing.T) {
+	cases := []struct {
+		name     string
+		exit     int
+		says     string
+		wantLine string
+		fallback bool
+	}{
+		{"binary missing", missingBinary, "", fallback("gateway binary missing"), true},
+		{"probe says a reason", 1, "gateway not answering", fallback("gateway not answering"), true},
+		{"probe token refusal", 1, "token file refused (missing)", fallback("token file refused (missing)"), true},
+		{"probe silent", 1, "", silentProbe, true},
+		{"probe passes", 0, "", "", false},
+	}
+	for _, c := range cases {
+		for _, shell := range []string{"bash", "zsh"} {
+			for _, setE := range []bool{false, true} {
+				t.Run(c.name+"/"+shell+map[bool]string{true: "/set-e", false: ""}[setE], func(t *testing.T) {
+					needShell(t, shell)
+					record := filepath.Join(t.TempDir(), "state", "uncaptured-runs")
+					r := runFuncSays(t, shell, record, c.exit, setE, c.says, 0)
+					if r.err != nil {
+						t.Fatalf("shell failed: %v (stderr %q)", r.err, r.stderr)
+					}
+					if r.stderr != c.wantLine {
+						t.Fatalf("stderr %q, want %q", r.stderr, c.wantLine)
+					}
+					data, err := os.ReadFile(r.marker)
+					if err != nil {
+						t.Fatalf("claude did not start: %v", err)
+					}
+					if c.fallback && string(data) != "one two\n" {
+						t.Fatalf("a fallback must pass the arguments through: %q", data)
+					}
+					if !c.fallback && (!strings.HasPrefix(string(data), "--settings ") || !strings.HasSuffix(string(data), "one two\n")) {
+						t.Fatalf("marker %q", data)
+					}
+					rec, rerr := os.ReadFile(record)
+					if c.fallback && (rerr != nil || !digits.Match(rec)) {
+						t.Fatalf("record %q (%v)", rec, rerr)
+					}
+					if !c.fallback && rerr == nil {
+						t.Fatalf("a run through the gateway recorded %q", rec)
+					}
+				})
+			}
+		}
+	}
+}
+
+// The function returns claude's own exit status, routed or plain.
+func TestShellFuncReturnsClaudeStatus(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh"} {
+		for _, probeExit := range []int{0, 1} {
+			t.Run(shell+map[int]string{0: "/up", 1: "/down"}[probeExit], func(t *testing.T) {
+				needShell(t, shell)
+				r := runFuncSays(t, shell, "", probeExit, false, "gateway not answering", 7)
+				if r.err != nil || r.status != 7 {
+					t.Fatalf("status %d, err %v (stderr %q)", r.status, r.err, r.stderr)
+				}
+			})
+		}
 	}
 }
