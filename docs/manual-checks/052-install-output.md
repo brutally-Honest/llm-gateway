@@ -4,7 +4,7 @@ Covers spec 052 #33 (AC29-AC33, E18, E19). The goldens are produced against a fa
 environment. This check reads the real output on a machine with a real service, shell and
 package manager.
 
-Status: **to run**. Fill in "Seen" with the date and the result.
+Status: **run 2026-12-06**. Fill in "Seen" with the date and the result.
 
 ## Setup
 
@@ -35,7 +35,7 @@ Expected:
 - **Line length.** `awk` prints nothing, or only lines that are a whole path, a command, or
   a line of the shell block (E18, E19).
 
-Seen:
+Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): pass, with findings: a reinstall with nothing to change still reloads, enables and restarts the service; the Summary reads "Upgrade 1c94891 → 1c94891"; the Preflight Ports row reads "free on 127.0.0.1 (… held by the running gateway)", which contradicts itself; the config `.bak` is said in Notes and again in the Plan row (AC30).
 
 ### 2. An upgrade that changes the shell block
 
@@ -46,7 +46,7 @@ Expected:
   `~/.zshrc` byte for byte: compare by eye with `sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' ~/.zshrc`.
 - "Open a new terminal, then run claude." is printed at the end.
 
-Seen:
+Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): pass.
 
 ### 3. A problem said once
 
@@ -58,7 +58,7 @@ Expected:
 - The fix appears once, under "Do by hand".
 - Off only says the sandbox part is off and what that means.
 
-Seen:
+Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): pass. The AppArmor problem appears once in Preflight, the fix once under "Do by hand", and Off doesn't repeat the cause.
 
 ### 4. Doctor and uninstall markers
 
@@ -69,7 +69,7 @@ Expected:
 - Uninstall's "Will keep" items use –.
 - Neither prints a line over 80 columns except a path or a command.
 
-Seen:
+Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): pass, with findings: in uninstall's "Will remove" the settings row's path is out of column; "Will keep" names dependencies that are not installed (Docker) and still lists curl.
 
 ### 5. The docs sample
 
@@ -77,4 +77,4 @@ Open `docs/install.md` at the sample output.
 
 Expected: it reads like check 1's output, apart from versions and paths.
 
-Seen:
+Seen: 2026-12-06, Ubuntu 24.04 systemd container (Docker, user gw): partial. The layout matches, but the sample's shell block is a one-line `claude()` with no probe or fallback, the Plan runs only `systemctl --user start`, and there is no Notes section. `TestInstallDocSampleMatchesGolden` passes, so the golden is wrong too.
