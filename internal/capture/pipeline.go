@@ -29,6 +29,12 @@ const (
 // exchange's memory is released whatever the outcome.
 func (s *Sink) process(ex *core.Exchange) {
 	defer ex.Release()
+	// Join each body once; the store and the parser read the same slices (spec 052 #27).
+	// The gauge counts the joined bytes; their reservation stays in the Budget until Release.
+	ex.JoinBodies()
+	held := ex.Request.Size + ex.Response.Size
+	s.workerBytes.Add(held)
+	defer s.workerBytes.Add(-held)
 	err := s.write(ex, observability.StoreOpExchange, func(ctx context.Context) error {
 		return s.store.SaveExchange(ctx, ex)
 	})

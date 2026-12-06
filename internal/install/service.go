@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
 // managedMark is in every service file install writes, so a lost state file still tells
@@ -53,12 +57,20 @@ type ServiceManager interface {
 	Notes() []string
 	// LogHint says where the gateway's log is.
 	LogHint(p Paths) string
+	// DataHome is XDG_DATA_HOME in the manager's own environment, which the service
+	// inherits: "" when unset or unreadable. The shell's is never the service's. ok is
+	// false when it is set but could not be parsed.
+	DataHome() (value string, ok bool)
 }
 
+// launchdLabel is the launchd job's label, read from the one exported copy in startup
+// (research D7). The plist, launchctl and doctor all use it.
+const launchdLabel = startup.LaunchdLabel
+
 const (
-	systemdUnit  = "llm-gateway.service"
-	launchdLabel = "dev.llm-gateway"
-	stopTimeoutS = 30
+	systemdUnit = "llm-gateway.service"
+	// minStopTimeoutS is the least the stop limit is; stopLimitS raises it with shutdown_timeout.
+	minStopTimeoutS = 30
 	// throttleS is the plist's ThrottleInterval: launchd starts the job no sooner than
 	// this after its last start. Its default of 10 s held a reinstall soon after a start
 	// down for up to 10 s (spec 025 AC1, macos-v1-retest.md B15; research D2).
@@ -81,8 +93,102 @@ func (s *systemd) Check() (bool, string) {
 	return true, "systemd user session"
 }
 
+func (s *systemd) DataHome() (string, bool) {
+	if s.env.Run == nil {
+		return "", true
+	}
+	out, err := s.env.Run.Output("systemctl", "--user", "show-environment")
+	if err != nil {
+		return "", true
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "XDG_DATA_HOME="); ok {
+			return unquoteShowEnv(v)
+		}
+	}
+	return "", true
+}
+
+// unquoteShowEnv undoes systemd's quoting of a value with special characters in
+// show-environment: $'...' with \\ \' \" \n \t \r and \xHH. A plain value is as is.
+// ok is false for a quoted value it cannot parse.
+func unquoteShowEnv(v string) (string, bool) {
+	if !strings.HasPrefix(v, "$'") {
+		if strings.ContainsAny(v, "'\"\\") {
+			return "", false
+		}
+		return v, true
+	}
+	if len(v) < 3 || !strings.HasSuffix(v, "'") {
+		return "", false
+	}
+	body := v[2 : len(v)-1]
+	var b strings.Builder
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c == '\'' {
+			return "", false
+		}
+		if c != '\\' {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		if i >= len(body) {
+			return "", false
+		}
+		switch body[i] {
+		case '\\', '\'', '"':
+			b.WriteByte(body[i])
+		case 'a':
+			b.WriteByte('\a')
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		case 'v':
+			b.WriteByte('\v')
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case 'r':
+			b.WriteByte('\r')
+		case 'x':
+			if i+3 > len(body) {
+				return "", false
+			}
+			n, err := strconv.ParseUint(body[i+1:i+3], 16, 8)
+			if err != nil {
+				return "", false
+			}
+			b.WriteByte(byte(n))
+			i += 2
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
 func (s *systemd) File(p Paths) string {
 	return filepath.Join(p.Home, unitDirSuffix, systemdUnit)
+}
+
+// stopLimitS is the stop limit, in seconds, a shutdown_timeout needs: the grace, a 2 s
+// tunnel cut and the capture drain on a fresh budget equal to the grace (spec 019 D3, D5)
+// come to about 2 x shutdown_timeout + 2, plus 15 s of room (spec 052 D2).
+func stopLimitS(shutdown time.Duration) int {
+	return max(minStopTimeoutS, int(math.Ceil(2*shutdown.Seconds()))+15)
+}
+
+// stopLimit is the limit Render writes: the one install worked out from the config, or
+// the default config's when none was set.
+func (p Paths) stopLimit() int {
+	if p.StopTimeoutS > 0 {
+		return p.StopTimeoutS
+	}
+	return stopLimitS(config.Defaults().ShutdownTimeout)
 }
 
 func (s *systemd) Render(p Paths) []byte {
@@ -94,12 +200,13 @@ Documentation=https://github.com/brutally-Honest/llm-gateway/blob/main/docs/inst
 [Service]
 ExecStart=%s -config %s%s
 Restart=on-failure
-# Room for shutdown_timeout (10s) and the capture drain; systemd's default is 90s.
+# Room for shutdown_timeout, the 2 s tunnel cut and the capture drain: max(30, 2 x
+# shutdown_timeout + 15) s, set by gateway install; systemd's default is 90s.
 TimeoutStopSec=%d
 
 [Install]
 WantedBy=default.target
-`, managedMark, p.Binary, p.Config, systemdRecordArg(p), stopTimeoutS)
+`, managedMark, p.Binary, p.Config, systemdRecordArg(p), p.stopLimit())
 }
 
 func (s *systemd) StartCommands(Paths, bool) [][]string {
@@ -180,6 +287,17 @@ func (l *launchd) Check() (bool, string) {
 	return true, "launchd (" + l.domain() + ")"
 }
 
+func (l *launchd) DataHome() (string, bool) {
+	if l.env.Run == nil {
+		return "", true
+	}
+	out, err := l.env.Run.Output("launchctl", "getenv", "XDG_DATA_HOME")
+	if err != nil {
+		return "", true
+	}
+	return strings.TrimSpace(out), true
+}
+
 func (l *launchd) domain() string { return "gui/" + strconv.Itoa(l.env.UID) }
 
 func (l *launchd) File(p Paths) string {
@@ -214,7 +332,7 @@ func (l *launchd) Render(p Paths) []byte {
   <key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), launchdRecordArgs(p), stopTimeoutS, throttleS, xmlEscape(logFile), xmlEscape(logFile))
+`, managedMark, launchdLabel, xmlEscape(p.Binary), xmlEscape(p.Config), launchdRecordArgs(p), p.stopLimit(), throttleS, xmlEscape(logFile), xmlEscape(logFile))
 	return b.Bytes()
 }
 
@@ -266,13 +384,12 @@ func (l *launchd) bootstrapCmd(p Paths) []string {
 }
 
 // Waits of a launchd start: bootout returns before launchd has removed the job, so it is
-// polled for up to the job's ExitTimeOut and a little more; bootstrap can still fail with
-// EIO just after, so it is retried with a backoff.
+// polled for up to the job's stop limit and a little more (goneLimit); bootstrap can still
+// fail with EIO just after, so it is retried with a backoff.
 const (
-	launchdPoll      = 200 * time.Millisecond
-	launchdGoneLimit = (stopTimeoutS + 5) * time.Second
-	launchdTries     = 5
-	launchdBackoff   = 250 * time.Millisecond
+	launchdPoll    = 200 * time.Millisecond
+	launchdTries   = 5
+	launchdBackoff = 250 * time.Millisecond
 )
 
 func (l *launchd) Start(p Paths, changed bool) error {
@@ -286,9 +403,9 @@ func (l *launchd) Start(p Paths, changed bool) error {
 		case cmd[0] == "launchctl" && cmd[1] == "bootout":
 			// Fails harmlessly if the job left in the meantime; the poll decides.
 			_, _ = l.env.Run.Output(cmd[0], cmd[1:]...)
-			if !l.waitGone() {
+			if !l.waitGone(goneLimit(p)) {
 				e := start()
-				e.Err = fmt.Errorf("%s: launchd had not removed the old job after %s", line, launchdGoneLimit)
+				e.Err = fmt.Errorf("%s: launchd had not removed the old job after %s", line, goneLimit(p))
 				return e
 			}
 		case cmd[0] == "launchctl" && cmd[1] == "bootstrap":
@@ -311,8 +428,14 @@ func (l *launchd) Start(p Paths, changed bool) error {
 	return nil
 }
 
-func (l *launchd) waitGone() bool {
-	for waited := time.Duration(0); waited <= launchdGoneLimit; waited += launchdPoll {
+// goneLimit is how long to wait for the old job: the longest stop limit of the old and new
+// plist (Paths.StopTimeoutS, set by install) plus 5 s.
+func goneLimit(p Paths) time.Duration {
+	return time.Duration(p.stopLimit()+5) * time.Second
+}
+
+func (l *launchd) waitGone(limit time.Duration) bool {
+	for waited := time.Duration(0); waited <= limit; waited += launchdPoll {
 		if !l.loaded() {
 			return true
 		}
@@ -442,27 +565,61 @@ func (noService) StartHint(Paths) string     { return "" }
 func (noService) Status(Paths) ServiceStatus { return ServiceStatus{} }
 func (noService) Notes() []string            { return nil }
 func (noService) LogHint(Paths) string       { return "" }
+func (noService) DataHome() (string, bool)   { return "", true }
+
+// manualArg writes path for a command line the user pastes: with ~ when it needs no
+// quoting, otherwise single-quoted and absolute (a quoted ~ is not expanded).
+func manualArg(p Paths, path string) string {
+	t := p.tilde(path)
+	plain := t != ""
+	for _, r := range t {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !letter && !strings.ContainsRune("/._-~+=,:@%", r) {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return t
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
 
 // manualStart is how to run the gateway without a service (spec AC8).
 func manualStart(p Paths) string {
-	return p.tilde(p.Binary) + " -config " + p.tilde(p.Config)
+	cmd := p.tilde(p.Binary) + " -config " + manualArg(p, p.Config)
+	if p.Token != "" {
+		// without it the gateway writes no token and the claude function never trusts it
+		cmd += " -token-file " + manualArg(p, p.Token)
+	}
+	return cmd
 }
 
-// systemdRecordArg is the -uncaptured-runs part of ExecStart, or "" with no path (spec
+// systemdRecordArg is the -uncaptured-runs and -token-file part of ExecStart, or "" with no path (spec
 // 051 D9). The path is double-quoted, with \ and " escaped and % doubled (a systemd
 // specifier), as systemd reads quoted words.
 func systemdRecordArg(p Paths) string {
-	if p.Uncaptured == "" {
-		return ""
-	}
-	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(p.Uncaptured)
-	return ` -uncaptured-runs "` + q + `"`
+	return systemdPathArg("-uncaptured-runs", p.Uncaptured) + systemdPathArg("-token-file", p.Token)
 }
 
-// launchdRecordArgs is the plist's -uncaptured-runs arguments, or "" with no path.
-func launchdRecordArgs(p Paths) string {
-	if p.Uncaptured == "" {
+// systemdPathArg is " flag "path"" with the quoting systemd needs, or "" with no path.
+func systemdPathArg(flag, path string) string {
+	if path == "" {
 		return ""
 	}
-	return "\n    <string>-uncaptured-runs</string>\n    <string>" + xmlEscape(p.Uncaptured) + "</string>"
+	q := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path)
+	return " " + flag + ` "` + q + `"`
+}
+
+// launchdRecordArgs is the plist's -uncaptured-runs and -token-file arguments, or "" with
+// no path.
+func launchdRecordArgs(p Paths) string {
+	return launchdPathArgs("-uncaptured-runs", p.Uncaptured) + launchdPathArgs("-token-file", p.Token)
+}
+
+func launchdPathArgs(flag, path string) string {
+	if path == "" {
+		return ""
+	}
+	return "\n    <string>" + flag + "</string>\n    <string>" + xmlEscape(path) + "</string>"
 }

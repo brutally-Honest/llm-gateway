@@ -52,10 +52,11 @@ func runHooks(d deps) int {
 }
 
 // netSettings is the network part of the printed settings; nil with effects or the
-// network sensor off, which prints the hooks alone.
+// network sensor off, or with capture off (no proxy starts then), which prints the hooks
+// alone.
 func netSettings(cfg config.Config) *claudecode.NetSettings {
 	n := cfg.Effects.Network
-	if !cfg.Effects.Enabled || !n.Enabled {
+	if !config.ProxiesServed(cfg) {
 		return nil
 	}
 	return &claudecode.NetSettings{

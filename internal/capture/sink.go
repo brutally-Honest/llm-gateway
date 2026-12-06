@@ -54,6 +54,10 @@ type Sink struct {
 	onCommit    func(Committed)
 	metrics     *observability.Metrics
 
+	// workerBytes is the joined body bytes the workers hold now (spec 052 #27); their
+	// reservation stays in the Budget until the exchange is stored.
+	workerBytes atomic.Int64
+
 	// mu orders Submit against Close: Submit sends under the read lock, and Close
 	// sets closed under the write lock before it closes queue, so no send ever
 	// reaches a closed channel.
@@ -96,6 +100,10 @@ func NewSink(cfg Config, st Store, log *zap.Logger) *Sink {
 	}
 	return s
 }
+
+// WorkerBytes is the joined body bytes the workers hold now; their reservation stays
+// in the memory budget until the exchange is stored. It is exported as gateway_capture_worker_bytes.
+func (s *Sink) WorkerBytes() int64 { return s.workerBytes.Load() }
 
 // Submit queues ex without waiting. When the queue is full or the sink is closed it
 // releases ex's memory, counts the drop and returns false.

@@ -1,17 +1,75 @@
 package install
 
 import (
+	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
-// The loopback ports the gateway uses: 7195 SOCKS, 7197 API, 7198 HTTP proxy, 7199 UI,
-// and 7196 kept free as the range's reserved slot (research, Dependencies).
-var gatewayPorts = []int{7195, 7196, 7197, 7198, 7199}
+// probe is one address preflight binds for a moment: a listener of the config.
+type probe struct {
+	host string
+	port int
+}
+
+// label is the port alone on 127.0.0.1, the host and port otherwise.
+func (q probe) label() string {
+	if q.host == "127.0.0.1" {
+		return strconv.Itoa(q.port)
+	}
+	return net.JoinHostPort(q.host, strconv.Itoa(q.port))
+}
+
+// listenerProbes is the address of each listener cfg binds (config.Listeners: the API, the
+// UI and the proxies that are on), by port, without repeats. An address that does not
+// split into host and port, or that config.CheckListenAddr refuses (off loopback), is left
+// out even if the loader let it through; config loading refuses it where it is reported.
+func listenerProbes(cfg config.Config) []probe {
+	var out []probe
+	for _, l := range config.Listeners(cfg) {
+		host, p, err := net.SplitHostPort(l.Addr)
+		port, convErr := strconv.Atoi(p)
+		if err != nil || convErr != nil || config.CheckListenAddr(l.Key, l.Addr) != nil {
+			continue // a refused address is never bound; the plan reports it
+		}
+		if q := (probe{host, port}); !slices.Contains(out, q) {
+			out = append(out, q)
+		}
+	}
+	slices.SortFunc(out, func(a, b probe) int {
+		if a.port != b.port {
+			return a.port - b.port
+		}
+		return strings.Compare(a.host, b.host)
+	})
+	return out
+}
+
+// preflightConfig is the config the service will read, for the addresses to probe. With no
+// config file yet, or one that cannot be read, it is the defaults: the plan reports an
+// unreadable config once, where it refuses it (spec 052 AC8, E9, E10).
+func preflightConfig(e *Env, path string) config.Config {
+	if e.LoadConfig == nil {
+		return config.Defaults()
+	}
+	if _, err := os.Stat(path); err != nil {
+		return config.Defaults()
+	}
+	cfg, err := e.LoadConfig(path)
+	if err != nil {
+		return config.Defaults()
+	}
+	return cfg
+}
 
 // Dep is one row of the preflight table.
 type Dep struct {
@@ -27,15 +85,15 @@ type Dep struct {
 	Skipped  bool   `json:"skipped,omitempty"` // not checked because a flag turned it off
 }
 
-// Mark is ✓ found, ✗ missing and required, – optional and missing (spec AC1).
+// Mark is ✓ found, ! missing and required, – optional and missing (spec 052 #33).
 func (d Dep) Mark() string {
 	switch {
 	case d.Found:
-		return "✓"
+		return markOK
 	case d.Required:
-		return "✗"
+		return markTodo
 	default:
-		return "–"
+		return markOff
 	}
 }
 
@@ -47,9 +105,12 @@ type Preflight struct {
 	FreeKnown bool
 	PkgMgr    string // apt, dnf, pacman, brew or ""
 
+	cfg    config.Config // what the ports check probes: the config, or the defaults
+	probes []probe
 	env    *Env
 	client Client
 	opts   checkOpts
+	manual []Dep // missing, and nothing can install them: printed under Do by hand
 }
 
 type checkOpts struct {
@@ -60,6 +121,8 @@ type checkOpts struct {
 func runPreflight(e *Env, c Client, o checkOpts) *Preflight {
 	p := &Preflight{Paths: paths(e, c), env: e, client: c, opts: o}
 	p.PkgMgr = detectPkgMgr(e)
+	p.cfg = preflightConfig(e, p.Paths.Config)
+	p.probes = listenerProbes(p.cfg)
 	for _, id := range p.ids() {
 		p.Deps = append(p.Deps, p.check(id))
 	}
@@ -135,7 +198,7 @@ func (p *Preflight) check(id string) Dep {
 	case "client":
 		return p.checkClient()
 	case "curl":
-		d := p.checkCmd(id, "curl", true, "curl", "the claude function uses it to find the gateway")
+		d := p.checkCmd(id, "curl", true, "curl", "kept for install.sh and the Claude Code installer; the claude function no longer uses it")
 		if d.Found {
 			if out, err := e.Run.Output(d.Detail, "--version"); err == nil {
 				if f := strings.Fields(firstLine(out)); len(f) >= 2 {
@@ -160,7 +223,7 @@ func (p *Preflight) check(id string) Dep {
 	case "ports":
 		return p.checkPorts()
 	case "shell":
-		d := Dep{ID: id, Name: "Shell (zsh or bash)"}
+		d := Dep{ID: id, Name: "Shell"}
 		sh, rc := shellRC(e)
 		if rc != "" {
 			d.Found, d.Detail = true, sh+"  "+p.Paths.tilde(rc)
@@ -192,7 +255,7 @@ func (p *Preflight) check(id string) Dep {
 		// macOS: Seatbelt is built in (research, Dependencies).
 		return Dep{ID: id, Name: "Sandbox (Seatbelt)", Found: true, Detail: "built in"}
 	case "docker":
-		d := p.checkCmd(id, "docker", false, "", "no observability stack (make observability-up)")
+		d := p.checkCmd(id, "docker", false, "", "no observability stack (`make observability-up`)")
 		d.Manual = "install Docker from https://docs.docker.com/get-docker/ (only for the observability stack)"
 		return d
 	}
@@ -236,39 +299,50 @@ func (p *Preflight) checkClient() Dep {
 }
 
 func (p *Preflight) checkPorts() Dep {
-	d := Dep{ID: "ports", Name: "Ports 7195–7199", Required: true}
+	labels := make([]string, 0, len(p.probes))
+	hosts := make([]string, 0, 1)
+	for _, q := range p.probes {
+		labels = append(labels, q.label())
+		if !slices.Contains(hosts, q.host) {
+			hosts = append(hosts, q.host)
+		}
+	}
+	d := Dep{ID: "ports", Name: "Ports", Required: true}
+	list := strings.Join(labels, ", ")
+	where := strings.Join(hosts, ", ")
 	var busy, gw []string
 	byHealth := false
 	answers := p.gatewayAnswers()
-	for _, port := range gatewayPorts {
-		free, holder := p.env.Ports(port)
+	for _, q := range p.probes {
+		free, holder := p.env.Ports(q.host, q.port)
 		switch {
 		case free:
 		case isGatewayHolder(holder):
-			gw = append(gw, strconv.Itoa(port)) // the running gateway: an upgrade (spec E2)
-		case isUnknownHolder(holder) && answers(port):
+			gw = append(gw, q.label()) // the running gateway: an upgrade (spec E2)
+		case isUnknownHolder(holder) && answers():
 			// No tool named the owner, but this gateway answers there (spec 025 AC3).
-			gw = append(gw, strconv.Itoa(port))
+			gw = append(gw, q.label())
 			byHealth = true
 		default:
 			if holder == "" {
 				holder = unknownHolder
 			}
-			busy = append(busy, fmt.Sprintf("%d held by %s", port, holder))
+			busy = append(busy, fmt.Sprintf("%s held by %s", q.label(), holder))
 		}
 	}
 	if len(busy) > 0 {
 		d.Detail = strings.Join(busy, "; ")
-		d.Meaning = "the gateway listens on 127.0.0.1:7195–7199"
-		d.Manual = "stop the process holding the port, then run the installer again"
+		d.Meaning = "the gateway listens on " + where + ", ports " + list
+		d.Manual = "stop the process holding the port, or move that listener in the config " +
+			"(docs/install.md, Troubleshooting), then run the installer again"
 		return d
 	}
 	d.Found = true
-	d.Detail = "free on 127.0.0.1"
+	d.Detail = list + " free on " + where
 	if len(gw) > 0 {
-		d.Detail = "free on 127.0.0.1 (" + strings.Join(gw, ", ") + " held by the running gateway)"
+		d.Detail = list + " free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway)"
 		if byHealth {
-			d.Detail = "free on 127.0.0.1 (" + strings.Join(gw, ", ") + " held by the running gateway: " +
+			d.Detail = list + " free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway: " +
 				"no lsof or ss to name the owner, but it answers its health routes)"
 		}
 	}
@@ -283,49 +357,64 @@ func isUnknownHolder(holder string) bool {
 	return holder == "" || strings.HasPrefix(holder, unknownHolder)
 }
 
-// The health routes and bodies of this gateway's API and UI listeners on their default
-// ports (internal/server healthz, internal/ui /api/health).
-const (
-	apiHealthURL  = "http://127.0.0.1:7197/healthz"
-	apiHealthBody = `{"status":"ok"}`
-	uiHealthURL   = "http://127.0.0.1:7199/api/health"
-	uiHealthBody  = `{"ok":true}`
-)
-
-// gatewayAnswers says, per port, whether this gateway holds it. The health routes are
-// asked once, on the first listener port: if either answers as this gateway, all four of
-// its listener ports (7195, 7197, 7198, 7199) are its own. The proxies have no health
-// route, and the UI holds its port without answering while it warms up after a restart
-// (research D6). 7196 is never the gateway's: nothing binds it.
-func (p *Preflight) gatewayAnswers() func(port int) bool {
+// gatewayAnswers says whether this gateway holds the probed ports. The health routes are
+// asked once, on the configured API and UI addresses: if either answers as this gateway,
+// all its listener ports are its own. The proxies have no health route, and the UI holds
+// its port without answering while it warms up after a restart (research D6).
+func (p *Preflight) gatewayAnswers() func() bool {
 	var asked, ours bool
-	return func(port int) bool {
-		switch port {
-		case 7195, 7197, 7198, 7199:
-		default:
-			return false
-		}
+	return func() bool {
 		if !asked {
 			asked = true
-			ours = p.answersWith(apiHealthURL, apiHealthBody) || p.answersWith(uiHealthURL, uiHealthBody)
+			ours = p.answersWith("http://"+p.cfg.ListenAddr+"/healthz", isAPIHealth) ||
+				(config.UIServed(p.cfg) && p.answersWith("http://"+p.cfg.UI.ListenAddr+"/api/health", isUIHealth))
 		}
 		return ours
 	}
 }
 
-func (p *Preflight) answersWith(url, want string) bool {
+func (p *Preflight) answersWith(url string, ours func(body string) bool) bool {
 	if p.env.Fetch == nil {
 		return false
 	}
 	body, err := p.env.Fetch(url)
-	return err == nil && strings.TrimSpace(body) == want
+	return err == nil && ours(body)
+}
+
+// healthBody is the part of this gateway's health bodies preflight reads. GET /healthz is
+// observability.Health; GET /api/health is that object with "ok" beside it. Every other
+// field (counts, reason, unwatched_folders) is ignored, so adding one never breaks this.
+type healthBody struct {
+	OK     bool       `json:"ok"`
+	Status string     `json:"status"`
+	Since  *time.Time `json:"since"`
+}
+
+// isAPIHealth says whether body is the API's /healthz answer. Its status is "ok", or
+// "degraded" when capture lost something: a degraded gateway still serves, so it is still
+// ours. The shape is a non-empty status and since, the process start that every answer
+// carries; a bare {"status":"ok"} from some other service is not taken for this gateway.
+// Invalid JSON is not ours.
+func isAPIHealth(body string) bool {
+	var h healthBody
+	if json.Unmarshal([]byte(body), &h) != nil {
+		return false
+	}
+	return h.Status != "" && h.Since != nil
+}
+
+// isUIHealth says whether body is the UI's /api/health answer: "ok" true says the UI is
+// serving. Invalid JSON is not ours.
+func isUIHealth(body string) bool {
+	var h healthBody
+	return json.Unmarshal([]byte(body), &h) == nil && h.OK
 }
 
 // checkAppArmor passes unless Ubuntu's unprivileged-userns restriction is on with no
 // bwrap profile, which makes Claude Code run commands unsandboxed (spec E6).
 func (p *Preflight) checkAppArmor() Dep {
 	e := p.env
-	d := Dep{ID: "apparmor", Name: "AppArmor and bwrap", Found: true, Detail: "no restriction"}
+	d := Dep{ID: "apparmor", Name: "AppArmor (bwrap)", Found: true, Detail: "no restriction"}
 	restrict := e.AppArmorRestrict
 	if restrict == "" {
 		restrict = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
@@ -406,11 +495,7 @@ func freeAt(e *Env, path string) (uint64, bool) {
 // render prints the table and the paths under it (spec AC1).
 func (p *Preflight) render() {
 	e := p.env
-	e.printf("Preflight\n")
-	width := 0
-	for _, d := range p.Deps {
-		width = max(width, len([]rune(d.Name)))
-	}
+	e.heading("Preflight")
 	for _, d := range p.Deps {
 		label := "required"
 		if !d.Required {
@@ -418,25 +503,27 @@ func (p *Preflight) render() {
 		}
 		mark := d.Mark()
 		if d.Skipped {
-			mark = "–"
+			mark = markOff
 		}
-		pad := strings.Repeat(" ", width-len([]rune(d.Name)))
-		e.printf("  %s %s%s  %-8s  %s\n", mark, d.Name, pad, label, d.Detail)
+		e.row(mark, d.Name, label, d.Detail)
 		if !d.Found && !d.Skipped && d.Meaning != "" {
-			e.printf("      → %s\n", d.Meaning)
+			e.more("→ " + d.Meaning)
 		}
 	}
-	e.printf("\n  Install location  %s\n", p.Paths.tilde(p.Paths.BinDir))
-	e.printf("  Config            %s\n", p.Paths.tilde(p.Paths.ConfigDir))
-	e.printf("  Data              %s\n", p.Paths.tilde(p.Paths.DataDir))
+	e.printf("\n")
+	e.heading("Environment")
+	e.kv("Install location", p.Paths.tilde(p.Paths.BinDir))
+	e.kv("Config", p.Paths.tilde(p.Paths.ConfigDir))
+	e.kv("Data", p.Paths.tilde(p.Paths.DataDir))
 	if p.FreeKnown {
-		e.printf("  Free disk         %s\n", humanBytes(p.FreeBytes))
+		e.kv("Free disk", humanBytes(p.FreeBytes))
 	}
 	pm := p.PkgMgr
 	if pm == "" {
 		pm = "none found"
 	}
-	e.printf("  Package manager   %s\n\n", pm)
+	e.kv("Package manager", pm)
+	e.printf("\n")
 }
 
 // offers asks to install each missing dependency something can install, in table order
@@ -456,9 +543,10 @@ func (p *Preflight) offers(installDeps bool) bool {
 			manual = append(manual, d)
 			continue
 		}
-		e.printf("%s is missing (%s).\n  To install it, the installer would run:\n    %s\n", d.Name, reqWord(d), cmd)
+		e.hang("", fmt.Sprintf("%s is missing (%s). To install it, the installer would run:", d.Name, reqWord(d)))
+		e.command("    ", cmd)
 		if d.ID == "client" {
-			e.printf("  This is %s's official installer. Logging in stays with you: %s\n", p.client.Name, p.client.LoginNote)
+			e.hang("  ", fmt.Sprintf("This is %s's official installer. Logging in stays with you: %s", p.client.Name, p.client.LoginNote))
 		}
 		yes := installDeps
 		if installDeps {
@@ -471,17 +559,16 @@ func (p *Preflight) offers(installDeps bool) bool {
 			continue
 		}
 		if err := e.Run.Shell(cmd, e.Out); err != nil {
-			e.printf("  The command failed: %v\n", err)
+			e.hang("  ", fmt.Sprintf("The command failed: %v", err))
 		}
 		if nd := p.recheck(d.ID); nd.Found {
-			e.printf("  %s now found: %s\n\n", nd.Name, nd.Detail)
+			e.hang("  ", fmt.Sprintf("%s now found: %s", nd.Name, nd.Detail))
+			e.printf("\n")
 		} else {
 			e.printf("  %s is still missing.\n\n", nd.Name)
 		}
 	}
-	if len(manual) > 0 {
-		p.printManual(manual)
-	}
+	p.manual = manual // printed once, under Do by hand, with the plan's own steps
 	return len(p.MissingRequired()) == 0
 }
 
@@ -489,22 +576,57 @@ func reqWord(d Dep) string {
 	if d.Required {
 		return "required"
 	}
-	return "optional: " + d.Meaning
+	return "optional"
 }
 
-func (p *Preflight) printManual(deps []Dep) {
+// printManual prints the one "Do by hand" section: the dependencies nothing can install,
+// then the plan's own steps (start the gateway, add the shell lines), each once. With
+// nothing to say it prints nothing.
+func (p *Preflight) printManual(deps []Dep, pl *plan) {
 	e := p.env
+	deps = slices.Clone(deps)
 	sort.SliceStable(deps, func(i, j int) bool { return deps[i].Required && !deps[j].Required })
-	e.printf("To install by hand:\n")
+	type row struct {
+		d     Dep
+		steps string
+	}
+	var rows []row
 	for _, d := range deps {
+		if d.ID == "shell" {
+			continue // the plan's step below carries the lines
+		}
 		steps := d.Manual
 		if steps == "" && d.Pkg != "" {
 			steps = manualPkgSteps(e.GOOS, d.Pkg)
 		}
-		if steps == "" {
-			continue
+		if steps != "" {
+			rows = append(rows, row{d, steps})
 		}
-		e.printf("  %s %s (%s): %s\n", d.Mark(), d.Name, reqWord(d), steps)
+	}
+	start := pl != nil && !pl.service
+	lines := pl != nil && pl.manual != ""
+	if len(rows) == 0 && !start && !lines {
+		return
+	}
+	e.heading("Do by hand")
+	for _, r := range rows {
+		state := "required"
+		if !r.d.Required {
+			state = "optional"
+		}
+		steps := r.steps
+		if r.d.Offer != "" && steps == r.d.Offer {
+			steps = unbreakable(steps) // a command to copy
+		}
+		e.row(r.d.Mark(), r.d.Name, state, steps)
+	}
+	if start {
+		e.item(2, markTodo, "Start the gateway (it won't start at login):")
+		e.command("      ", manualStart(pl.paths))
+	}
+	if lines {
+		e.item(2, markTodo, "Add these lines to "+pl.manualTo+":")
+		e.code("      ", pl.manual)
 	}
 	e.printf("\n")
 }

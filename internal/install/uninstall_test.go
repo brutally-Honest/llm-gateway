@@ -85,7 +85,7 @@ func TestUninstallRestoresPriorServiceState(t *testing.T) {
 			t.Fatalf("%+v: ran %q", c, ran)
 		}
 		out := f.out.String()
-		contains(t, out, "Your own service file is back as it was before install ("+priorWords(PriorService{c.enabled, c.running})+")")
+		containsFlat(t, out, "Your own service file is back as it was before install ("+priorWords(PriorService{c.enabled, c.running})+")")
 		if c.want == "" {
 			for _, cmd := range []string{"enable", "start"} {
 				if strings.Contains(ran, "systemctl --user "+cmd) {
@@ -136,7 +136,7 @@ func TestUninstallWarnsBeforeCuttingOffItsSession(t *testing.T) {
 		t.Fatalf("no: exit %d\n%s", code, f.out)
 	}
 	out := f.out.String()
-	contains(t, out, "Warning: this command runs in a session routed through this gateway (ANTHROPIC_BASE_URL is http://127.0.0.1:7197/anthropic).")
+	containsFlat(t, out, "Warning: this command runs in a session routed through this gateway (ANTHROPIC_BASE_URL is http://127.0.0.1:7197/anthropic).")
 	contains(t, out, "Stopping the service cuts that session off")
 	contains(t, out, "Stop the service anyway? [y/N]")
 	contains(t, out, "Stopped. Nothing was changed.")

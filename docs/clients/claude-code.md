@@ -280,11 +280,16 @@ launchctl kickstart -k gui/$(id -u)/dev.llm-gateway
 Put this in the startup file of the shell you actually use: `~/.zshrc` for zsh, `~/.bashrc`
 for bash (`echo $SHELL` tells you which). In the wrong file it is never defined, `claude`
 runs plain Claude Code, and nothing is captured. It loads the gateway settings only when the
-gateway answers, so a stopped gateway means plain Claude Code, never a broken one:
+real gateway proves who it is, so a stopped gateway, or another program that took its port,
+means plain Claude Code, never a broken or a leaking one. The proof is `gateway probe`: it
+reads the token file the gateway wrote at start (`-token-file`), sends a fresh random nonce
+to `GET /api/identity` and accepts only the matching HMAC-SHA256 answer, within 1 second.
+A replayed answer fails because the nonce is new each time, and no route returns the token.
+The function calls the installed binary by its path, not `gateway` from PATH:
 
 ```sh
 claude() {
-  if curl -fsS --max-time 1 http://127.0.0.1:7197/healthz >/dev/null 2>&1; then
+  if "$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' >/dev/null 2>&1; then
     command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
   else
     echo "llm-gateway is not running: starting plain Claude Code" >&2
@@ -322,6 +327,12 @@ The settings file now carries everything the shell exports and user-scope hooks 
 - Files: the result at each checkpoint, not every write; the session's starting folder, the
   `additionalDirectories` of Claude Code's settings, folders learned from Claude's write and
   read paths, and `effects.files.extra_dirs`. Never `/tmp`, the home folder or `/`.
+- Big folders without git: a folder walk is limited by `effects.files.max_files` (10000
+  files) and `effects.files.scan_budget` (2s). Past either, the folder is "too big to watch"
+  for that session: its file changes are not recorded, it is not scanned again, and the
+  Files tab and `gateway doctor` say so. Git folders are not limited. The first snapshot of
+  a folder is saved `effects.files.batch_size` rows (2000) to a transaction so capture
+  writes are never held up behind it. The mark is kept in memory, so a restart starts over.
 - Reads: Claude's own Read, Grep and Glob only, not `cat` or scripts.
 - Network: traffic through the gateway's proxy only. HTTPS shows host, port, bytes, timing
   and outcome; it is never decrypted. With the sandbox on, all Bash commands; MCP servers

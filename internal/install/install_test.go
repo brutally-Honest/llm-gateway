@@ -51,13 +51,14 @@ func TestOptionalMissingContinuesFeatureOff(t *testing.T) {
 	cases := map[string]struct {
 		breakIt func(f *fake)
 		off     string
+		cause   string // the Preflight row that says why, which the Off line does not repeat
 	}{
-		"git":      {func(f *fake) { delete(f.path, "git") }, "file diffs from git: git not found"},
-		"bwrap":    {func(f *fake) { delete(f.path, "bwrap") }, "network effects, sandbox part: bwrap: not found"},
-		"socat":    {func(f *fake) { delete(f.path, "socat") }, "network effects, sandbox part: socat: not found"},
-		"docker":   {func(f *fake) { delete(f.path, "docker") }, "observability stack: Docker not found"},
-		"shell":    {func(f *fake) { f.setEnv("SHELL", "/usr/bin/fish") }, "claude function: fish is not zsh or bash"},
-		"apparmor": {func(f *fake) { f.restrictUserns() }, "AppArmor and bwrap: unprivileged user namespaces restricted"},
+		"git":      {func(f *fake) { delete(f.path, "git") }, "file diffs from git: git not found", "– git optional not found"},
+		"bwrap":    {func(f *fake) { delete(f.path, "bwrap") }, "network effects, sandbox part: off", "– bwrap optional not found"},
+		"socat":    {func(f *fake) { delete(f.path, "socat") }, "network effects, sandbox part: off", "– socat optional not found"},
+		"docker":   {func(f *fake) { delete(f.path, "docker") }, "observability stack: Docker not found", "– docker optional not found"},
+		"shell":    {func(f *fake) { f.setEnv("SHELL", "/usr/bin/fish") }, "claude function: fish is not zsh or bash", "– Shell optional fish"},
+		"apparmor": {func(f *fake) { f.restrictUserns() }, "network effects, sandbox part: off", "– AppArmor (bwrap) optional unprivileged user namespaces restricted"},
 	}
 	for id, c := range cases {
 		t.Run(id, func(t *testing.T) {
@@ -67,8 +68,13 @@ func TestOptionalMissingContinuesFeatureOff(t *testing.T) {
 			if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 				t.Fatalf("exit %d\n%s", code, f.out)
 			}
-			contains(t, f.out.String(), c.off)
-			contains(t, f.out.String(), "Open a new terminal, then run claude.")
+			containsFlat(t, f.out.String(), c.off)
+			containsFlat(t, f.out.String(), c.cause)
+			if id == "shell" { // no shell file edited, so no new terminal is needed
+				lacks(t, f.out.String(), "Open a new terminal")
+			} else {
+				contains(t, f.out.String(), "Open a new terminal, then run claude.")
+			}
 		})
 	}
 }
@@ -231,8 +237,8 @@ func TestNoPackageManagerPrintsManualSteps(t *testing.T) {
 	if len(f.run.shells) != 0 {
 		t.Fatalf("ran %v", f.run.shells)
 	}
-	contains(t, f.out.String(), "To install by hand:")
-	contains(t, f.out.String(), "install Homebrew (https://brew.sh), then `brew install git`; the installer never installs a package manager")
+	contains(t, f.out.String(), "Do by hand\n")
+	containsFlat(t, f.out.String(), "install Homebrew (https://brew.sh), then `brew install git`; the installer never installs a package manager")
 
 	l := newFake(t, "linux")
 	delete(l.path, "apt-get")
@@ -240,7 +246,7 @@ func TestNoPackageManagerPrintsManualSteps(t *testing.T) {
 	if code := l.install(InstallOptions{InstallDeps: true, Yes: true}); code != ExitStopped {
 		t.Fatalf("linux exit %d\n%s", code, l.out)
 	}
-	contains(t, l.out.String(), "install the `curl` package with your distribution's package manager")
+	containsFlat(t, l.out.String(), "install the `curl` package with your distribution's package manager")
 }
 
 // --check and --dry-run write nothing and run nothing (spec AC9, AC10).
@@ -293,9 +299,9 @@ func TestInstallTwiceIdentical(t *testing.T) {
 		t.Fatalf("second install changed files:\n%v\n%v", first, second)
 	}
 	out := f.out.String()
-	contains(t, out, "Upgrade    1.2.3 → 1.2.3")
-	contains(t, out, "settings unchanged")
-	contains(t, out, "shell    unchanged")
+	containsFlat(t, out, "Upgrade 1.2.3 → 1.2.3")
+	containsFlat(t, out, "settings unchanged")
+	containsFlat(t, out, "shell unchanged")
 	if !strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc start") {
 		t.Fatalf("service not restarted: %v", f.run.outputs)
 	}
@@ -318,8 +324,8 @@ func TestUpgradeKeepsConfigAndData(t *testing.T) {
 	if f.read(".config/llm-gateway/config.yaml") != cfg || f.read(".local/share/llm-gateway/store.db") != "data" {
 		t.Fatal("config or data changed")
 	}
-	contains(t, f.out.String(), "Upgrade    1.2.3 → 1.3.0")
-	contains(t, f.out.String(), "state    updated")
+	containsFlat(t, f.out.String(), "Upgrade 1.2.3 → 1.3.0")
+	containsFlat(t, f.out.String(), "state updated")
 }
 
 // Uninstall removes exactly what install added: everything but the kept config and
@@ -362,7 +368,7 @@ func TestUninstallKeepsLaterEdits(t *testing.T) {
 		t.Fatalf("zshrc:\n%s\nwant:\n%s", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".zshrc.bak")); err == nil {
-		contains(t, f.out.String(), "it differs from today's file, so it was kept")
+		containsFlat(t, f.out.String(), "it differs from today's file, so it was kept")
 	}
 }
 
@@ -370,11 +376,11 @@ func TestUninstallKeepsLaterEdits(t *testing.T) {
 func TestUninstallPurge(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
-	f.write(".local/share/llm-gateway/store.db", strings.Repeat("x", 2048))
+	f.write(".local/share/llm-gateway/gateway.db", strings.Repeat("x", 2048))
 	f.answer("y", "n")
 	f.uninstall(UninstallOptions{Purge: true})
 	contains(t, f.out.String(), "Delete 2.0 KiB of captured data")
-	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/store.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
 		t.Fatal("data deleted after no")
 	}
 	f.install(InstallOptions{Yes: true})
@@ -387,14 +393,14 @@ func TestUninstallPurge(t *testing.T) {
 	}
 }
 
-// --purge deletes only the config folder and the default data folder: a capture.dir of
-// the user's own and the startup-error record are listed as kept and stay on disk.
+// --purge deletes the config folder and the folder capture.dir names; the startup-error
+// record and the run record are listed as kept and stay on disk.
 func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
 	custom := filepath.Join(f.env.Home, "mydata")
-	f.write("mydata/store.db", "keep me")
-	f.write(".local/share/llm-gateway/store.db", "gone")
+	f.write("mydata/gateway.db", "gone")
+	f.write(".local/share/llm-gateway/gateway.db", "keep me: not what the config names")
 	rec := f.write(".local/state/llm-gateway/startup-error.json", "{}")
 	runs := f.write(".local/state/llm-gateway/uncaptured-runs", "1700000000\n")
 	f.env.LoadConfig = func(string) (config.Config, error) {
@@ -404,17 +410,16 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
-	contains(t, out, "~/mydata (capture.dir from your config; --purge deletes only the default data folder)")
-	contains(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
-	contains(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway.")
-	for _, path := range []string{filepath.Join(custom, "store.db"), rec, runs} {
+	containsFlat(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
+	containsFlat(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
+	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata.")
+	for _, path := range []string{filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db"), rec, runs} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("%s deleted by --purge: %v", path, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway")); err == nil {
-		t.Fatal("default data folder kept after purge")
+	if _, err := os.Stat(filepath.Join(custom, "gateway.db")); err == nil {
+		t.Fatal("the folder capture.dir names kept after purge")
 	}
 }
 
@@ -427,6 +432,7 @@ func TestUninstallPurgeNamesUnownedSettingsAsDeleted(t *testing.T) {
 		f.install(InstallOptions{Yes: true})
 		f.uninstall(UninstallOptions{Yes: true})
 		f.write(".config/llm-gateway/claude-settings.json", `{"mine":true}`)
+		f.write(".local/share/llm-gateway/gateway.db", "x")
 		return f
 	}
 	const keepLine = "~/.config/llm-gateway/claude-settings.json (not made by install)"
@@ -435,8 +441,8 @@ func TestUninstallPurgeNamesUnownedSettingsAsDeleted(t *testing.T) {
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
 	lacks(t, out, keepLine)
-	contains(t, out, "purge   ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json).")
+	containsFlat(t, out, "purge ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json)")
+	containsFlat(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json).")
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".config/llm-gateway/claude-settings.json")); err == nil {
 		t.Fatal("settings file kept after purge")
 	}
@@ -462,7 +468,7 @@ func TestUninstallPurgeDoesNotListCaptureDirInsideDataFolder(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
 	inside := filepath.Join(f.env.Home, ".local/share/llm-gateway/captures")
-	f.write(".local/share/llm-gateway/captures/store.db", "gone")
+	f.write(".local/share/llm-gateway/captures/gateway.db", "gone")
 	f.env.LoadConfig = func(string) (config.Config, error) {
 		cfg := config.Defaults()
 		cfg.Capture.Dir = inside
@@ -470,7 +476,7 @@ func TestUninstallPurgeDoesNotListCaptureDirInsideDataFolder(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	lacks(t, f.out.String(), "~/.local/share/llm-gateway/captures (capture.dir")
-	if _, err := os.Stat(filepath.Join(inside, "store.db")); err == nil {
+	if _, err := os.Stat(filepath.Join(inside, "gateway.db")); err == nil {
 		t.Fatal("capture.dir inside the data folder kept after purge")
 	}
 }
@@ -545,7 +551,7 @@ func TestFunctionInOtherShellReported(t *testing.T) {
 	f := newFake(t, "linux")
 	f.write(".bashrc", "claude() {\n  echo bash\n}\n")
 	f.install(InstallOptions{Yes: true})
-	contains(t, f.out.String(), "Also found a claude function in ~/.bashrc (another shell's file): left as it is.")
+	containsFlat(t, f.out.String(), "Also found a claude function in ~/.bashrc (another shell's file): left as it is.")
 	if f.read(".bashrc") != "claude() {\n  echo bash\n}\n" {
 		t.Fatal(".bashrc edited")
 	}
@@ -579,9 +585,8 @@ func TestUnsupportedShellPrintsLines(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
 	out := f.out.String()
-	contains(t, out, "Add these lines by hand:")
-	contains(t, out, "    "+markBegin)
-	contains(t, out, "~/.config/fish/config.fish")
+	containsFlat(t, out, "! Add these lines to ~/.config/fish/config.fish")
+	contains(t, out, "      "+markBegin)
 	for _, rc := range []string{".zshrc", ".bashrc", ".bash_profile"} {
 		if _, err := os.Stat(filepath.Join(f.env.Home, rc)); err == nil {
 			t.Fatalf("%s written", rc)
@@ -602,8 +607,8 @@ func TestNoServicePath(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".config/systemd/user/llm-gateway.service")); err == nil {
 		t.Fatal("unit written")
 	}
-	contains(t, f.out.String(), "Start the gateway by hand (it won't start at login):")
-	contains(t, f.out.String(), "~/.local/bin/gateway -config ~/.config/llm-gateway/config.yaml")
+	contains(t, f.out.String(), "! Start the gateway (it won't start at login):")
+	contains(t, f.out.String(), "      ~/.local/bin/gateway -config ~/.config/llm-gateway/config.yaml")
 
 	n := newFake(t, "linux")
 	n.svc.ok = false
@@ -629,17 +634,20 @@ func TestNoTerminalNeedsYes(t *testing.T) {
 	}
 }
 
-// An existing config is never overwritten, and the settings come from it.
+// An existing config is never overwritten (only capture.dir is added, spec 052 AC4),
+// and the settings come from it.
 func TestExistingConfigKept(t *testing.T) {
 	f := newFake(t, "linux")
 	cfg := "listen_addr: 127.0.0.1:8197\n"
 	f.write(".config/llm-gateway/config.yaml", cfg)
 	f.install(InstallOptions{Yes: true})
-	if f.read(".config/llm-gateway/config.yaml") != cfg {
-		t.Fatal("config overwritten")
+	want := cfg + "\n# Where captures are stored, written by `gateway install` (docs/install.md).\n" +
+		"capture:\n  dir: \"" + filepath.Join(f.env.Home, ".local/share/llm-gateway") + "\"\n"
+	if got := f.read(".config/llm-gateway/config.yaml"); got != want {
+		t.Fatalf("config:\n%s\nwant:\n%s", got, want)
 	}
 	contains(t, f.read(".config/llm-gateway/claude-settings.json"), "127.0.0.1:8197")
-	contains(t, f.read(".zshrc"), "http://127.0.0.1:8197/healthz")
+	contains(t, f.read(".zshrc"), "probe -url http://127.0.0.1:8197 ")
 }
 
 // The sandbox goes in the settings only when its prerequisites passed (AC13).
@@ -663,7 +671,7 @@ func TestRunningGatewayPortsFree(t *testing.T) {
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "7197 held by the running gateway")
+	containsFlat(t, f.out.String(), "7197 held by the running gateway")
 }
 
 // The summary's UI line is the address alone: the UI serves as soon as it binds (spec 030),
@@ -675,11 +683,11 @@ func TestSummaryUILineHasNoWarmupClaim(t *testing.T) {
 	}
 	var ui string
 	for line := range strings.SplitSeq(f.out.String(), "\n") {
-		if strings.HasPrefix(line, "  UI ") {
+		if strings.HasPrefix(strings.TrimSpace(line), "UI ") {
 			ui = line
 		}
 	}
-	if ui != "  UI         http://127.0.0.1:7199" {
+	if squash(ui) != "UI http://127.0.0.1:7199" {
 		t.Fatalf("UI line = %q\n%s", ui, f.out)
 	}
 	lacks(t, ui, "warm-up")
@@ -694,7 +702,7 @@ func TestUnhealthyAfterInstall(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	contains(t, f.out.String(), "did not answer /healthz")
-	contains(t, f.out.String(), "journalctl --user -u llm-gateway.service -f")
+	containsFlat(t, f.out.String(), "journalctl --user -u llm-gateway.service -f")
 }
 
 // A client just installed into ~/.local/bin, not yet on PATH, is found (spec E5).
@@ -723,7 +731,7 @@ func TestIdenticalUnmanagedSettingsRestoredOnUninstall(t *testing.T) {
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "(original kept as ~/.config/llm-gateway/claude-settings.json.bak)")
+	containsFlat(t, f.out.String(), "original kept as ~/.config/llm-gateway/claude-settings.json.bak")
 	f.uninstall(UninstallOptions{Yes: true})
 	if after := f.snapshot(); !maps.Equal(before, after) {
 		t.Fatalf("before %v\nafter %v", keys(before), keys(after))
@@ -738,6 +746,7 @@ func TestUninstallPurgeNamesRestoredSettingsAsDeleted(t *testing.T) {
 	f.install(InstallOptions{Yes: true})
 	f.uninstall(UninstallOptions{Yes: true})
 	f.write(".config/llm-gateway/claude-settings.json", `{"mine":true}`) // differs from install's
+	f.write(".local/share/llm-gateway/gateway.db", "x")
 	f.out.Reset()
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
@@ -747,8 +756,8 @@ func TestUninstallPurgeNamesRestoredSettingsAsDeleted(t *testing.T) {
 	f.out.Reset()
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
-	contains(t, out, "purge   ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json).")
+	containsFlat(t, out, "purge ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json)")
+	containsFlat(t, out, "Deleted ~/.config/llm-gateway and ~/.local/share/llm-gateway (including your own claude-settings.json).")
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".config/llm-gateway/claude-settings.json")); err == nil {
 		t.Fatal("settings file kept after purge")
 	}
@@ -764,7 +773,7 @@ func TestSummaryNamesNodeVersions(t *testing.T) {
 	if code := Install(f.env, c, InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	contains(t, f.out.String(), "    note     Node programs are seen from Node 22.21 or 24.0")
+	containsFlat(t, f.out.String(), "– Node programs are seen from Node 22.21 or 24.0")
 
 	off := newFake(t, "linux")
 	off.write(".config/llm-gateway/config.yaml", "effects:\n  network:\n    enabled: false\n")

@@ -244,6 +244,7 @@ func TestRun_MetricsAfterRequest(t *testing.T) {
 		{"gateway_upstream_duration_seconds", map[string]string{"protocol": "anthropic", "stream": "false"}},
 		{"gateway_capture_queue_depth", nil},
 		{"gateway_capture_queue_capacity", nil},
+		{"gateway_capture_worker_bytes", nil},
 		{"gateway_capture_dropped_total", map[string]string{"reason": "queue_full"}},
 		{"gateway_capture_dropped_total", map[string]string{"reason": "memory"}},
 		{"gateway_store_write_seconds", map[string]string{"op": "exchange", "outcome": "ok"}},

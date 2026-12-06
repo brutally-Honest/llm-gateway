@@ -84,14 +84,28 @@ type Body struct {
 	Truncated bool // bytes past capture.max_body_bytes were forwarded but not copied
 }
 
-// Bytes joins the chunks. It allocates a second copy, so it is called in a capture
-// worker, never on the request path.
+// Bytes returns the body as one slice. Joined once (see Join) it returns that slice
+// itself, so callers must treat it as read-only; otherwise it joins the chunks into a
+// new copy on every call. It is called in a capture worker, never on the request path.
 func (b Body) Bytes() []byte {
+	if len(b.Chunks) == 1 && int64(len(b.Chunks[0])) == b.Size {
+		return b.Chunks[0]
+	}
 	out := make([]byte, 0, b.Size)
 	for _, c := range b.Chunks {
 		out = append(out, c...)
 	}
 	return out
+}
+
+// Join replaces the chunks with their one joined slice, so every later Bytes call
+// returns it without copying and the chunk memory can be collected. Call it once, in
+// the worker, before the body is read.
+func (b *Body) Join() {
+	if len(b.Chunks) <= 1 {
+		return
+	}
+	b.Chunks = [][]byte{b.Bytes()}
 }
 
 // reservation is one exchange's share of the Budget, held by both its tees. The
@@ -162,6 +176,17 @@ func (r *reservation) release() {
 	r.held = 0
 }
 
+// letGo clears every attached copy, whose bodies the exchange has already taken. The
+// copies are cleared after r.mu is released, as in reserve.
+func (r *reservation) letGo() {
+	r.mu.Lock()
+	copies := slices.Clone(r.copies)
+	r.mu.Unlock()
+	for _, c := range copies {
+		c.clear()
+	}
+}
+
 // heldBytes is what the exchange holds now.
 func (r *reservation) heldBytes() int64 {
 	r.mu.Lock()
@@ -227,6 +252,18 @@ type Exchange struct {
 func (ex *Exchange) Release() {
 	if ex.res != nil {
 		ex.res.release()
+	}
+}
+
+// JoinBodies joins each body into one slice (Body.Join) and lets the tees' copies go of
+// their chunks, so the store and the parser read the same bytes and the chunks can be
+// collected. The worker calls it once, before either reads. The joined bytes stay under the
+// exchange's reservation until Release.
+func (ex *Exchange) JoinBodies() {
+	ex.Request.Join()
+	ex.Response.Join()
+	if ex.res != nil {
+		ex.res.letGo()
 	}
 }
 

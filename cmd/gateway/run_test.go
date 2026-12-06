@@ -74,6 +74,9 @@ type options struct {
 	// acceptErr, if set, replaces the API listener's Accept: it blocks until an error is
 	// sent here and returns it, so a test can make Serve fail.
 	acceptErr <-chan error
+	// acceptWhileOK, with acceptErr, lets Accept hand out real connections until the
+	// error arrives, so a call can be in flight when Serve fails.
+	acceptWhileOK bool
 }
 
 // defaultUIAddr is ui.listen_addr when no test sets it.
@@ -91,17 +94,36 @@ func isDefaultSide(addr string) bool {
 // failingListener's Accept returns what errs yields, or net.ErrClosed once closed.
 type failingListener struct {
 	net.Listener
-	errs <-chan error
-	done chan struct{}
-	once sync.Once
+	errs  <-chan error
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
 }
 
 func (l *failingListener) Accept() (net.Conn, error) {
 	select {
 	case err := <-l.errs:
 		return nil, err
+	case c := <-l.conns: // nil unless acceptWhileOK: then real connections still arrive
+		return c, nil
 	case <-l.done:
 		return nil, net.ErrClosed
+	}
+}
+
+// pump feeds the real listener's connections to Accept until it is closed.
+func (l *failingListener) pump() {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return
+		}
+		select {
+		case l.conns <- c:
+		case <-l.done:
+			_ = c.Close()
+			return
+		}
 	}
 }
 
@@ -163,7 +185,12 @@ func startGateway(t *testing.T, o options) *gateway {
 				o.bound(asked, ln)
 			}
 			if err == nil && first && o.acceptErr != nil {
-				return &failingListener{Listener: ln, errs: o.acceptErr, done: make(chan struct{})}, nil
+				fl := &failingListener{Listener: ln, errs: o.acceptErr, done: make(chan struct{})}
+				if o.acceptWhileOK {
+					fl.conns = make(chan net.Conn)
+					go fl.pump()
+				}
+				return fl, nil
 			}
 			if err != nil || o.accepted == nil {
 				return ln, err

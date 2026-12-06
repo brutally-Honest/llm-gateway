@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
@@ -63,12 +64,14 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 	} else {
 		width := 0
 		for _, r := range results {
-			width = max(width, len(r.Name))
+			width = max(width, utf8.RuneCountInString(r.Name))
 		}
 		for _, r := range results {
-			e.printf("%-4s  %-*s  %s\n", r.Level, width, r.Name, r.Detail)
+			e.hang(mark(r.Level)+" "+pad(r.Name, width)+"  ", r.Detail)
 			if r.Level != Pass {
-				e.printf("      %-*s  fix: %s\n      %-*s  %s\n", width, "", r.Fix, width, "", r.Link)
+				rest := strings.Repeat(" ", 2+width+2)
+				e.hang(rest+"fix: ", r.Fix)
+				e.hang(rest, r.Link)
 			}
 		}
 		if failed {
@@ -81,6 +84,18 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 		return ExitStopped
 	}
 	return ExitOK
+}
+
+// mark is the marker of a check's level: ✓ pass, – warn (the gateway works), ! fail.
+func mark(l Level) string {
+	switch l {
+	case Pass:
+		return markOK
+	case Warn:
+		return markOff
+	default:
+		return markTodo
+	}
 }
 
 // Diagnose is every check: the preflight's (with no offers) and the live install's (AC22).
@@ -186,16 +201,27 @@ func Diagnose(e *Env, c Client) []Result {
 		}
 	}
 
+	// The stop limit the installed unit or plist gives the gateway (spec 052 AC2).
+	if !noService && cfgOK && svc.Kind() != "none" {
+		if r, ok := stopLimitCheck(svc, p, cfg); ok {
+			out = append(out, r)
+		}
+	}
+
 	// The listeners.
 	out = append(out, listenerChecks(e, cfg, cfgOK)...)
 
 	// The settings file.
 	if data, ok, _ := readMaybe(p.Settings); !ok {
 		add("settings", c.Name+" settings", Fail, p.tilde(p.Settings)+" not found", "run gateway install")
-	} else if why := c.CheckSettings(data, cfg); why != "" {
-		add("settings", c.Name+" settings", Fail, why, "run gateway install (it rewrites the settings file from your config)")
+	} else if !cfgOK {
+		// Not the defaults: install refuses an invalid config, so it is no fix yet.
+		add("settings", c.Name+" settings", Warn, "not checked: the config does not load", "fix the config, then run gateway doctor again")
+	} else if why := c.CheckSettings(data, c.Settings(cfg, pre.SandboxOK()), cfg); why != "" {
+		add("settings", c.Name+" settings", Fail, p.tilde(p.Settings)+" differs from what this config and machine give: "+why,
+			"run gateway install (it rewrites the settings file from your config)")
 	} else {
-		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" points at "+cfg.ListenAddr, "")
+		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" matches what this config and machine give (points at "+cfg.ListenAddr+")", "")
 	}
 
 	// The shell function.
@@ -223,9 +249,59 @@ func Diagnose(e *Env, c Client) []Result {
 	out = append(out, leftoverCheck(e, c, p, st))
 
 	if stErr != nil {
-		add("state", "Install state", Warn, stErr.Error(), "run gateway install to rewrite it")
+		add("state", "Install state", Warn, stErr.Error(), brokenFix)
 	}
 	return out
+}
+
+var (
+	unitStopLimit  = regexp.MustCompile(`(?m)^TimeoutStopSec=([0-9]+)\s*$`)
+	plistStopLimit = regexp.MustCompile(`<key>ExitTimeOut</key>\s*<integer>([0-9]+)</integer>`)
+)
+
+// readStopLimit is the stop limit in seconds written in the installed service file.
+func readStopLimit(svc ServiceManager, p Paths) (int, bool) {
+	data, err := os.ReadFile(svc.File(p))
+	if err != nil {
+		return 0, false
+	}
+	re := unitStopLimit
+	if svc.Kind() == "launchd" {
+		re = plistStopLimit
+	}
+	m := re.FindSubmatch(data)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	return n, err == nil
+}
+
+// stopLimitCheck warns when the installed stop limit is below what shutdown_timeout needs,
+// or cannot be read (a hand-edited file): a stop that takes the full time is killed
+// during the capture drain and loses queued captures (spec 052 AC2, E2). found is false
+// when there is no service file to read; the Login service check says so.
+func stopLimitCheck(svc ServiceManager, p Paths, cfg config.Config) (Result, bool) {
+	if _, err := os.Stat(svc.File(p)); err != nil {
+		return Result{}, false
+	}
+	r := Result{ID: "stop-limit", Name: "Stop limit", Link: anchor("stop-limit")}
+	need := stopLimitS(cfg.ShutdownTimeout)
+	have, ok := readStopLimit(svc, p)
+	switch {
+	case !ok:
+		r.Level = Warn
+		r.Detail = "could not read the stop limit in " + p.tilde(svc.File(p)) + "; shutdown_timeout " + cfg.ShutdownTimeout.String() + " needs " + strconv.Itoa(need) + " s"
+		r.Fix = "run gateway install"
+	case have < need:
+		r.Level = Warn
+		r.Detail = fmt.Sprintf("the service is stopped after %d s, but shutdown_timeout %s needs %d s: a slow stop is killed during the capture drain", have, cfg.ShutdownTimeout, need)
+		r.Fix = "run gateway install"
+	default:
+		r.Level = Pass
+		r.Detail = fmt.Sprintf("%d s, enough for shutdown_timeout %s", have, cfg.ShutdownTimeout)
+	}
+	return r, true
 }
 
 // uiHealthPath is the UI listener's health route.
@@ -279,11 +355,11 @@ func listenerChecks(e *Env, cfg config.Config, cfgOK bool) []Result {
 		health         string // the health path, "" for a TCP connect
 	}
 	ls := []l{{"listener-api", "API listener", cfg.ListenAddr, "/healthz"}}
-	if cfg.UI.Enabled {
+	if config.UIServed(cfg) {
 		// The UI's own health route; it has no /healthz (spec 009).
 		ls = append(ls, l{"listener-ui", "UI listener", cfg.UI.ListenAddr, uiHealthPath})
 	}
-	if cfg.Effects.Enabled && cfg.Effects.Network.Enabled {
+	if config.ProxiesServed(cfg) {
 		ls = append(ls, l{"listener-http-proxy", "HTTP proxy", cfg.Effects.Network.HTTPProxyAddr, ""})
 		if cfg.Effects.Network.SocksProxyAddr != "" {
 			ls = append(ls, l{"listener-socks", "SOCKS proxy", cfg.Effects.Network.SocksProxyAddr, ""})
@@ -319,41 +395,64 @@ func listenerChecks(e *Env, cfg config.Config, cfgOK bool) []Result {
 		}
 		out = append(out, r)
 		if x.id == "listener-api" && ok {
-			if h, found := captureHealth(e, cfg); found {
-				out = append(out, h)
+			// one read of /healthz feeds both checks
+			if h, found := readHealth(e, cfg); found {
+				out = append(out, captureHealth(h))
+				if w, warn := watchLimits(h); warn {
+					out = append(out, w)
+				}
 			}
 		}
 	}
 	return out
 }
 
-// captureHealth reads the API's /healthz body (spec 045 D11) and reports what capture
-// has lost since the gateway started. found is false when there is nothing to say: no
-// Fetch, no answer, or a body that is not the health shape (an older gateway answered
-// {"status":"ok"} alone), so doctor stays silent rather than guess.
-func captureHealth(e *Env, cfg config.Config) (Result, bool) {
+// readHealth fetches and parses the API's /healthz body; false when there is no usable one.
+func readHealth(e *Env, cfg config.Config) (observability.Health, bool) {
+	var h observability.Health
 	if e.Fetch == nil {
-		return Result{}, false
+		return h, false
 	}
 	body, err := e.Fetch("http://" + cfg.ListenAddr + "/healthz")
 	if err != nil {
-		return Result{}, false
+		return h, false
 	}
-	var h observability.Health
 	if json.Unmarshal([]byte(body), &h) != nil || (h.Status != "ok" && h.Status != "degraded") || h.Since.IsZero() {
+		return h, false
+	}
+	return h, true
+}
+
+// watchLimits warns when the gateway marked folders too big to watch (spec 052 AC21): the
+// file sensor stopped tracking them for those sessions. found is false when none are
+// marked, so doctor stays silent.
+func watchLimits(h observability.Health) (Result, bool) {
+	if h.UnwatchedFolders == 0 {
 		return Result{}, false
 	}
+	return Result{
+		ID: "watch-limits", Name: "Folders too big to watch", Link: anchor("watch-limits"), Level: Warn,
+		Detail: fmt.Sprintf("%d folder(s) without git went past effects.files.max_files or scan_budget; their file changes are not tracked for those sessions until the mark expires (effects.files.snapshot_retention) or the gateway restarts", h.UnwatchedFolders),
+		Fix:    "work in a git folder or a smaller one, or raise effects.files.max_files and scan_budget in the config and restart the gateway (docs/install.md, Check: watch-limits)",
+	}, true
+}
+
+// captureHealth reports what capture has lost since the gateway started, from the
+// /healthz body readHealth parsed (spec 045 D11). readHealth says nothing when there is
+// no Fetch, no answer, or a body that is not the health shape (an older gateway answered
+// {"status":"ok"} alone), so doctor stays silent rather than guess.
+func captureHealth(h observability.Health) Result {
 	r := Result{ID: "capture-health", Name: "Capture health", Link: anchor("capture-health")}
 	since := h.Since.UTC().Format(time.RFC3339)
 	if h.Status == "ok" {
 		r.Level, r.Detail = Pass, "no capture data lost since "+since
-		return r, true
+		return r
 	}
 	r.Level = Warn
 	r.Detail = fmt.Sprintf("%d lost since %s: %s (hook events dropped %d, captures dropped %d, store writes failed %d, blob writes failed %d)",
 		h.Lost, since, h.Reason, h.Counts.HookEventsDropped, h.Counts.CapturesDropped, h.Counts.StoreWriteFailures, h.Counts.BlobWriteFailures)
 	r.Fix = "see the gateway's log for the cause (docs/observability.md, Capture health); counts are since start, a restart clears them once the cause is fixed"
-	return r, true
+	return r
 }
 
 func functionChecks(e *Env, c Client, p Paths, st *State) []Result {

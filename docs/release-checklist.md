@@ -17,11 +17,20 @@ the final tag end up on the same commit and `git describe` would have to pick on
       files: `llm-gateway_X.Y.Z-rc.N_linux_amd64.tar.gz`, `…_linux_arm64.tar.gz`,
       `…_darwin_amd64.tar.gz`, `…_darwin_arm64.tar.gz` and `SHA256SUMS`, which lists all
       four (`docs/install.md` "Releases").
+- [ ] Sign the checksums with the release key (the private half of the public key embedded
+      in `install.sh`, held off the release host; ADR 0023). Do it for every rc and for
+      the final release, because install.sh refuses a release without the signature:
+      `ssh-keygen -Y sign -f ~/.ssh/llm-gateway-release -n llm-gateway-release dist/SHA256SUMS`
+      writes `dist/SHA256SUMS.sig`. Sign after `make dist`, which rewrites `SHA256SUMS`.
+- [ ] Verify it locally with the command install.sh runs, with an `allowed_signers` file
+      holding `release@llm-gateway namespaces="llm-gateway-release" <the public key line>`:
+      `ssh-keygen -Y verify -f allowed_signers -I release@llm-gateway -n llm-gateway-release -s dist/SHA256SUMS.sig < dist/SHA256SUMS`
+      prints `Good "llm-gateway-release" signature`.
 - [ ] `tar -xzOf dist/llm-gateway_X.Y.Z-rc.N_<os>_<arch>.tar.gz gateway > /tmp/gw && chmod +x /tmp/gw && /tmp/gw --version`
       for this machine prints `gateway vX.Y.Z-rc.N`.
 - [ ] `git tag vX.Y.Z-rc.N <sha> && git push origin vX.Y.Z-rc.N`, then
       `gh release create vX.Y.Z-rc.N --prerelease --verify-tag --title vX.Y.Z-rc.N --notes-file <notes> dist/*`.
-- [ ] The pre-release holds exactly the five files. A pre-release is never "latest", so
+- [ ] The pre-release holds exactly the five files and `SHA256SUMS.sig`. A pre-release is never "latest", so
       the plain curl line still installs the last full release (spec 026 D8).
 
 ## 3. Smoke test on a real Linux machine and a real Mac
@@ -83,8 +92,10 @@ Once an rc is clean:
       archives would fail install.sh's version check for `vX.Y.Z` and would report
       themselves as the rc. The code is the same commit, so only the version differs
       (spec 026 D9).
+- [ ] Sign and verify `dist/SHA256SUMS` as in step 2 (the rebuild wrote a new one, so the
+      rc's `.sig` does not apply): `dist/SHA256SUMS.sig` exists and verifies.
 - [ ] `gh release create vX.Y.Z --draft --verify-tag --title vX.Y.Z --notes-file <notes> dist/*`.
-- [ ] Check the draft: exactly the five files, the four archives named
+- [ ] Check the draft: exactly the five files and `SHA256SUMS.sig`, the four archives named
       `llm-gateway_X.Y.Z_*`, and `SHA256SUMS` matching them.
 - [ ] I publish the draft myself, in the GitHub UI or with `gh release edit vX.Y.Z --draft=false`.
 - [ ] After publishing, the plain curl line with `--check` and no version

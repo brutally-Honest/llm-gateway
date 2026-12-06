@@ -43,6 +43,17 @@ type change struct {
 	// tightenOnly says an existing private file is never rewritten: apply only chmods the
 	// folder and the file (through a symlink too, so its real target is tightened).
 	tightenOnly bool
+	// viaLink says the file may be the user's symlink: it is written through the link,
+	// which stays.
+	viaLink bool
+}
+
+// shown is the path for display; a file that may be a link also names its target.
+func (c change) shown(p Paths) string {
+	if c.viaLink {
+		return p.linkLabel(c.path)
+	}
+	return p.tilde(c.path)
 }
 
 func (c change) changed() bool {
@@ -71,10 +82,19 @@ type plan struct {
 	off      []string // optional features off, with the reason
 	shell    string   // the startup file edited, "" if none
 	manual   string   // lines to add by hand for an unsupported shell
+	manualTo string   // where they go
+	paths    Paths    // for the manual start command
 	service  bool
 	// serviceChanged says the service file is new or changed, so the job is reloaded, not
 	// only restarted (spec 024 AC1).
 	serviceChanged bool
+	// stopWaitS is the longest stop limit of the old and the new service file: the loaded
+	// job still runs under the old one, and the old file is overwritten before Start.
+	stopWaitS int
+	// moveAside is where the unreadable state file is moved before the state is rebuilt
+	// (spec 052 AC11); rebuild says there is no state to tell which files are install's.
+	moveAside string
+	rebuild   bool
 }
 
 // Install runs `gateway install` and returns its exit code.
@@ -82,11 +102,14 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	pre := runPreflight(e, c, checkOpts{noService: o.NoService})
 	pre.render()
 	if o.Check {
+		if _, err := readState(pre.Paths.State); err != nil {
+			e.hang("", brokenNote(pre.Paths, err, brokenAside(e, pre.Paths.State)))
+		}
 		return checkVerdict(e, pre)
 	}
 	if !o.DryRun {
 		if !pre.offers(o.InstallDeps) && !o.NoService && onlyServiceMissing(pre) {
-			e.printf("%s\n", noServiceHelp(e))
+			e.hang("", noServiceHelp(e))
 			if o.Yes || e.ask("Continue without the service (--no-service)? The gateway won't start at login.", false) {
 				o.NoService = true
 				pre.opts.noService = true
@@ -99,25 +122,25 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		for _, d := range missing {
 			names = append(names, d.Name)
 		}
-		if o.DryRun {
-			pre.printManual(missing)
-		}
-		e.printf("Stopped: %s missing. Nothing was written.\n", strings.Join(names, ", "))
+		pre.printManual(append(slices.Clone(pre.manual), missing...), nil)
+		e.hang("", fmt.Sprintf("Stopped: %s missing. Nothing was written.", strings.Join(names, ", ")))
 		return ExitStopped
 	}
 
 	p := pre.Paths
-	prev, err := readState(p.State)
-	if err != nil {
-		e.printf("Stopped: cannot read %s: %v\n", p.tilde(p.State), err)
-		return ExitStopped
+	prev, stateErr := readState(p.State)
+	aside := ""
+	if stateErr != nil {
+		// Move the broken file aside and rebuild, as for a fresh install (spec 052 AC11).
+		aside = brokenAside(e, p.State)
+		prev = nil
 	}
 	if o.DryRun {
 		e.printf("Dry run: nothing is written or run.\n")
 	}
-	pl, cfg, err := buildPlan(e, c, pre, prev, o)
+	pl, cfg, err := buildPlan(e, c, pre, prev, o, aside, stateErr)
 	if err != nil {
-		e.printf("Stopped: %v. Nothing was written.\n", err)
+		e.hang("", fmt.Sprintf("Stopped: %v. Nothing was written.", err))
 		return ExitStopped
 	}
 	if o.DryRun {
@@ -125,18 +148,21 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		return ExitOK
 	}
 	printPlan(e, p, pl)
+	pre.printManual(pre.manual, &pl)
 	if !o.Yes && !e.ask("Proceed?", true) {
 		if !e.Interactive {
-			e.printf("No terminal to ask on: run again with --yes to install without asking.\n")
+			e.hang("", "No terminal to ask on: run again with --yes to install without asking.")
 		}
 		e.printf("Stopped. Nothing was written.\n")
 		return ExitStopped
 	}
 	if err := apply(e, p, pl); err != nil {
-		e.printf("Install failed: %v\n", err)
+		e.hang("", fmt.Sprintf("Install failed: %v", err))
 		var down *startError
 		if errors.As(err, &down) {
-			e.printf("The gateway is not running. Start it with:\n    %s\nthen run `gateway doctor`.\n", down.Fix)
+			e.printf("The gateway is not running. Start it with:\n")
+			e.command("    ", down.Fix)
+			e.printf("then run `gateway doctor`.\n")
 		}
 		return ExitStopped
 	}
@@ -158,8 +184,8 @@ func onlyServiceMissing(pre *Preflight) bool {
 
 func checkVerdict(e *Env, pre *Preflight) int {
 	if m := pre.MissingRequired(); len(m) > 0 {
-		pre.printManual(m)
-		e.printf("Not ready: a required dependency is missing. `gateway install` offers to install what it can.\n")
+		pre.printManual(m, nil)
+		e.hang("", "Not ready: a required dependency is missing. `gateway install` offers to install what it can.")
 		return ExitStopped
 	}
 	e.printf("Ready to install. Nothing was installed.\n")
@@ -167,31 +193,45 @@ func checkVerdict(e *Env, pre *Preflight) int {
 }
 
 // defaultConfig is the config install writes when there is none: loopback only, with
-// the sandbox on only when its prerequisites passed (research D6).
-func defaultConfig(sandbox bool) []byte {
+// the sandbox on only when its prerequisites passed (research D6). Its addresses are the
+// defaults of config.Defaults(), so they cannot drift from the loader's (research D7).
+func defaultConfig(sandbox bool, dir string) []byte {
+	d := config.Defaults()
 	return fmt.Appendf(nil, `# llm-gateway config, written by `+"`gateway install`"+` because there was none. It is
-# yours now: install never overwrites it, and uninstall keeps it (unless --purge, which deletes the whole config folder).
+# yours now: install never rewrites it, except to add capture.dir when that is missing,
+# and uninstall keeps it (unless --purge, which deletes the whole config folder).
 # Every other key and its default is in config.example.yaml:
 # https://github.com/brutally-Honest/llm-gateway/blob/main/config.example.yaml
 # Loopback only: the gateway has no auth.
-listen_addr: 127.0.0.1:7197
+listen_addr: %s
 
 ui:
-  listen_addr: 127.0.0.1:7199
+  listen_addr: %s
 
 effects:
   network:
-    http_proxy_addr: 127.0.0.1:7198
-    socks_proxy_addr: 127.0.0.1:7195
+    http_proxy_addr: %s
+    socks_proxy_addr: %s
     # Claude Code's Bash sandbox, so every command's traffic reaches the proxy. true only
     # when its prerequisites were found (docs/install.md, Requirements).
     sandbox: %t
-`, sandbox)
+
+# Where captures are stored: the folder the login service uses. uninstall --purge
+# deletes this folder.
+capture:
+  %s
+`, d.ListenAddr, d.UI.ListenAddr, d.Effects.Network.HTTPProxyAddr, d.Effects.Network.SocksProxyAddr,
+		sandbox, captureLine(dir))
 }
 
-func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) (plan, config.Config, error) {
+func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, aside string, stateErr error) (plan, config.Config, error) {
 	p := pre.Paths
-	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured}}
+	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured, Token: p.Token}, paths: p}
+	if aside != "" {
+		pl.rebuild = true
+		pl.moveAside = aside
+		pl.notes = append(pl.notes, brokenNote(p, stateErr, aside))
+	}
 	if prev != nil {
 		pl.state.ConfigCreated = prev.ConfigCreated
 	}
@@ -212,21 +252,45 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	}
 	var cfg config.Config
 	cfgDir := filepath.Dir(p.Config)
+	// The folder the service will store in, never the shell's (spec 052 #3, ADR 0025).
+	var dataNote string
+	p.DataDir, dataNote = serviceDataDirNote(e, o.NoService)
+	if dataNote != "" {
+		pl.notes = append(pl.notes, dataNote)
+	}
+	capNote := captureNote(p, p.DataDir, shellDataDir(e))
+	if capNote != "" {
+		pl.notes = append(pl.notes, capNote)
+	}
 	if cfgExists {
 		if cfg, err = e.LoadConfig(p.Config); err != nil {
 			return pl, cfg, fmt.Errorf("the config %s is not valid (%w); fix it or move it away", p.tilde(p.Config), err)
 		}
-		pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept as it is.")
-		// Listed as unchanged, or updated when a looser mode on the file or its folder is
-		// tightened; the content is never written (tightenOnly).
 		old, _, _ := readMaybe(p.Config)
 		fix := looser(p.Config, 0o600) || looser(cfgDir, 0o700)
-		pl.changes = append(pl.changes, change{label: "config", path: p.Config, old: old, exists: true,
-			data: old, private: true, modeFix: fix, tightenOnly: true})
+		edited := ""
+		if cfg.Capture.Dir == "" && p.DataDir != "" {
+			var why string
+			if edited, why = captureEdit(e, p.Config, old, cfg, p.DataDir); why != "" {
+				pl.notes = append(pl.notes, handEdit(p, p.DataDir, why))
+			}
+		}
+		if edited != "" {
+			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added (a .bak is kept).")
+			ch := fileChange(prev, "config", p.Config, []byte(edited), &pl)
+			ch.private, ch.modeFix = true, fix
+			pl.changes = append(pl.changes, ch)
+		} else {
+			// Listed as unchanged, or updated when a looser mode on the file or its folder is
+			// tightened; the content is not written (tightenOnly).
+			pl.changes = append(pl.changes, change{label: "config", path: p.Config, old: old, exists: true,
+				data: old, private: true, modeFix: fix, tightenOnly: true})
+		}
 	} else {
 		cfg = config.Defaults()
 		cfg.Effects.Network.Sandbox = sandboxOK
-		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK), private: true})
+		cfg.Capture.Dir = p.DataDir
+		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK, p.DataDir), private: true})
 		pl.state.ConfigCreated = true
 	}
 	// The same rule the gateway starts with (spec 022), before anything is written.
@@ -237,7 +301,8 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	// The client's settings file (AC13, research D5).
 	sandbox := cfg.Effects.Network.Sandbox && sandboxOK
 	if !sandboxOK {
-		pl.off = append(pl.off, "network effects, sandbox part: "+sandboxReason(pre)+" (only programs that honour HTTPS_PROXY are seen)")
+		// The cause is in Preflight and the fix under Do by hand; it is not said again here.
+		pl.off = append(pl.off, "network effects, sandbox part: off; only programs that honour HTTPS_PROXY are seen")
 	} else if !cfg.Effects.Network.Sandbox {
 		pl.off = append(pl.off, "network effects, sandbox part: effects.network.sandbox is false in your config")
 	}
@@ -249,6 +314,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	if !o.NoService {
 		svc := e.service()
 		file := svc.File(p)
+		p.StopTimeoutS = stopLimitS(cfg.ShutdownTimeout)
+		pl.stopWaitS = p.StopTimeoutS
+		if old, ok := readStopLimit(svc, p); ok {
+			pl.stopWaitS = max(old, p.StopTimeoutS)
+		}
 		ch := fileChange(prev, "service", file, svc.Render(p), &pl)
 		var prior *PriorService
 		if prev != nil && prev.Service != nil {
@@ -276,19 +346,19 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 		}
 	}
 	if o.NoService {
-		pl.off = append(pl.off, "start at login: --no-service; start it by hand with "+manualStart(p))
+		pl.off = append(pl.off, "start at login: --no-service")
 	}
 
 	// The shell (AC15, AC16).
-	health := "http://" + cfg.ListenAddr + "/healthz"
-	block := shellBlock(e, c, p, health)
+	api := "http://" + cfg.ListenAddr
+	block := shellBlock(e, c, p, api)
 	sh, rc := shellRC(e)
 	switch {
 	case o.NoShell:
 		pl.off = append(pl.off, "claude function: --no-shell; add it by hand (docs/install.md)")
 	case rc == "":
-		pl.manual = block
-		pl.off = append(pl.off, "claude function: "+orUnknown(sh)+" is not zsh or bash; add the lines printed below to "+manualRC(sh))
+		pl.manual, pl.manualTo = block, manualRC(sh)
+		pl.off = append(pl.off, "claude function: "+orUnknown(sh)+" is not zsh or bash")
 	default:
 		if err := shellChange(e, c, o, p, prev, rc, block, &pl); err != nil {
 			return pl, cfg, err
@@ -317,9 +387,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions) 
 	if len(pl.state.Backups) == 0 {
 		pl.state.Backups = nil
 	}
-	pl.changes = append(pl.changes, change{label: "state", path: p.State, data: pl.state.encode()})
+	pl.changes = append(pl.changes, change{label: "state", path: p.State, data: pl.state.encode(), private: true})
 	last := &pl.changes[len(pl.changes)-1]
-	last.old, last.exists, _ = readMaybe(p.State)
+	if !pl.rebuild { // the broken file is moved away, so the new state replaces nothing
+		last.old, last.exists, _ = readMaybe(p.State)
+	}
 	return pl, cfg, nil
 }
 
@@ -342,26 +414,15 @@ func orUnknown(s string) string {
 	return s
 }
 
-func sandboxReason(pre *Preflight) string {
-	var why []string
-	for _, id := range []string{"bwrap", "socat", "apparmor"} {
-		if d, ok := pre.dep(id); ok && !d.Found {
-			why = append(why, d.Name+": "+d.Detail)
-		}
-	}
-	if len(why) == 0 {
-		return "prerequisites missing"
-	}
-	return strings.Join(why, "; ")
-}
-
 func fileChange(prev *State, label, path string, data []byte, pl *plan) change {
 	old, exists, _ := readMaybe(path)
 	ch := change{label: label, path: path, old: old, exists: exists, data: data}
 	// A file install did not write is kept as a .bak before install takes it over (AC16),
 	// even when its content is already the same, so uninstall can put the user's own file
 	// back instead of deleting it (AC19).
-	if exists && !managedFile(prev, path, old) {
+	// With no readable state (a rebuild), a file byte-identical to what install would
+	// write is install's own: a copy of it would only be restored on uninstall.
+	if exists && !managedFile(prev, path, old) && (!pl.rebuild || !bytes.Equal(old, data)) {
 		ch.backup = true
 	}
 	if ch.backup {
@@ -378,16 +439,15 @@ func managedFile(prev *State, path string, data []byte) bool {
 }
 
 func confirmReplace(e *Env, o InstallOptions, p Paths, path, old string) bool {
-	e.printf("\nFound in %s, not made by install:\n", p.tilde(path))
-	for line := range strings.SplitSeq(strings.TrimSuffix(old, "\n"), "\n") {
-		e.printf("  │ %s\n", line)
-	}
+	e.printf("\n")
+	e.hang("", fmt.Sprintf("Found in %s, not made by install:", p.tilde(path)))
+	e.code("  │ ", old)
 	if o.DryRun {
-		e.printf("A real run asks before replacing it, keeping a .bak.\n")
+		e.hang("", "A real run asks before replacing it, keeping a .bak.")
 		return true
 	}
 	if o.Yes {
-		e.printf("Replacing it (--yes); a .bak copy is kept.\n")
+		e.hang("", "Replacing it (--yes); a .bak copy is kept.")
 		return true
 	}
 	return e.ask("Replace it with the managed version (a .bak copy is kept)?", false)
@@ -416,6 +476,27 @@ func otherRCs(e *Env, rc string) []string {
 }
 
 func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, block string, pl *plan) error {
+	real, dangling, err := resolveLink(rc)
+	if err != nil {
+		return err
+	}
+	// Writing to a missing target would replace the link (spec E11), and a target in a
+	// read-only place (a Nix store, a read-only mount) would fail after other files were
+	// written. Either way the file is left alone and the lines are printed.
+	why := ""
+	switch {
+	case dangling:
+		why = "is a link to a file that does not exist"
+	case real != rc && !dirWritable(filepath.Dir(real)):
+		why = "is a link into a read-only location"
+	}
+	if why != "" {
+		// The reason is a note, shown before Proceed? and in the dry run; Off only says it is off.
+		pl.notes = append(pl.notes, p.tilde(rc)+" "+why+": left alone. Fix that and run install again, or add the lines under Do by hand.")
+		pl.off = append(pl.off, "claude function: off")
+		pl.manual, pl.manualTo = block, "the file "+p.tilde(rc)+" points at"
+		return nil
+	}
 	data, exists, err := readMaybe(rc)
 	if err != nil {
 		return err
@@ -424,6 +505,13 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	st := &ShellState{File: rc, Created: !exists}
 	if prev != nil && prev.Shell != nil && prev.Shell.File == rc {
 		st.Replaced, st.Created = prev.Shell.Replaced, prev.Shell.Created
+	}
+	// A link is never marked Created: uninstall would remove the link (spec 052 #9).
+	if lst, lerr := os.Lstat(rc); pl.rebuild && exists && lerr == nil && lst.Mode().IsRegular() &&
+		f.block != nil && strings.TrimSpace(f.withoutBlock("")) == "" {
+		// Nothing but our block: the lost state cannot say install made the file, but a
+		// file of only its block is install's, so uninstall removes it again.
+		st.Created = true
 	}
 	replace := false
 	if len(f.defs) > 0 {
@@ -444,7 +532,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	if replaced != "" {
 		st.Replaced = replaced
 	}
-	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace}
+	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true}
 	if replace {
 		pl.state.Backups[rc] = backupPath(rc)
 	} else if b := prev.backup(rc); b != "" {
@@ -457,49 +545,59 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 }
 
 func printPlan(e *Env, p Paths, pl plan) {
-	e.printf("Plan\n")
-	for _, n := range pl.notes {
-		e.printf("  • %s\n", n)
+	if len(pl.notes) > 0 {
+		e.heading("Notes")
+		for _, n := range pl.notes {
+			e.para(n)
+		}
+		e.printf("\n")
 	}
+	e.heading("Plan")
 	for _, ch := range pl.changes {
-		e.printf("  %s\n", describe(p, ch))
+		mark, state := markOK, "write"
+		switch {
+		case ch.copyFrom != "":
+			// The source path is in the dry run; here it would only move the wrapping.
+			e.row(markOK, ch.label, "copy", p.tilde(ch.path))
+			e.more("from this gateway binary")
+			continue
+		case !ch.changed():
+			mark, state = markOff, "keep"
+		case ch.exists:
+			state = "update"
+		}
+		e.row(mark, ch.label, state, ch.shown(p))
+		if ch.backup {
+			e.more("keeping a .bak of the current one")
+		}
 		if ch.label == "shell" && ch.changed() {
 			if d := unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)); d != "" {
-				for line := range strings.SplitSeq(strings.TrimSuffix(d, "\n"), "\n") {
-					e.printf("      %s\n", line)
-				}
+				e.code("      ", d)
 			}
 		}
 	}
 	for _, cmd := range pl.commands {
-		e.printf("  run   %s\n", strings.Join(cmd, " "))
-	}
-	if pl.manual != "" {
-		e.printf("  Lines to add by hand:\n%s", indent(pl.manual, "      "))
+		e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
 	}
 	e.printf("\n")
 }
 
-func describe(p Paths, ch change) string {
-	verb := "write"
-	switch {
-	case ch.copyFrom != "":
-		return "copy  " + p.tilde(ch.copyFrom) + " → " + p.tilde(ch.path)
-	case !ch.changed():
-		verb = "keep "
-	case ch.exists:
-		verb = "update"
+// shellChanged says the plan edits the shell's startup file, so a new terminal is needed.
+func (pl plan) shellChanged() bool {
+	for _, ch := range pl.changes {
+		if ch.label == "shell" && ch.changed() {
+			return true
+		}
 	}
-	s := fmt.Sprintf("%-5s %s  (%s)", verb, p.tilde(ch.path), ch.label)
-	if ch.backup {
-		s += ", keeping a .bak of the current one"
-	}
-	return s
+	return false
 }
 
 func printDryRun(e *Env, p Paths, pl plan) {
-	for _, n := range pl.notes {
-		e.printf("• %s\n", n)
+	if len(pl.notes) > 0 {
+		e.heading("Notes")
+		for _, n := range pl.notes {
+			e.para(n)
+		}
 	}
 	for _, ch := range pl.changes {
 		switch {
@@ -513,37 +611,37 @@ func printDryRun(e *Env, p Paths, pl plan) {
 		case !ch.changed():
 			e.printf("\n== %s (%s): unchanged\n", p.tilde(ch.path), ch.label)
 		case !ch.exists:
-			e.printf("\n== %s (%s): new file\n%s", p.tilde(ch.path), ch.label, indent(string(ch.data), "   "))
+			e.printf("\n== %s (%s): new file\n", p.tilde(ch.path), ch.label)
+			e.code("   ", string(ch.data))
 		default:
 			if ch.backup {
 				e.printf("\n== %s (%s): changed; the current one is kept as %s\n", p.tilde(ch.path), ch.label, p.tilde(backupPath(ch.path)))
 			} else {
-				e.printf("\n== %s (%s): changed\n", p.tilde(ch.path), ch.label)
+				e.printf("\n== %s (%s): changed\n", ch.shown(p), ch.label)
 			}
-			e.printf("%s", unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)))
+			e.code("", unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)))
 		}
 	}
 	if len(pl.commands) > 0 {
 		e.printf("\n== commands\n")
 		for _, cmd := range pl.commands {
-			e.printf("   %s\n", strings.Join(cmd, " "))
+			e.command("   ", strings.Join(cmd, " "))
 		}
 	}
 	if pl.manual != "" {
-		e.printf("\n== lines to add by hand\n%s", indent(pl.manual, "   "))
+		e.printf("\n== lines to add to %s\n", pl.manualTo)
+		e.code("   ", pl.manual)
 	}
 	e.printf("\n")
 }
 
-func indent(s, pre string) string {
-	var b strings.Builder
-	for line := range strings.SplitSeq(strings.TrimSuffix(s, "\n"), "\n") {
-		b.WriteString(pre + line + "\n")
-	}
-	return b.String()
-}
-
 func apply(e *Env, p Paths, pl plan) error {
+	if pl.moveAside != "" {
+		if err := os.Rename(p.State, pl.moveAside); err != nil {
+			return fmt.Errorf("moving %s aside: %w", p.State, err)
+		}
+		_ = chmod(pl.moveAside, 0o600)
+	}
 	for _, ch := range pl.changes {
 		if !ch.changed() && !ch.backup {
 			continue
@@ -570,6 +668,8 @@ func apply(e *Env, p Paths, pl plan) error {
 			err = copyAtomic(ch.copyFrom, ch.path)
 		case ch.private:
 			err = writePrivate(ch.path, ch.data)
+		case ch.viaLink:
+			err = writeThrough(ch.path, ch.data, 0o644)
 		default:
 			err = writeAtomic(ch.path, ch.data, 0o644)
 		}
@@ -578,6 +678,7 @@ func apply(e *Env, p Paths, pl plan) error {
 		}
 	}
 	if pl.service {
+		p.StopTimeoutS = pl.stopWaitS
 		return e.service().Start(p, pl.serviceChanged)
 	}
 	return nil
@@ -594,12 +695,12 @@ func tighten(e *Env, p Paths, path string) {
 	dir := filepath.Dir(path)
 	if looser(dir, 0o700) {
 		if err := chmod(dir, 0o700); err != nil {
-			e.printf("  warning  could not make %s private (%v); run: chmod 700 %s\n", p.tilde(dir), err, p.tilde(dir))
+			e.hang("  ", fmt.Sprintf("warning: could not make %s private (%v); run: chmod 700 %s", p.tilde(dir), err, p.tilde(dir)))
 		}
 	}
 	if looser(path, 0o600) {
 		if err := chmod(path, 0o600); err != nil {
-			e.printf("  warning  could not make %s private (%v); run: chmod 600 %s\n", p.tilde(path), err, p.tilde(path))
+			e.hang("  ", fmt.Sprintf("warning: could not make %s private (%v); run: chmod 600 %s", p.tilde(path), err, p.tilde(path)))
 		}
 	}
 }
@@ -647,25 +748,23 @@ func waitHealthy(e *Env, cfg config.Config) bool {
 
 func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config, healthy bool) {
 	svc := e.service()
-	if healthy {
-		e.printf("Done: llm-gateway %s is installed.\n", e.Version)
-	} else {
-		e.printf("Installed, but the gateway did not answer /healthz. See its log: %s\n", svc.LogHint(p))
-		e.printf("Then run `gateway doctor`.\n")
-	}
-	if cfg.UI.Enabled {
-		e.printf("  UI         http://%s\n", cfg.UI.ListenAddr)
-	}
-	if prev != nil {
-		from := prev.Version
-		if from == "" {
-			from = "unknown"
+	if config.UIServed(cfg) || prev != nil {
+		e.heading("Summary")
+		if config.UIServed(cfg) {
+			e.kv("UI", "http://"+cfg.UI.ListenAddr)
 		}
-		e.printf("  Upgrade    %s → %s\n", from, e.Version)
+		if prev != nil {
+			from := prev.Version
+			if from == "" {
+				from = "unknown"
+			}
+			e.kv("Upgrade", from+" → "+e.Version)
+		}
+		e.printf("\n")
 	}
-	e.printf("  Installed\n")
+	e.heading("Installed")
 	for _, ch := range pl.changes {
-		what := "unchanged"
+		mark, what := markOK, "unchanged"
 		switch {
 		case ch.copyFrom != "":
 			what = "copied"
@@ -673,33 +772,49 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 			what = "new"
 		case ch.changed():
 			what = "updated"
+		default:
+			mark = markOff
 		}
-		line := fmt.Sprintf("    %-8s %-9s %s", ch.label, what, p.tilde(ch.path))
+		e.row(mark, ch.label, what, ch.shown(p))
 		if ch.backup {
-			line += "  (original kept as " + p.tilde(pl.state.Backups[ch.path]) + ")"
+			e.more("original kept as " + p.tilde(pl.state.Backups[ch.path]))
 		}
-		e.printf("%s\n", line)
+		if ch.label == "service" {
+			e.more(svc.Kind() + ", starts at login")
+			if healthy { // an unhealthy install names the log once, in its closing line
+				e.command(strings.Repeat(" ", detailCol), "log: "+svc.LogHint(p))
+			}
+		}
 	}
+	var notes []string
 	if pl.service {
-		e.printf("    service  %s, starts at login; log: %s\n", svc.Kind(), svc.LogHint(p))
-		for _, n := range svc.Notes() {
-			e.printf("    note     %s\n", n)
-		}
+		notes = append(notes, svc.Notes()...)
 	}
-	if c.NetworkNote != "" && cfg.Effects.Enabled && cfg.Effects.Network.Enabled {
-		e.printf("    note     %s\n", c.NetworkNote)
+	if c.NetworkNote != "" && config.ProxiesServed(cfg) {
+		notes = append(notes, c.NetworkNote)
+	}
+	if len(notes) > 0 {
+		e.printf("\n")
+		e.heading("Notes")
+		for _, n := range notes {
+			e.item(2, markOff, n)
+		}
 	}
 	if len(pl.off) > 0 {
-		e.printf("  Off\n")
+		e.printf("\n")
+		e.heading("Off")
 		for _, o := range pl.off {
-			e.printf("    – %s\n", o)
+			e.item(2, markOff, o)
 		}
 	}
-	if !pl.service {
-		e.printf("\nStart the gateway by hand (it won't start at login):\n    %s\n", manualStart(p))
+	e.printf("\n")
+	if healthy {
+		e.hang("", fmt.Sprintf("Done: llm-gateway %s is installed.", e.Version))
+	} else {
+		e.hang("", "Installed, but the gateway did not answer /healthz. See its log: "+svc.LogHint(p))
+		e.printf("Then run `gateway doctor`.\n")
 	}
-	if pl.manual != "" {
-		e.printf("\nAdd these lines by hand:\n%s", indent(pl.manual, "    "))
+	if pl.shellChanged() {
+		e.printf("Open a new terminal, then run %s.\n", c.Binary)
 	}
-	e.printf("\nOpen a new terminal, then run %s.\n", c.Binary)
 }

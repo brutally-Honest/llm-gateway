@@ -12,6 +12,38 @@ Nothing queued.
 ## Done
 Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as it is now.
 
+- **052 phase-3 install and hardening** (`specs/052-phase3-install-and-hardening/`, fix):
+  - **Service and doctor.**
+    - The service's stop limit follows `shutdown_timeout`, and doctor warns when the
+      installed one is too short (#2).
+    - Doctor fails a Claude Code settings file that no longer matches the config, ignoring
+      keys you added (#10).
+  - **Install.**
+    - Install writes the service's capture folder into the config, so `--purge` deletes the
+      folder the gateway used, and only a folder of gateway-made files (#3).
+    - With capture off, install skips the proxy and UI checks and the settings (#1).
+    - Preflight probes the configured addresses (#6) and recognises a running gateway from
+      its real health answers (#12). Default addresses and the launchd label have one
+      source (#20).
+    - A symlinked shell file is edited through its link (#9).
+    - A broken state file is moved aside and rebuilt (#11). The state file is 0600.
+    - install.sh verifies a signed `SHA256SUMS` (`ssh-keygen -Y`, ADR 0023) (#28).
+    - Install prints one even layout: headed sections, one marker set (✓ – !), each fact
+      once, notes wrapped at 80 columns, and "Open a new terminal" only when the shell file
+      changed (#33).
+  - **The `claude` function.** It routes through the gateway only when the gateway answers
+    an HMAC challenge under a per-start token tied to its address (ADR 0024). Another
+    program on the port, or a replayed answer, gets plain `claude` and an uncaptured-run
+    line (#29).
+  - **Capture.**
+    - A panicking checkpoint is recovered and its slot freed.
+    - Folders too big to watch are marked, with limits from the scan benchmark (#23).
+    - Each body is joined once for the store and the parser (#27).
+  - **Server.** A serve failure shuts down as a signal does: a grace period,
+    `gateway_shutdown` records and the shutdown record.
+  - **Refactors.** `serve`, `parseFile` and `Uninstall` are split into named steps with no
+    behaviour change (#30).
+
 - **051 phase-2 first run and features** (`specs/051-phase2-first-run-and-features/`, feat):
   - The README and getting-started lead with building from source.
   - An empty sessions page shows three first-run steps, a live health line and a pointer to
@@ -29,8 +61,8 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
 
 - **050 phase-1 quick wins** (`specs/050-phase1-quick-wins/`, fix): the API listener refuses
   browser requests (`Origin`, `Sec-Fetch-Site`) and non-loopback Hosts except on `/metrics`;
-  rate-limit log lines and 429 replies carry a key fingerprint, never the key; a serve failure cuts tunnels at
-  once; `gateway hooks --help` prints help and `gateway dump` names a bad flag; CI runs a pinned
+  rate-limit log lines and 429 replies carry a key fingerprint, never the key; a serve
+  failure cuts tunnels at once; `gateway hooks --help` prints help and `gateway dump` names a bad flag; CI runs a pinned
   govulncheck and Dependabot watches Go modules and actions; a cut non-streamed reply is stored
   `partial` with what was read; an open page whose catch-up fails reconnects to a fresh view; at
   most two checkpoint scans run at once; and the forward proxy's failed-dial, half-close and
