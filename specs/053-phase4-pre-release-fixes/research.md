@@ -85,6 +85,12 @@
 - **D20** (2026-12-06) — #16 puts the Version row in Summary first; the install look then
   moves it into the Installed section. Dated manual checks 052 and macos-v1-retest-2 still
   quote the old `Upgrade` row; they are records of past runs and are not edited.
+- **D21** (2026-12-06) — Install look: the banner prints for `--check` and `--dry-run` too,
+  since the no-terminal stop comes after it; doctor and uninstall get colour only; Plan
+  Notes, doctor `fix:` lines and Do by hand items are never dimmed because they can hold
+  commands. The subagent kept `--no-shell` printing nothing by hand; approval point 8 names
+  `--no-shell`, so the main session made it print the block under Do by hand
+  (`TestNoShellPrintsTheBlockByHand`, failing before) and pointed its Off line there.
 
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature
