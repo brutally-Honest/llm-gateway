@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
 // layoutScenarios are the three install runs that have a golden file (spec 052 AC29).
@@ -15,24 +18,20 @@ var layoutScenarios = []struct {
 	run    func(f *fake)
 }{
 	{"install-fresh.txt", func(f *fake) {
-		f.svc.running = false // a fresh machine has no service running
-		layoutInstall(f, InstallOptions{Yes: true})
+		layoutInstall(f, InstallOptions{Yes: true}, false) // a fresh machine runs nothing
 	}},
 	{"install-upgrade.txt", func(f *fake) {
-		f.svc.running = false
-		layoutInstall(f, InstallOptions{Yes: true})
-		f.svc.running = true // the first install started it
-		layoutInstall(f, InstallOptions{Yes: true})
+		layoutInstall(f, InstallOptions{Yes: true}, false)
+		layoutInstall(f, InstallOptions{Yes: true}, true) // the first install started it
 	}},
 	{"install-sandbox-off.txt", func(f *fake) {
-		f.svc.running = false
 		f.restrictUserns()
-		layoutInstall(f, InstallOptions{Yes: true})
+		layoutInstall(f, InstallOptions{Yes: true}, false)
 	}},
 }
 
 // systemdLike is the fake service manager with the strings a systemd user session gives,
-// so the goldens, and the docs sample made from one, read like a real run.
+// for tests that need a fake whose output reads like systemd (the styled-output tests).
 type systemdLike struct{ *fakeService }
 
 func (systemdLike) Check() (bool, string) { return true, "systemd user session" }
@@ -43,16 +42,51 @@ func (s systemdLike) Start(p Paths, why restartWhy) error {
 	return runCommands(s.env, s.StartCommands(p, why))
 }
 
-// layoutInstall runs install with a client whose shell function has short lines and
-// holds no machine-dependent path, so the golden files are the same on every machine.
-func layoutInstall(f *fake, o InstallOptions) {
-	c := testClient()
-	c.ShellFunc = func(_, settings, _, _, _ string) string {
-		return "claude() {\n  command claude --settings \"" + settings + "\" \"$@\"\n}\n"
+// realClient is the Claude Code client as cmd/gateway wires it (claudeClient): the real
+// settings, shell function and network note, so the goldens, and the docs sample made
+// from one, print what a real install prints. Network effects are on by default, so the
+// settings are the full document.
+func realClient() Client {
+	baseURL := func(cfg config.Config) string { return "http://" + cfg.ListenAddr + "/anthropic" }
+	c := testClientReal()
+	c.Settings = func(cfg config.Config, sandbox bool) []byte {
+		var n *claudecode.NetSettings
+		if config.ProxiesServed(cfg) {
+			en := cfg.Effects.Network
+			n = &claudecode.NetSettings{
+				BaseURL:        baseURL(cfg),
+				HTTPProxyAddr:  en.HTTPProxyAddr,
+				HTTPProxyPort:  config.ProxyPort(en.HTTPProxyAddr),
+				SocksProxyPort: config.ProxyPort(en.SocksProxyAddr),
+				Sandbox:        en.Sandbox && sandbox,
+			}
+		}
+		return claudecode.InstallSettings(cfg.ListenAddr, baseURL(cfg), n)
 	}
-	f.env.Service = systemdLike{f.svc}
+	c.CheckSettings = func(data, want []byte, cfg config.Config) string {
+		return claudecode.CheckSettings(data, want, cfg.ListenAddr, baseURL(cfg))
+	}
+	c.MergeSettings = claudecode.MergeSettings
+	c.OwnedSettings = claudecode.OwnedSettings
+	c.NetworkNote = claudecode.NodeNote
+	c.HooksPath = claudecode.HooksPath()
+	return c
+}
+
+// layoutInstall runs install with the real client and the real systemd service manager,
+// over the fake runner, which answers what systemctl and loginctl would: the unit is
+// active and enabled when running, and lingering is off. Nothing runs for real.
+func layoutInstall(f *fake, o InstallOptions, running bool) {
+	f.env.Service = &systemd{env: f.env}
+	f.env.User = "u"
+	f.run.answers["loginctl show-user"] = "Linger=no\n"
+	if running {
+		f.run.answers["systemctl --user is-active"] = "active\n"
+		f.run.answers["systemctl --user is-enabled"] = "enabled\n"
+		f.run.answers["systemctl --user show -p LoadState"] = "loaded\n"
+	}
 	f.out.Reset()
-	Install(f.env, c, o)
+	Install(f.env, realClient(), o)
 }
 
 // layoutRun is the scenario's last output as printed.
@@ -316,6 +350,16 @@ func TestInstallDocSampleMatchesGolden(t *testing.T) {
 		}
 		if m[2] != string(want) {
 			t.Errorf("docs/install.md sample %s differs from the golden file:\n%s", m[1], unifiedDiff(m[1], string(want), m[2]))
+		}
+		// The sample is also the install rendered now, so a stale golden file fails here
+		// too, not only in TestInstallOutputGoldens (spec 053 AC26).
+		for _, s := range layoutScenarios {
+			if s.golden != m[1] {
+				continue
+			}
+			if got := layoutOutput(t, s.run); m[2] != got {
+				t.Errorf("docs/install.md sample %s differs from the install rendered now:\n%s", m[1], unifiedDiff(m[1], got, m[2]))
+			}
 		}
 	}
 }
