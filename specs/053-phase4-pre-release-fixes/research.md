@@ -29,7 +29,6 @@
 - **D7** (2026-12-06) — The settings merge lives in `internal/clients/claudecode`
   (`MergeSettings`), reached through a new `Client.MergeSettings` field, so `internal/install`
   still names no client. → ADR-0026.
-
 - **D8** (2026-12-06) — #4/#22: doctor's `CheckSettings` changed after all, in two small ways:
   it judges only hooks whose URL path is the gateway's route, and a list in the expected
   document matches when the file holds every expected item in any position. Without that, a
@@ -65,6 +64,27 @@
   main session applied each diff with `git apply -3`, ran `make verify` and committed. #24 and
   #11 came from one worktree and were split into two commits. `make verify` ran on the tree
   holding both, not on the #24 commit alone.
+- **D16** (2026-12-06) — install.sh look: `ssh-keygen` is listed in step 1 only when present
+  and judged in step 2 (refusal, or the skip with `LLM_GATEWAY_SKIP_SIGNATURE=1`); an
+  unsupported OS or CPU is a step-1 row; MB is 10^6 bytes with one decimal; the spinner label
+  is `Downloading` until the archive is in, and the final line adds version, os/arch and size;
+  the TTY path is one `TTY=/dev/tty` line tests replace in a copy, like `RELEASE_KEY`.
+- **D17** (2026-12-06) — #15: `StartCommands` takes `restartWhy{unit, inputs}` and reads the
+  live status, and `Start` recomputes at apply time, so the commands can differ from the Plan
+  if the service changes state in between. A changed unit on a stopped service runs
+  daemon-reload, enable, start. On launchd a job that is not loaded takes the full bootstrap
+  path even with an unchanged plist. The binary is compared by size, then a streamed sha256.
+- **D18** (2026-12-06) — #15: the subagent wrote the code before the tests. The main session
+  showed failing-before by running the new `TestReinstall*` tests in a scratch worktree of
+  the previous commit (each saw daemon-reload, enable, restart); the table tests use the new
+  signature and cannot run against the old code.
+- **D19** (2026-12-06) — #13/#14 are one commit, as plan.md lists them. Uninstall's service
+  removal, restore and routed warning were extracted and shared, not copied. The routed
+  question comes after `Proceed?` and only when there is a stop command; no terminal is "no".
+  Only a unit install made (in the state, or carrying the managed mark) is removed.
+- **D20** (2026-12-06) — #16 puts the Version row in Summary first; the install look then
+  moves it into the Installed section. Dated manual checks 052 and macos-v1-retest-2 still
+  quote the old `Upgrade` row; they are records of past runs and are not edited.
 
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature
