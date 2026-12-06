@@ -3,10 +3,162 @@ package install
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+// stateRel is the gateway's state folder under the fake home, where today's rules put it.
+const stateRel = ".local/state/llm-gateway"
+
+// keepSection is the "Will keep" part of the plan.
+func keepSection(out string) string {
+	i := strings.Index(out, "  Will keep\n")
+	if i < 0 {
+		return ""
+	}
+	rest := out[i:]
+	if j := strings.Index(rest, "\n\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest
+}
+
+// Spec 053 AC11: a plain uninstall removes the gateway-token file and keeps the record of
+// runs that missed the gateway and the startup-error record, listed after the config and
+// the data.
+func TestUninstallRemovesTokenKeepsRecords(t *testing.T) {
+	f := newFake(t, "linux")
+	f.install(InstallOptions{Yes: true})
+	tok := f.write(stateRel+"/gateway-token", "secret")
+	runs := f.write(stateRel+"/uncaptured-runs", "1700000000\n")
+	rec := f.write(stateRel+"/startup-error.json", "{}")
+	if code := f.uninstall(UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	containsFlat(t, out, "token ~/.local/state/llm-gateway/gateway-token")
+	if exists(tok) {
+		t.Fatal("token file kept by plain uninstall")
+	}
+	for _, p := range []string{runs, rec} {
+		if !exists(p) {
+			t.Fatalf("%s removed by plain uninstall", p)
+		}
+	}
+	keep := keepSection(out)
+	containsFlat(t, keep, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
+	containsFlat(t, keep, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
+	if c, u := strings.Index(keep, "(your config)"), strings.Index(keep, "uncaptured-runs"); c < 0 || u < c {
+		t.Fatalf("records not listed after the config:\n%s", keep)
+	}
+}
+
+// Spec 053 AC12: --purge deletes the whole state folder, names it on the purge line, and
+// lists none of its files under Will keep.
+func TestUninstallPurgeDeletesStateFolder(t *testing.T) {
+	f := newFake(t, "linux")
+	f.install(InstallOptions{Yes: true})
+	dir := filepath.Join(f.env.Home, stateRel)
+	f.write(stateRel+"/gateway-token", "secret")
+	f.write(stateRel+"/uncaptured-runs", "1\n")
+	f.write(stateRel+"/startup-error.json", "{}")
+	f.write(stateRel+"/.gateway-token-123", "tmp")
+	if code := f.uninstall(UninstallOptions{Purge: true, Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	if exists(dir) {
+		t.Fatal("state folder kept by purge")
+	}
+	containsFlat(t, out, "Deleted ~/.config/llm-gateway and ~/.local/state/llm-gateway.")
+	keep := keepSection(out)
+	lacks(t, keep, "~/.local/state/llm-gateway")
+	lacks(t, keep, "uncaptured-runs")
+	lacks(t, keep, "startup-error.json")
+}
+
+// Spec 053 E9: a file the gateway did not make keeps the state folder, which is listed
+// under Will keep with the reason; the token file is still removed.
+func TestUninstallPurgeKeepsStateFolderWithForeignFile(t *testing.T) {
+	f := newFake(t, "linux")
+	f.install(InstallOptions{Yes: true})
+	dir := filepath.Join(f.env.Home, stateRel)
+	tok := f.write(stateRel+"/gateway-token", "secret")
+	other := f.write(stateRel+"/notes.txt", "mine")
+	if code := f.uninstall(UninstallOptions{Purge: true, Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	containsFlat(t, keepSection(f.out.String()), "~/.local/state/llm-gateway (holds files the gateway did not make; delete it by hand)")
+	if exists(tok) {
+		t.Fatal("token file kept by purge")
+	}
+	for _, p := range []string{dir, other} {
+		if !exists(p) {
+			t.Fatalf("%s deleted", p)
+		}
+	}
+}
+
+// Spec 053 AC12, E9: a state folder that is a symlink is neither followed nor deleted,
+// with or without --purge; the folder it points to keeps every file.
+func TestUninstallStateSymlinkNotFollowed(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		target := filepath.Join(f.env.Home, "elsewhere")
+		tok := f.write("elsewhere/gateway-token", "secret")
+		runs := f.write("elsewhere/uncaptured-runs", "1\n")
+		link := filepath.Join(f.env.Home, stateRel)
+		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if code := f.uninstall(UninstallOptions{Purge: purge, Yes: true}); code != ExitOK {
+			t.Fatalf("purge %v: exit %d\n%s", purge, code, f.out)
+		}
+		if !exists(tok) || !exists(runs) {
+			t.Fatalf("purge %v: files behind the link were followed or deleted", purge)
+		}
+		if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("purge %v: the state link was removed: %v", purge, err)
+		}
+		if purge {
+			containsFlat(t, keepSection(f.out.String()), "~/.local/state/llm-gateway (a symlink; not deleted)")
+		}
+	}
+}
+
+// Spec 053 E10: the state folder install recorded (under XDG_STATE_HOME) wins over the
+// folder today's environment names, so uninstall acts on the recorded one only.
+func TestUninstallUsesStateFolderRecordedAtInstall(t *testing.T) {
+	f := newFake(t, "linux")
+	xdg := filepath.Join(f.env.Home, "xdg-state")
+	f.setEnv("XDG_STATE_HOME", xdg)
+	f.install(InstallOptions{Yes: true})
+	if got := f.state().Token; got != filepath.Join(xdg, "llm-gateway", "gateway-token") {
+		t.Fatalf("install recorded token %q", got)
+	}
+	f.setEnv("XDG_STATE_HOME", "")
+	recorded := filepath.Join(xdg, "llm-gateway")
+	tok := f.write("xdg-state/llm-gateway/gateway-token", "secret")
+	f.write("xdg-state/llm-gateway/uncaptured-runs", "1\n")
+	today := f.write(stateRel+"/gateway-token", "other")
+	if code := f.uninstall(UninstallOptions{Purge: true, Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	containsFlat(t, f.out.String(), "token ~/xdg-state/llm-gateway/gateway-token")
+	if exists(tok) || exists(recorded) {
+		t.Fatal("the folder recorded at install was not removed")
+	}
+	if !exists(today) {
+		t.Fatal("the folder of today's environment was touched")
+	}
+}
 
 const handUnit = "[Service]\nExecStart=/opt/gateway\n"
 
