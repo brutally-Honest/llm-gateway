@@ -24,6 +24,14 @@ var layoutScenarios = []struct {
 		layoutInstall(f, InstallOptions{Yes: true}, false)
 		layoutInstall(f, InstallOptions{Yes: true}, true) // the first install started it
 	}},
+	{"install-newversion.txt", func(f *fake) { // spec 053 AC35: a real upgrade
+		layoutInstall(f, InstallOptions{Yes: true}, false)
+		f.env.Version = "1.2.4"
+		if err := os.WriteFile(f.env.Exe, []byte("gateway 1.2.4"), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		layoutInstall(f, InstallOptions{Yes: true}, true)
+	}},
 	{"install-sandbox-off.txt", func(f *fake) {
 		f.restrictUserns()
 		layoutInstall(f, InstallOptions{Yes: true}, false)
@@ -84,6 +92,13 @@ func layoutInstall(f *fake, o InstallOptions, running bool) {
 		f.run.answers["systemctl --user is-active"] = "active\n"
 		f.run.answers["systemctl --user is-enabled"] = "enabled\n"
 		f.run.answers["systemctl --user show -p LoadState"] = "loaded\n"
+		// The running gateway holds its ports, as on a real machine (spec 053 sample 3).
+		f.run.answers["systemctl --user show -p MainPID"] = "4242\n"
+		for _, p := range []int{7195, 7197, 7198, 7199} {
+			f.busy[p] = "gateway (pid 4242)"
+		}
+	} else {
+		f.busy = map[int]string{}
 	}
 	f.out.Reset()
 	Install(f.env, realClient(), o)
@@ -106,8 +121,8 @@ func layoutOutput(t *testing.T, run func(f *fake)) string {
 	return strings.ReplaceAll(out, f.env.Home, "/home/u")
 }
 
-// AC29: the output of a fresh install, an upgrade with nothing changed and a run with an
-// optional tool missing is the golden file's.
+// AC29, spec 053 AC35: the output of a fresh install, a reinstall with nothing changed, an
+// upgrade to a new version and a run with an optional tool missing is the golden file's.
 func TestInstallOutputGoldens(t *testing.T) {
 	for _, s := range layoutScenarios {
 		t.Run(s.golden, func(t *testing.T) {
@@ -132,7 +147,7 @@ func containsFlat(t *testing.T, s, want string) {
 // AC30: with the sandbox off, the AppArmor problem and its fix are each said once, the
 // service is one row, and Do by hand is one section holding every manual step once.
 func TestInstallSaysEachFactOnce(t *testing.T) {
-	out := squash(layoutOutput(t, layoutScenarios[2].run))
+	out := squash(layoutOutput(t, layoutScenarios[3].run))
 	for _, fact := range []string{
 		"unprivileged user namespaces restricted, no bwrap profile", // the problem
 		"Claude Code runs Bash unsandboxed",                         // what it means
