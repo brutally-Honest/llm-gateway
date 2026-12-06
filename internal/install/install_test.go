@@ -394,8 +394,8 @@ func TestUninstallPurge(t *testing.T) {
 	}
 }
 
-// --purge deletes the config folder and the folder capture.dir names; the startup-error
-// record and the run record are listed as kept and stay on disk.
+// --purge deletes the config folder, the folder capture.dir names and the state folder
+// holding the startup-error and run records; none of them is listed as kept.
 func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
@@ -411,13 +411,18 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
-	containsFlat(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
-	containsFlat(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata.")
-	for _, path := range []string{filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db"), rec, runs} {
-		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("%s deleted by --purge: %v", path, err)
+	// Spec 053 AC12: the state folder holds only gateway files, so purge deletes it with
+	// the records in it and lists none of them as kept.
+	lacks(t, keepSection(out), "startup-error.json")
+	lacks(t, keepSection(out), "uncaptured-runs")
+	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata and ~/.local/state/llm-gateway.")
+	for _, path := range []string{rec, runs} {
+		if _, err := os.Stat(path); err == nil {
+			t.Fatalf("%s kept by --purge", path)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
+		t.Fatalf("the data folder the config does not name was deleted: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(custom, "gateway.db")); err == nil {
 		t.Fatal("the folder capture.dir names kept after purge")

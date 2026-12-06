@@ -43,6 +43,10 @@ type uninstaller struct {
 	keepWhy string // why the data folder is kept under --purge
 	target  string // what the purge line names
 
+	stateDir string // the gateway's state folder: the one install recorded, else today's
+	delState bool   // purge also deletes the state folder
+	stateWhy string // why the state folder is kept under --purge
+
 	steps        []removal
 	stop         [][]string
 	restart      [][]string
@@ -62,6 +66,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	}
 	u.planService()
 	u.planShell()
+	u.planToken()
 	u.planSettings()
 	u.planKeep()
 
@@ -128,12 +133,64 @@ func (u *uninstaller) resolve() (code int, stopped bool) {
 	if o.Purge {
 		u.delData, u.keepWhy = purgeVerdict(p.DataDir)
 	}
-	u.target = p.tilde(p.ConfigDir)
-	if u.delData {
-		u.target += " and " + p.tilde(p.DataDir)
+	// The state folder is the one install recorded for the token (spec 053 E10), else the
+	// one this environment names; purge checks it as the data folder is checked.
+	u.stateDir = stateFolder(*p, st)
+	if o.Purge && u.stateDir != "" && !safeToDelete(u.stateDir, e.Home) {
+		e.printf("Stopped: --purge would delete %s, which is empty, relative, the root, or your home\n", u.stateDir)
+		e.printf("folder or a parent of it (also through a link). Nothing was changed.\n")
+		return ExitStopped, true
 	}
+	if o.Purge {
+		u.delState, u.stateWhy = stateVerdict(u.stateDir)
+	}
+	dirs := []string{p.ConfigDir}
+	if u.delData {
+		dirs = append(dirs, p.DataDir)
+	}
+	if u.delState {
+		dirs = append(dirs, u.stateDir)
+	}
+	u.setTarget(dirs...)
 	u.svc = e.service()
 	return 0, false
+}
+
+// stateFolder is the gateway's state folder: the folder of the token file install recorded,
+// else of the token file this environment names; "" when neither places one.
+func stateFolder(p Paths, st *State) string {
+	if st != nil && st.Token != "" {
+		return filepath.Dir(st.Token)
+	}
+	if p.Token != "" {
+		return filepath.Dir(p.Token)
+	}
+	return ""
+}
+
+// setTarget sets what the purge line names: the folders purge deletes, in order.
+func (u *uninstaller) setTarget(dirs ...string) {
+	names := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		names = append(names, u.p.tilde(d))
+	}
+	u.target = strings.Join(names, " and ")
+}
+
+// planToken queues the removal of the gateway-token file, which the gateway writes at each
+// start, when it is there. A state folder that is a link is neither followed nor touched.
+func (u *uninstaller) planToken() {
+	if u.stateDir == "" {
+		return
+	}
+	if fi, err := os.Lstat(u.stateDir); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	tok := filepath.Join(u.stateDir, tokenName)
+	if _, err := os.Lstat(tok); err != nil {
+		return
+	}
+	u.steps = append(u.steps, removal{label: "token", path: tok, remove: true})
 }
 
 // planService queues the removal of the service file, only when install made it.
@@ -228,9 +285,16 @@ func (u *uninstaller) planKeep() {
 	u.keep = append(u.keep, p.tilde(p.Binary)+" (the gateway binary; remove it last with `rm "+p.tilde(p.Binary)+"`)")
 	if !o.Purge {
 		u.keep = append(u.keep, p.tilde(p.Config)+" (your config)", p.tilde(p.DataDir)+" (captured data, "+humanBytes(dirSize(p.DataDir))+")")
+		u.keep = append(u.keep, u.stateKept("")...)
 	} else {
 		if u.keepWhy != "" {
 			u.keep = append(u.keep, p.tilde(p.DataDir)+" ("+u.keepWhy+")")
+		}
+		if !u.delState {
+			u.keep = append(u.keep, u.stateKept(u.stateWhy)...)
+		} else {
+			// Kept if purge is declined: the state folder then stays with its records.
+			u.declinedKeep = append(u.declinedKeep, u.stateKept("")...)
 		}
 		u.keep = append(u.keep, purgeKept(e, p, u.svc)...)
 	}
@@ -315,7 +379,33 @@ func (u *uninstaller) confirm() (code int, stopped bool) {
 	return 0, false
 }
 
-// askPurge asks whether to delete the config and data; it reports whether to.
+// stateKept is what stays in the state folder: the folder with its reason when it is kept
+// whole, else the record files that stay in it when it is not purged (spec 053 AC11, E9).
+func (u *uninstaller) stateKept(why string) []string {
+	p := u.p
+	if u.stateDir == "" {
+		return nil
+	}
+	if why != "" {
+		return []string{p.tilde(u.stateDir) + " (" + why + ")"}
+	}
+	var keep []string
+	if path := filepath.Join(u.stateDir, uncapturedName); pathExists(path) {
+		keep = append(keep, p.tilde(path)+" (the record of runs that missed the gateway)")
+	}
+	if path := filepath.Join(u.stateDir, startupName); pathExists(path) {
+		keep = append(keep, p.tilde(path)+" (the last startup error record)")
+	}
+	return keep
+}
+
+// pathExists says path can be stat'ed.
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// askPurge asks whether to delete the config, the data and the state; it reports whether to.
 func (u *uninstaller) askPurge() bool {
 	e, o, p := u.e, u.o, u.p
 	if !o.Purge {
@@ -326,6 +416,9 @@ func (u *uninstaller) askPurge() bool {
 	if u.delData {
 		q = fmt.Sprintf("Delete %s of captured data in %s and the config in %s? This cannot be undone.",
 			humanBytes(dirSize(p.DataDir)), p.tilde(p.DataDir), p.tilde(p.ConfigDir))
+	}
+	if u.delState {
+		q = strings.TrimSuffix(q, "? This cannot be undone.") + fmt.Sprintf(" and the state in %s? This cannot be undone.", p.tilde(u.stateDir))
 	}
 	if o.Yes {
 		e.printf("%s yes (--yes)\n", q)
@@ -420,9 +513,25 @@ func (u *uninstaller) purgeFolders() []string {
 				why = "changed while asking; not deleted"
 			}
 			u.keep = append(u.keep, p.tilde(p.DataDir)+" ("+why+")")
-			u.target = p.tilde(p.ConfigDir)
 		}
 	}
+	if u.delState {
+		// As for the data folder, looked at again just before deleting: the token file is
+		// gone by now, so what is left must still be gateway files only.
+		ok, why := stateVerdict(u.stateDir)
+		if ok && !safeToDelete(u.stateDir, u.e.Home) {
+			ok, why = false, "no longer safe to delete; not deleted"
+		}
+		if ok {
+			dirs = append(dirs, u.stateDir)
+		} else if _, err := os.Lstat(u.stateDir); err == nil {
+			if why == "" {
+				why = "changed while asking; not deleted"
+			}
+			u.keep = append(u.keep, u.stateKept(why)...)
+		}
+	}
+	u.setTarget(dirs...)
 	var failed []string
 	for _, dir := range dirs {
 		if err := os.RemoveAll(dir); err != nil {
@@ -444,23 +553,13 @@ func configuredDataDir(e *Env, p Paths) string {
 }
 
 // purgeKept lists what --purge leaves behind, so the "keep" list does not imply that
-// everything else is gone: the macOS logs and the startup-error record. --purge deletes
-// the config folder and the data folder the config names.
+// everything else is gone: the macOS logs. --purge deletes the config folder, the data
+// folder the config names and the state folder (see stateKept for what stays in it).
 func purgeKept(e *Env, p Paths, svc ServiceManager) []string {
 	var keep []string
 	if svc.Kind() == "launchd" {
 		if _, err := os.Stat(logDir(p)); err == nil {
 			keep = append(keep, p.tilde(logDir(p))+" (the service logs)")
-		}
-	}
-	if p.StartupError != "" {
-		if _, err := os.Stat(p.StartupError); err == nil {
-			keep = append(keep, p.tilde(p.StartupError)+" (the last startup error record)")
-		}
-	}
-	if p.Uncaptured != "" {
-		if _, err := os.Stat(p.Uncaptured); err == nil {
-			keep = append(keep, p.tilde(p.Uncaptured)+" (the record of runs that missed the gateway)")
 		}
 	}
 	return keep

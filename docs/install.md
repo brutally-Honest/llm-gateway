@@ -246,7 +246,7 @@ It shows what it will remove and what it will keep, and asks. It stops and remov
 service, removes the marker block (putting back a function it replaced, in its place) and
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
-`rm ~/.local/bin/gateway`). It never uninstalls a dependency.
+`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It removes the `gateway-token` file in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
@@ -273,9 +273,12 @@ symlink is kept and listed ("a symlink; not deleted"), and so is a folder whose 
 purge never follows a link. Purge stops before changing anything when the folder is empty, relative,
 the root, your home folder or a parent of it, and this holds when the path reaches those through a
 symlink or a differently cased name (the check compares the folders themselves, not their spelling).
-It keeps, on macOS, the logs in
-`~/Library/Logs/llm-gateway`, the startup-error record (`startup-error.json` under
-`$XDG_STATE_HOME/llm-gateway`, else `~/.local/state/llm-gateway`), the `gateway` binary and every
+`--purge` also deletes the state folder (`~/.local/state/llm-gateway`, or the one install recorded),
+with the same checks: only when every entry in it is one the gateway makes (`gateway-token`,
+`uncaptured-runs`, `startup-error.json` and `.gateway-token-*` temp files). A folder that holds
+anything else is kept and listed with the reason, and a symlink is never followed.
+
+It keeps, on macOS, the logs in `~/Library/Logs/llm-gateway`, the `gateway` binary and every
 dependency; the "Will keep" list shows the ones that exist. `--yes` answers both questions.
 
 ## Doctor

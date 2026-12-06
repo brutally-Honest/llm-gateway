@@ -105,6 +105,45 @@ func purgeVerdict(dir string) (del bool, why string) {
 	return true, ""
 }
 
+// stateMade are the names the gateway creates in its state folder: the identity token
+// and the temp files it is written through (identity), the record of runs that missed
+// the gateway (uncaptured) and the startup-error record (startup), named as those packages name them.
+func stateMade(name string) bool {
+	switch name {
+	case tokenName, uncapturedName, startupName:
+		return true
+	}
+	return strings.HasPrefix(name, ".gateway-token-")
+}
+
+// stateVerdict says whether --purge may delete the state folder dir, under the same rules
+// as purgeVerdict: a real folder named llm-gateway whose every entry is one the gateway
+// makes. why is the keep-list text after its path; "" for a folder that does not exist.
+func stateVerdict(dir string) (del bool, why string) {
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return false, ""
+	}
+	switch {
+	case st.Mode()&os.ModeSymlink != 0:
+		return false, "a symlink; not deleted"
+	case !st.IsDir():
+		return false, "not a folder; not deleted"
+	case filepath.Base(dir) != "llm-gateway":
+		return false, "not named llm-gateway; not deleted"
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, "unreadable; not deleted"
+	}
+	for _, en := range entries {
+		if !stateMade(en.Name()) || en.Type()&os.ModeSymlink != 0 {
+			return false, "holds files the gateway did not make; delete it by hand"
+		}
+	}
+	return true, ""
+}
+
 // safeToDelete says dir is an absolute folder that is neither the root nor the home
 // folder nor one that holds it, by name or by identity: a path that reaches home through
 // a symlink or a differently cased name is refused too. A capture.dir set by hand to such
