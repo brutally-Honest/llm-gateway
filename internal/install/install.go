@@ -291,7 +291,7 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 			}
 		}
 		if edited != "" {
-			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added (a .bak is kept).")
+			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added.")
 			ch := fileChange(prev, "config", p.Config, []byte(edited), &pl)
 			ch.private, ch.modeFix = true, fix
 			pl.changes = append(pl.changes, ch)
