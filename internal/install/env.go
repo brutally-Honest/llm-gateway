@@ -30,8 +30,9 @@ type Runner interface {
 }
 
 // PortProbe says whether port is free on host (a loopback host from the config), and if
-// not, which process holds it.
-type PortProbe func(host string, port int) (free bool, holder string)
+// not, which process holds it: its name (with its pid) for display, and its pid, 0 when
+// nothing could name the owner.
+type PortProbe func(host string, port int) (free bool, holder string, pid int)
 
 // Env is everything the installer takes from the machine, so tests can fake each part.
 type Env struct {
@@ -47,6 +48,9 @@ type Env struct {
 	LookPath     func(string) (string, error)
 	Run          Runner
 	Ports        PortProbe
+	// ProcDir is the /proc tree a busy port's owner is looked up in when neither lsof nor
+	// ss can name it (Linux); "" means /proc. Tests point it at a fake tree.
+	ProcDir string
 	// HTTPStatus GETs url with a short timeout and returns the status code.
 	HTTPStatus func(url string) (int, error)
 	// Dial says whether something accepts TCP connections on addr.

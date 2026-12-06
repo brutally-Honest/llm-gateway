@@ -674,10 +674,11 @@ func TestSandboxOnlyWithPrerequisites(t *testing.T) {
 func TestRunningGatewayPortsFree(t *testing.T) {
 	f := newFake(t, "linux")
 	f.busy[7197] = "gateway (pid 7)"
+	f.svc.mainPID = 7
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7197 held by the running gateway")
+	containsFlat(t, f.out.String(), "7197 held by the running gateway, pid 7")
 }
 
 // The summary's UI line is the address alone: the UI serves as soon as it binds (spec 030),

@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,7 +67,10 @@ type fakeService struct {
 	ok      bool
 	running bool
 	enabled bool
+	mainPID int // the service's main pid, 0 for none
 }
+
+func (f *fakeService) MainPID() int { return f.mainPID }
 
 func (f *fakeService) Check() (bool, string) {
 	if f.ok {
@@ -99,6 +103,9 @@ type fake struct {
 	identityErr   error
 	identityCalls []string
 }
+
+// holderPID reads the pid out of a fake holder written "name (pid N)".
+var holderPID = regexp.MustCompile(`\(pid (\d+)\)`)
 
 // newFake is a Linux (or macOS) machine with every dependency present, a zsh user and an
 // empty home.
@@ -142,10 +149,14 @@ func newFake(t *testing.T, goos string) *fake {
 			return "", os.ErrNotExist
 		},
 		Run: f.run,
-		Ports: func(host string, p int) (bool, string) {
+		Ports: func(host string, p int) (bool, string, int) {
 			f.probed = append(f.probed, net.JoinHostPort(host, strconv.Itoa(p)))
 			h, ok := f.busy[p]
-			return !ok, h
+			pid := 0
+			if m := holderPID.FindStringSubmatch(h); m != nil { // "name (pid N)"
+				pid, _ = strconv.Atoi(m[1])
+			}
+			return !ok, h, pid
 		},
 		HTTPStatus: func(url string) (int, error) {
 			if f.healthy {

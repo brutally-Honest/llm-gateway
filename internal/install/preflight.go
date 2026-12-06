@@ -1,7 +1,6 @@
 package install
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 )
@@ -307,103 +305,82 @@ func (p *Preflight) checkPorts() Dep {
 	list := strings.Join(labels, ", ")
 	where := strings.Join(hosts, ", ")
 	var busy, gw []string
-	byHealth := false
-	answers := p.gatewayAnswers()
+	var gwPIDs []int
+	unnamed := false // a busy port whose holder nothing could name
+	mainPID := -1    // the service's main pid, asked once and only when a port is busy
 	for _, q := range p.probes {
-		free, holder := p.env.Ports(q.host, q.port)
-		switch {
-		case free:
-		case isGatewayHolder(holder):
-			gw = append(gw, q.label()) // the running gateway: an upgrade (spec E2)
-		case isUnknownHolder(holder) && answers():
-			// No tool named the owner, but this gateway answers there (spec 025 AC3).
-			gw = append(gw, q.label())
-			byHealth = true
-		default:
+		free, holder, pid := p.env.Ports(q.host, q.port)
+		if free {
+			continue
+		}
+		if pid > 0 {
+			// A holder is the running gateway's only when it is the service's main process
+			// (spec 052 AC15). A gateway started by hand has another pid: it is named, not
+			// credited (E11).
+			if mainPID < 0 {
+				mainPID = p.env.service().MainPID()
+			}
+			if pid == mainPID {
+				gw = append(gw, q.label()) // the running gateway: an upgrade (spec E2)
+				if !slices.Contains(gwPIDs, pid) {
+					gwPIDs = append(gwPIDs, pid)
+				}
+				continue
+			}
+		} else if isUnknownHolder(holder) {
+			// Nothing could name the owner: ask the port itself whether it is this gateway
+			// (spec 052 AC16). A health answer alone proves nothing.
+			if p.env.Identity != nil &&
+				p.env.Identity("http://"+net.JoinHostPort(q.host, strconv.Itoa(q.port)), p.Paths.Token) == nil {
+				gw = append(gw, q.label())
+				continue
+			}
+			unnamed = true
 			if holder == "" {
 				holder = unknownHolder
 			}
-			busy = append(busy, fmt.Sprintf("%s held by %s", q.label(), holder))
 		}
+		busy = append(busy, fmt.Sprintf("%s held by %s", q.label(), holder))
 	}
 	if len(busy) > 0 {
 		d.Detail = strings.Join(busy, "; ")
 		d.Meaning = "the gateway listens on " + where + ", ports " + list
 		d.Manual = "stop the process holding the port, or move that listener in the config " +
 			"(docs/install.md, Troubleshooting), then run the installer again"
+		if unnamed {
+			tools := "lsof (and ss on Linux)"
+			if p.env.GOOS == "darwin" {
+				tools = "lsof"
+			}
+			d.Manual = "stop the program holding the port, or install " + tools +
+				" so the owner can be named, then run the installer again"
+		}
 		return d
 	}
 	d.Found = true
 	d.Detail = list + " free on " + where
 	if len(gw) > 0 {
-		d.Detail = list + " free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway)"
-		if byHealth {
-			d.Detail = list + " free on " + where + " (" + strings.Join(gw, ", ") + " held by the running gateway: " +
-				"no lsof or ss to name the owner, but it answers its health routes)"
+		held := strings.Join(gw, ", ") + " held by the running gateway"
+		switch len(gwPIDs) {
+		case 0:
+			held += ": its identity answered, no tool named the owner"
+		case 1:
+			held += ", pid " + strconv.Itoa(gwPIDs[0])
+		default:
+			slices.Sort(gwPIDs)
+			ids := make([]string, len(gwPIDs))
+			for i, id := range gwPIDs {
+				ids[i] = strconv.Itoa(id)
+			}
+			held += ", pids " + strings.Join(ids, ", ")
 		}
+		d.Detail = list + " free on " + where + " (" + held + ")"
 	}
 	return d
 }
 
-func isGatewayHolder(holder string) bool {
-	return holder == "gateway" || strings.HasPrefix(holder, "gateway ")
-}
-
 func isUnknownHolder(holder string) bool {
 	return holder == "" || strings.HasPrefix(holder, unknownHolder)
-}
-
-// gatewayAnswers says whether this gateway holds the probed ports. The health routes are
-// asked once, on the configured API and UI addresses: if either answers as this gateway,
-// all its listener ports are its own. The proxies have no health route, and the UI holds
-// its port without answering while it warms up after a restart (research D6).
-func (p *Preflight) gatewayAnswers() func() bool {
-	var asked, ours bool
-	return func() bool {
-		if !asked {
-			asked = true
-			ours = p.answersWith("http://"+p.cfg.ListenAddr+"/healthz", isAPIHealth) ||
-				(config.UIServed(p.cfg) && p.answersWith("http://"+p.cfg.UI.ListenAddr+"/api/health", isUIHealth))
-		}
-		return ours
-	}
-}
-
-func (p *Preflight) answersWith(url string, ours func(body string) bool) bool {
-	if p.env.Fetch == nil {
-		return false
-	}
-	body, err := p.env.Fetch(url)
-	return err == nil && ours(body)
-}
-
-// healthBody is the part of this gateway's health bodies preflight reads. GET /healthz is
-// observability.Health; GET /api/health is that object with "ok" beside it. Every other
-// field (counts, reason, unwatched_folders) is ignored, so adding one never breaks this.
-type healthBody struct {
-	OK     bool       `json:"ok"`
-	Status string     `json:"status"`
-	Since  *time.Time `json:"since"`
-}
-
-// isAPIHealth says whether body is the API's /healthz answer. Its status is "ok", or
-// "degraded" when capture lost something: a degraded gateway still serves, so it is still
-// ours. The shape is a non-empty status and since, the process start that every answer
-// carries; a bare {"status":"ok"} from some other service is not taken for this gateway.
-// Invalid JSON is not ours.
-func isAPIHealth(body string) bool {
-	var h healthBody
-	if json.Unmarshal([]byte(body), &h) != nil {
-		return false
-	}
-	return h.Status != "" && h.Since != nil
-}
-
-// isUIHealth says whether body is the UI's /api/health answer: "ok" true says the UI is
-// serving. Invalid JSON is not ours.
-func isUIHealth(body string) bool {
-	var h healthBody
-	return json.Unmarshal([]byte(body), &h) == nil && h.OK
 }
 
 // checkAppArmor passes unless Ubuntu's unprivileged-userns restriction is on with no

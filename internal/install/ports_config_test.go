@@ -1,7 +1,6 @@
 package install
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -99,20 +98,15 @@ func TestPortsProbeConfiguredHost(t *testing.T) {
 	contains(t, out, "[::1]:7298")
 }
 
-// Spec 052 #6: preflight recognises its own gateway on moved ports through the configured
-// API address.
+// Spec 052 #6, AC15: preflight recognises its own gateway on moved ports: the holder of
+// the configured API port is the service's main process.
 func TestPortsOwnGatewayOnMovedPorts(t *testing.T) {
 	f := newFake(t, "linux")
 	f.write(".config/llm-gateway/config.yaml", "listen_addr: 127.0.0.1:7297\n")
-	f.busy[7297] = unknownHolder
-	f.env.Fetch = func(url string) (string, error) {
-		if url == "http://127.0.0.1:7297/healthz" {
-			return realAPIBody(t, nil), nil
-		}
-		return "", os.ErrDeadlineExceeded
-	}
+	f.busy[7297] = "gateway (pid 4242)"
+	f.svc.mainPID = 4242
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7297 held by the running gateway")
+	containsFlat(t, f.out.String(), "7297 held by the running gateway, pid 4242")
 }

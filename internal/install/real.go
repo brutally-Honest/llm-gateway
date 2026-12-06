@@ -1,7 +1,6 @@
 package install
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -9,11 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"regexp"
 	"runtime"
-	"strconv"
-	"strings"
-	"syscall"
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
@@ -77,7 +72,7 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 		LoadConfig:  loadConfig,
 		Sleep:       time.Sleep,
 	}
-	e.Ports = func(host string, port int) (bool, string) { return probePort(e, host, port) }
+	e.Ports = func(host string, port int) (bool, string, int) { return probePort(e, host, port) }
 	return e
 }
 
@@ -122,60 +117,4 @@ func fetchBody(url string) (string, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	return string(body), err
-}
-
-// probePort binds the port for a moment to see if it is free; a busy port's holder is
-// named with lsof or ss when either is there (research D13).
-func probePort(e *Env, host string, port int) (bool, string) {
-	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err == nil {
-		_ = l.Close()
-		return true, ""
-	}
-	if !errors.Is(err, syscall.EADDRINUSE) {
-		// The address is not usable here (not on this machine, IPv6 off): not a holder.
-		return false, "cannot bind " + host + ": " + err.Error()
-	}
-	return false, portHolder(e, port)
-}
-
-// unknownHolder starts the holder of a busy port whose owner nothing could name.
-const unknownHolder = "an unknown process"
-
-var ssUser = regexp.MustCompile(`users:\(\("([^"]+)",pid=(\d+)`)
-
-func portHolder(e *Env, port int) string {
-	_, lsofErr := e.LookPath("lsof")
-	_, ssErr := e.LookPath("ss")
-	if lsofErr != nil && ssErr != nil {
-		// Nothing to ask: the owner is unknown, which may be the running gateway itself
-		// (spec 024 AC9, macos-v1.md B13).
-		tool := "ss or lsof"
-		if e.GOOS == "darwin" {
-			tool = "lsof"
-		}
-		return unknownHolder + " (" + tool + " not found on PATH, so the owner cannot be named)"
-	}
-	if lsofErr == nil {
-		out, _ := e.Run.Output("lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-Fpc")
-		var pid, cmd string
-		for line := range strings.SplitSeq(out, "\n") {
-			switch {
-			case strings.HasPrefix(line, "p") && pid == "":
-				pid = line[1:]
-			case strings.HasPrefix(line, "c") && cmd == "":
-				cmd = line[1:]
-			}
-		}
-		if cmd != "" {
-			return fmt.Sprintf("%s (pid %s)", cmd, pid)
-		}
-	}
-	if ssErr == nil {
-		out, _ := e.Run.Output("ss", "-Hltnp", "sport = :"+strconv.Itoa(port))
-		if m := ssUser.FindStringSubmatch(out); m != nil {
-			return fmt.Sprintf("%s (pid %s)", m[1], m[2])
-		}
-	}
-	return ""
 }
