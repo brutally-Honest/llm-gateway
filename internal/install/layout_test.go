@@ -14,12 +14,18 @@ var layoutScenarios = []struct {
 	golden string
 	run    func(f *fake)
 }{
-	{"install-fresh.txt", func(f *fake) { layoutInstall(f, InstallOptions{Yes: true}) }},
-	{"install-upgrade.txt", func(f *fake) {
+	{"install-fresh.txt", func(f *fake) {
+		f.svc.running = false // a fresh machine has no service running
 		layoutInstall(f, InstallOptions{Yes: true})
+	}},
+	{"install-upgrade.txt", func(f *fake) {
+		f.svc.running = false
+		layoutInstall(f, InstallOptions{Yes: true})
+		f.svc.running = true // the first install started it
 		layoutInstall(f, InstallOptions{Yes: true})
 	}},
 	{"install-sandbox-off.txt", func(f *fake) {
+		f.svc.running = false
 		f.restrictUserns()
 		layoutInstall(f, InstallOptions{Yes: true})
 	}},
@@ -30,11 +36,11 @@ var layoutScenarios = []struct {
 type systemdLike struct{ *fakeService }
 
 func (systemdLike) Check() (bool, string) { return true, "systemd user session" }
-func (systemdLike) StartCommands(Paths, bool) [][]string {
-	return [][]string{{"systemctl", "--user", "start", "llm-gateway.service"}}
+func (s systemdLike) StartCommands(p Paths, why restartWhy) [][]string {
+	return systemdCommands(s.Status(p), why)
 }
-func (s systemdLike) Start(p Paths, changed bool) error {
-	return runCommands(s.env, s.StartCommands(p, changed))
+func (s systemdLike) Start(p Paths, why restartWhy) error {
+	return runCommands(s.env, s.StartCommands(p, why))
 }
 
 // layoutInstall runs install with a client whose shell function has short lines and

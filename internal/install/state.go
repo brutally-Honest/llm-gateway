@@ -1,7 +1,7 @@
 package install
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -249,9 +249,35 @@ func sameFile(a, b string) bool {
 	if a == b {
 		return true
 	}
-	x, err1 := os.ReadFile(a)
-	y, err2 := os.ReadFile(b)
-	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+	return sameContent(a, b)
+}
+
+// sameContent says both files read and hold the same bytes. The sizes are compared first,
+// then both are streamed through sha256, so a 40 MB binary is never held in memory.
+func sameContent(a, b string) bool {
+	sa, err1 := os.Stat(a)
+	sb, err2 := os.Stat(b)
+	if err1 != nil || err2 != nil || !sa.Mode().IsRegular() || !sb.Mode().IsRegular() || sa.Size() != sb.Size() {
+		return false
+	}
+	ha, ok1 := fileSum(a)
+	hb, ok2 := fileSum(b)
+	return ok1 && ok2 && ha == hb
+}
+
+func fileSum(path string) ([sha256.Size]byte, bool) {
+	var sum [sha256.Size]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return sum, false
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return sum, false
+	}
+	h.Sum(sum[:0])
+	return sum, true
 }
 
 // dirSize is the total size of the files under dir.

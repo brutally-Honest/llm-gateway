@@ -98,7 +98,8 @@ func (f *fake) plistPath() string {
 	return filepath.Join(f.env.Home, "Library", "LaunchAgents", launchdLabel+".plist")
 }
 
-// B2: a reinstall with the plist unchanged restarts the job with kickstart -k only.
+// B2, spec 053 AC4: a reinstall with the plist, binary and config unchanged leaves the
+// running job alone; a changed binary restarts it with kickstart -k only.
 func TestLaunchd_ReinstallUnchangedPlistKickstartsOnly(t *testing.T) {
 	f, lc := launchdFake(t)
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
@@ -107,6 +108,19 @@ func TestLaunchd_ReinstallUnchangedPlistKickstartsOnly(t *testing.T) {
 	f.run.outputs = nil
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("reinstall exit %d\n%s", code, f.out)
+	}
+	for _, c := range launchctlRan(f) {
+		if strings.HasPrefix(c, "launchctl bootout") || strings.HasPrefix(c, "launchctl bootstrap") ||
+			strings.HasPrefix(c, "launchctl enable") || strings.HasPrefix(c, "launchctl kickstart") {
+			t.Fatalf("launchctl command on a reinstall with nothing changed: %s", c)
+		}
+	}
+	if err := os.WriteFile(f.env.Exe, []byte("#!/bin/sh\necho newer\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.run.outputs = nil
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("binary reinstall exit %d\n%s", code, f.out)
 	}
 	ran := strings.Join(launchctlRan(f), "\n")
 	lacks(t, ran, "bootout")

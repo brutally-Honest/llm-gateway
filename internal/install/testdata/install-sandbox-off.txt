@@ -37,6 +37,8 @@ Plan
       +}
       +# <<< llm-gateway <<<
   ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user daemon-reload
+  ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
 Do by hand
