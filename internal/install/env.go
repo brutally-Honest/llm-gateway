@@ -93,6 +93,18 @@ type Client struct {
 	// CheckSettings says why data differs from want, the document Settings gives for cfg
 	// (spec 052 AC6), or "".
 	CheckSettings func(data, want []byte, cfg config.Config) string
+	// MergeSettings puts want, the document Settings gives, into old, the settings file
+	// already on disk. It rewrites only the keys install writes, keeps every other key at
+	// any depth, drops an owned key want no longer has, and returns the result with
+	// reordered true when old's keys were not already in the order it writes. An old that
+	// cannot be merged (not a JSON object) is an error. Nil means the file is replaced by
+	// want.
+	MergeSettings func(old, want []byte) (merged []byte, reordered bool, err error)
+	// OwnedSettings returns only the part of a settings document that install writes, in
+	// the form MergeSettings encodes it (nil for a document it cannot read). The Plan and
+	// the dry run diff these views, so a key of the user's, which may hold a secret, is
+	// never printed. Nil means the whole file is diffed.
+	OwnedSettings func(doc []byte) []byte
 	// ShellFunc is the shell function, given the API listener's base URL, the settings
 	// file as written in the shell (with $HOME), the absolute path of the record of runs
 	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written
