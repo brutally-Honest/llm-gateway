@@ -3,6 +3,7 @@ package install
 import (
 	"encoding/json"
 	"maps"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -98,7 +99,7 @@ func TestUninstallRestoresPriorServiceState(t *testing.T) {
 		if at := strings.Index(ran, c.want); at < reload {
 			t.Fatalf("%+v: want %q after the reload, ran %q", c, c.want, ran)
 		}
-		contains(t, out, "    run     "+c.want) // shown in the plan before it runs
+		contains(t, out, "    run      "+c.want) // shown in the plan before it runs (label column 8 wide, for "settings")
 		contains(t, out, "To stop it: systemctl --user disable --now llm-gateway.service")
 	}
 }
@@ -236,4 +237,41 @@ func keepDepsLine(t *testing.T, out string) string {
 		rest = rest[:j]
 	}
 	return squash(rest)
+}
+
+// Item #19 (spec AC24): in "Will remove", the detail of every row (run, service,
+// settings, shell, state, purge) and of every line that continues a row starts in one
+// column, whatever the label's length: "settings" is 8 characters.
+func TestUninstallWillRemoveDetailsAlign(t *testing.T) {
+	f := installOverHandUnit(t, true, true)
+	f.run.outputs = nil
+	if code := f.uninstall(UninstallOptions{Purge: true, Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	start, end := strings.Index(out, "  Will remove\n"), strings.Index(out, "  Will keep\n")
+	if start < 0 || end < start {
+		t.Fatalf("no Will remove section:\n%s", out)
+	}
+	section := out[start:end]
+	rowRE := regexp.MustCompile(`^    ([a-z]+) +`)
+	rows := map[string]int{}
+	cols := map[int]bool{}
+	for _, line := range strings.Split(section, "\n") {
+		if m := rowRE.FindStringSubmatchIndex(line); m != nil {
+			rows[line[m[2]:m[3]]] = m[1]
+			cols[m[1]] = true
+		}
+		if trimmed := strings.TrimLeft(line, " "); strings.HasPrefix(trimmed, "and put back") || strings.HasPrefix(trimmed, "as it was before install") {
+			cols[len(line)-len(trimmed)] = true
+		}
+	}
+	for _, label := range []string{"run", "service", "settings", "shell", "state", "purge"} {
+		if _, ok := rows[label]; !ok {
+			t.Fatalf("no %s row in:\n%s", label, section)
+		}
+	}
+	if len(cols) != 1 {
+		t.Fatalf("detail columns %v, want one:\n%s", cols, section)
+	}
 }
