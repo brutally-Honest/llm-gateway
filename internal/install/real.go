@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 )
 
 // execRunner runs real commands.
@@ -62,7 +63,10 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 			}
 			return err == nil
 		},
-		Fetch:       fetchBody,
+		Fetch: fetchBody,
+		Identity: func(url, tokenFile string) error {
+			return identity.Check(url, tokenFile, time.Second)
+		},
 		Now:         time.Now,
 		FreeBytes:   freeBytes,
 		In:          in,

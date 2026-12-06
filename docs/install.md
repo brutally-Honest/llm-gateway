@@ -456,6 +456,17 @@ The `claude` function is in your shell's startup file, in the managed block, exa
 **Fail** when it is missing or defined twice; **warn** when it is hand-written. **Fix:**
 `gateway install` (say yes to replacing a hand-written one).
 
+### Check: identity
+The program on the API address proves it is the gateway: doctor runs the check the `claude`
+function runs (see [`gateway probe`](clients/claude-code.md#the-claude-shell-function)) with
+the token file recorded at install. **Pass** when the answer is right. **Fail** shows the
+reason `claude` would print: `gateway not answering`, `token file refused (…)` (missing, not
+a regular file, not owned by you, readable by group or others, wrong size, or its folder not
+owned by you or writable by group or others) or `identity check failed (…)` (wrong answer,
+the gateway has no token, status `<code>`, unreadable answer). **Warn** for an install from
+before the token. **Fix:** for a gateway that does not answer, start it (see Login service);
+otherwise `gateway install` restarts it, and another program may hold the port.
+
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old
 gateway, so upgrade.
@@ -521,7 +532,7 @@ install first.
 | `claude` runs but nothing shows in the UI | the terminal predates the install, so the function is not defined | open a new terminal; `type claude` should say it is a shell function |
 | Claude Code stops answering (connection errors) while it runs `gateway uninstall` | the session goes through the gateway, and uninstall stopped it | uninstall now warns and asks first; answer no and run it from a plain terminal. To recover a cut-off session: `gateway install` from another terminal, or `systemctl --user start llm-gateway` |
 | The UI does not load right after install or a restart | the gateway is still starting (the UI serves as soon as it binds its port) | wait a few seconds, then reload; if it still fails, run `gateway doctor` |
-| "llm-gateway is not running: starting plain Claude Code" | the gateway is stopped | `gateway doctor`; then `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
+| "llm-gateway: <reason>, starting plain Claude Code; run gateway doctor" | the reason says why: `gateway binary missing`, `gateway not answering` (stopped), `token file refused (…)` or `identity check failed (…)` (see [Check: identity](#check-identity)) | `gateway doctor`; for a stopped gateway `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
 | `install.sh: checksum mismatch` | a corrupted or tampered download | run it again; if it repeats, report it and do not install |
 | `install.sh: the signature on SHA256SUMS does not verify …` or `… this release is not signed` | the checksums were changed, signed with another key, or the release has no `SHA256SUMS.sig` | do not install; report it. An old install.sh holds an old key, so after a key rotation fetch the current script |
 | `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
