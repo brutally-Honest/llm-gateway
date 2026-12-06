@@ -3,7 +3,7 @@ feature: 053-phase4-pre-release-fixes
 kind: fix
 created: 2026-12-06
 branch: fix/053-phase4-pre-release-fixes
-status: in progress
+status: done
 ---
 
 Phase 4 of the quick-wins list, the last code phase before v1.0.0: the bugs in QUICK-WINS

@@ -1,0 +1,136 @@
+# PR: phase 4, pre-release fixes (spec 053)
+
+Spec: [`specs/053-phase4-pre-release-fixes/spec.md`](spec.md). Branch
+`fix/053-phase4-pre-release-fixes`, one commit per item (#13 and #14 share one, as plan.md
+lists them); each commit's git note has the same evidence. Decisions are D1-D21 in
+`research.md`; ADRs 0026 (install owns only its settings keys) and 0027 (service actions
+follow what changed). ADR 0023 is unchanged (approval point 1).
+
+## Acceptance criteria and evidence
+
+Every test named here fails before its fix unless marked otherwise. Sonnet's changes had an
+Opus review before each commit. `make verify` passes after each item. govulncheck v1.10.0,
+the version CI pins, reports no vulnerabilities.
+
+### #13, #14: `--no-service`
+- **AC1:** TestNoServiceRemovesTheInstalledService.
+- **AC2:** TestNoServiceRestoresTheUsersOwnUnit.
+- **AC3:** TestDryRunPrintsHandStart.
+- **E1, E2:** TestNoServiceAsksWhenRouted, TestNoServiceUnitAlreadyGone (passed before: the
+  old code never touched the unit), TestNoServiceDryRunListsRemoval.
+
+### #15: service actions follow what changed
+- **AC4:** TestReinstallNothingChangedRunsNoServiceCommand.
+- **AC5:** TestReinstallNotActiveOnlyStarts, TestReinstallNotEnabledOnlyEnables.
+- **AC6:** TestReinstallChangedBinaryRestartsWithoutReload, TestReinstallChangedConfigRestarts,
+  TestReinstallChangedUnitReloadsBeforeRestart; tables TestSystemdStartCommandsFollowWhatChanged,
+  TestLaunchdStartCommandsFollowWhatChanged (new signature, cannot run on the old code).
+- **E3, E4, E5:** TestReinstallIdenticalBinaryFromAnotherPathIsKept,
+  TestReinstallSettingsOnlyDoesNotRestart, TestReinstallConfigModeOnlyDoesNotRestart.
+
+### #4, #22: settings keys
+- **AC7-AC9, AC10a, E6-E8:** merge_test.go (claudecode and install), merge_secret_test.go,
+  TestReinstallKeepsUserSettingsKeys, TestStableOrderNoteOnce,
+  TestInvalidSettingsReplacedWithBackupAndNote.
+- **AC10:** `docs/install.md`, "Claude Code settings" (install owns only the keys it writes).
+
+### #10, #21: the state folder
+- **AC11:** TestUninstallRemovesTokenKeepsRecords, TestUninstallUsesStateFolderRecordedAtInstall.
+- **AC12, E9, E10:** TestUninstallPurgeDeletesStateFolder,
+  TestUninstallPurgeKeepsStateFolderWithForeignFile, TestUninstallStateSymlinkNotFollowed.
+
+### #20, #9
+- **AC13:** TestUninstallKeepListNamesOnlyFoundDeps, TestUninstallKeepListNoDepsFound,
+  TestUninstallKeepListPerOS.
+- **AC14:** TestNoCurlRequirement.
+
+### #7, #8: port holders
+- **AC15:** TestPortsCreditedByPIDMatchOnly, TestPortsHandStartedGatewayIsNamedNotCredited.
+- **AC16:** TestPortsUnknownHolderCreditedByIdentity, TestPortsUnknownHolderFailingIdentityStops,
+  TestPortsHealthAnswerAloneDoesNotCreditAnotherPort.
+- **AC16a, AC17, E11:** portholder_test.go (`/usr/sbin/lsof` on macOS, host filters, `/proc`).
+
+### #24, #11: the claude function and doctor
+- **AC18, AC19, E12, E13:** TestShellFuncSaysWhy (bash and zsh, with and without `set -e`),
+  TestProbe_StderrIsTheReason, `internal/identity` reasons_test.go.
+- **AC20, E14:** TestDoctorIdentityPasses, TestDoctorIdentityFailures, TestDoctorLinksMatchDocs.
+
+### #16, #17, #18, #19
+- **AC21:** TestSummaryVersionRow (four cases); goldens install-upgrade.txt (`(unchanged)`) and
+  install-newversion.txt (`1.2.4 (was 1.2.3)`).
+- **AC22:** TestPortsAllHeldByRunningGatewayWording,
+  TestPortsMixedRowNeverCallsAPortFreeAndHeld, TestPortsIdentityCreditedWording.
+- **AC23:** TestCaptureDirBakSaidOnce.
+- **AC24:** TestUninstallWillRemoveDetailsAlign.
+
+### #23: real goldens
+- **AC25:** TestInstallOutputGoldens, rendered with the real claudecode client and systemd
+  over the fake runner (the shell row reads 15 lines; the real Notes appear).
+- **AC26:** TestInstallDocSampleMatchesGolden renders the install itself; a stale golden
+  (a 9.9.9 probe) failed both tests, then was restored.
+
+### #5, #6, #1
+- **AC27, AC28, E15:** TestDistSignSignsAndVerifiesWithInstallShKey,
+  TestDistSignRejectsKeyNotInInstallSh (throwaway keys in a temp dir, `HOME` a temp dir).
+- **AC29:** TestCheckpoint_MarkingTooBigPublishesViewUpdate.
+- **AC30:** TestNewSink_ZeroDecodeLimitUsesDefault (TestNewSink_ExplicitDecodeLimitKept
+  guards the other case).
+
+### F: the install look
+- **AC31:** TestUnstyledOutputHasNoEscapeOrBox (install, dry run, unhealthy, doctor,
+  uninstall), TestInstallshPlainOutput (pipe and `NO_COLOR=1`).
+- **AC32:** TestPromptReadsTTYWhenStdinIsNot, TestNoTerminalStopsBeforePreflight,
+  TestQuestionWithNoTerminalAnswersNo (passed before; a guard).
+- **AC33:** TestInstallshGoldens (ok, badsig, missing tool).
+- **AC34:** TestStyledInstallHasBoxAndColour, TestBannerSkippedFromInstallSh,
+  TestInstalledSectionAndOrder, TestStyledWidthIgnoresEscapes,
+  TestStyledDoctorAndUninstallColourOnly.
+- **AC35:** goldens install-fresh, install-upgrade (no-change reinstall),
+  install-newversion, install-sandbox-off, installsh-ok, installsh-badsig,
+  installsh-missing-tool.
+- **AC36:** TestInstallshPipeReadsTTY.
+- **AC37:** TestInstallshBaseURLKeepsSignatureCheck; `docs/install.md`, "Testing".
+- **AC38:** TestShellRowShowsNoDiffOutsideDryRun, TestRealShellFunctionPrintsVerbatim (now
+  checks the dry run), TestNoShellPrintsTheBlockByHand.
+- **AC39:** TestGatewayAnswersLine, TestStyledUnhealthyIsRed.
+
+## Deviations from the spec
+
+- **#7: five phase-3 tests deleted.** Their premise was crediting a port from the health
+  route's answer, which #7 replaces with the pid and the identity check (D10). A new test
+  covers the health answer alone.
+- **#7: the identity route is on the API listener only.** A UI or proxy port whose holder no
+  tool and no `/proc` can name stops the install (D4).
+- **#15: tests written after the code.** The subagent wrote the code first. The main session
+  ran the new reinstall tests against the previous commit: each failed, seeing
+  daemon-reload, enable and restart (D18).
+- **`--no-shell` prints the block under Do by hand,** as approval point 8 says. The subagent
+  had kept the old behaviour, which printed nothing; the main session corrected it (D21). Its
+  Off line now points to Do by hand instead of the docs.
+- **The banner also prints for `--check` and `--dry-run`** (D21). Doctor and uninstall get
+  colour only.
+- **The shell row uses a colon:** `~/.zshrc: adds the claude function (15 lines)` (D6).
+- **install.sh step 1** lists ssh-keygen only when present; a missing one is judged in step 2
+  (D16).
+- **`install-upgrade.txt` kept its name** though it is the no-change reinstall; the new
+  `install-newversion.txt` is the upgrade.
+- **`realClient()` in layout_test.go** mirrors `claudeClient()` in `cmd/gateway` (package
+  main), so a change to that wiring must be repeated in the test.
+- **An old managed shell block still calls curl** until install rewrites it.
+- **Dated manual checks** 052 and macos-v1-retest-2 still quote the old `Upgrade` row; they
+  record past runs (D20).
+
+## Manual checks to run
+
+None has been run. All run in the Ubuntu 24.04 systemd container from
+[`docs/manual-checks/053-container.md`](../../docs/manual-checks/053-container.md). Its
+signing step (`make dist-sign` with the release key) is run on the host by hand.
+
+1. [`053-install-look.md`](../../docs/manual-checks/053-install-look.md): the box, colours
+   and spinner through `cat install.sh | sh`, the plain form, no terminal, a no-change
+   reinstall, an upgrade, a bad signature.
+2. [`053-service-and-state.md`](../../docs/manual-checks/053-service-and-state.md):
+   `--no-service`, the dry run's hand-start, port holders with and without lsof and ss, no
+   curl, the `.bak` once, uninstall's lists, purge.
+3. [`053-claude-function.md`](../../docs/manual-checks/053-claude-function.md): the fallback
+   reasons, doctor's identity row, the user's settings keys kept.
