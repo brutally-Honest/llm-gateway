@@ -554,8 +554,9 @@ install first.
 For maintainers: `make dist` builds what install.sh downloads, and a release publishes
 exactly these files: `llm-gateway_<version>_<os>_<arch>.tar.gz` for linux and darwin on
 amd64 and arm64, each holding `gateway`, and `SHA256SUMS`, plus `SHA256SUMS.sig`, the
-signature the maintainer adds with `ssh-keygen -Y sign -n llm-gateway-release`
-(`make dist` does not make it). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
+signature the maintainer adds by running `make dist-sign` after `make dist` (it signs with
+`~/.ssh/llm-gateway-release`, or `SIGNING_KEY=<path>`, and checks the result against the key
+install.sh embeds). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
 To try install.sh before a release exists, serve `dist/` and point it there:
 
 ```sh
