@@ -2,6 +2,7 @@ package install
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
@@ -211,6 +213,9 @@ func Diagnose(e *Env, c Client) []Result {
 	// The listeners.
 	out = append(out, listenerChecks(e, cfg, cfgOK)...)
 
+	// The identity of the gateway on the API address.
+	out = append(out, identityCheck(e, p, svc, cfg, cfgOK, st))
+
 	// The settings file.
 	if data, ok, _ := readMaybe(p.Settings); !ok {
 		add("settings", c.Name+" settings", Fail, p.tilde(p.Settings)+" not found", "run gateway install")
@@ -345,6 +350,40 @@ func uiWarming(e *Env, cfg config.Config, r Result, addr string) Result {
 		r.Level = Fail
 		r.Detail = fmt.Sprintf("%s does not answer, %d s after the gateway started", addr, int(now().Sub(started).Round(time.Second).Seconds()))
 		r.Fix = "past the start-up grace: see the gateway's log (Login service) and check ui.listen_addr in the config"
+	}
+	return r
+}
+
+// identityCheck runs the check the claude function runs: the program on the API address
+// must prove it holds the token the install recorded (spec 053 #11). The detail is the
+// reason text `gateway probe` prints.
+func identityCheck(e *Env, p Paths, svc ServiceManager, cfg config.Config, cfgOK bool, st *State) Result {
+	r := Result{ID: "identity", Name: "Gateway identity", Link: anchor("identity")}
+	switch {
+	case st == nil || st.Token == "":
+		r.Level, r.Detail = Warn, "no identity token recorded: this install is from before the check"
+		r.Fix = "run gateway install"
+	case !cfgOK:
+		r.Level, r.Detail = Warn, "not checked: the config does not load"
+		r.Fix = "fix the config, then run gateway doctor again"
+	case e.Identity == nil:
+		r.Level, r.Detail = Warn, "not checked on this machine"
+		r.Fix = "run gateway install"
+	default:
+		err := e.Identity("http://"+cfg.ListenAddr, st.Token)
+		switch {
+		case err == nil:
+			r.Level, r.Detail = Pass, "the gateway on "+cfg.ListenAddr+" proved its identity"
+		case errors.Is(err, identity.NotAnswering):
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "start the gateway (see Login service)"
+			if hint := svc.StartHint(p); hint != "" {
+				r.Fix = "start the gateway: " + hint
+			}
+		default:
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "restart the gateway with gateway install; if it persists, another program may hold " + cfg.ListenAddr
+		}
 	}
 	return r
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
@@ -212,6 +213,7 @@ func TestDoctorEachCheckFails(t *testing.T) {
 		{"config", Fail, func(f *fake) { f.write(".config/llm-gateway/config.yaml", "listen_addr: 0.0.0.0:7197\n") }},
 		{"listener-api", Fail, func(f *fake) { f.healthy = false }},
 		{"listener-http-proxy", Fail, func(f *fake) { f.env.Dial = func(string) bool { return false } }},
+		{"identity", Fail, func(f *fake) { f.identityErr = identity.NotAnswering }},
 		{"settings", Fail, func(f *fake) { f.write(".config/llm-gateway/claude-settings.json", "{}") }},
 		{"function", Fail, func(f *fake) { f.write(".zshrc", f.read(".zshrc")+"claude() {\n  x\n}\n") }},
 		{"hooks", Fail, func(f *fake) {

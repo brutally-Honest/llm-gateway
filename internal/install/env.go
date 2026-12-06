@@ -52,7 +52,10 @@ type Env struct {
 	// Dial says whether something accepts TCP connections on addr.
 	Dial func(addr string) bool
 	// Fetch GETs url with a short timeout and returns its body (doctor reads /metrics).
-	Fetch     func(url string) (string, error)
+	Fetch func(url string) (string, error)
+	// Identity asks the program at url to prove it holds the token in tokenFile: the check
+	// the claude function runs (spec 053 #11). nil: not checked.
+	Identity  func(url, tokenFile string) error
 	Now       func() time.Time
 	FreeBytes func(path string) (uint64, bool)
 	OSRelease string // path of os-release; "" means /etc/os-release

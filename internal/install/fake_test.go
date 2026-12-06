@@ -95,6 +95,9 @@ type fake struct {
 	busy    map[int]string  // port → holder
 	probed  []string        // host:port of each port probe, in order
 	healthy bool
+	// identityErr is what Env.Identity answers; identityCalls records "url token-file".
+	identityErr   error
+	identityCalls []string
 }
 
 // newFake is a Linux (or macOS) machine with every dependency present, a zsh user and an
@@ -149,6 +152,10 @@ func newFake(t *testing.T, goos string) *fake {
 				return 200, nil
 			}
 			return 0, os.ErrDeadlineExceeded
+		},
+		Identity: func(url, tokenFile string) error {
+			f.identityCalls = append(f.identityCalls, url+" "+tokenFile)
+			return f.identityErr
 		},
 		Dial:             func(string) bool { return f.healthy },
 		FreeBytes:        func(string) (uint64, bool) { return 100 << 30, true },
