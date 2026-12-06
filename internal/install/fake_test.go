@@ -78,9 +78,17 @@ func (f *fakeService) Check() (bool, string) {
 	}
 	return false, "no systemd user session"
 }
-func (f *fakeService) StartCommands(Paths, bool) [][]string { return [][]string{{"fake-svc", "start"}} }
-func (f *fakeService) Start(p Paths, changed bool) error {
-	return runCommands(f.env, f.StartCommands(p, changed))
+
+// StartCommands is one recorded "fake-svc start" when the real systemd rules would run
+// anything for the fake's state, and nothing otherwise.
+func (f *fakeService) StartCommands(p Paths, why restartWhy) [][]string {
+	if len(systemdCommands(f.Status(p), why)) == 0 {
+		return nil
+	}
+	return [][]string{{"fake-svc", "start"}}
+}
+func (f *fakeService) Start(p Paths, why restartWhy) error {
+	return runCommands(f.env, f.StartCommands(p, why))
 }
 func (f *fakeService) StopCommands(Paths) [][]string { return [][]string{{"fake-svc", "stop"}} }
 func (f *fakeService) Notes() []string               { return nil }

@@ -18,12 +18,14 @@ Environment
     Package manager   apt
 
 Plan
+  – binary            keep       ~/.local/bin/gateway
   – config            keep       ~/.config/llm-gateway/config.yaml
   – settings          keep       ~/.config/llm-gateway/claude-settings.json
   – service           keep       ~/.config/systemd/user/llm-gateway.service
+                                 running; nothing it reads changed, so it is not
+                                 restarted
   – shell             keep       ~/.zshrc
   – state             keep       ~/.config/llm-gateway/install-state.json
-  ✓ service           run        systemctl --user start llm-gateway.service
 
 Waiting for http://127.0.0.1:7197/healthz ok
 
@@ -32,6 +34,7 @@ Summary
     UI                http://127.0.0.1:7199
 
 Installed
+  – binary            unchanged  ~/.local/bin/gateway
   – config            unchanged  ~/.config/llm-gateway/config.yaml
   – settings          unchanged  ~/.config/llm-gateway/claude-settings.json
   – service           unchanged  ~/.config/systemd/user/llm-gateway.service

@@ -195,6 +195,8 @@ Plan
       +}
       +# <<< llm-gateway <<<
   ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user daemon-reload
+  ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
 Waiting for http://127.0.0.1:7197/healthz ok
@@ -235,10 +237,12 @@ installer prints that command and never runs it.
 
 Before the first release, pull the repository and run `make build && ./bin/gateway install`
 again. After the first release, run the same curl line again. Install keeps the config and
-the captured data, rewrites the managed files, restarts the service and lists each file as
+the captured data, rewrites the managed files, restarts the service only if its binary, unit or config changed, and lists each file as
 new, updated or unchanged, with the version before and after. Running it twice with nothing new changes no file.
 
-An upgrade (or any install run) restarts the gateway. For a sub-second gap (about 50–80 ms
+An upgrade that changes the binary, the unit or the config restarts the gateway; a reinstall
+with nothing changed leaves a running one alone, and the settings file and shell block never
+restart it. For a sub-second gap (about 50–80 ms
 when measured on Linux, about 0.6 s on macOS) the gateway's ports refuse connections. On
 macOS, launchd starts the gateway no sooner than 1 s after its last start (the plist's
 `ThrottleInterval`), so an install within a second of a start waits out the rest of that

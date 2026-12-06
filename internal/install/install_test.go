@@ -304,8 +304,9 @@ func TestInstallTwiceIdentical(t *testing.T) {
 	containsFlat(t, out, "Version 1.2.3 (unchanged)")
 	containsFlat(t, out, "settings unchanged")
 	containsFlat(t, out, "shell unchanged")
-	if !strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc start") {
-		t.Fatalf("service not restarted: %v", f.run.outputs)
+	// Nothing the service reads changed and it runs: no service command (spec 053 AC4).
+	if strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc") {
+		t.Fatalf("service touched on a reinstall with nothing changed: %v", f.run.outputs)
 	}
 	if n := strings.Count(f.read(".zshrc"), markBegin); n != 1 {
 		t.Fatalf("%d marker blocks", n)

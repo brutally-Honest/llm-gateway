@@ -71,6 +71,11 @@ func (c change) shown(p Paths) string {
 	return p.tilde(c.path)
 }
 
+// contentChanged says the file's bytes are new or different; a mode fix alone is not.
+func (c change) contentChanged() bool {
+	return c.copyFrom != "" || !c.exists || !bytes.Equal(c.old, c.data)
+}
+
 func (c change) changed() bool {
 	if c.copyFrom != "" {
 		return true
@@ -100,9 +105,9 @@ type plan struct {
 	manualTo string   // where they go
 	paths    Paths    // for the manual start command
 	service  bool
-	// serviceChanged says the service file is new or changed, so the job is reloaded, not
-	// only restarted (spec 024 AC1).
-	serviceChanged bool
+	// restart is what changed of what the service reads: the unit (reloaded, spec 024 AC1)
+	// and the binary or config content (restarted). Settings and shell never count.
+	restart restartWhy
 	// stopWaitS is the longest stop limit of the old and the new service file: the loaded
 	// job still runs under the old one, and the old file is overwritten before Start.
 	stopWaitS int
@@ -253,8 +258,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 
 	// The binary (research D18).
 	if exe, err := filepath.EvalSymlinks(e.Exe); err == nil && exe != "" {
-		dst, _ := filepath.EvalSymlinks(p.Binary)
-		if exe != dst && !sameFile(exe, p.Binary) {
+		// The row always shows: a binary with the installed one's bytes, or the installed
+		// file itself, is kept and does not restart the service (spec 053 E3).
+		if _, err := os.Stat(p.Binary); err == nil && sameFile(exe, p.Binary) {
+			pl.changes = append(pl.changes, change{label: "binary", path: p.Binary, exists: true})
+		} else {
 			pl.changes = append(pl.changes, change{label: "binary", path: p.Binary, copyFrom: exe})
 		}
 	}
@@ -353,8 +361,13 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		}
 		if !o.NoService {
 			pl.changes = append(pl.changes, ch)
-			pl.commands = append(pl.commands, svc.StartCommands(p, ch.changed())...)
-			pl.serviceChanged = ch.changed()
+			pl.restart = restartWhy{unit: ch.changed()}
+			for _, c := range pl.changes {
+				if c.label == "binary" || c.label == "config" {
+					pl.restart.inputs = pl.restart.inputs || c.contentChanged()
+				}
+			}
+			pl.commands = append(pl.commands, svc.StartCommands(p, pl.restart)...)
 			pl.state.Files = append(pl.state.Files, file)
 			pl.state.Service = &ServiceState{Kind: svc.Kind(), File: file, Prior: prior}
 			pl.service = true
@@ -610,6 +623,9 @@ func printPlan(e *Env, p Paths, pl plan) {
 		if ch.backup {
 			e.more("keeping a .bak of the current one")
 		}
+		if ch.label == "service" && pl.service && len(pl.commands) == 0 {
+			e.more("running; nothing it reads changed, so it is not restarted")
+		}
 		if (ch.label == "shell" || (ch.label == "settings" && ch.exists)) && ch.changed() {
 			if d := ch.diff(p); d != "" {
 				e.code("      ", d)
@@ -721,7 +737,7 @@ func apply(e *Env, p Paths, pl plan) error {
 	}
 	if pl.service {
 		p.StopTimeoutS = pl.stopWaitS
-		return e.service().Start(p, pl.serviceChanged)
+		return e.service().Start(p, pl.restart)
 	}
 	return nil
 }
