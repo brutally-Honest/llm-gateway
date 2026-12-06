@@ -678,7 +678,7 @@ func TestRunningGatewayPortsFree(t *testing.T) {
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7197 held by the running gateway, pid 7")
+	containsFlat(t, f.out.String(), "7195, 7198, 7199 free on 127.0.0.1; 7197 held by the running gateway (pid 7), reused")
 }
 
 // The summary's UI line is the address alone: the UI serves as soon as it binds (spec 030),

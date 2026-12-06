@@ -268,7 +268,7 @@ func TestPortsCreditedByPIDMatchOnly(t *testing.T) {
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("pid match: exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7197 held by the running gateway, pid 4242")
+	containsFlat(t, f.out.String(), "7195, 7198, 7199 free on 127.0.0.1; 7197 held by the running gateway (pid 4242), reused")
 
 	g := newFake(t, "linux")
 	g.busy[7197] = "gateway (pid 4243)" // named gateway, but not the service's process
@@ -303,7 +303,7 @@ func TestPortsUnknownHolderCreditedByIdentity(t *testing.T) {
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7197 held by the running gateway")
+	containsFlat(t, f.out.String(), "7195, 7198, 7199 free on 127.0.0.1; 7197 held by the running gateway (its identity answered), reused")
 	want := "http://127.0.0.1:7197 " + f.paths().Token
 	if f.paths().Token == "" || !slices.Contains(f.identityCalls, want) {
 		t.Errorf("identity calls = %q, want one for %q", f.identityCalls, want)
