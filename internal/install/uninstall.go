@@ -234,7 +234,9 @@ func (u *uninstaller) planKeep() {
 		}
 		u.keep = append(u.keep, purgeKept(e, p, u.svc)...)
 	}
-	u.keep = append(u.keep, "every dependency ("+strings.Join(installedDeps(e, c), ", ")+")")
+	if deps := installedDeps(e, c, p.BinDir); len(deps) > 0 {
+		u.keep = append(u.keep, "dependencies found: "+strings.Join(deps, ", "))
+	}
 }
 
 // printPlan shows what will be removed and what will be kept.

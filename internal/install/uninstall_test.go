@@ -178,17 +178,62 @@ func TestUninstallWarnsBeforeCuttingOffItsSession(t *testing.T) {
 // B11 (spec 024 AC8): the keep list names only this OS's dependencies.
 func TestUninstallKeepListPerOS(t *testing.T) {
 	for goos, want := range map[string]string{
-		"linux":  "every dependency (Claude Code, git, bubblewrap, socat, Docker)",
-		"darwin": "every dependency (Claude Code, git, Docker)",
+		"linux":  "dependencies found: Claude Code, git, bubblewrap, socat, Docker",
+		"darwin": "dependencies found: Claude Code, git, Docker",
 	} {
 		f := newFake(t, goos)
 		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 			t.Fatalf("%s: install exit %d\n%s", goos, code, f.out)
 		}
 		f.uninstall(UninstallOptions{Yes: true})
-		contains(t, f.out.String(), want)
+		containsFlat(t, f.out.String(), want)
 		if goos == "darwin" {
 			lacks(t, f.out.String(), "bubblewrap")
 		}
 	}
+}
+
+// Item #20 (spec AC13): the keep list names only dependencies that are installed. With
+// Docker and socat off PATH, they are not named as found.
+func TestUninstallKeepListNamesOnlyFoundDeps(t *testing.T) {
+	f := newFake(t, "linux")
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	delete(f.path, "docker")
+	delete(f.path, "socat")
+	f.out.Reset()
+	f.uninstall(UninstallOptions{Yes: true})
+	containsFlat(t, f.out.String(), "dependencies found: Claude Code, git, bubblewrap")
+	lacks(t, keepDepsLine(t, f.out.String()), "Docker")
+	lacks(t, keepDepsLine(t, f.out.String()), "socat")
+}
+
+// Item #20 (spec AC13): with no dependency found, the keep list has no dependency line.
+func TestUninstallKeepListNoDepsFound(t *testing.T) {
+	f := newFake(t, "linux")
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	for _, cmd := range []string{"claude", "git", "bwrap", "socat", "docker"} {
+		delete(f.path, cmd)
+	}
+	f.out.Reset()
+	f.uninstall(UninstallOptions{Yes: true})
+	lacks(t, f.out.String(), "dependencies found")
+	lacks(t, f.out.String(), "every dependency")
+}
+
+// keepDepsLine returns the squashed text from "dependencies found" to the end of its line.
+func keepDepsLine(t *testing.T, out string) string {
+	t.Helper()
+	i := strings.Index(out, "dependencies found")
+	if i < 0 {
+		return ""
+	}
+	rest := out[i:]
+	if j := strings.Index(rest, "\n\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return squash(rest)
 }
