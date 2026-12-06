@@ -31,7 +31,6 @@ written.
 | tar | yes | built in | install.sh unpacks the release | install.sh stops with the install hint |
 | sha256sum or shasum | either (coreutils) | built in (shasum) | install.sh verifies the download | install.sh stops with the install hint |
 | ssh-keygen with `-Y verify` (OpenSSH 8.1 or later) | yes (openssh-client) | built in | install.sh verifies the signature on `SHA256SUMS`, so the checksum comes from the release's owner | install.sh stops and says so; `LLM_GATEWAY_SKIP_SIGNATURE=1` goes on with the checksum only, which proves nothing about who made the release |
-| curl | yes | built in | install.sh and the Claude Code installer use it (the `claude` function no longer does) | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
 | Ports (the addresses the config binds: by default 7195, 7197, 7198, 7199) free | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy. Preflight reads the config first, so a moved listener (say `effects.network.http_proxy_addr: 127.0.0.1:7298`) is probed at its new address; with no config, or one that cannot be read, the defaults are probed. A listener that is off (capture off, the UI or network effects disabled) is not probed | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
@@ -153,7 +152,6 @@ file changed; an upgrade that left it as it was does not say it. A fresh install
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
-  ✓ curl              required   8.5.0 /usr/bin/curl
   ✓ Service manager   required   systemd user session
   ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
   ✓ Shell             optional   zsh ~/.zshrc
@@ -295,9 +293,6 @@ Linux or macOS on amd64 or arm64. **Fail** elsewhere: build from source.
 ### Check: client
 Claude Code is on PATH (or in `~/.local/bin`), with its version. **Fix:** run
 `curl -fsSL https://claude.ai/install.sh | bash`, then `claude` once to log in.
-
-### Check: curl
-curl is no longer needed by the `claude` function (it runs `gateway probe`); the check remains for now. **Fix:** install the `curl` package.
 
 ### Check: service-manager
 A systemd user session (`systemctl --user show-environment` works) or launchd

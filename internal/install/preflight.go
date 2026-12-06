@@ -131,7 +131,7 @@ func runPreflight(e *Env, c Client, o checkOpts) *Preflight {
 }
 
 func (p *Preflight) ids() []string {
-	ids := []string{"platform", "client", "curl", "service-manager", "ports", "shell", "git"}
+	ids := []string{"platform", "client", "service-manager", "ports", "shell", "git"}
 	if p.env.GOOS == "linux" {
 		ids = append(ids, "bwrap", "socat", "apparmor")
 	} else {
@@ -197,16 +197,6 @@ func (p *Preflight) check(id string) Dep {
 		return d
 	case "client":
 		return p.checkClient()
-	case "curl":
-		d := p.checkCmd(id, "curl", true, "curl", "kept for install.sh and the Claude Code installer; the claude function no longer uses it")
-		if d.Found {
-			if out, err := e.Run.Output(d.Detail, "--version"); err == nil {
-				if f := strings.Fields(firstLine(out)); len(f) >= 2 {
-					d.Detail = f[1] + "  " + p.Paths.tilde(d.Detail)
-				}
-			}
-		}
-		return d
 	case "service-manager":
 		d := Dep{ID: id, Name: "Service manager", Required: true}
 		if p.opts.noService {
@@ -662,7 +652,7 @@ func humanBytes(n uint64) string {
 // as packages, in preflight order, for uninstall's keep list (spec 024 AC8). The OS, the
 // service manager, ports, the shell and built-in parts are left out.
 func installedDeps(e *Env, c Client) []string {
-	names := map[string]string{"client": c.Name, "curl": "curl", "git": "git", "bwrap": "bubblewrap", "socat": "socat", "docker": "Docker"}
+	names := map[string]string{"client": c.Name, "git": "git", "bwrap": "bubblewrap", "socat": "socat", "docker": "Docker"}
 	var out []string
 	for _, id := range (&Preflight{env: e}).ids() {
 		if n, ok := names[id]; ok {
