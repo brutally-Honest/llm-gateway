@@ -43,6 +43,9 @@ type Health struct {
 	Counts LossCounts `json:"counts"`
 	// Reason names the kinds of loss, only when degraded.
 	Reason string `json:"reason,omitempty"`
+	// UnwatchedFolders is how many folders the file sensor gave up on as too big to watch,
+	// across sessions, since start (spec 052 AC21). It is not a loss: Status ignores it.
+	UnwatchedFolders int `json:"unwatched_folders,omitempty"`
 }
 
 // HealthOf builds the Health for l. Degraded is sticky for the process: the counts only

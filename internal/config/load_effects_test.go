@@ -21,6 +21,9 @@ func TestLoad_EffectsDefaults(t *testing.T) {
 			MaxCopyBytes:      262144,
 			GitTimeout:        10 * time.Second,
 			SnapshotRetention: 168 * time.Hour,
+			MaxFiles:          10000,
+			ScanBudget:        2 * time.Second,
+			BatchSize:         2000,
 		},
 		Network: config.EffectNetwork{
 			Enabled:        true,

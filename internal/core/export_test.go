@@ -58,6 +58,11 @@ func TeeRequestBody(pr *httputil.ProxyRequest, r *Reservation, maxBytes int64) *
 	return teeRequestBody(pr, r, maxBytes)
 }
 
+// NewExchangeOn is an exchange holding r and the given bodies, as the proxy builds one.
+func NewExchangeOn(r *Reservation, req, res Body) *Exchange {
+	return &Exchange{Request: req, Response: res, res: r}
+}
+
 // TeeReaderCopied and TeeWriterCopied are the bytes each tee's copy holds now.
 func TeeReaderCopied(t *TeeReader) int64 { return t.copy.size() }
 func TeeWriterCopied(t *TeeWriter) int64 { return t.copy.size() }

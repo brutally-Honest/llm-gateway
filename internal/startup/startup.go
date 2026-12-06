@@ -19,8 +19,10 @@ const (
 	Wait = 10 * time.Second
 	// LogEvery is how often the same startup error is written to the log at most.
 	LogEvery = 10 * time.Minute
-	// launchdLabel is the plist's Label; launchd sets XPC_SERVICE_NAME to it.
-	launchdLabel = "dev.llm-gateway"
+	// LaunchdLabel is the launchd job's label: the plist's Label, the launchctl target and
+	// the plist's file name. launchd sets XPC_SERVICE_NAME to it. Install reads it too, so
+	// it is the one copy (research D7, spec 052 AC7).
+	LaunchdLabel = "dev.llm-gateway"
 	fileName     = "startup-error.json"
 	dirName      = "llm-gateway"
 )
@@ -33,7 +35,7 @@ func UnderService(lookupEnv func(string) (string, bool), pid int) bool {
 	if lookupEnv == nil {
 		return false
 	}
-	if v, _ := lookupEnv("XPC_SERVICE_NAME"); v == launchdLabel {
+	if v, _ := lookupEnv("XPC_SERVICE_NAME"); v == LaunchdLabel {
 		return true
 	}
 	if _, ok := lookupEnv("INVOCATION_ID"); !ok {

@@ -12,15 +12,25 @@ type Listener struct {
 	Addr string
 }
 
+// UIServed says whether the gateway starts the UI: capture on and the UI on. The UI reads
+// the store, so capture off leaves it unstarted (cmd/gateway run, spec 052 AC5).
+func UIServed(c Config) bool { return c.Capture.Enabled && c.UI.Enabled }
+
+// ProxiesServed says whether the gateway starts the network proxies: capture on, effects
+// on and the network sensor on. With capture off nothing is recorded, so none start.
+func ProxiesServed(c Config) bool {
+	return c.Capture.Enabled && c.Effects.Enabled && c.Effects.Network.Enabled
+}
+
 // Listeners returns the addresses c binds: the API always, the UI when it is on, and
 // the proxies when network effects are on (SOCKS unless its address is ""). A listener
 // that is off binds nothing, so it is not listed (spec 022 research D2).
 func Listeners(c Config) []Listener {
 	ls := []Listener{{"listen_addr", c.ListenAddr}}
-	if c.UI.Enabled {
+	if UIServed(c) {
 		ls = append(ls, Listener{uiListenKey, c.UI.ListenAddr})
 	}
-	if n := c.Effects.Network; c.Effects.Enabled && n.Enabled {
+	if n := c.Effects.Network; ProxiesServed(c) {
 		ls = append(ls, Listener{effectsHTTPProxyKey, n.HTTPProxyAddr})
 		if n.SocksProxyAddr != "" {
 			ls = append(ls, Listener{effectsSocksProxyKey, n.SocksProxyAddr})

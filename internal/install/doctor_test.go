@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
@@ -37,6 +38,70 @@ func results(f *fake) map[string]Result {
 		out[r.ID] = r
 	}
 	return out
+}
+
+// Spec 052 AC5, E7: with capture off the gateway starts neither the proxies nor the UI,
+// so doctor does not check them, whatever the config says about effects and the UI, and
+// an otherwise healthy install exits 0.
+func TestDoctorCaptureOffSkipsProxyAndUIListeners(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(".config/llm-gateway/config.yaml", "capture:\n  enabled: false\neffects:\n  network:\n    enabled: true\nui:\n  enabled: true\n")
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	f.path["gateway"] = true
+	f.env.Dial = func(addr string) bool { return addr == "127.0.0.1:7197" }
+	got := results(f)
+	for _, id := range []string{"listener-ui", "listener-http-proxy", "listener-socks"} {
+		if r, ok := got[id]; ok {
+			t.Errorf("%s checked with capture off: %+v", id, r)
+		}
+	}
+	if r, ok := got["listener-api"]; !ok || r.Level != Pass {
+		t.Errorf("listener-api = %+v, want pass", r)
+	}
+	f.out.Reset()
+	if code := Doctor(f.env, testClient(), DoctorOptions{}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+}
+
+// Spec 052 AC6, D6: doctor hands the client's check the document Settings gives for the
+// current config, with the sandbox flag the preflight it just ran gives, and fails with the
+// reason and the fix when the check names a difference.
+func TestDoctorSettingsComparedWithCurrentConfig(t *testing.T) {
+	f := installed(t)
+	c := testClient()
+	var want []byte
+	c.CheckSettings = func(_, w []byte, _ config.Config) string {
+		want = w
+		return "HTTPS_PROXY is http://127.0.0.1:7198, the config gives none"
+	}
+	got := map[string]Result{}
+	for _, r := range Diagnose(f.env, c) {
+		got[r.ID] = r
+	}
+	cfg := config.Defaults()
+	if string(want) != string(c.Settings(cfg, true)) { // the fake linux machine has bwrap, socat, apparmor
+		t.Fatalf("want document %s", want)
+	}
+	if r := got["settings"]; r.Level != Fail || !strings.Contains(r.Detail, "the config gives none") || !strings.Contains(r.Fix, "gateway install") {
+		t.Fatalf("settings = %+v", r)
+	}
+}
+
+// With a config that does not load, the settings are not compared against the defaults and
+// the fix is not "run gateway install" (it refuses an invalid config).
+func TestDoctorSettingsNotComparedWhenConfigFails(t *testing.T) {
+	f := installed(t)
+	f.env.LoadConfig = func(string) (config.Config, error) { return config.Config{}, fmt.Errorf("bad key") }
+	c := testClient()
+	c.CheckSettings = func(_, _ []byte, _ config.Config) string { t.Error("compared against defaults"); return "x" }
+	for _, r := range Diagnose(f.env, c) {
+		if r.ID == "settings" && (r.Level != Warn || !strings.Contains(r.Detail, "not checked") || strings.Contains(r.Fix, "gateway install")) {
+			t.Fatalf("settings = %+v", r)
+		}
+	}
 }
 
 // A fresh install passes every check that matters, and doctor exits 0.
@@ -92,7 +157,7 @@ func TestDoctorCaptureHealth(t *testing.T) {
 	if code := Doctor(f.env, testClient(), DoctorOptions{}); code != ExitOK { // a warn is not a fail
 		t.Fatalf("degraded exit %d", code)
 	}
-	if !strings.Contains(f.out.String(), wantDetail) {
+	if !strings.Contains(squash(f.out.String()), wantDetail) {
 		t.Fatalf("plain output lacks the degraded line:\n%s", f.out)
 	}
 	f.out.Reset()

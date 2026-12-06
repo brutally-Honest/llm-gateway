@@ -140,3 +140,37 @@ func TestRunner_ScanLimitPanicFreesSlot(t *testing.T) {
 		}
 	})
 }
+
+// AC17: a checkpoint that panics does not stop its session's checkpoints; the next hook
+// event for that session starts a new one.
+func TestRunner_PanickingCheckpointDoesNotStopSession(t *testing.T) {
+	ts := openStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		r := newTestRunner(t, ts.st)
+		var calls atomic.Int32
+		r.check = func(ctx context.Context, s *session) error {
+			if calls.Add(1) == 1 {
+				panic("odd file")
+			}
+			return nil
+		}
+		key := "panicky"
+		dir := t.TempDir()
+		send := func() {
+			ev := core.HarnessEvent{Phase: core.PhasePostTool, SessionKey: key, WorkDir: dir}
+			r.OnStored(hooks.HookStored{Principal: testSession.Principal, Client: testSession.Client,
+				SessionKey: key, At: time.Now(), Event: ev})
+		}
+		id := store.SessionIdent{Principal: testSession.Principal, Client: testSession.Client, Key: key}
+		send()
+		synctest.Wait()
+		if sessionRunning(r, id) {
+			t.Fatal("session still marked running after its checkpoint panicked")
+		}
+		send()
+		synctest.Wait()
+		if got := calls.Load(); got != 2 {
+			t.Fatalf("checkpoints started = %d, want 2 (the hook after the panic must start one)", got)
+		}
+	})
+}

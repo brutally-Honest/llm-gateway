@@ -1,7 +1,7 @@
 # >>> llm-gateway >>>
 # Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
 claude() {
-  if curl -fsS --max-time 1 http://127.0.0.1:7197/healthz >/dev/null 2>&1; then
+  if "$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/u/.local/state/llm-gateway/gateway-token' >/dev/null 2>&1; then
     command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
   else
     echo "llm-gateway is not running: starting plain Claude Code" >&2

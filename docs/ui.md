@@ -10,7 +10,8 @@ this branch. For how it is built, see [architecture.md](architecture.md).
 
 Open <http://127.0.0.1:7199> in a browser on the same machine. That is the default
 `ui.listen_addr`. The address is loopback only, and the gateway refuses to start if you set
-it to anything else. The UI accepts only GET requests, so it cannot change what was
+it to anything else (when the UI runs: with capture off the UI doesn't start, and the address
+isn't checked). The UI accepts only GET requests, so it cannot change what was
 captured. It needs capture on (`capture.enabled`) and `ui.enabled` (on by default).
 
 It serves as soon as the gateway starts. Right after an install or an upgrade the view

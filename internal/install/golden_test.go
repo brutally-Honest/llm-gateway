@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -41,17 +43,7 @@ func goldenEnv(goos string) (*Env, Paths) {
 // the block a user gets.
 func testClientReal() Client {
 	c := testClient()
-	c.ShellFunc = func(health, settings, record string) string {
-		return "claude() {\n" +
-			"  if curl -fsS --max-time 1 " + health + " >/dev/null 2>&1; then\n" +
-			"    command claude --settings \"" + settings + "\" \"$@\"\n" +
-			"  else\n" +
-			"    echo \"llm-gateway is not running: starting plain Claude Code\" >&2\n" +
-			"    ( umask 077; mkdir -p '" + filepath.Dir(record) + "' && date +%s >>'" + record + "' ) 2>/dev/null || :\n" +
-			"    command claude \"$@\"\n" +
-			"  fi\n" +
-			"}\n"
-	}
+	c.ShellFunc = claudecode.ShellFunc
 	return c
 }
 
@@ -59,12 +51,12 @@ func testClientReal() Client {
 func TestGoldenServiceFiles(t *testing.T) {
 	e, p := goldenEnv("linux")
 	golden(t, "systemd.service", (&systemd{env: e}).Render(p))
-	golden(t, "block-linux.sh", []byte(shellBlock(e, testClientReal(), p, "http://127.0.0.1:7197/healthz")))
+	golden(t, "block-linux.sh", []byte(shellBlock(e, testClientReal(), p, "http://127.0.0.1:7197")))
 
 	m, mp := goldenEnv("darwin")
 	golden(t, "launchd.plist", (&launchd{env: m}).Render(mp))
 	// macOS with ~/.local/bin off PATH gets the PATH line (AC15).
-	golden(t, "block-darwin.sh", []byte(shellBlock(m, testClientReal(), mp, "http://127.0.0.1:7197/healthz")))
+	golden(t, "block-darwin.sh", []byte(shellBlock(m, testClientReal(), mp, "http://127.0.0.1:7197")))
 }
 
 func TestSystemdCommands(t *testing.T) {

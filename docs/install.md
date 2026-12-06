@@ -13,7 +13,7 @@ approved.
 
 ## Requirements
 
-The installer checks all of these first and prints them as one table: `✓` found, `✗`
+The installer checks all of these first and prints them as one table: `✓` found, `!`
 missing and required, `–` optional and missing. Where a package manager can install a
 missing item it shows the exact command and asks `Run it now? [y/N]`; `--install-deps`
 answers yes to all of them. It never installs a package manager: without one (macOS with
@@ -30,10 +30,11 @@ written.
 | curl or wget | either | built in (curl) | install.sh downloads the release | install.sh stops with the install hint |
 | tar | yes | built in | install.sh unpacks the release | install.sh stops with the install hint |
 | sha256sum or shasum | either (coreutils) | built in (shasum) | install.sh verifies the download | install.sh stops with the install hint |
-| curl | yes | built in | the `claude` function asks the gateway's `/healthz` before loading its settings | `apt-get`/`dnf`/`pacman`/`brew install curl` |
+| ssh-keygen with `-Y verify` (OpenSSH 8.1 or later) | yes (openssh-client) | built in | install.sh verifies the signature on `SHA256SUMS`, so the checksum comes from the release's owner | install.sh stops and says so; `LLM_GATEWAY_SKIP_SIGNATURE=1` goes on with the checksum only, which proves nothing about who made the release |
+| curl | yes | built in | install.sh and the Claude Code installer use it (the `claude` function no longer does) | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
-| Ports 7195–7199 free on 127.0.0.1 | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy; 7196 kept free | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
+| Ports (the addresses the config binds: by default 7195, 7197, 7198, 7199) free | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy. Preflight reads the config first, so a moved listener (say `effects.network.http_proxy_addr: 127.0.0.1:7298`) is probed at its new address; with no config, or one that cannot be read, the defaults are probed. A listener that is off (capture off, the UI or network effects disabled) is not probed | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
 
 ### Optional
 
@@ -72,7 +73,9 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 ```
 
 install.sh checks curl or wget, tar and a checksum tool, downloads `SHA256SUMS` and the
-archive for your OS and CPU from the latest release, verifies the checksum and runs
+archive for your OS and CPU from the latest release, verifies the release signature on
+`SHA256SUMS` (`SHA256SUMS.sig`, checked with `ssh-keygen -Y verify` against the key
+embedded in the script), then the archive's checksum, and runs
 `gateway install` from the download. That command prints the preflight table, makes its
 offers, shows the plan and asks `Proceed? [Y/n]`. The first step of the plan copies the
 binary to `~/.local/bin/gateway`.
@@ -97,15 +100,42 @@ What it writes:
 
 - `~/.local/bin/gateway`, the binary.
 - `~/.config/llm-gateway/config.yaml`, loopback only, **only if there is none**. An existing
-  config is never overwritten. Every key is in [config.example.yaml](../config.example.yaml).
+  config is never overwritten, with one exception: when `capture.dir` is not set, install adds
+  it, set to the folder the login service stores in (a text edit that keeps your comments and
+  order, with a `.bak` of the file and mode 0600). The service does not read `~/.zshrc`, so
+  that folder comes from the service manager's environment (`XDG_DATA_HOME` in
+  `systemctl --user show-environment`, or `launchctl getenv XDG_DATA_HOME`), else
+  `~/.local/share/llm-gateway`; with `--no-service`, from `HOME` alone. Your shell's
+  `XDG_DATA_HOME` is never used. A store found at the shell's path is named in the plan and
+  left alone. A `capture.dir` you set is never changed. When the file's form can't be edited
+  safely (flow style, anchors), install leaves it and prints the line to add by hand. Every
+  key is in [config.example.yaml](../config.example.yaml).
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
   prerequisites passed. It is rewritten from your config on every install.
-- The login service (see [Paths](#paths)), with a 30 s stop timeout.
+- The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on
-  PATH. Nothing outside the markers is edited.
+  PATH. Nothing outside the markers is edited. If the file is a symlink (GNU stow,
+  chezmoi, yadm), install and uninstall edit the file it points to and leave the link in
+  place; a `.bak` goes beside the link, not into your dotfiles folder; a link to a missing
+  file, or into a read-only place, is left alone and the lines are printed to add by hand.
 - `~/.config/llm-gateway/install-state.json`, what install made, for uninstall and doctor.
+
+Install also picks two paths once, under `~/.local/state/llm-gateway` (or
+`$XDG_STATE_HOME/llm-gateway` if you set it when you installed), and gives the same ones to the
+login service, the `claude` function and `install-state.json`. The service's command line
+carries them as `-uncaptured-runs <file>` (see [Check: uncaptured](#check-uncaptured)) and
+`-token-file <file>`. At each start a gateway given `-token-file` writes 32 fresh random bytes
+there (the file is mode 0600, its folder 0700). The `claude` function runs `gateway probe`,
+which asks `GET /api/identity?nonce=<hex>` on the API listener for HMAC-SHA256(token, nonce);
+only the real gateway can answer, and the answer is bound to the `listen_addr` it was started with
+(change `listen_addr` and run install again). The probe trusts the token file only when it is a
+regular file (not a link or pipe) that you own with mode 0600, in a folder you own that others
+cannot write; the gateway refuses to write it into any other folder. Nothing returns the token. A gateway you start by hand needs
+the same flag (`gateway -config <file> -token-file <file>`); without it the function starts
+plain Claude Code and counts the run as uncaptured. Shell blocks written before this keep their
+`curl` check until you run install again.
 
 **An older, hand-made setup** (a `claude` function you wrote, or a unit or plist install did
 not make) is shown and replaced only if you say yes; the original is kept as `.bak` next to
@@ -114,7 +144,79 @@ A function in another shell's file (say `~/.bashrc` while you use zsh) is report
 alone.
 
 It ends by waiting for `/healthz` and printing the UI address, what was installed, what is
-off and why, and "open a new terminal, then run claude".
+off and why. "Open a new terminal, then run claude" is printed only when the shell's startup
+file changed; an upgrade that left it as it was does not say it. A fresh install prints this
+(the paths and versions are the ones of a test machine):
+
+<!-- golden: install-fresh.txt -->
+```text
+Preflight
+  ✓ OS and CPU        required   linux/amd64
+  ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
+  ✓ curl              required   8.5.0 /usr/bin/curl
+  ✓ Service manager   required   systemd user session
+  ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
+  ✓ Shell             optional   zsh ~/.zshrc
+  ✓ git               optional   2.43.0
+  ✓ bwrap             optional   /usr/bin/bwrap
+  ✓ socat             optional   /usr/bin/socat
+  ✓ AppArmor (bwrap)  optional   no restriction
+  ✓ docker            optional   /usr/bin/docker
+
+Environment
+    Install location  ~/.local/bin
+    Config            ~/.config/llm-gateway
+    Data              ~/.local/share/llm-gateway
+    Free disk         100.0 GiB
+    Package manager   apt
+
+Plan
+  ✓ binary            copy       ~/.local/bin/gateway
+                                 from this gateway binary
+  ✓ config            write      ~/.config/llm-gateway/config.yaml
+  ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
+  ✓ service           write      ~/.config/systemd/user/llm-gateway.service
+  ✓ shell             write      ~/.zshrc
+      --- ~/.zshrc
+      +++ ~/.zshrc (new)
+      @@ -1,0 +1,6 @@
+      +# >>> llm-gateway >>>
+      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
+      +claude() {
+      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
+      +}
+      +# <<< llm-gateway <<<
+  ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user start llm-gateway.service
+
+Waiting for http://127.0.0.1:7197/healthz ok
+
+Summary
+    UI                http://127.0.0.1:7199
+
+Installed
+  ✓ binary            copied     ~/.local/bin/gateway
+  ✓ config            new        ~/.config/llm-gateway/config.yaml
+  ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
+  ✓ service           new        ~/.config/systemd/user/llm-gateway.service
+                                 systemd, starts at login
+                                 log: journalctl --user -u llm-gateway.service -f
+  ✓ shell             new        ~/.zshrc
+  ✓ state             new        ~/.config/llm-gateway/install-state.json
+
+Done: llm-gateway 1.2.3 is installed.
+Open a new terminal, then run claude.
+```
+<!-- /golden -->
+
+Every section has a heading and uses the same columns and markers: `✓` done or found, `–`
+optional, skipped or kept, `!` needs action. Each fact is said once: a missing tool is
+reported in Preflight, and what to do about it is in "Do by hand". Long lines wrap at 80
+columns. A path, a command, and a line of code or of a diff are never broken, so such a line
+may be longer; the diff shows exactly the bytes written to your shell file.
+`gateway uninstall` and `gateway doctor` use the same markers; in doctor `pass` is `✓`, `warn`
+(the gateway still works) is `–` and `fail` is `!`. The reason a shell file is left alone, and every
+manual step, is printed once, before `Proceed?`, so a declined run or `--dry-run` shows them too.
 
 On Linux, if lingering is off the summary says so: the gateway then runs while you are
 logged in. `loginctl enable-linger $USER` keeps it running without a session; the
@@ -160,9 +262,20 @@ service cuts that session off, and asks first, even with `--yes`. Answer no and 
 changes; run it from a plain terminal instead, or pass `--yes --force` to skip the question.
 
 `gateway uninstall --purge` also deletes the config folder (`~/.config/llm-gateway`, which holds
-`config.yaml`, the Claude Code settings file and `install-state.json`) and the default data folder
-(`$XDG_DATA_HOME/llm-gateway`, else `~/.local/share/llm-gateway`); it asks once more, naming the
-size. It keeps a data folder set with `capture.dir`, on macOS the logs in
+`config.yaml`, the Claude Code settings file, `install-state.json` and any
+`install-state.json.broken-*` copy) and the data folder
+that `capture.dir` in the config names, which is the folder the service stores in (install writes
+it, see above); it asks once more, naming that folder and its size. If the config can't be read or
+has no `capture.dir`, it uses the folder the service would resolve, never your shell's
+`XDG_DATA_HOME`. It deletes that folder only when every entry in it is one the gateway makes
+(`gateway.db` and its `-wal`, `-shm` and `-journal` files, `blobs`, `view-cache` and
+`last-shutdown.json`), or when it is empty. A folder that holds anything else is kept untouched and
+listed ("holds files the gateway did not make; delete it by hand"). A `capture.dir` that is itself a
+symlink is kept and listed ("a symlink; not deleted"), and so is a folder whose entry is a symlink;
+purge never follows a link. Purge stops before changing anything when the folder is empty, relative,
+the root, your home folder or a parent of it, and this holds when the path reaches those through a
+symlink or a differently cased name (the check compares the folders themselves, not their spelling).
+It keeps, on macOS, the logs in
 `~/Library/Logs/llm-gateway`, the startup-error record (`startup-error.json` under
 `$XDG_STATE_HOME/llm-gateway`, else `~/.local/state/llm-gateway`), the `gateway` binary and every
 dependency; the "Will keep" list shows the ones that exist. `--yes` answers both questions.
@@ -184,7 +297,7 @@ Claude Code is on PATH (or in `~/.local/bin`), with its version. **Fix:** run
 `curl -fsSL https://claude.ai/install.sh | bash`, then `claude` once to log in.
 
 ### Check: curl
-The `claude` function needs curl. **Fix:** install the `curl` package.
+curl is no longer needed by the `claude` function (it runs `gateway probe`); the check remains for now. **Fix:** install the `curl` package.
 
 ### Check: service-manager
 A systemd user session (`systemctl --user show-environment` works) or launchd
@@ -262,6 +375,16 @@ to the log at most once every 10 minutes. The last error is kept in
 `~/.local/state/llm-gateway/startup-error.json` for doctor and removed once a start
 succeeds. Run by hand, outside the service, a failed start exits at once.
 
+### Check: stop-limit
+How long the service manager waits for the gateway to stop (`TimeoutStopSec` in the
+systemd unit, `ExitTimeOut` in the launchd plist). A stop can take `shutdown_timeout`, a
+2 s tunnel cut and the capture drain, which gets a fresh budget of `shutdown_timeout`. So
+`gateway install` writes `max(30, 2 × shutdown_timeout + 15)` seconds, rounded up: 35 s
+with the default 10 s, 55 s with 20 s. Doctor reads the number back and warns when it is
+below what the current config needs, or when it cannot read it (a hand-edited file). A low
+limit loses queued captures only on a slow stop; the gateway still works. **Fix:** run
+`gateway install` again after changing `shutdown_timeout`.
+
 ### Check: listeners
 Each listener answers on loopback: the API (`/healthz`), the UI (`/api/health`), the HTTP
 and SOCKS proxies (a TCP connect). **Fix:** start the gateway; if it runs, check the ports
@@ -269,13 +392,16 @@ in the config and whether another process holds one (`ss -ltnp` or `lsof -iTCP -
 The UI answers as soon as the gateway starts. While the API answers and the gateway started
 under 2 minutes ago, a silent UI is a **warn**, "warming up, about N s since the gateway
 started" (from the API's `/metrics`); after that it is a **fail**.
+With `capture.enabled: false` the gateway starts only the API listener, so doctor checks only
+that one, and the settings file `gateway install` writes carries no proxy variables, even if
+`effects.network.enabled` and `ui.enabled` are on in the config.
 
 ### The UI's view cache
 The UI keeps a per-session cache of list rows and session views in `<capture.dir>/view-cache/`
 (by default `~/.local/share/llm-gateway/view-cache/`). It holds only results built from the
 store, so it is disposable: delete the folder at any time, even while the gateway runs. It is
-rebuilt in the background after a start. `gateway uninstall --purge` removes it only with the
-default data folder; a custom `capture.dir` and its `view-cache/` are kept. Restoring an older `gateway.db` from a backup is detected, and that
+rebuilt in the background after a start. `gateway uninstall --purge` removes it with the
+data folder (the `capture.dir` folder). Restoring an older `gateway.db` from a backup is detected, and that
 build's cache is dropped; deleting `view-cache/` when you restore is the simple rule. A view
 over 32 MiB is not cached, and the folder is kept under 1 GiB (the oldest views go first).
 Folders are 0700 and files 0600. There is no config key for it.
@@ -288,6 +414,17 @@ seconds; see [ui.md](ui.md#the-list).
 Reads the `/healthz` body. **Pass** when no capture data was lost since the gateway started;
 **warn** when it is degraded, with the lost count and the reason. The gateway still proxies
 while degraded. See [Capture health](observability.md#capture-health) for each counter and its fix.
+
+### Check: watch-limits
+Reads the `unwatched_folders` count in the `/healthz` body. Silent when it is 0. **Warn** when
+the file sensor gave up on folders that are not git folders: more files than
+`effects.files.max_files` (10000), or a checkpoint that took longer than
+`effects.files.scan_budget` (2s). Those folders are not scanned again for that session, so
+their file changes are not recorded; the session page says which folder (Files tab). Model
+calls, tool calls and network effects are unaffected. Fix: work in a git folder or a smaller
+one, or raise the two keys in the config and restart the gateway. The mark is kept in memory:
+it lasts for `effects.files.snapshot_retention` (7 days) from when it was set, or until the
+gateway restarts, whichever comes first.
 
 ### Check: uncaptured
 Counts the times `claude` ran while the gateway was down. Those runs went straight to the
@@ -306,9 +443,18 @@ An install made before this check existed has no path, so doctor skips the check
 `gateway uninstall` keeps it, like the startup-error record next to it.
 
 ### Check: settings
-`~/.config/llm-gateway/claude-settings.json` exists and points at this gateway (its
-`ANTHROPIC_BASE_URL` and every hook URL). **Fix:** `gateway install` rewrites it from your
-config, for example after you change `listen_addr`.
+`~/.config/llm-gateway/claude-settings.json` exists and matches what your current config
+produces: doctor builds the document the way `gateway install` does (with the sandbox part
+on only when its prerequisites pass) and compares the two as JSON values, so key order and
+whitespace do not matter. It fails when the file lacks something the config gives, or holds
+a proxy variable or sandbox setting of the gateway's that the config no longer gives, and
+names the first one, such as `HTTPS_PROXY is http://127.0.0.1:7198, the config gives none`
+after you turned network effects or capture off, or moved `http_proxy_addr`. Keys you add
+yourself (a permission, a model, an extra env variable, the `allowAllUnixSockets` line of
+the Ubuntu 24.04 workaround) are ignored, and their values are never printed. With a config
+that does not load, the check is skipped until you fix the config. **Fix:** `gateway
+install` rewrites the gateway's part from your config, for example after you change
+`listen_addr`.
 
 ### Check: function
 The `claude` function is in your shell's startup file, in the managed block, exactly once.
@@ -329,8 +475,15 @@ An older install left over: a unit or plist install did not make, or a hand-writ
 one in your shell's file; remove one in another shell's file by hand.
 
 ### Check: state
-`~/.config/llm-gateway/install-state.json` is readable. **Fix:** run `gateway install` to
-rewrite it.
+`~/.config/llm-gateway/install-state.json` is readable. **Fix:** run `gateway install`: it
+moves the broken file aside (to `install-state.json.broken-<UTC time>` beside it, never
+deleted by install; `uninstall --purge` deletes it with the config folder) and rebuilds it. The plan, `--dry-run` and `--check` show the move first. The
+rebuilt state owns the service file (it carries the "Managed by gateway install" mark), the
+shell block, and a settings file identical to what install writes; any other settings file
+is kept as a `.bak`. Anything only the old state knew is not restored automatically: earlier
+`.bak` copies, a `claude` function install replaced, your own earlier service file. The
+`.broken` copy and the `.bak` files are kept for you to restore by hand. `gateway uninstall` refuses while the file is unreadable and says to
+install first.
 
 ## Paths
 
@@ -340,7 +493,7 @@ rewrite it.
 | Config | `~/.config/llm-gateway/config.yaml` | `~/.config/llm-gateway/config.yaml` |
 | Claude Code settings | `~/.config/llm-gateway/claude-settings.json` | `~/.config/llm-gateway/claude-settings.json` |
 | Install state | `~/.config/llm-gateway/install-state.json` | `~/.config/llm-gateway/install-state.json` |
-| Captured data | `$XDG_DATA_HOME/llm-gateway`, else `~/.local/share/llm-gateway` (or `capture.dir`) | the same |
+| Captured data | `capture.dir`, which install sets to the service's folder: `$XDG_DATA_HOME/llm-gateway` from the service manager's environment, else `~/.local/share/llm-gateway` | the same |
 | Login service | `~/.config/systemd/user/llm-gateway.service` | `~/Library/LaunchAgents/dev.llm-gateway.plist` |
 | Logs | `journalctl --user -u llm-gateway.service` | `~/Library/Logs/llm-gateway/gateway.log` |
 | Shell function | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bashrc` | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bash_profile` |
@@ -375,10 +528,12 @@ rewrite it.
 | The UI does not load right after install or a restart | the gateway is still starting (the UI serves as soon as it binds its port) | wait a few seconds, then reload; if it still fails, run `gateway doctor` |
 | "llm-gateway is not running: starting plain Claude Code" | the gateway is stopped | `gateway doctor`; then `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
 | `install.sh: checksum mismatch` | a corrupted or tampered download | run it again; if it repeats, report it and do not install |
+| `install.sh: the signature on SHA256SUMS does not verify …` or `… this release is not signed` | the checksums were changed, signed with another key, or the release has no `SHA256SUMS.sig` | do not install; report it. An old install.sh holds an old key, so after a key rotation fetch the current script |
+| `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
 | `install.sh: this release has no build for …` | an unsupported OS or CPU | build from source |
 | The installer asked nothing and stopped at "Proceed?" | no terminal to ask on (CI, a pipe with no tty) | run with `--yes` (and `--install-deps` to install dependencies) |
-| Preflight: a port held by another process | something else uses 7195–7199 | stop it, or change the ports in the config, then install again |
-| Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or change the ports in the config, and install again |
+| Preflight: a port held by another process | something else uses a port the config binds (7195, 7197, 7198, 7199 by default) | stop it, or move that listener in the config (for example `effects.network.http_proxy_addr: 127.0.0.1:7298`), then install again; preflight probes the new address |
+| Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or move the listener in the config, and install again |
 | Preflight: no systemd user session | a container, WSL or a minimal distro | `--no-service`, then start the gateway by hand |
 | The gateway stops when you log out (Linux) | lingering is off | `loginctl enable-linger $USER` |
 | Bash commands fail with `apply-seccomp: … nested userns is capability-restricted` | Claude Code's sandbox on Ubuntu 24.04+ | see [Check: apparmor](#check-apparmor); or set `effects.network.sandbox: false` and run `gateway install` |
@@ -392,8 +547,9 @@ rewrite it.
 
 For maintainers: `make dist` builds what install.sh downloads, and a release publishes
 exactly these files: `llm-gateway_<version>_<os>_<arch>.tar.gz` for linux and darwin on
-amd64 and arm64, each holding `gateway`, and `SHA256SUMS`. `<version>` is the tag without
-its `v`. The steps before every release are in [the release checklist](release-checklist.md).
+amd64 and arm64, each holding `gateway`, and `SHA256SUMS`, plus `SHA256SUMS.sig`, the
+signature the maintainer adds with `ssh-keygen -Y sign -n llm-gateway-release`
+(`make dist` does not make it). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
 To try install.sh before a release exists, serve `dist/` and point it there:
 
 ```sh
@@ -401,3 +557,8 @@ make dist
 (cd dist && python3 -m http.server 8765) &
 LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh install.sh --dry-run
 ```
+
+`make dist` writes no `SHA256SUMS.sig`, and install.sh trusts only the embedded release
+key, so sign `dist/SHA256SUMS` with that key first (release checklist, step 2). Nothing
+swaps the key: to try it with your own, run a copy of install.sh whose `RELEASE_KEY`
+line holds your public key, as the tests do.

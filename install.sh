@@ -1,7 +1,8 @@
 #!/bin/sh
 # llm-gateway installer (docs/install.md). It checks what it needs itself, downloads the
-# gateway for this machine from a GitHub release, verifies its SHA256 and hands over to
-# `gateway install`, which shows its plan and asks before it changes anything.
+# gateway for this machine from a GitHub release, verifies the signature on SHA256SUMS and
+# the archive's SHA256, and hands over to `gateway install`, which shows its plan and asks
+# before it changes anything.
 #
 #   curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 #   … | sh -s -- --check            preflight only; installs nothing (the archive is fetched
@@ -12,11 +13,22 @@
 #
 # Every flag after an optional version is passed to `gateway install` (gateway install
 # --help lists them). LLM_GATEWAY_BASE_URL replaces the release URL: the folder that
-# holds SHA256SUMS and the archives (for testing against a local server).
+# holds SHA256SUMS, SHA256SUMS.sig and the archives (for testing against a local server).
+# LLM_GATEWAY_SKIP_SIGNATURE=1 goes on without the signature check when ssh-keygen cannot
+# verify one (OpenSSH before 8.1); the checksum alone then proves nothing about who made
+# the release. Nothing swaps the trusted key below (ADR 0023).
 set -eu
 
 REPO="brutally-Honest/llm-gateway"
 DOCS="https://github.com/$REPO/blob/main/docs/install.md"
+
+# The release signing key (public half). SHA256SUMS is signed with the private half using
+# `ssh-keygen -Y sign -n llm-gateway-release`; a signature for another namespace or made
+# by another key does not verify here. Tests run a copy of this script with this line
+# replaced; there is no variable or flag that swaps it.
+RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1gdjZP/9OfeuKeFoHWJisfj+ZcC8fhMnj8uEe4Cpll llm-gateway release signing"
+SIGNER="release@llm-gateway"
+SIG_NAMESPACE="llm-gateway-release"
 
 die() {
 	printf 'install.sh: %s\n' "$*" >&2
@@ -103,6 +115,32 @@ fi
 printf '\n'
 [ "$missing" = 0 ] || die "a requirement above is missing; nothing was downloaded. Requirements: $DOCS#requirements"
 
+# --- signature tool ----------------------------------------------------------------------
+# `ssh-keygen -Y verify` exists from OpenSSH 8.1. Probe it instead of parsing a version
+# string (distributions patch those): run it with no other arguments. A build that has it
+# answers with a complaint about the missing arguments that names "verify"; an older one
+# fails on the option itself ("unknown option -- Y", "illegal option") or on the
+# operation ("unsupported"). Either way the probe runs nothing and reads no key.
+can_verify_sig() {
+	command -v ssh-keygen >/dev/null 2>&1 || return 1
+	probe=$(LC_ALL=C ssh-keygen -Y verify 2>&1 </dev/null || true)
+	if printf '%s' "$probe" | grep -i -q -e 'unknown option' -e 'illegal option' -e 'invalid option' -e 'unsupported'; then
+		return 1
+	fi
+	printf '%s' "$probe" | grep -i -q 'verify'
+}
+
+check_signature=1
+if ! can_verify_sig; then
+	if [ "${LLM_GATEWAY_SKIP_SIGNATURE-}" = 1 ]; then
+		check_signature=0
+		printf 'WARNING: ssh-keygen cannot verify signatures here, and LLM_GATEWAY_SKIP_SIGNATURE=1 is set.\n' >&2
+		printf 'WARNING: the checksum alone proves nothing about who made this release; continuing without the signature check.\n\n' >&2
+	else
+		die "cannot verify the release signature: ssh-keygen with 'ssh-keygen -Y verify' (OpenSSH 8.1 or later) is needed. Update OpenSSH, or set LLM_GATEWAY_SKIP_SIGNATURE=1 to go on with the checksum only, which proves nothing about who made the release. Nothing was downloaded. See $DOCS#requirements"
+	fi
+fi
+
 # --- download and verify ----------------------------------------------------------------
 fetch() { # url file
 	if [ "$fetcher" = curl ]; then
@@ -134,6 +172,17 @@ trap 'exit 130' INT TERM
 
 printf 'Downloading SHA256SUMS from %s\n' "$base"
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "cannot download $base/SHA256SUMS"
+
+# SHA256SUMS is trusted only once its signature verifies; nothing is read from it before.
+if [ "$check_signature" = 1 ]; then
+	printf 'Downloading SHA256SUMS.sig\n'
+	fetch "$base/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig" || die "cannot download $base/SHA256SUMS.sig: this release is not signed, so it is not installed"
+	printf '%s namespaces="%s" %s\n' "$SIGNER" "$SIG_NAMESPACE" "$RELEASE_KEY" >"$tmp/allowed_signers"
+	ssh-keygen -Y verify -f "$tmp/allowed_signers" -I "$SIGNER" -n "$SIG_NAMESPACE" \
+		-s "$tmp/SHA256SUMS.sig" <"$tmp/SHA256SUMS" >/dev/null 2>&1 ||
+		die "the signature on SHA256SUMS does not verify against the release key; nothing was installed"
+	printf 'Signature ok (%s)\n' "$SIG_NAMESPACE"
+fi
 
 # The archive's name comes from SHA256SUMS: llm-gateway_<version>_<os>_<arch>.tar.gz.
 line=$(grep "_${os}_${arch}\.tar\.gz\$" "$tmp/SHA256SUMS" | head -n 1 || true)
