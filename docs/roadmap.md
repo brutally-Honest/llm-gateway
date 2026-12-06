@@ -12,6 +12,23 @@ Nothing queued.
 ## Done
 Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as it is now.
 
+- **053 phase-4 pre-release fixes** (`specs/053-phase4-pre-release-fixes/`, fix):
+  - **Service.** A reinstall restarts the gateway only when the binary, unit or config
+    changed, and keeps an identical binary (ADR 0027). `--no-service` removes an installed
+    service, and the dry run prints the hand-start command.
+  - **Settings.** Install owns only its keys in the Claude Code settings file and keeps the
+    user's (ADR 0026). The Plan diffs only the owned keys.
+  - **Ports.** The running gateway is credited by its pid or its identity answer, and an
+    unknown holder is named from lsof, ss or `/proc`. curl is no longer required.
+  - **claude function.** It says why it fell back to plain Claude Code. Doctor has an
+    identity row.
+  - **Uninstall.** It removes the token, purge removes the state folder, and the lists are
+    aligned and name only the dependencies found.
+  - **Look.** install.sh has a banner and four numbered steps. gateway install has a banner,
+    colour and an Installed box on a terminal, and plain text elsewhere. Prompts read
+    `/dev/tty`. The goldens are rendered from a real install.
+  - **Release.** `make dist-sign` signs `SHA256SUMS` and checks it against install.sh's key.
+  - Capture's decode limit defaults when unset. An unwatched mark is saved.
 - **052 phase-3 install and hardening** (`specs/052-phase3-install-and-hardening/`, fix):
   - **Service and doctor.**
     - The service's stop limit follows `shutdown_timeout`, and doctor warns when the
