@@ -305,7 +305,7 @@ func (p *Preflight) checkPorts() Dep {
 	list := strings.Join(labels, ", ")
 	where := strings.Join(hosts, ", ")
 	var busy, gw []string
-	var gwPIDs []int
+	gwPID := 0       // the service's main pid, once a port was credited to it
 	unnamed := false // a busy port whose holder nothing could name
 	mainPID := -1    // the service's main pid, asked once and only when a port is busy
 	for _, q := range p.probes {
@@ -322,9 +322,7 @@ func (p *Preflight) checkPorts() Dep {
 			}
 			if pid == mainPID {
 				gw = append(gw, q.label()) // the running gateway: an upgrade (spec E2)
-				if !slices.Contains(gwPIDs, pid) {
-					gwPIDs = append(gwPIDs, pid)
-				}
+				gwPID = pid
 				continue
 			}
 		} else if isUnknownHolder(holder) {
@@ -360,21 +358,26 @@ func (p *Preflight) checkPorts() Dep {
 	d.Found = true
 	d.Detail = list + " free on " + where
 	if len(gw) > 0 {
-		held := strings.Join(gw, ", ") + " held by the running gateway"
-		switch len(gwPIDs) {
-		case 0:
-			held += ": its identity answered, no tool named the owner"
-		case 1:
-			held += ", pid " + strconv.Itoa(gwPIDs[0])
-		default:
-			slices.Sort(gwPIDs)
-			ids := make([]string, len(gwPIDs))
-			for i, id := range gwPIDs {
-				ids[i] = strconv.Itoa(id)
+		// A port the running gateway holds is never also called free (spec AC22).
+		var free []string
+		for _, l := range labels {
+			if !slices.Contains(gw, l) {
+				free = append(free, l)
 			}
-			held += ", pids " + strings.Join(ids, ", ")
 		}
-		d.Detail = list + " free on " + where + " (" + held + ")"
+		held := strings.Join(gw, ", ")
+		// Only the service's one main pid is ever credited; with none, the identity check
+		// credited the port.
+		owner := "(its identity answered), reused"
+		if gwPID > 0 {
+			owner = "(pid " + strconv.Itoa(gwPID) + "), reused"
+		}
+		if len(free) == 0 {
+			d.Detail = held + " on " + where + ": held by the running gateway " + owner
+		} else {
+			d.Detail = strings.Join(free, ", ") + " free on " + where + "; " +
+				held + " held by the running gateway " + owner
+		}
 	}
 	return d
 }
