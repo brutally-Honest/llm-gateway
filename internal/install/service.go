@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,10 @@ type ServiceManager interface {
 	// inherits: "" when unset or unreadable. The shell's is never the service's. ok is
 	// false when it is set but could not be parsed.
 	DataHome() (value string, ok bool)
+	// MainPID is the pid of the service's main process, 0 when it has none or the manager
+	// cannot say. A busy port is the running gateway's only when its holder has this pid
+	// (spec 052 AC15).
+	MainPID() int
 }
 
 // launchdLabel is the launchd job's label, read from the one exported copy in startup
@@ -259,6 +264,19 @@ func (s *systemd) Status(p Paths) ServiceStatus {
 	out, _ = s.env.Run.Output("systemctl", "--user", "is-enabled", systemdUnit)
 	st.AtLogin = strings.TrimSpace(out) == "enabled"
 	return st
+}
+
+// MainPID is the unit's main process, 0 when it is not running.
+func (s *systemd) MainPID() int {
+	out, err := s.env.Run.Output("systemctl", "--user", "show", "-p", "MainPID", "--value", systemdUnit)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // Notes explains lingering when it is off; the command is printed, never run (AC14).
@@ -540,6 +558,23 @@ func (l *launchd) Status(p Paths) ServiceStatus {
 	return st
 }
 
+// launchdPID matches the "pid = N" line of the job block `launchctl print` gives; a job
+// that is not running has none.
+var launchdPID = regexp.MustCompile(`(?m)^\s*pid = (\d+)\s*$`)
+
+// MainPID is the job's pid from `launchctl print gui/<uid>/dev.llm-gateway`, 0 when none.
+func (l *launchd) MainPID() int {
+	out, err := l.env.Run.Output("launchctl", "print", l.domain()+"/"+launchdLabel)
+	if err != nil {
+		return 0
+	}
+	if m := launchdPID.FindStringSubmatch(out); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	return 0
+}
+
 func (l *launchd) Notes() []string { return nil }
 
 func (l *launchd) LogHint(p Paths) string {
@@ -566,6 +601,7 @@ func (noService) Status(Paths) ServiceStatus { return ServiceStatus{} }
 func (noService) Notes() []string            { return nil }
 func (noService) LogHint(Paths) string       { return "" }
 func (noService) DataHome() (string, bool)   { return "", true }
+func (noService) MainPID() int               { return 0 }
 
 // manualArg writes path for a command line the user pastes: with ~ when it needs no
 // quoting, otherwise single-quoted and absolute (a quoted ~ is not expanded).
