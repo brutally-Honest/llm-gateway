@@ -114,16 +114,41 @@ vulnerabilities.
 - **AC32:** TestNewTerminalOnlyWhenShellFileChanged (install and uninstall).
 - **AC33:** TestInstallDocSampleMatchesGolden.
 
-## Manual checks still to run
+## Manual checks
 
-All are marked "to run". Run them on a throwaway user or in a container, never on a home
-folder in use.
+Run 2026-12-06 in an Ubuntu 24.04 systemd container (Docker, user `gw`). 18 of 19 checks
+were run: 17 pass and one is partial (`052-install-output.md` check 5, the docs sample).
+`052-doctor-and-symlinks.md` check 3 is macOS only and moves to the release smoke test.
+Each result is on its check's "Seen" line:
 - `docs/manual-checks/052-doctor-and-symlinks.md`: the stop limit and its doctor warning
   (#2), stale settings and user keys (#10), a symlinked and a dangling `~/.zshrc` (#9).
 - `docs/manual-checks/052-claude-function.md`: the `claude` function with the gateway up,
   down, impersonated, replayed, with the binary missing and started by hand (#29, #24).
 - `docs/manual-checks/052-install-output.md`: the new install output on a real upgrade,
   doctor and uninstall markers, and the docs sample (#33).
+
+New findings went to QUICK-WINS section 6, for phase 4:
+- `install --no-service` over a service install leaves the unit running and on disk but
+  drops it from install-state, so uninstall can't remove it.
+- `install --no-service --dry-run` doesn't print the hand-start command; the real run does.
+- An install with nothing to change still reloads, enables and restarts the service, which
+  cuts in-flight sessions.
+- Summary prints "Upgrade 1c94891 → 1c94891" on a same-version reinstall.
+- The Preflight Ports row contradicts itself: "free on 127.0.0.1 (… held by the running
+  gateway)".
+- The config `.bak` is mentioned in Notes and again in the Plan row (AC30).
+- In uninstall's "Will remove", the settings row's path is out of column.
+- Uninstall's "Will keep" names dependencies that aren't installed (Docker) and still lists
+  curl.
+- `uninstall --purge` keeps `uncaptured-runs`; with the token file, the state folder is in
+  neither list.
+- Install dropped the user keys `sandbox.network.allowAllUnixSockets` and `env.FOO` from
+  `claude-settings.json`, which confirms the existing settings finding.
+- The `docs/install.md` sample output is out of date: a one-line `claude()`, a Plan that only
+  runs `systemctl --user start`, and no Notes section. Its golden is wrong too, since
+  `TestInstallDocSampleMatchesGolden` passes.
+- The fallback line "llm-gateway is not running" is printed for every cause, including a
+  running gateway that refuses the token.
 
 ## Deviations from the spec
 
