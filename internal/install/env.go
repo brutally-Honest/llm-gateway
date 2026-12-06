@@ -69,12 +69,18 @@ type Env struct {
 	In                            io.Reader
 	Out                           io.Writer
 	Interactive                   bool // In is a terminal a person answers on
-	Exe                           string
-	Version                       string
-	Service                       ServiceManager // nil: chosen from GOOS with Run
-	LoadConfig                    func(path string) (config.Config, error)
-	Sleep                         func(time.Duration)
-	HealthWait                    time.Duration // how long install waits for /healthz
+	// Style says colour, bold, boxes and the spinner are used: Out is a terminal and
+	// NO_COLOR is unset or empty (spec 053 F). Off, the output is plain text.
+	Style bool
+	// OpenTTY opens the controlling terminal for questions when In is not one (the script
+	// piped into sh); nil, or an error, means there is none.
+	OpenTTY    func() (io.Reader, error)
+	Exe        string
+	Version    string
+	Service    ServiceManager // nil: chosen from GOOS with Run
+	LoadConfig func(path string) (config.Config, error)
+	Sleep      func(time.Duration)
+	HealthWait time.Duration // how long install waits for /healthz
 
 	reader *bufio.Reader
 }
@@ -218,22 +224,37 @@ func (e *Env) printf(format string, a ...any) {
 	_, _ = fmt.Fprintf(e.Out, format, a...)
 }
 
-// ask asks a yes/no question. With no terminal it answers def and says so; noTTYStop
-// questions answer no instead (research D14).
+// answers is where questions are read from: stdin when it is a terminal, else the
+// controlling terminal when it opens (install piped into sh), else nil (spec 053 AC32).
+func (e *Env) answers() *bufio.Reader {
+	if e.reader != nil {
+		return e.reader
+	}
+	switch {
+	case e.Interactive:
+		e.reader = bufio.NewReader(e.In)
+	case e.OpenTTY != nil:
+		if r, err := e.OpenTTY(); err == nil && r != nil {
+			e.reader = bufio.NewReader(r)
+		}
+	}
+	return e.reader
+}
+
+// ask asks a yes/no question. With no terminal to read from it answers no and says so
+// (research D14).
 func (e *Env) ask(question string, def bool) bool {
 	hint := "[y/N]"
 	if def {
 		hint = "[Y/n]"
 	}
 	e.printf("%s %s ", question, hint)
-	if !e.Interactive {
+	in := e.answers()
+	if in == nil {
 		e.printf("(no terminal: no)\n")
 		return false
 	}
-	if e.reader == nil {
-		e.reader = bufio.NewReader(e.In)
-	}
-	line, err := e.reader.ReadString('\n')
+	line, err := in.ReadString('\n')
 	if err != nil && line == "" {
 		e.printf("\n")
 		return false

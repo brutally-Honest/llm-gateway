@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/logging"
 )
 
 // Exit codes of the three commands.
@@ -101,10 +104,15 @@ type plan struct {
 	state    State
 	off      []string // optional features off, with the reason
 	shell    string   // the startup file edited, "" if none
-	manual   string   // lines to add by hand for an unsupported shell
-	manualTo string   // where they go
-	paths    Paths    // for the manual start command
-	service  bool
+	// shellBlock is the managed block install writes there, and shellHadBlock says the file
+	// already held one (so the row says "updates", not "adds").
+	shellBlock    string
+	shellFunc     string // the function's name, the client's binary
+	shellHadBlock bool
+	manual        string // lines to add by hand for an unsupported shell
+	manualTo      string // where they go
+	paths         Paths  // for the manual start command
+	service       bool
 	// unservice is the service install made earlier, taken away by --no-service (spec 053
 	// #13); nil when there is none or its file is already gone.
 	unservice *serviceRemoval
@@ -122,6 +130,16 @@ type plan struct {
 
 // Install runs `gateway install` and returns its exit code.
 func Install(e *Env, c Client, o InstallOptions) int {
+	// install.sh prints its own banner and says so; one banner per run (spec 053 D2).
+	if e.Getenv == nil || e.Getenv("LLM_GATEWAY_FROM_INSTALL_SH") != "1" {
+		e.banner()
+	}
+	// Questions need somewhere to be answered; with nowhere, stop before looking at
+	// anything instead of answering for the user (spec 053 AC32).
+	if !o.Yes && !o.Check && !o.DryRun && e.answers() == nil {
+		e.hang("", "No terminal to answer questions on: run again with --yes to install without questions, or with --check or --dry-run to look first.")
+		return ExitStopped
+	}
 	pre := runPreflight(e, c, checkOpts{noService: o.NoService})
 	pre.render()
 	if o.Check {
@@ -178,9 +196,6 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	printPlan(e, p, pl)
 	pre.printManual(pre.manual, &pl)
 	if !o.Yes && !e.ask("Proceed?", true) {
-		if !e.Interactive {
-			e.hang("", "No terminal to ask on: run again with --yes to install without asking.")
-		}
 		e.printf("Stopped. Nothing was written.\n")
 		return ExitStopped
 	}
@@ -410,7 +425,12 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	sh, rc := shellRC(e)
 	switch {
 	case o.NoShell:
-		pl.off = append(pl.off, "claude function: --no-shell; add it by hand (docs/install.md)")
+		// Approval point 8: the block is still printed, under Do by hand, to paste.
+		pl.manual, pl.manualTo = block, manualRC(sh)
+		if rc != "" {
+			pl.manualTo = p.tilde(rc)
+		}
+		pl.off = append(pl.off, "claude function: --no-shell; the lines to add are under Do by hand")
 	case rc == "":
 		pl.manual, pl.manualTo = block, manualRC(sh)
 		pl.off = append(pl.off, "claude function: "+orUnknown(sh)+" is not zsh or bash")
@@ -624,6 +644,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	pl.changes = append(pl.changes, ch)
 	pl.state.Shell = st
 	pl.shell = rc
+	pl.shellBlock, pl.shellHadBlock, pl.shellFunc = block, f.block != nil, c.Binary
 	return nil
 }
 
@@ -649,6 +670,16 @@ func printPlan(e *Env, p Paths, pl plan) {
 		case ch.exists:
 			state = "update"
 		}
+		if ch.label == "shell" && ch.changed() {
+			// The block is not printed here: --dry-run shows it, and Do by hand when it
+			// cannot be written (spec 053 AC38).
+			e.row(mark, ch.label, state, ch.shown(p)+": "+pl.shellText())
+			e.more("see the lines: gateway install --dry-run")
+			if ch.backup {
+				e.more("keeping a .bak of the current one")
+			}
+			continue
+		}
 		e.row(mark, ch.label, state, ch.shown(p))
 		if ch.backup {
 			e.more("keeping a .bak of the current one")
@@ -656,7 +687,7 @@ func printPlan(e *Env, p Paths, pl plan) {
 		if ch.label == "service" && pl.service && len(pl.commands) == 0 {
 			e.more("running; nothing it reads changed, so it is not restarted")
 		}
-		if (ch.label == "shell" || (ch.label == "settings" && ch.exists)) && ch.changed() {
+		if ch.label == "settings" && ch.exists && ch.changed() {
 			if d := ch.diff(p); d != "" {
 				e.code("      ", d)
 			}
@@ -678,6 +709,15 @@ func printPlan(e *Env, p Paths, pl plan) {
 		}
 	}
 	e.printf("\n")
+}
+
+// shellText says what the shell row's change is: the block is new, or it changes.
+func (pl plan) shellText() string {
+	if pl.shellHadBlock {
+		return "updates the " + pl.shellFunc + " function"
+	}
+	n := strings.Count(strings.TrimSuffix(pl.shellBlock, "\n"), "\n") + 1
+	return fmt.Sprintf("adds the %s function (%d lines)", pl.shellFunc, n)
 }
 
 // shellChanged says the plan edits the shell's startup file, so a new terminal is needed.
@@ -849,21 +889,58 @@ func writePrivate(path string, data []byte) error {
 
 func waitHealthy(e *Env, cfg config.Config) bool {
 	url := "http://" + cfg.ListenAddr + "/healthz"
-	e.printf("Waiting for %s ", url)
+	stop := e.spin("Waiting for the gateway on " + cfg.ListenAddr)
 	deadline := e.HealthWait
 	if deadline == 0 {
 		deadline = 30 * time.Second
 	}
 	const step = 500 * time.Millisecond
+	ok := false
 	for waited := time.Duration(0); waited <= deadline; waited += step {
 		if code, err := e.HTTPStatus(url); err == nil && code == 200 {
-			e.printf("ok\n\n")
-			return true
+			ok = true
+			break
 		}
 		e.Sleep(step)
 	}
-	e.printf("no answer\n\n")
-	return false
+	stop() // the spinner is gone before anything else prints
+	if ok {
+		e.printf("%s Gateway answers on %s\n\n", e.mark(markOK), cfg.ListenAddr)
+	} else {
+		e.printf("%s Gateway did not answer on %s\n\n", e.mark(markTodo), cfg.ListenAddr)
+	}
+	return ok
+}
+
+// spinnerFrames are the braille dots of the wait line.
+var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+
+// spin shows a spinner and msg on one line, rewritten in place, until the returned stop
+// is called; stop waits for the line to be cleared. With the style off it prints nothing.
+func (e *Env) spin(msg string) (stop func()) {
+	if !e.Style {
+		return func() {}
+	}
+	frame := func(i int) { e.printf("\r\x1b[K%s %s", string(spinnerFrames[i%len(spinnerFrames)]), msg) }
+	frame(0) // the first frame is written before the caller goes on
+	quit := make(chan struct{})
+	done := logging.Go(zap.NewNop(), "install-spinner", func() error {
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for i := 1; ; i++ {
+			select {
+			case <-quit:
+				return nil
+			case <-t.C:
+				frame(i)
+			}
+		}
+	})
+	return func() {
+		close(quit)
+		<-done
+		e.printf("\r\x1b[K")
+	}
 }
 
 // versionText is the Summary's Version row: the version on a fresh install, "(unchanged)"
@@ -884,13 +961,7 @@ func versionText(prev *State, now string) string {
 
 func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config, healthy bool) {
 	svc := e.service()
-	e.heading("Summary")
-	e.kv("Version", versionText(prev, e.Version))
-	if config.UIServed(cfg) {
-		e.kv("UI", "http://"+cfg.UI.ListenAddr)
-	}
-	e.printf("\n")
-	e.heading("Installed")
+	e.heading("Changes")
 	for _, ch := range pl.changes {
 		mark, what := markOK, "unchanged"
 		switch {
@@ -931,26 +1002,59 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 		e.printf("\n")
 		e.heading("Notes")
 		for _, n := range notes {
-			e.item(2, markOff, n)
+			e.aside(2, markOff, n)
 		}
 	}
 	if len(pl.off) > 0 {
 		e.printf("\n")
 		e.heading("Off")
 		for _, o := range pl.off {
-			e.item(2, markOff, o)
+			e.aside(2, markOff, o)
 		}
 	}
 	e.printf("\n")
 	if healthy {
-		e.hang("", fmt.Sprintf("Done: llm-gateway %s is installed.", e.Version))
-	} else {
-		e.hang("", "Installed, but the gateway did not answer /healthz. See its log: "+svc.LogHint(p))
-		e.printf("Then run `gateway doctor`.\n")
+		closing(e, c, pl, prev, cfg)
+		return
 	}
+	e.hang("", "Installed, but the gateway did not answer /healthz. See its log: "+svc.LogHint(p))
+	e.printf("Then run `gateway doctor`.\n")
 	if pl.shellChanged() {
 		e.printf("Open a new terminal, then run %s.\n", c.Binary)
 	}
+}
+
+// closing is the closing section: the version, the UI address and, when the shell file
+// changed, the new-terminal line. Styled, its rows are in a box titled Installed; no copy
+// line goes in it.
+func closing(e *Env, c Client, pl plan, prev *State, cfg config.Config) {
+	type fact struct{ name, value string }
+	facts := []fact{{"Version", versionText(prev, e.Version)}}
+	if config.UIServed(cfg) {
+		facts = append(facts, fact{"UI", "http://" + cfg.UI.ListenAddr})
+	}
+	open := ""
+	if pl.shellChanged() {
+		open = "Open a new terminal, then run " + c.Binary + "."
+	}
+	if !e.Style {
+		e.heading("Installed")
+		for _, f := range facts {
+			e.kv(f.name, f.value)
+		}
+		if open != "" {
+			e.hang("    ", open)
+		}
+		return
+	}
+	var rows []string
+	for _, f := range facts {
+		rows = append(rows, pad(f.name, 9)+f.value)
+	}
+	if open != "" {
+		rows = append(rows, open)
+	}
+	e.box("Installed", rows)
 }
 
 // withView limits the printed diff of the settings change to what install owns, so a key

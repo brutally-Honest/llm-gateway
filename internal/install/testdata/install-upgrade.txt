@@ -1,3 +1,5 @@
+llm-gateway installer · 1.2.3
+
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
@@ -27,13 +29,9 @@ Plan
   – shell             keep       ~/.zshrc
   – state             keep       ~/.config/llm-gateway/install-state.json
 
-Waiting for http://127.0.0.1:7197/healthz ok
+✓ Gateway answers on 127.0.0.1:7197
 
-Summary
-    Version           1.2.3 (unchanged)
-    UI                http://127.0.0.1:7199
-
-Installed
+Changes
   – binary            unchanged  ~/.local/bin/gateway
   – config            unchanged  ~/.config/llm-gateway/config.yaml
   – settings          unchanged  ~/.config/llm-gateway/claude-settings.json
@@ -43,4 +41,6 @@ Installed
   – shell             unchanged  ~/.zshrc
   – state             unchanged  ~/.config/llm-gateway/install-state.json
 
-Done: llm-gateway 1.2.3 is installed.
+Installed
+    Version           1.2.3 (unchanged)
+    UI                http://127.0.0.1:7199

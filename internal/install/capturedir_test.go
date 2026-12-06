@@ -140,7 +140,7 @@ func TestCaptureDirBakSaidOnce(t *testing.T) {
 	f.write(cfgRel, cfg)
 	f.install(InstallOptions{Yes: true})
 	plan := f.out.String()
-	if i := strings.Index(plan, "Installed\n"); i >= 0 {
+	if i := strings.Index(plan, "Changes\n"); i >= 0 {
 		plan = plan[:i]
 	}
 	contains(t, plan, "keeping a .bak of the current one")

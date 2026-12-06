@@ -110,7 +110,7 @@ func TestInstallSaysEachFactOnce(t *testing.T) {
 	}
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
-	_, installed, _ := strings.Cut(f.out.String(), "\nInstalled\n")
+	_, installed, _ := strings.Cut(f.out.String(), "\nChanges\n")
 	installed = "\n" + installed
 	if n := strings.Count(installed, "\n  ✓ service "); n != 1 {
 		t.Errorf("service listed %d times under Installed:\n%s", n, installed)
@@ -267,19 +267,20 @@ func TestWrapKeepsCommandsWhole(t *testing.T) {
 	}
 }
 
-// AC32: "Open a new terminal" only when the shell file changed, and after "Done".
+// AC32: "Open a new terminal" only when the shell file changed, and last, in the Installed
+// section (the Done line is gone, spec 053 F).
 func TestNewTerminalOnlyWhenShellFileChanged(t *testing.T) {
 	const line = "Open a new terminal"
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
 	contains(t, f.out.String(), line+", then run claude.")
-	if !strings.HasSuffix(f.out.String(), "is installed.\n"+line+", then run claude.\n") {
-		t.Errorf("Done is not the line before the new-terminal line:\n%s", f.out)
+	if !strings.HasSuffix(f.out.String(), "\nInstalled\n    Version           1.2.3\n    UI                http://127.0.0.1:7199\n    "+line+", then run claude.\n") {
+		t.Errorf("the new-terminal line is not the end of Installed:\n%s", f.out)
 	}
 	f.install(InstallOptions{Yes: true})
 	lacks(t, f.out.String(), line)
-	if !strings.HasSuffix(f.out.String(), "is installed.\n") {
-		t.Errorf("Done is not the last line:\n%s", f.out)
+	if !strings.HasSuffix(f.out.String(), "(unchanged)\n    UI                http://127.0.0.1:7199\n") {
+		t.Errorf("Installed does not end with the UI row:\n%s", f.out)
 	}
 
 	n := newFake(t, "linux")
@@ -343,7 +344,18 @@ func TestRealShellFunctionPrintsVerbatim(t *testing.T) {
 			t.Fatalf("the real block has no long probe line: %q", probe)
 		}
 		if shell == "/bin/zsh" {
-			contains(t, out, "      +"+probe+"\n")
+			// The Plan no longer shows the block; the dry run does, as a new file's lines.
+			lacks(t, out, probe)
+			g := newFake(t, "linux")
+			g.setEnv("SHELL", shell)
+			g.out.Reset()
+			Install(g.env, testClientReal(), InstallOptions{DryRun: true})
+			gblock := shellBlock(g.env, testClientReal(), paths(g.env, testClientReal()), "http://127.0.0.1:7197")
+			for l := range strings.SplitSeq(gblock, "\n") {
+				if strings.Contains(l, "probe -url") {
+					contains(t, g.out.String(), "   "+l+"\n")
+				}
+			}
 		} else {
 			contains(t, out, "      "+probe+"\n")
 		}

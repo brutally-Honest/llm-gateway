@@ -1,3 +1,5 @@
+llm-gateway installer · 1.2.3
+
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
@@ -23,28 +25,16 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc
-      --- ~/.zshrc
-      +++ ~/.zshrc (new)
-      @@ -1,0 +1,6 @@
-      +# >>> llm-gateway >>>
-      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
-      +claude() {
-      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-      +}
-      +# <<< llm-gateway <<<
+  ✓ shell             write      ~/.zshrc: adds the claude function (6 lines)
+                                 see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
   ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
-Waiting for http://127.0.0.1:7197/healthz ok
+✓ Gateway answers on 127.0.0.1:7197
 
-Summary
-    Version           1.2.3
-    UI                http://127.0.0.1:7199
-
-Installed
+Changes
   ✓ binary            copied     ~/.local/bin/gateway
   ✓ config            new        ~/.config/llm-gateway/config.yaml
   ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
@@ -54,5 +44,7 @@ Installed
   ✓ shell             new        ~/.zshrc
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
-Done: llm-gateway 1.2.3 is installed.
-Open a new terminal, then run claude.
+Installed
+    Version           1.2.3
+    UI                http://127.0.0.1:7199
+    Open a new terminal, then run claude.
