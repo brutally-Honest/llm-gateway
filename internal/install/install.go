@@ -788,22 +788,30 @@ func waitHealthy(e *Env, cfg config.Config) bool {
 	return false
 }
 
+// versionText is the Summary's Version row: the version on a fresh install, "(unchanged)"
+// when the previous install had this version, and "(was …)" with the version it replaces
+// ("unknown" when the state recorded none).
+func versionText(prev *State, now string) string {
+	switch {
+	case prev == nil:
+		return now
+	case prev.Version == now:
+		return now + " (unchanged)"
+	case prev.Version == "":
+		return now + " (was unknown)"
+	default:
+		return now + " (was " + prev.Version + ")"
+	}
+}
+
 func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config, healthy bool) {
 	svc := e.service()
-	if config.UIServed(cfg) || prev != nil {
-		e.heading("Summary")
-		if config.UIServed(cfg) {
-			e.kv("UI", "http://"+cfg.UI.ListenAddr)
-		}
-		if prev != nil {
-			from := prev.Version
-			if from == "" {
-				from = "unknown"
-			}
-			e.kv("Upgrade", from+" → "+e.Version)
-		}
-		e.printf("\n")
+	e.heading("Summary")
+	e.kv("Version", versionText(prev, e.Version))
+	if config.UIServed(cfg) {
+		e.kv("UI", "http://"+cfg.UI.ListenAddr)
 	}
+	e.printf("\n")
 	e.heading("Installed")
 	for _, ch := range pl.changes {
 		mark, what := markOK, "unchanged"

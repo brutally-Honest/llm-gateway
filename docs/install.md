@@ -200,6 +200,7 @@ Plan
 Waiting for http://127.0.0.1:7197/healthz ok
 
 Summary
+    Version           1.2.3
     UI                http://127.0.0.1:7199
 
 Installed

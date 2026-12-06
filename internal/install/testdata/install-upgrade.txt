@@ -28,8 +28,8 @@ Plan
 Waiting for http://127.0.0.1:7197/healthz ok
 
 Summary
+    Version           1.2.3 (unchanged)
     UI                http://127.0.0.1:7199
-    Upgrade           1.2.3 → 1.2.3
 
 Installed
   – config            unchanged  ~/.config/llm-gateway/config.yaml
