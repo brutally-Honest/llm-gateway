@@ -242,33 +242,47 @@ func (u *uninstaller) planKeep() {
 // printPlan shows what will be removed and what will be kept.
 func (u *uninstaller) printPlan() {
 	e, p := u.e, u.p
+	// Every row label is padded to one width, the longest label printed (at least 7), so
+	// each row's detail and each line continuing it start in the same column (item #19).
+	w := 7
+	for _, s := range u.steps {
+		w = max(w, len(s.label))
+	}
+	if len(u.stop)+len(u.restart) > 0 {
+		w = max(w, len("run"))
+	}
+	if u.o.Purge {
+		w = max(w, len("purge"))
+	}
+	row := func(label string) string { return fmt.Sprintf("    %-*s ", w, label) }
+	indent := strings.Repeat(" ", len(row("")))
 	e.printf("Uninstall\n  Will remove\n")
 	for _, cmd := range u.stop {
-		e.printf("    run     %s\n", strings.Join(cmd, " "))
+		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
 	for _, s := range u.steps {
 		switch {
 		case s.rewrite != nil:
 			old, _, _ := readMaybe(s.path)
-			e.hang(fmt.Sprintf("    %-7s ", s.label), "the marker block from "+p.linkLabel(s.path))
+			e.hang(row(s.label), "the marker block from "+p.linkLabel(s.path))
 			if d := unifiedDiff(p.tilde(s.path), string(old), string(s.rewrite)); d != "" {
 				e.code("        ", d)
 			}
 		default:
-			e.printf("    %-7s %s\n", s.label, p.tilde(s.path))
+			e.hang(row(s.label), p.tilde(s.path))
 		}
 		if s.restore != "" {
-			e.hang("            ", "and put back the original from "+p.tilde(s.restore))
+			e.hang(indent, "and put back the original from "+p.tilde(s.restore))
 			if s.label == "service" && u.prior != nil {
-				e.hang("            ", "as it was before install: "+priorWords(*u.prior))
+				e.hang(indent, "as it was before install: "+priorWords(*u.prior))
 			}
 		}
 	}
 	for _, cmd := range u.restart {
-		e.printf("    run     %s\n", strings.Join(cmd, " "))
+		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
 	if u.o.Purge {
-		e.hang("    purge   ", u.target+u.purgeNote)
+		e.hang(row("purge"), u.target+u.purgeNote)
 	}
 	e.printf("  Will keep\n")
 	for _, k := range u.keep {
