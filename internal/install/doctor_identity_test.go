@@ -43,7 +43,16 @@ func TestDoctorIdentityFailures(t *testing.T) {
 			if errors.Is(why, identity.NotAnswering) && !strings.Contains(r.Fix, "systemctl --user restart") {
 				t.Fatalf("a gateway that does not answer should get the start hint: %q", r.Fix)
 			}
-			if !errors.Is(why, identity.NotAnswering) && !strings.Contains(r.Fix, "gateway install") {
+			// 053 F6: a refused token or a wrong answer is fixed by a restart, which writes
+			// a fresh private token; any other reason keeps the install fix.
+			restart := "restart the gateway (systemctl --user restart llm-gateway.service); it writes a fresh private token"
+			switch {
+			case errors.Is(why, identity.NotAnswering):
+			case freshTokenFixes(why):
+				if r.Fix != restart {
+					t.Fatalf("fix %q, want %q", r.Fix, restart)
+				}
+			case !strings.Contains(r.Fix, "gateway install"):
 				t.Fatalf("fix %q", r.Fix)
 			}
 			f.out.Reset()
@@ -75,5 +84,15 @@ func TestDoctorIdentityNoTokenInState(t *testing.T) {
 	r := results(f)["identity"]
 	if r.Level != Warn || r.Fix != "run gateway install" || len(f.identityCalls) != 0 {
 		t.Fatalf("%+v calls %q", r, f.identityCalls)
+	}
+}
+
+// 053 F6: a refused folder is not fixed by a restart (the gateway cannot write a token
+// into it either), so it keeps the install fix.
+func TestDoctorIdentityRefusedFolderKeepsInstallFix(t *testing.T) {
+	f := installed(t)
+	f.identityErr = identity.FolderWritable
+	if r := results(f)["identity"]; strings.Contains(r.Fix, "fresh private token") {
+		t.Fatalf("a refused folder got the restart fix: %q", r.Fix)
 	}
 }
