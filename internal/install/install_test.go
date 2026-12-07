@@ -884,3 +884,31 @@ func TestSummaryNamesNodeVersions(t *testing.T) {
 	}
 	lacks(t, off.out.String(), "Node programs")
 }
+
+// 053 F3: bwrap, socat and AppArmor each give only their own cause; the consequence (no
+// sandbox, what is not seen) is said once, and not at all when they all pass.
+func TestSandboxConsequenceSaidOnce(t *testing.T) {
+	f := newFake(t, "linux")
+	delete(f.path, "bwrap")
+	delete(f.path, "socat")
+	f.restrictUserns()
+	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := squash(f.out.String())
+	for _, s := range []string{"unsandboxed", "HTTPS_PROXY is not seen"} {
+		if n := strings.Count(out, s); n != 1 {
+			t.Errorf("%q said %d times:\n%s", s, n, f.out)
+		}
+	}
+	lacks(t, out, "no sandbox")
+	for _, s := range []string{"Claude Code's Bash sandbox runs commands in it",
+		"Claude Code's Bash sandbox relays its network through it",
+		"the restriction stops bwrap until it has a profile"} {
+		contains(t, out, s)
+	}
+
+	ok := newFake(t, "linux")
+	ok.install(InstallOptions{Check: true})
+	lacks(t, ok.out.String(), "unsandboxed")
+}

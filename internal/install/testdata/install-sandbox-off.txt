@@ -11,9 +11,11 @@ Preflight
   ✓ socat             optional   /usr/bin/socat
   – AppArmor (bwrap)  optional   unprivileged user namespaces restricted, no
                                  bwrap profile
-                                 → no sandbox: Claude Code runs Bash unsandboxed
-                                 until bwrap has a profile
+                                 → the restriction stops bwrap until it has a
+                                 profile
   ✓ docker            optional   /usr/bin/docker
+  → Until bwrap, socat and AppArmor (bwrap) all pass, Claude Code runs Bash
+    unsandboxed: its traffic that ignores HTTPS_PROXY is not seen.
 
 Environment
     Install location  ~/.local/bin
