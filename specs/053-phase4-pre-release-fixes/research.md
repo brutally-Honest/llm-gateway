@@ -91,6 +91,36 @@
   commands. The subagent kept `--no-shell` printing nothing by hand; approval point 8 names
   `--no-shell`, so the main session made it print the block under Do by hand
   (`TestNoShellPrintsTheBlockByHand`, failing before) and pointed its Off line there.
+- **D22** (2026-12-07) — F1: `--yes` without `--install-deps` skips every offer before it is
+  printed, so neither the offer text nor `/dev/tty` is touched; one line names the skipped
+  ones and gives `--install-deps`. A required one skipped (Claude Code) still stops the
+  install with the closing line of D29.
+- **D23** (2026-12-07) — F2: the leading `v` is stripped where a version is shown
+  (`shownVersion`: banner, Installed box, doctor), not where it is recorded, so the state
+  keeps the build's version and `v1.2.3` against `1.2.3` reads `(unchanged)`. `gateway
+  --version` still prints the raw build version; F2 named only install's output.
+- **D24** (2026-12-07) — F3: the consequence is printed once after the Preflight rows, when
+  `SandboxOK` is false on Linux; the Off section after install still names the sandbox part
+  off, as the install's result.
+- **D25** (2026-12-07) — F4: uninstall's shell row counts the marker block's lines and points
+  to a `sed` command over the markers (uninstall has no dry run); a path with unusual
+  characters is quoted (`shellArg`). At uninstall's 12-column indent the line is 81 columns,
+  so the command wraps whole onto its own line.
+- **D26** (2026-12-07) — F5: purge says what it deletes as a wrapped sentence, then asks
+  `Delete them?` (or `Delete it?`) on its own line.
+- **D27** (2026-12-07) — F6: the restart fix uses the service manager's `StartHint`, and
+  covers a refused token file, a wrong answer and a gateway with no token; a refused folder
+  keeps the install fix, since the gateway cannot write a token there either. The manual
+  check's `grep -i identity` hid the old fix line (`gateway install`), which was the wrong
+  advice anyway.
+- **D28** (2026-12-07) — F7: settings diffs hide user keys by design: `change.view` is
+  `OwnedSettings`, so both sides are cut to install's own keys before diffing and no user
+  key can be context. No masking was added. Probe: the shell startup file's `--dry-run`
+  diff has no such view, and an `export ANTHROPIC_API_KEY=…` within three lines of the
+  block prints as context; left for the human to decide (outside F7's settings scope).
+- **D29** (2026-12-07) — F8: `blockers` words both closing lines (`--check`'s `Not ready`
+  and install's `Stopped`) from the missing required rows: a busy port, the missing
+  dependencies, or both; offers are named only for a dependency with an offer command.
 
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature
