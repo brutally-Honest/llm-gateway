@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | Flag | What it does |
 |---|---|
 | `--check` | the preflight table only: no offers, nothing installed. Through install.sh the archive is downloaded to a temporary folder for the check and removed |
-| `--dry-run` | the preflight table, then every file it would write (full contents for a new file, the exact diff for an existing one) and every command it would run; nothing written or run |
+| `--dry-run` | the preflight table, then every file it would write (full contents for a new file, the exact diff for an existing one; a shell file's diff shows only the managed block's lines, never yours as context) and every command it would run; nothing written or run |
 | `--install-deps` | answers yes to every offer to install a missing dependency |
 | `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies: it skips every offer without asking (add `--install-deps` to run them) |
 | `--no-shell` | does not touch your shell's startup file |
@@ -231,7 +231,8 @@ Every section has a heading and uses the same columns and markers: `✓` done or
 optional, skipped or kept, `!` needs action. Each fact is said once: a missing tool is
 reported in Preflight, and what to do about it is in "Do by hand". Long lines wrap at 80
 columns. A path, a command, and a line of code or of a diff are never broken, so such a line
-may be longer; the `--dry-run` diff shows exactly the bytes written to your shell file.
+may be longer; the `--dry-run` diff shows exactly the bytes written into the managed block
+of your shell file, and none of your own lines around it.
 On a terminal the banner and the `Installed` section are in thin boxes, headings are bold,
 `✓` is green, `–` yellow, `!` and `✗` red, explanations are dim, and a spinner shows while
 the gateway starts; the commands and lines you copy are never coloured or boxed. When the

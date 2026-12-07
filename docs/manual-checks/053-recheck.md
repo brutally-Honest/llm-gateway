@@ -239,6 +239,27 @@ docker exec llmgw-053 mv /usr/local/bin/claude.off /usr/local/bin/claude
 
 Seen:
 
+## F9. The shell diff shows none of your lines
+
+After a reset, put a secret right above the place the block goes, install, then one right
+below the block and change a line inside it:
+
+```sh
+printf 'export A=1\nexport ANTHROPIC_API_KEY=sk-above-not-real\n' > ~/.zshrc
+~/gateway install --dry-run | grep -c 'sk-above-not-real\|export A=1'
+~/gateway install --yes >/dev/null
+printf 'export OPENAI_API_KEY=sk-below-not-real\n' >> ~/.zshrc
+sed -i '/^# >>> llm-gateway >>>$/a # an old line' ~/.zshrc
+~/.local/bin/gateway install --dry-run | sed -n '/^--- ~\/.zshrc/,/^[^-+@ ]/p'
+~/.local/bin/gateway install --dry-run | grep -c 'not-real\|export A=1'
+```
+
+Expected: `0`, then a diff of `~/.zshrc` whose lines are only the block's (`-# an old line`
+with the markers and the block's own lines as context), then `0`. The secrets stay in the
+file: `grep -c not-real ~/.zshrc` prints `2`.
+
+Seen:
+
 ## Done
 
 Reset (step 7 of `053-container.md`), then step 8 of `053-container.md`.

@@ -51,6 +51,10 @@ type change struct {
 	viaLink bool
 	// view, when set, reduces old and data to what may be printed before they are diffed.
 	view func([]byte) []byte
+	// blockOf, when set, is the client's binary: the file is a shell startup file, and its
+	// diff shows no context line outside the managed block, so none of the user's own lines
+	// is printed as context (spec 053 F9).
+	blockOf string
 }
 
 // diff is the unified diff shown for the change, "" when there is nothing to show.
@@ -63,7 +67,18 @@ func (c change) diff(p Paths) string {
 			return "" // the old file cannot be read: nothing of it is shown, a note says so
 		}
 	}
+	if c.blockOf != "" {
+		return unifiedDiffShown(p.tilde(c.path), string(a), string(b), inBlocks(string(a), string(b), c.blockOf))
+	}
 	return unifiedDiff(p.tilde(c.path), string(a), string(b))
+}
+
+// inBlocks says whether line ai of a or line bj of b is inside the managed block of that
+// file, markers included.
+func inBlocks(a, b, name string) func(ai, bj int) bool {
+	in := func(f rcFile, n int) bool { return f.block != nil && n >= f.block.Start && n < f.block.End }
+	fa, fb := parseRC(a, name), parseRC(b, name)
+	return func(ai, bj int) bool { return in(fa, ai) || in(fb, bj) }
 }
 
 // shown is the path for display; a file that may be a link also names its target.
@@ -661,7 +676,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	if replaced != "" {
 		st.Replaced = replaced
 	}
-	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true}
+	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true, blockOf: c.Binary}
 	if replace {
 		pl.state.Backups[rc] = backupPath(rc)
 	} else if b := prev.backup(rc); b != "" {
