@@ -414,15 +414,21 @@ func (u *uninstaller) askPurge() bool {
 	if !o.Purge {
 		return false
 	}
-	var purge bool
-	q := fmt.Sprintf("Delete the config in %s? This cannot be undone.", p.tilde(p.ConfigDir))
+	// What goes is said first, wrapped to the line; the question is its own last line
+	// (spec 053 F5).
+	what := []string{"the config in " + p.tilde(p.ConfigDir)}
 	if u.delData {
-		q = fmt.Sprintf("Delete %s of captured data in %s and the config in %s? This cannot be undone.",
-			humanBytes(dirSize(p.DataDir)), p.tilde(p.DataDir), p.tilde(p.ConfigDir))
+		what = []string{humanBytes(dirSize(p.DataDir)) + " of captured data in " + p.tilde(p.DataDir), what[0]}
 	}
 	if u.delState {
-		q = strings.TrimSuffix(q, "? This cannot be undone.") + fmt.Sprintf(" and the state in %s? This cannot be undone.", p.tilde(u.stateDir))
+		what = append(what, "the state in "+p.tilde(u.stateDir))
 	}
+	e.hang("", "Purge deletes "+joinAnd(what)+". This cannot be undone.")
+	q := "Delete it?"
+	if len(what) > 1 {
+		q = "Delete them?"
+	}
+	var purge bool
 	if o.Yes {
 		e.printf("%s yes (--yes)\n", q)
 		purge = true
@@ -682,4 +688,12 @@ func shellArg(path string) string {
 		return `"$HOME"/'` + strings.ReplaceAll(rest, "'", `'\''`) + "'"
 	}
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+// joinAnd joins items as a list in a sentence: "a", "a and b", "a, b and c".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
