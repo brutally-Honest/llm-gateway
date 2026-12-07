@@ -63,14 +63,14 @@ Seen: 2026-12-07, pass: the pid credited with lsof and ss, and from /proc withou
 ## 4. Another program on a moved port (#7, #8)
 
 ```sh
-printf '\neffects:\n  network:\n    http_proxy_addr: 127.0.0.1:7298\n' >> ~/.config/llm-gateway/config.yaml
+sed -i 's/^\( *http_proxy_addr:\).*/\1 127.0.0.1:7298/' ~/.config/llm-gateway/config.yaml && grep http_proxy_addr ~/.config/llm-gateway/config.yaml
 (python3 -m http.server 7298 --bind 127.0.0.1 >/dev/null 2>&1 &) ; sleep 1
 ~/.local/bin/gateway install --check; echo "exit $?"
 ```
 
-Expected: the Ports row names `python3 (pid …)` on 7298 and the check stops with `exit 1` and
-the fix to stop that program or move the listener. If the config already had an `effects:`
-block, the gateway refuses the duplicate key instead: reset and run again.
+Expected: the Ports row names `python3 (pid …)` on 7298 with the fix to stop that program or
+move the listener, then the closing line `Not ready: a port the gateway needs is busy.` with
+no mention of offers, and `exit 1`.
 
 Clean up: `pkill -f 'http.server 7298'`, then reset.
 
@@ -116,6 +116,12 @@ Seen: 2026-12-07, pass: the .bak said once, before Gateway answers.
 
 ## 7. Uninstall's lists (#10, #19, #20)
 
+First make a run that the gateway did not capture:
+
+```sh
+systemctl --user stop llm-gateway.service; zsh -ic 'claude -p hi'; systemctl --user start llm-gateway.service
+```
+
 ```sh
 ~/.local/bin/gateway uninstall; ls -A ~/.local/state/llm-gateway
 ```
@@ -125,9 +131,12 @@ Answer `n`.
 Expected:
 - Will remove: every path starts in the same column; a `token` row names
   `~/.local/state/llm-gateway/gateway-token`.
-- Will keep: `~/.local/state/llm-gateway/uncaptured-runs` (if a run missed the gateway; make
-  one with check 2 of `053-claude-function.md`) and `dependencies found: Claude Code, git`,
-  with no Docker, bubblewrap, socat or curl.
+- The shell row is one row, `shell    ~/.zshrc: removes the claude function (15 lines)`, with one
+  dim line under it, `see the lines: sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' ~/.zshrc`
+  (at uninstall's indent it is 81 columns, so `see the lines:` and the command may wrap onto
+  two lines; the command itself is never broken). No diff.
+- Will keep: `~/.local/state/llm-gateway/uncaptured-runs` and `dependencies found: Claude
+  Code, git, bubblewrap, socat` (the image installs the last two), with no Docker or curl.
 
 Then `~/.local/bin/gateway uninstall --yes` and `ls -A ~/.local/state/llm-gateway`: no
 `gateway-token`, `uncaptured-runs` still there.
@@ -143,7 +152,10 @@ row prints the full 15-line diff.
 ```
 
 Expected: the purge line names `~/.local/state/llm-gateway`; Will keep lists nothing from it;
-afterwards the folder is gone.
+afterwards the folder is gone. The purge confirmation reads `Purge deletes … of captured data in
+~/.local/share/llm-gateway, the config in ~/.config/llm-gateway and the state in
+~/.local/state/llm-gateway. This cannot be undone.` wrapped within 80 columns, then
+`Delete them? yes (--yes)` on its own last line.
 
 Then, after a reinstall, a foreign file:
 

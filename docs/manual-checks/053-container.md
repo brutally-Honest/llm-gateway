@@ -20,7 +20,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus-user-session zsh curl ca-certificates tar \
-      openssh-client python3 git iproute2 lsof sudo less \
+      openssh-client python3 git iproute2 lsof sudo less bubblewrap socat \
     && rm -rf /var/lib/apt/lists/*
 RUN userdel -r ubuntu 2>/dev/null || true; \
     useradd -m -u 2000 -s /usr/bin/zsh gw && touch /home/gw/.zshrc && chown gw:gw /home/gw/.zshrc && \
@@ -31,6 +31,8 @@ CMD ["/sbin/init"]
 EOF
 docker build -t llmgw-053 /tmp/llmgw-053
 ```
+
+`bubblewrap` and `socat` are in the image so the installer finds them and makes no sudo offer.
 
 ## 2. Build what goes in (host)
 
@@ -82,12 +84,13 @@ systemctl --user is-system-running
 
 `running` or `degraded` is fine; an error about the bus means step 4's wait did not finish.
 
-## 6. The local release server (inside, a second terminal)
+## 6. The local release server (host, after step 4)
 
-Open a second terminal with step 5's command and leave this running:
+Run this on the host. It starts the release server inside the container, in the background,
+so step 5's shell stays free:
 
 ```sh
-cd ~/dist && python3 -m http.server 8765 --bind 127.0.0.1
+docker exec -d -u gw -w /home/gw/dist llmgw-053 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
 ## 7. Reset between checks (inside)
