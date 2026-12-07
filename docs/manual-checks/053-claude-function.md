@@ -2,7 +2,8 @@
 
 Covers spec 053 #24 (AC18, AC19), #11 (AC20) and #4/#22 (AC7-AC10a).
 
-Status: **not run yet**. Fill in "Seen" with the date and the result.
+Status: **run 2026-12-07** (2026-12-06 and 2026-12-07, in the container of 053-container.md,
+Claude Code stub). Findings F1-F8 are fixed on this branch; 053-recheck.md re-runs them.
 
 Setup: `053-container.md` steps 1-5, a reset, then `~/gateway install --yes`. `claude` is the
 stub: it prints `claude stub: <its arguments>`, so `--settings …` in its output means the
@@ -18,7 +19,7 @@ Expected: `claude stub: --settings /home/gw/.config/llm-gateway/claude-settings.
 (or `$HOME`-expanded), no `llm-gateway:` line, `exit 0`; doctor's row
 `✓ Gateway identity … the gateway on 127.0.0.1:7197 proved its identity`.
 
-Seen:
+Seen: 2026-12-07, pass: the function printed the reason and doctor matched it.
 
 ## 2. Gateway stopped
 
@@ -30,7 +31,8 @@ Expected: `llm-gateway: gateway not answering, starting plain Claude Code; run g
 on one line, then `claude stub: -p hi`; the record's line count grows by one; doctor's row is
 `! … gateway not answering` with the start command as its fix.
 
-Seen:
+Seen: 2026-12-07, pass: the function printed the reason and doctor matched it. Found F6: doctor's
+identity row has no fix line for this reason.
 
 ## 3. Token file readable by others
 
@@ -42,7 +44,8 @@ Expected: `llm-gateway: token file refused (readable by group or others), starti
 Claude Code; run gateway doctor`; doctor says the same reason. The restart writes a fresh 0600
 token.
 
-Seen:
+Seen: 2026-12-07, pass: the function printed the reason and doctor matched it. Found F6: doctor's
+identity row has no fix line for this reason.
 
 ## 4. A token the gateway does not hold
 
@@ -53,7 +56,7 @@ head -c 32 /dev/urandom > ~/.local/state/llm-gateway/gateway-token; chmod 600 ~/
 Expected: `llm-gateway: identity check failed (wrong answer), starting plain Claude Code; run
 gateway doctor`; doctor says the same reason.
 
-Seen:
+Seen: 2026-12-07, pass: the function printed the reason and doctor matched it.
 
 ## 5. The binary missing
 
@@ -64,7 +67,7 @@ mv ~/.local/bin/gateway ~/gateway.moved; zsh -ic 'claude -p hi'; mv ~/gateway.mo
 Expected: `llm-gateway: gateway binary missing, starting plain Claude Code; run gateway
 doctor`, then `claude stub: -p hi`.
 
-Seen:
+Seen: 2026-12-07, pass: the function printed the reason and doctor matched it.
 
 ## 6. The user's settings keys survive a reinstall (#4, #22)
 
@@ -92,4 +95,7 @@ Expected:
   `None` if the sandbox was off at install; the key is still kept).
 - Run `~/.local/bin/gateway install --yes | grep -c 'stable order'` again: `0`.
 
-Seen:
+Seen: 2026-12-07, pass: the user's keys kept, only ANTHROPIC_BASE_URL corrected, the fake key not
+printed, the stable-order note once. Found F7: ANTHROPIC_API_KEY sorted next to the changed
+ANTHROPIC_BASE_URL but did not show as diff context; whether that masking is by design is
+answered in the 053 PR description.
