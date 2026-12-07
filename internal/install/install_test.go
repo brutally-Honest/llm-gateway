@@ -383,6 +383,25 @@ func TestSummaryVersionRow(t *testing.T) {
 		check(t, f.out.String(), "1.2.4 (was 1.2.3)")
 	})
 
+	// 053 F2: a tag-style version (make dist VERSION=v1.2.3) shows with no leading v, as
+	// install.sh prints it, in the banner and the box; v1.2.3 and 1.2.3 are the same version.
+	t.Run("leading v", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.env.Version = "v1.2.3"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		contains(t, f.out.String(), "llm-gateway installer · 1.2.3\n")
+		check(t, f.out.String(), "1.2.3")
+		f.env.Version = "1.2.3"
+		f.install(InstallOptions{Yes: true})
+		check(t, f.out.String(), "1.2.3 (unchanged)")
+		f.env.Version = "v1.2.4"
+		f.install(InstallOptions{Yes: true})
+		check(t, f.out.String(), "1.2.4 (was 1.2.3)")
+		lacks(t, f.out.String(), "v1.2")
+	})
+
 	t.Run("unknown old version", func(t *testing.T) {
 		f := newFake(t, "linux")
 		f.install(InstallOptions{Yes: true})

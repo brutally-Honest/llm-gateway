@@ -254,7 +254,7 @@ func (e *Env) box(title string, rows []string) {
 
 // banner opens install: a line and a blank one, or the line in a box when styled.
 func (e *Env) banner() {
-	text := "llm-gateway installer · " + e.Version
+	text := "llm-gateway installer · " + shownVersion(e.Version)
 	if e.Style {
 		e.box("", []string{text})
 	} else {
