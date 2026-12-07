@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ func TestRequiredMissingStopsNothingWritten(t *testing.T) {
 	cases := map[string]func(f *fake){
 		"platform":        func(f *fake) { f.env.GOARCH = "386" },
 		"client":          func(f *fake) { delete(f.path, "claude") },
-		"curl":            func(f *fake) { delete(f.path, "curl") },
 		"service-manager": func(f *fake) { f.svc.ok = false },
 		"ports":           func(f *fake) { f.busy[7197] = "nginx (pid 42)" },
 	}
@@ -31,7 +31,7 @@ func TestRequiredMissingStopsNothingWritten(t *testing.T) {
 				t.Fatalf("exit %d, want %d\n%s", code, ExitStopped, f.out)
 			}
 			contains(t, f.out.String(), "Stopped:")
-			contains(t, f.out.String(), "Nothing was written.")
+			containsFlat(t, f.out.String(), "Nothing was written.")
 			if after := f.snapshot(); !maps.Equal(before, after) {
 				t.Fatalf("files changed: %v → %v", keys(before), keys(after))
 			}
@@ -118,7 +118,7 @@ func TestOfferNoOptionalContinuesRequiredStops(t *testing.T) {
 		t.Fatalf("optional: exit %d\n%s", code, f.out)
 	}
 	f = newFake(t, "linux")
-	delete(f.path, "curl")
+	delete(f.path, "claude")
 	f.answer("n")
 	if code := f.install(InstallOptions{}); code != ExitStopped {
 		t.Fatalf("required: exit %d\n%s", code, f.out)
@@ -240,13 +240,15 @@ func TestNoPackageManagerPrintsManualSteps(t *testing.T) {
 	contains(t, f.out.String(), "Do by hand\n")
 	containsFlat(t, f.out.String(), "install Homebrew (https://brew.sh), then `brew install git`; the installer never installs a package manager")
 
+	// curl is no longer a dependency, so the linux case uses an optional package (socat):
+	// a missing optional item gets manual steps and the install goes on.
 	l := newFake(t, "linux")
 	delete(l.path, "apt-get")
-	delete(l.path, "curl")
-	if code := l.install(InstallOptions{InstallDeps: true, Yes: true}); code != ExitStopped {
+	delete(l.path, "socat")
+	if code := l.install(InstallOptions{InstallDeps: true, Yes: true}); code != ExitOK {
 		t.Fatalf("linux exit %d\n%s", code, l.out)
 	}
-	containsFlat(t, l.out.String(), "install the `curl` package with your distribution's package manager")
+	containsFlat(t, l.out.String(), "install the `socat` package with your distribution's package manager")
 }
 
 // --check and --dry-run write nothing and run nothing (spec AC9, AC10).
@@ -299,11 +301,12 @@ func TestInstallTwiceIdentical(t *testing.T) {
 		t.Fatalf("second install changed files:\n%v\n%v", first, second)
 	}
 	out := f.out.String()
-	containsFlat(t, out, "Upgrade 1.2.3 → 1.2.3")
+	containsFlat(t, out, "Version 1.2.3 (unchanged)")
 	containsFlat(t, out, "settings unchanged")
 	containsFlat(t, out, "shell unchanged")
-	if !strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc start") {
-		t.Fatalf("service not restarted: %v", f.run.outputs)
+	// Nothing the service reads changed and it runs: no service command (spec 053 AC4).
+	if strings.Contains(strings.Join(f.run.outputs, "|"), "fake-svc") {
+		t.Fatalf("service touched on a reinstall with nothing changed: %v", f.run.outputs)
 	}
 	if n := strings.Count(f.read(".zshrc"), markBegin); n != 1 {
 		t.Fatalf("%d marker blocks", n)
@@ -324,8 +327,100 @@ func TestUpgradeKeepsConfigAndData(t *testing.T) {
 	if f.read(".config/llm-gateway/config.yaml") != cfg || f.read(".local/share/llm-gateway/store.db") != "data" {
 		t.Fatal("config or data changed")
 	}
-	containsFlat(t, f.out.String(), "Upgrade 1.2.3 → 1.3.0")
+	containsFlat(t, f.out.String(), "Version 1.3.0 (was 1.2.3)")
 	containsFlat(t, f.out.String(), "state updated")
+}
+
+// summarySection is the Installed section that closes an install's output (it took the
+// facts of the old Summary section, spec 053 F): from its heading to the end.
+func summarySection(t *testing.T, out string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(out, "\nInstalled\n")
+	if !ok {
+		t.Fatalf("no Installed heading:\n%s", out)
+	}
+	return rest
+}
+
+// AC21: the Installed section always has a Version row first: the version alone on a fresh install,
+// "(unchanged)" on a same-version run, "(was …)" on an upgrade. No Upgrade row, no arrow.
+func TestSummaryVersionRow(t *testing.T) {
+	check := func(t *testing.T, out, want string) {
+		t.Helper()
+		sec := summarySection(t, out)
+		first, _, _ := strings.Cut(sec, "\n")
+		if squash(first) != "Version "+want {
+			t.Fatalf("first Installed row = %q, want Version %q:\n%s", first, want, out)
+		}
+		lacks(t, out, "Upgrade")
+		lacks(t, sec, "→")
+	}
+
+	t.Run("fresh", func(t *testing.T) {
+		f := newFake(t, "linux")
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.3")
+	})
+
+	t.Run("same version", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.3 (unchanged)")
+	})
+
+	t.Run("upgrade", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		f.env.Version = "1.2.4"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.4 (was 1.2.3)")
+	})
+
+	// 053 F2: a tag-style version (make dist VERSION=v1.2.3) shows with no leading v, as
+	// install.sh prints it, in the banner and the box; v1.2.3 and 1.2.3 are the same version.
+	t.Run("leading v", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.env.Version = "v1.2.3"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		contains(t, f.out.String(), "llm-gateway installer · 1.2.3\n")
+		check(t, f.out.String(), "1.2.3")
+		f.env.Version = "1.2.3"
+		f.install(InstallOptions{Yes: true})
+		check(t, f.out.String(), "1.2.3 (unchanged)")
+		f.env.Version = "v1.2.4"
+		f.install(InstallOptions{Yes: true})
+		check(t, f.out.String(), "1.2.4 (was 1.2.3)")
+		lacks(t, f.out.String(), "v1.2")
+	})
+
+	t.Run("unknown old version", func(t *testing.T) {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		var st map[string]any
+		if err := json.Unmarshal([]byte(f.read(brokenState)), &st); err != nil {
+			t.Fatal(err)
+		}
+		st["version"] = ""
+		data, err := json.Marshal(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write(brokenState, string(data))
+		f.env.Version = "1.2.4"
+		if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("exit %d\n%s", code, f.out)
+		}
+		check(t, f.out.String(), "1.2.4 (was unknown)")
+	})
 }
 
 // Uninstall removes exactly what install added: everything but the kept config and
@@ -379,7 +474,7 @@ func TestUninstallPurge(t *testing.T) {
 	f.write(".local/share/llm-gateway/gateway.db", strings.Repeat("x", 2048))
 	f.answer("y", "n")
 	f.uninstall(UninstallOptions{Purge: true})
-	contains(t, f.out.String(), "Delete 2.0 KiB of captured data")
+	containsFlat(t, f.out.String(), "Purge deletes 2.0 KiB of captured data")
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
 		t.Fatal("data deleted after no")
 	}
@@ -393,8 +488,8 @@ func TestUninstallPurge(t *testing.T) {
 	}
 }
 
-// --purge deletes the config folder and the folder capture.dir names; the startup-error
-// record and the run record are listed as kept and stay on disk.
+// --purge deletes the config folder, the folder capture.dir names and the state folder
+// holding the startup-error and run records; none of them is listed as kept.
 func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	f := newFake(t, "linux")
 	f.install(InstallOptions{Yes: true})
@@ -410,13 +505,18 @@ func TestUninstallPurgeListsWhatItKeeps(t *testing.T) {
 	}
 	f.uninstall(UninstallOptions{Purge: true, Yes: true})
 	out := f.out.String()
-	containsFlat(t, out, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
-	containsFlat(t, out, "~/.local/state/llm-gateway/uncaptured-runs (the record of runs that missed the gateway)")
-	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata.")
-	for _, path := range []string{filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db"), rec, runs} {
-		if _, err := os.Stat(path); err != nil {
-			t.Fatalf("%s deleted by --purge: %v", path, err)
+	// Spec 053 AC12: the state folder holds only gateway files, so purge deletes it with
+	// the records in it and lists none of them as kept.
+	lacks(t, keepSection(out), "startup-error.json")
+	lacks(t, keepSection(out), "uncaptured-runs")
+	contains(t, out, "Deleted ~/.config/llm-gateway and ~/mydata and ~/.local/state/llm-gateway.")
+	for _, path := range []string{rec, runs} {
+		if _, err := os.Stat(path); err == nil {
+			t.Fatalf("%s kept by --purge", path)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
+		t.Fatalf("the data folder the config does not name was deleted: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(custom, "gateway.db")); err == nil {
 		t.Fatal("the folder capture.dir names kept after purge")
@@ -668,10 +768,11 @@ func TestSandboxOnlyWithPrerequisites(t *testing.T) {
 func TestRunningGatewayPortsFree(t *testing.T) {
 	f := newFake(t, "linux")
 	f.busy[7197] = "gateway (pid 7)"
+	f.svc.mainPID = 7
 	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7197 held by the running gateway")
+	containsFlat(t, f.out.String(), "7195, 7198, 7199 free on 127.0.0.1; 7197 held by the running gateway (pid 7), reused")
 }
 
 // The summary's UI line is the address alone: the UI serves as soon as it binds (spec 030),
@@ -782,4 +883,79 @@ func TestSummaryNamesNodeVersions(t *testing.T) {
 		t.Fatalf("network off: exit %d\n%s", code, off.out)
 	}
 	lacks(t, off.out.String(), "Node programs")
+}
+
+// 053 F3: bwrap, socat and AppArmor each give only their own cause; the consequence (no
+// sandbox, what is not seen) is said once, and not at all when they all pass.
+func TestSandboxConsequenceSaidOnce(t *testing.T) {
+	f := newFake(t, "linux")
+	delete(f.path, "bwrap")
+	delete(f.path, "socat")
+	f.restrictUserns()
+	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := squash(f.out.String())
+	for _, s := range []string{"unsandboxed", "HTTPS_PROXY is not seen"} {
+		if n := strings.Count(out, s); n != 1 {
+			t.Errorf("%q said %d times:\n%s", s, n, f.out)
+		}
+	}
+	lacks(t, out, "no sandbox")
+	for _, s := range []string{"Claude Code's Bash sandbox runs commands in it",
+		"Claude Code's Bash sandbox relays its network through it",
+		"the restriction stops bwrap until it has a profile"} {
+		contains(t, out, s)
+	}
+
+	ok := newFake(t, "linux")
+	ok.install(InstallOptions{Check: true})
+	lacks(t, ok.out.String(), "unsandboxed")
+}
+
+// 053 F8: the closing line names what blocks: a busy port, a missing dependency or both,
+// and mentions the offers only when a missing dependency can be offered.
+func TestClosingLineNamesWhatBlocks(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(f *fake)
+		check string
+		stop  string
+	}{
+		{"busy port", func(f *fake) { f.busy[7198] = "python3 (pid 77)" },
+			"Not ready: a port the gateway needs is busy.",
+			"Stopped: a port the gateway needs is busy. Nothing was written."},
+		{"client missing", func(f *fake) { delete(f.path, "claude") },
+			"Not ready: a required dependency is missing (Claude Code). `gateway install` offers to install Claude Code.",
+			"Stopped: a required dependency is missing (Claude Code). Nothing was written."},
+		{"service manager missing", func(f *fake) { f.svc.ok = false },
+			"Not ready: a required dependency is missing (Service manager).",
+			"Stopped: a required dependency is missing (Service manager). Nothing was written."},
+		{"both", func(f *fake) { f.busy[7198] = "python3 (pid 77)"; delete(f.path, "claude") },
+			"Not ready: a port the gateway needs is busy and a required dependency is missing (Claude Code). `gateway install` offers to install Claude Code.",
+			"Stopped: a port the gateway needs is busy and a required dependency is missing (Claude Code). Nothing was written."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, "linux")
+			c.setup(f)
+			if code := f.install(InstallOptions{Check: true}); code != ExitStopped {
+				t.Fatalf("check exit %d\n%s", code, f.out)
+			}
+			out := squash(f.out.String())
+			if !strings.HasSuffix(out, squash(c.check)) {
+				t.Fatalf("--check ends\n%s\nwant %q", f.out, c.check)
+			}
+			if c.name == "busy port" || c.name == "service manager missing" {
+				lacks(t, out, "offers")
+			}
+			f.answer("n", "n")
+			if code := f.install(InstallOptions{}); code != ExitStopped {
+				t.Fatalf("install exit %d\n%s", code, f.out)
+			}
+			if !strings.HasSuffix(squash(f.out.String()), squash(c.stop)) {
+				t.Fatalf("install ends\n%s\nwant %q", f.out, c.stop)
+			}
+		})
+	}
 }

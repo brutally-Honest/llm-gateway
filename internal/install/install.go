@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/logging"
 )
 
 // Exit codes of the three commands.
@@ -46,6 +49,36 @@ type change struct {
 	// viaLink says the file may be the user's symlink: it is written through the link,
 	// which stays.
 	viaLink bool
+	// view, when set, reduces old and data to what may be printed before they are diffed.
+	view func([]byte) []byte
+	// blockOf, when set, is the client's binary: the file is a shell startup file, and its
+	// diff shows no context line outside the managed block, so none of the user's own lines
+	// is printed as context (spec 053 F9).
+	blockOf string
+}
+
+// diff is the unified diff shown for the change, "" when there is nothing to show.
+func (c change) diff(p Paths) string {
+	a, b := c.old, c.data
+	if c.view != nil {
+		if va := c.view(a); va != nil || len(a) == 0 {
+			a, b = va, c.view(b)
+		} else {
+			return "" // the old file cannot be read: nothing of it is shown, a note says so
+		}
+	}
+	if c.blockOf != "" {
+		return unifiedDiffShown(p.tilde(c.path), string(a), string(b), inBlocks(string(a), string(b), c.blockOf))
+	}
+	return unifiedDiff(p.tilde(c.path), string(a), string(b))
+}
+
+// inBlocks says whether line ai of a or line bj of b is inside the managed block of that
+// file, markers included.
+func inBlocks(a, b, name string) func(ai, bj int) bool {
+	in := func(f rcFile, n int) bool { return f.block != nil && n >= f.block.Start && n < f.block.End }
+	fa, fb := parseRC(a, name), parseRC(b, name)
+	return func(ai, bj int) bool { return in(fa, ai) || in(fb, bj) }
 }
 
 // shown is the path for display; a file that may be a link also names its target.
@@ -54,6 +87,11 @@ func (c change) shown(p Paths) string {
 		return p.linkLabel(c.path)
 	}
 	return p.tilde(c.path)
+}
+
+// contentChanged says the file's bytes are new or different; a mode fix alone is not.
+func (c change) contentChanged() bool {
+	return c.copyFrom != "" || !c.exists || !bytes.Equal(c.old, c.data)
 }
 
 func (c change) changed() bool {
@@ -81,13 +119,21 @@ type plan struct {
 	state    State
 	off      []string // optional features off, with the reason
 	shell    string   // the startup file edited, "" if none
-	manual   string   // lines to add by hand for an unsupported shell
-	manualTo string   // where they go
-	paths    Paths    // for the manual start command
-	service  bool
-	// serviceChanged says the service file is new or changed, so the job is reloaded, not
-	// only restarted (spec 024 AC1).
-	serviceChanged bool
+	// shellBlock is the managed block install writes there, and shellHadBlock says the file
+	// already held one (so the row says "updates", not "adds").
+	shellBlock    string
+	shellFunc     string // the function's name, the client's binary
+	shellHadBlock bool
+	manual        string // lines to add by hand for an unsupported shell
+	manualTo      string // where they go
+	paths         Paths  // for the manual start command
+	service       bool
+	// unservice is the service install made earlier, taken away by --no-service (spec 053
+	// #13); nil when there is none or its file is already gone.
+	unservice *serviceRemoval
+	// restart is what changed of what the service reads: the unit (reloaded, spec 024 AC1)
+	// and the binary or config content (restarted). Settings and shell never count.
+	restart restartWhy
 	// stopWaitS is the longest stop limit of the old and the new service file: the loaded
 	// job still runs under the old one, and the old file is overwritten before Start.
 	stopWaitS int
@@ -99,6 +145,16 @@ type plan struct {
 
 // Install runs `gateway install` and returns its exit code.
 func Install(e *Env, c Client, o InstallOptions) int {
+	// install.sh prints its own banner and says so; one banner per run (spec 053 D2).
+	if e.Getenv == nil || e.Getenv("LLM_GATEWAY_FROM_INSTALL_SH") != "1" {
+		e.banner()
+	}
+	// Questions need somewhere to be answered; with nowhere, stop before looking at
+	// anything instead of answering for the user (spec 053 AC32).
+	if !o.Yes && !o.Check && !o.DryRun && e.answers() == nil {
+		e.hang("", "No terminal to answer questions on: run again with --yes to install without questions, or with --check or --dry-run to look first.")
+		return ExitStopped
+	}
 	pre := runPreflight(e, c, checkOpts{noService: o.NoService})
 	pre.render()
 	if o.Check {
@@ -108,7 +164,7 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		return checkVerdict(e, pre)
 	}
 	if !o.DryRun {
-		if !pre.offers(o.InstallDeps) && !o.NoService && onlyServiceMissing(pre) {
+		if !pre.offers(o.InstallDeps, o.Yes) && !o.NoService && onlyServiceMissing(pre) {
 			e.hang("", noServiceHelp(e))
 			if o.Yes || e.ask("Continue without the service (--no-service)? The gateway won't start at login.", false) {
 				o.NoService = true
@@ -118,12 +174,9 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		}
 	}
 	if missing := pre.MissingRequired(); len(missing) > 0 {
-		names := make([]string, 0, len(missing))
-		for _, d := range missing {
-			names = append(names, d.Name)
-		}
 		pre.printManual(append(slices.Clone(pre.manual), missing...), nil)
-		e.hang("", fmt.Sprintf("Stopped: %s missing. Nothing was written.", strings.Join(names, ", ")))
+		what, _ := blockers(missing, pre.PkgMgr, e.Root)
+		e.hang("", "Stopped: "+what+". Nothing was written.")
 		return ExitStopped
 	}
 
@@ -145,16 +198,26 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	}
 	if o.DryRun {
 		printDryRun(e, p, pl)
+		// The hand-start command the real run prints (spec 053 #14); the lines to add are
+		// already under "== lines to add".
+		q := pl
+		q.manual = ""
+		pre.printManual(nil, &q)
 		return ExitOK
 	}
 	printPlan(e, p, pl)
 	pre.printManual(pre.manual, &pl)
 	if !o.Yes && !e.ask("Proceed?", true) {
-		if !e.Interactive {
-			e.hang("", "No terminal to ask on: run again with --yes to install without asking.")
-		}
 		e.printf("Stopped. Nothing was written.\n")
 		return ExitStopped
+	}
+	// Stopping the service cuts off a session routed through the gateway; --yes still asks
+	// (spec 053 E1, as uninstall).
+	if sr := pl.unservice; sr != nil && len(sr.stop) > 0 && c.Routed != nil {
+		if warnRouted(e, c, cfg) && !e.ask("Stop the service anyway?", false) {
+			e.hang("", "Stopped. Nothing was changed. Run gateway install --no-service from a terminal outside that session.")
+			return ExitStopped
+		}
 	}
 	if err := apply(e, p, pl); err != nil {
 		e.hang("", fmt.Sprintf("Install failed: %v", err))
@@ -185,11 +248,40 @@ func onlyServiceMissing(pre *Preflight) bool {
 func checkVerdict(e *Env, pre *Preflight) int {
 	if m := pre.MissingRequired(); len(m) > 0 {
 		pre.printManual(m, nil)
-		e.hang("", "Not ready: a required dependency is missing. `gateway install` offers to install what it can.")
+		what, offered := blockers(m, pre.PkgMgr, e.Root)
+		line := "Not ready: " + what + "."
+		if len(offered) > 0 {
+			line += " `gateway install` offers to install " + joinAnd(offered) + "."
+		}
+		e.hang("", line)
 		return ExitStopped
 	}
 	e.printf("Ready to install. Nothing was installed.\n")
 	return ExitOK
+}
+
+// blockers says what stops the install, in words: a busy port, the required dependencies
+// missing, or both; and the missing ones install can offer to install (spec 053 F8).
+func blockers(missing []Dep, pkgMgr string, root bool) (string, []string) {
+	var parts, deps, offered []string
+	for _, d := range missing {
+		if d.ID == "ports" {
+			parts = append(parts, "a port the gateway needs is busy")
+			continue
+		}
+		deps = append(deps, d.Name)
+		if d.Offer != "" || (d.Pkg != "" && pkgCommand(pkgMgr, d.Pkg, root) != "") {
+			offered = append(offered, d.Name)
+		}
+	}
+	switch len(deps) {
+	case 0:
+	case 1:
+		parts = append(parts, "a required dependency is missing ("+deps[0]+")")
+	default:
+		parts = append(parts, "required dependencies are missing ("+strings.Join(deps, ", ")+")")
+	}
+	return joinAnd(parts), offered
 }
 
 // defaultConfig is the config install writes when there is none: loopback only, with
@@ -238,8 +330,11 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 
 	// The binary (research D18).
 	if exe, err := filepath.EvalSymlinks(e.Exe); err == nil && exe != "" {
-		dst, _ := filepath.EvalSymlinks(p.Binary)
-		if exe != dst && !sameFile(exe, p.Binary) {
+		// The row always shows: a binary with the installed one's bytes, or the installed
+		// file itself, is kept and does not restart the service (spec 053 E3).
+		if _, err := os.Stat(p.Binary); err == nil && sameFile(exe, p.Binary) {
+			pl.changes = append(pl.changes, change{label: "binary", path: p.Binary, exists: true})
+		} else {
 			pl.changes = append(pl.changes, change{label: "binary", path: p.Binary, copyFrom: exe})
 		}
 	}
@@ -276,7 +371,7 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 			}
 		}
 		if edited != "" {
-			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added (a .bak is kept).")
+			pl.notes = append(pl.notes, "Config "+p.tilde(p.Config)+" exists: kept, with capture.dir added.")
 			ch := fileChange(prev, "config", p.Config, []byte(edited), &pl)
 			ch.private, ch.modeFix = true, fix
 			pl.changes = append(pl.changes, ch)
@@ -307,7 +402,7 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		pl.off = append(pl.off, "network effects, sandbox part: effects.network.sandbox is false in your config")
 	}
 	settings := c.Settings(cfg, sandbox)
-	pl.changes = append(pl.changes, fileChange(prev, "settings", p.Settings, settings, &pl))
+	pl.changes = append(pl.changes, settingsChange(c, prev, p, settings, &pl))
 	pl.state.Files = append(pl.state.Files, p.Settings)
 
 	// The service (AC14, AC16).
@@ -338,8 +433,13 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		}
 		if !o.NoService {
 			pl.changes = append(pl.changes, ch)
-			pl.commands = append(pl.commands, svc.StartCommands(p, ch.changed())...)
-			pl.serviceChanged = ch.changed()
+			pl.restart = restartWhy{unit: ch.changed()}
+			for _, c := range pl.changes {
+				if c.label == "binary" || c.label == "config" {
+					pl.restart.inputs = pl.restart.inputs || c.contentChanged()
+				}
+			}
+			pl.commands = append(pl.commands, svc.StartCommands(p, pl.restart)...)
 			pl.state.Files = append(pl.state.Files, file)
 			pl.state.Service = &ServiceState{Kind: svc.Kind(), File: file, Prior: prior}
 			pl.service = true
@@ -347,6 +447,17 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	}
 	if o.NoService {
 		pl.off = append(pl.off, "start at login: --no-service")
+		// The service install made is stopped and removed, not left running and unlisted
+		// (spec 053 #13, ADR 0027). The state drops it either way.
+		if prev != nil && prev.Service != nil {
+			svc := e.service()
+			if file := svc.File(p); file != "" {
+				if data, ok, _ := readMaybe(file); ok && (prev.owns(file) || bytes.Contains(data, []byte(managedMark))) {
+					sr := planServiceRemoval(svc, p, prev, file)
+					pl.unservice = &sr
+				}
+			}
+		}
 	}
 
 	// The shell (AC15, AC16).
@@ -355,7 +466,12 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	sh, rc := shellRC(e)
 	switch {
 	case o.NoShell:
-		pl.off = append(pl.off, "claude function: --no-shell; add it by hand (docs/install.md)")
+		// Approval point 8: the block is still printed, under Do by hand, to paste.
+		pl.manual, pl.manualTo = block, manualRC(sh)
+		if rc != "" {
+			pl.manualTo = p.tilde(rc)
+		}
+		pl.off = append(pl.off, "claude function: --no-shell; the lines to add are under Do by hand")
 	case rc == "":
 		pl.manual, pl.manualTo = block, manualRC(sh)
 		pl.off = append(pl.off, "claude function: "+orUnknown(sh)+" is not zsh or bash")
@@ -379,6 +495,9 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 
 	if prev != nil {
 		for k, v := range prev.Backups {
+			if o.NoService && prev.Service != nil && k == prev.Service.File {
+				continue // the service is gone and the user's own file is back
+			}
 			if _, ok := pl.state.Backups[k]; !ok {
 				pl.state.Backups[k] = v
 			}
@@ -429,6 +548,31 @@ func fileChange(prev *State, label, path string, data []byte, pl *plan) change {
 		pl.state.Backups[path] = backupPath(path)
 	} else if b := prev.backup(path); b != "" {
 		pl.state.Backups[path] = b
+	}
+	return ch
+}
+
+// settingsChange is the client's settings file. An existing file is merged with want, so
+// the keys install does not own stay; one that cannot be merged is replaced, with a .bak
+// kept and a note.
+func settingsChange(c Client, prev *State, p Paths, want []byte, pl *plan) change {
+	old, exists, _ := readMaybe(p.Settings)
+	if !exists || c.MergeSettings == nil {
+		return withView(c, fileChange(prev, "settings", p.Settings, want, pl))
+	}
+	merged, reordered, err := c.MergeSettings(old, want)
+	if err != nil {
+		ch := withView(c, fileChange(prev, "settings", p.Settings, want, pl))
+		ch.backup = true
+		bak := backupPath(p.Settings)
+		pl.state.Backups[p.Settings] = bak
+		pl.notes = append(pl.notes, fmt.Sprintf("%s is not valid JSON: replaced with install's settings; the old file is kept as %s",
+			p.tilde(p.Settings), p.tilde(bak)))
+		return ch
+	}
+	ch := withView(c, fileChange(prev, "settings", p.Settings, merged, pl))
+	if ch.changed() && reordered {
+		pl.notes = append(pl.notes, p.tilde(p.Settings)+": its keys were put in a stable order; nothing of yours was removed.")
 	}
 	return ch
 }
@@ -532,7 +676,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	if replaced != "" {
 		st.Replaced = replaced
 	}
-	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true}
+	ch := change{label: "shell", path: rc, old: data, exists: exists, data: []byte(out), backup: replace, viaLink: true, blockOf: c.Binary}
 	if replace {
 		pl.state.Backups[rc] = backupPath(rc)
 	} else if b := prev.backup(rc); b != "" {
@@ -541,6 +685,7 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	pl.changes = append(pl.changes, ch)
 	pl.state.Shell = st
 	pl.shell = rc
+	pl.shellBlock, pl.shellHadBlock, pl.shellFunc = block, f.block != nil, c.Binary
 	return nil
 }
 
@@ -566,12 +711,25 @@ func printPlan(e *Env, p Paths, pl plan) {
 		case ch.exists:
 			state = "update"
 		}
+		if ch.label == "shell" && ch.changed() {
+			// The block is not printed here: --dry-run shows it, and Do by hand when it
+			// cannot be written (spec 053 AC38).
+			e.row(mark, ch.label, state, ch.shown(p)+": "+pl.shellText())
+			e.more("see the lines: gateway install --dry-run")
+			if ch.backup {
+				e.more("keeping a .bak of the current one")
+			}
+			continue
+		}
 		e.row(mark, ch.label, state, ch.shown(p))
 		if ch.backup {
 			e.more("keeping a .bak of the current one")
 		}
-		if ch.label == "shell" && ch.changed() {
-			if d := unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)); d != "" {
+		if ch.label == "service" && pl.service && len(pl.commands) == 0 {
+			e.more("running; nothing it reads changed, so it is not restarted")
+		}
+		if ch.label == "settings" && ch.exists && ch.changed() {
+			if d := ch.diff(p); d != "" {
 				e.code("      ", d)
 			}
 		}
@@ -579,7 +737,28 @@ func printPlan(e *Env, p Paths, pl plan) {
 	for _, cmd := range pl.commands {
 		e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
 	}
+	if sr := pl.unservice; sr != nil {
+		for _, cmd := range sr.stop {
+			e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
+		}
+		e.row(markOK, "service", "remove", p.tilde(sr.step.path))
+		if sr.step.restore != "" {
+			e.more("putting back your own service file")
+		}
+		for _, cmd := range sr.restart {
+			e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
+		}
+	}
 	e.printf("\n")
+}
+
+// shellText says what the shell row's change is: the block is new, or it changes.
+func (pl plan) shellText() string {
+	if pl.shellHadBlock {
+		return "updates the " + pl.shellFunc + " function"
+	}
+	n := strings.Count(strings.TrimSuffix(pl.shellBlock, "\n"), "\n") + 1
+	return fmt.Sprintf("adds the %s function (%d lines)", pl.shellFunc, n)
 }
 
 // shellChanged says the plan edits the shell's startup file, so a new terminal is needed.
@@ -619,12 +798,23 @@ func printDryRun(e *Env, p Paths, pl plan) {
 			} else {
 				e.printf("\n== %s (%s): changed\n", ch.shown(p), ch.label)
 			}
-			e.code("", unifiedDiff(p.tilde(ch.path), string(ch.old), string(ch.data)))
+			if d := ch.diff(p); d != "" {
+				e.code("", d)
+			}
 		}
 	}
-	if len(pl.commands) > 0 {
+	cmds := slices.Clone(pl.commands)
+	if sr := pl.unservice; sr != nil {
+		cmds = append(append(cmds, sr.stop...), sr.restart...)
+		if sr.step.restore != "" {
+			e.printf("\n== %s (service): removed; your own file is put back from %s\n", p.tilde(sr.step.path), p.tilde(sr.step.restore))
+		} else {
+			e.printf("\n== %s (service): removed\n", p.tilde(sr.step.path))
+		}
+	}
+	if len(cmds) > 0 {
 		e.printf("\n== commands\n")
-		for _, cmd := range pl.commands {
+		for _, cmd := range cmds {
 			e.command("   ", strings.Join(cmd, " "))
 		}
 	}
@@ -641,6 +831,17 @@ func apply(e *Env, p Paths, pl plan) error {
 			return fmt.Errorf("moving %s aside: %w", p.State, err)
 		}
 		_ = chmod(pl.moveAside, 0o600)
+	}
+	if sr := pl.unservice; sr != nil {
+		runStop(e, sr.stop)
+		var failed []string
+		if err := doRemoval(sr.step); err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", p.tilde(sr.step.path), err))
+		}
+		_ = restoreUsersService(e, p, e.service(), true, sr.restart, sr.prior, &failed)
+		if len(failed) > 0 {
+			return fmt.Errorf("removing the service: %s", strings.Join(failed, "; "))
+		}
 	}
 	for _, ch := range pl.changes {
 		if !ch.changed() && !ch.backup {
@@ -679,7 +880,7 @@ func apply(e *Env, p Paths, pl plan) error {
 	}
 	if pl.service {
 		p.StopTimeoutS = pl.stopWaitS
-		return e.service().Start(p, pl.serviceChanged)
+		return e.service().Start(p, pl.restart)
 	}
 	return nil
 }
@@ -729,40 +930,86 @@ func writePrivate(path string, data []byte) error {
 
 func waitHealthy(e *Env, cfg config.Config) bool {
 	url := "http://" + cfg.ListenAddr + "/healthz"
-	e.printf("Waiting for %s ", url)
+	stop := e.spin("Waiting for the gateway on " + cfg.ListenAddr)
 	deadline := e.HealthWait
 	if deadline == 0 {
 		deadline = 30 * time.Second
 	}
 	const step = 500 * time.Millisecond
+	ok := false
 	for waited := time.Duration(0); waited <= deadline; waited += step {
 		if code, err := e.HTTPStatus(url); err == nil && code == 200 {
-			e.printf("ok\n\n")
-			return true
+			ok = true
+			break
 		}
 		e.Sleep(step)
 	}
-	e.printf("no answer\n\n")
-	return false
+	stop() // the spinner is gone before anything else prints
+	if ok {
+		e.printf("%s Gateway answers on %s\n\n", e.mark(markOK), cfg.ListenAddr)
+	} else {
+		e.printf("%s Gateway did not answer on %s\n\n", e.mark(markTodo), cfg.ListenAddr)
+	}
+	return ok
 }
+
+// spinnerFrames are the braille dots of the wait line.
+var spinnerFrames = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+
+// spin shows a spinner and msg on one line, rewritten in place, until the returned stop
+// is called; stop waits for the line to be cleared. With the style off it prints nothing.
+func (e *Env) spin(msg string) (stop func()) {
+	if !e.Style {
+		return func() {}
+	}
+	frame := func(i int) { e.printf("\r\x1b[K%s %s", string(spinnerFrames[i%len(spinnerFrames)]), msg) }
+	frame(0) // the first frame is written before the caller goes on
+	quit := make(chan struct{})
+	done := logging.Go(zap.NewNop(), "install-spinner", func() error {
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for i := 1; ; i++ {
+			select {
+			case <-quit:
+				return nil
+			case <-t.C:
+				frame(i)
+			}
+		}
+	})
+	return func() {
+		close(quit)
+		<-done
+		e.printf("\r\x1b[K")
+	}
+}
+
+// versionText is the Summary's Version row: the version on a fresh install, "(unchanged)"
+// when the previous install had this version, and "(was …)" with the version it replaces
+// ("unknown" when the state recorded none).
+func versionText(prev *State, now string) string {
+	now = ShownVersion(now)
+	switch {
+	case prev == nil:
+		return now
+	case ShownVersion(prev.Version) == now:
+		return now + " (unchanged)"
+	case prev.Version == "":
+		return now + " (was unknown)"
+	default:
+		return now + " (was " + ShownVersion(prev.Version) + ")"
+	}
+}
+
+// ShownVersion is a version as every line shows it: with no leading v, as install.sh
+// prints it (spec 053 F2, F10). A release tag v1.2.3 and its build 1.2.3 are the same
+// version. What is compared (install-state.json, the UI cache's build identity) keeps
+// the raw build string.
+func ShownVersion(v string) string { return strings.TrimPrefix(v, "v") }
 
 func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config, healthy bool) {
 	svc := e.service()
-	if config.UIServed(cfg) || prev != nil {
-		e.heading("Summary")
-		if config.UIServed(cfg) {
-			e.kv("UI", "http://"+cfg.UI.ListenAddr)
-		}
-		if prev != nil {
-			from := prev.Version
-			if from == "" {
-				from = "unknown"
-			}
-			e.kv("Upgrade", from+" → "+e.Version)
-		}
-		e.printf("\n")
-	}
-	e.heading("Installed")
+	e.heading("Changes")
 	for _, ch := range pl.changes {
 		mark, what := markOK, "unchanged"
 		switch {
@@ -786,6 +1033,12 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 			}
 		}
 	}
+	if sr := pl.unservice; sr != nil {
+		e.row(markOK, "service", "removed", p.tilde(sr.step.path))
+		if sr.step.restore != "" {
+			e.more("your own service file is back")
+		}
+	}
 	var notes []string
 	if pl.service {
 		notes = append(notes, svc.Notes()...)
@@ -797,24 +1050,64 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 		e.printf("\n")
 		e.heading("Notes")
 		for _, n := range notes {
-			e.item(2, markOff, n)
+			e.aside(2, markOff, n)
 		}
 	}
 	if len(pl.off) > 0 {
 		e.printf("\n")
 		e.heading("Off")
 		for _, o := range pl.off {
-			e.item(2, markOff, o)
+			e.aside(2, markOff, o)
 		}
 	}
 	e.printf("\n")
 	if healthy {
-		e.hang("", fmt.Sprintf("Done: llm-gateway %s is installed.", e.Version))
-	} else {
-		e.hang("", "Installed, but the gateway did not answer /healthz. See its log: "+svc.LogHint(p))
-		e.printf("Then run `gateway doctor`.\n")
+		closing(e, c, pl, prev, cfg)
+		return
 	}
+	e.hang("", "Installed, but the gateway did not answer /healthz. See its log: "+svc.LogHint(p))
+	e.printf("Then run `gateway doctor`.\n")
 	if pl.shellChanged() {
 		e.printf("Open a new terminal, then run %s.\n", c.Binary)
 	}
+}
+
+// closing is the closing section: the version, the UI address and, when the shell file
+// changed, the new-terminal line. Styled, its rows are in a box titled Installed; no copy
+// line goes in it.
+func closing(e *Env, c Client, pl plan, prev *State, cfg config.Config) {
+	type fact struct{ name, value string }
+	facts := []fact{{"Version", versionText(prev, e.Version)}}
+	if config.UIServed(cfg) {
+		facts = append(facts, fact{"UI", "http://" + cfg.UI.ListenAddr})
+	}
+	open := ""
+	if pl.shellChanged() {
+		open = "Open a new terminal, then run " + c.Binary + "."
+	}
+	if !e.Style {
+		e.heading("Installed")
+		for _, f := range facts {
+			e.kv(f.name, f.value)
+		}
+		if open != "" {
+			e.hang("    ", open)
+		}
+		return
+	}
+	var rows []string
+	for _, f := range facts {
+		rows = append(rows, pad(f.name, 9)+f.value)
+	}
+	if open != "" {
+		rows = append(rows, open)
+	}
+	e.box("Installed", rows)
+}
+
+// withView limits the printed diff of the settings change to what install owns, so a key
+// of the user's, which may hold a secret, is never shown.
+func withView(c Client, ch change) change {
+	ch.view = c.OwnedSettings
+	return ch
 }

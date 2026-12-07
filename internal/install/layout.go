@@ -17,6 +17,7 @@ const (
 	markOK   = "✓" // done, found, will be done
 	markOff  = "–" // optional, skipped, kept
 	markTodo = "!" // needs action
+	markFail = "✗" // failed
 
 	// A row is "  M name  state  detail": the marker, the name column and the state
 	// column have one width in every section.
@@ -88,11 +89,52 @@ func wrapText(text string, width int) []string {
 	return out
 }
 
+// Escape codes of the style layer (spec 053 F). They are written only when Env.Style is
+// set, and never count toward the width.
+const (
+	codeBold   = "1"
+	codeDim    = "2"
+	codeRed    = "31"
+	codeGreen  = "32"
+	codeYellow = "33"
+)
+
+// paint wraps s in an escape code when the style is on.
+func (e *Env) paint(code, s string) string {
+	if !e.Style || s == "" {
+		return s
+	}
+	return "\x1b[" + code + "m" + s + "\x1b[0m"
+}
+
+func (e *Env) dim(s string) string  { return e.paint(codeDim, s) }
+func (e *Env) bold(s string) string { return e.paint(codeBold, s) }
+
+// mark is a marker in its colour: ✓ green, – yellow, ! and ✗ red.
+func (e *Env) mark(m string) string {
+	switch m {
+	case markOK:
+		return e.paint(codeGreen, m)
+	case markOff:
+		return e.paint(codeYellow, m)
+	case markTodo, markFail:
+		return e.paint(codeRed, m)
+	}
+	return m
+}
+
 // hang prints lead, then text wrapped to fit the line; lines after the first start under
 // the text, at the width of lead.
-func (e *Env) hang(lead, text string) {
-	indent := utf8.RuneCountInString(lead)
+func (e *Env) hang(lead, text string) { e.hangWith(lead, text, nil) }
+
+// hangWith is hang with each wrapped line of text passed through style (nil: as it is),
+// for the explanations that print dim.
+func (e *Env) hangWith(lead, text string, style func(string) string) {
+	indent := visibleLen(lead)
 	for i, l := range wrapText(text, max(lineWidth-indent, 1)) {
+		if style != nil && l != "" {
+			l = style(l)
+		}
 		switch {
 		case i == 0:
 			l = lead + l
@@ -104,19 +146,19 @@ func (e *Env) hang(lead, text string) {
 }
 
 // raw prints one line as it is, and notes it when it passes the width: only a line that
-// cannot be broken gets here that wide.
+// cannot be broken gets here that wide. Escape codes are not counted.
 func (e *Env) raw(line string) {
-	if utf8.RuneCountInString(line) > lineWidth {
+	if visibleLen(line) > lineWidth {
 		if e.verbatim == nil {
 			e.verbatim = map[string]bool{}
 		}
-		e.verbatim[line] = true
+		e.verbatim[stripEscapes(line)] = true
 	}
 	e.printf("%s\n", line)
 }
 
 // heading starts a section.
-func (e *Env) heading(title string) { e.printf("%s\n", title) }
+func (e *Env) heading(title string) { e.printf("%s\n", e.bold(title)) }
 
 // kv is a fact with no marker: a name, then its value, wrapped under itself.
 func (e *Env) kv(name, value string) {
@@ -129,15 +171,20 @@ func (e *Env) row(mark, name, state, detail string) {
 	if mark == "" {
 		mark = " "
 	}
-	e.hang("  "+mark+" "+pad(name, nameWidth)+"  "+pad(state, stateWidth)+"  ", detail)
+	e.hang("  "+e.mark(mark)+" "+pad(name, nameWidth)+"  "+pad(state, stateWidth)+"  ", detail)
 }
 
 // more continues the detail of the row above.
-func (e *Env) more(text string) { e.hang(strings.Repeat(" ", detailCol), text) }
+func (e *Env) more(text string) { e.hangWith(strings.Repeat(" ", detailCol), text, e.dim) }
 
 // item is a marked line outside a table: the marker, then text wrapped under itself.
 func (e *Env) item(indent int, mark, text string) {
-	e.hang(strings.Repeat(" ", indent)+mark+" ", text)
+	e.hang(strings.Repeat(" ", indent)+e.mark(mark)+" ", text)
+}
+
+// aside is item with the text dim: a note or an off feature, an explanation.
+func (e *Env) aside(indent int, mark, text string) {
+	e.hangWith(strings.Repeat(" ", indent)+e.mark(mark)+" ", text, e.dim)
 }
 
 // indented prints text whose lines may start with spaces: a line indented by 1 to 3 is
@@ -173,4 +220,45 @@ func (e *Env) code(prefix, lines string) {
 		}
 		e.raw(prefix + line)
 	}
+}
+
+// escapes matches the colour and bold codes the printer writes.
+var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// stripEscapes is s without escape codes: what a reader sees.
+func stripEscapes(s string) string { return escapes.ReplaceAllString(s, "") }
+
+// visibleLen is the width of s in runes, escape codes not counted.
+func visibleLen(s string) int { return utf8.RuneCountInString(stripEscapes(s)) }
+
+// box prints rows in a thin box. The title, when there is one, sits in the top border. The
+// width is that of the widest row, escape codes not counted. Copy lines never go in one.
+func (e *Env) box(title string, rows []string) {
+	inner := 2
+	if title != "" {
+		inner = utf8.RuneCountInString(title) + 4
+	}
+	for _, r := range rows {
+		inner = max(inner, visibleLen(r)+2)
+	}
+	top := strings.Repeat("─", inner)
+	if title != "" {
+		top = "─ " + title + " " + strings.Repeat("─", inner-utf8.RuneCountInString(title)-3)
+	}
+	e.printf("┌%s┐\n", top)
+	for _, r := range rows {
+		e.printf("│ %s%s │\n", r, strings.Repeat(" ", inner-2-visibleLen(r)))
+	}
+	e.printf("└%s┘\n", strings.Repeat("─", inner))
+}
+
+// banner opens install: a line and a blank one, or the line in a box when styled.
+func (e *Env) banner() {
+	text := "llm-gateway installer · " + ShownVersion(e.Version)
+	if e.Style {
+		e.box("", []string{text})
+	} else {
+		e.printf("%s\n", text)
+	}
+	e.printf("\n")
 }

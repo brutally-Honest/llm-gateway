@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 )
 
@@ -197,7 +198,6 @@ func TestDoctorEachCheckFails(t *testing.T) {
 	}{
 		{"platform", Fail, func(f *fake) { f.env.GOARCH = "386" }},
 		{"client", Fail, func(f *fake) { delete(f.path, "claude") }},
-		{"curl", Fail, func(f *fake) { delete(f.path, "curl") }},
 		{"service-manager", Fail, func(f *fake) { f.svc.ok = false }},
 		{"service", Fail, func(f *fake) { f.svc.running = false }},
 		{"shell", Warn, func(f *fake) { f.setEnv("SHELL", "/usr/bin/fish") }},
@@ -213,6 +213,7 @@ func TestDoctorEachCheckFails(t *testing.T) {
 		{"config", Fail, func(f *fake) { f.write(".config/llm-gateway/config.yaml", "listen_addr: 0.0.0.0:7197\n") }},
 		{"listener-api", Fail, func(f *fake) { f.healthy = false }},
 		{"listener-http-proxy", Fail, func(f *fake) { f.env.Dial = func(string) bool { return false } }},
+		{"identity", Fail, func(f *fake) { f.identityErr = identity.NotAnswering }},
 		{"settings", Fail, func(f *fake) { f.write(".config/llm-gateway/claude-settings.json", "{}") }},
 		{"function", Fail, func(f *fake) { f.write(".zshrc", f.read(".zshrc")+"claude() {\n  x\n}\n") }},
 		{"hooks", Fail, func(f *fake) {
@@ -296,6 +297,29 @@ func TestDoctorAfterUninstall(t *testing.T) {
 	}
 	if r["store"].Level != Pass || !strings.Contains(r["store"].Detail, "4 B used") {
 		t.Fatalf("store %+v", r["store"])
+	}
+}
+
+// curl is not a gateway requirement any more: the claude function runs `gateway probe`, so
+// preflight has no curl row and a machine without curl on PATH passes the required checks
+// and installs (spec 053 AC14).
+func TestNoCurlRequirement(t *testing.T) {
+	f := newFake(t, "linux")
+	delete(f.path, "curl")
+	p := runPreflight(f.env, testClient(), checkOpts{})
+	if _, ok := p.dep("curl"); ok {
+		t.Error("preflight still has a curl row")
+	}
+	if missing := p.MissingRequired(); len(missing) != 0 {
+		t.Errorf("required checks missing without curl: %+v", missing)
+	}
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install without curl: exit %d\n%s", code, f.out)
+	}
+	f.out.Reset()
+	Doctor(f.env, testClient(), DoctorOptions{})
+	if _, ok := results(f)["curl"]; ok {
+		t.Error("doctor still has a curl row")
 	}
 }
 

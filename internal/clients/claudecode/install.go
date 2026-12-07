@@ -123,6 +123,14 @@ func ownsSandbox(v any) bool {
 func contains(exp, got any) bool {
 	em, ok := exp.(map[string]any)
 	if !ok {
+		// A list holds each expected item, in any position: the user's own hook entries
+		// sit beside the gateway's (install keeps them).
+		if el, isList := exp.([]any); isList {
+			gl, _ := got.([]any)
+			return len(gl) >= len(el) && !slices.ContainsFunc(el, func(x any) bool {
+				return !slices.ContainsFunc(gl, func(y any) bool { return reflect.DeepEqual(x, y) })
+			})
+		}
 		return reflect.DeepEqual(exp, got)
 	}
 	gm, ok := got.(map[string]any)
@@ -162,6 +170,10 @@ func checkPointsAtGateway(data []byte, hooksAddr, baseURL string) string {
 	for _, matchers := range doc.Hooks {
 		for _, m := range matchers {
 			for _, h := range m.Hooks {
+				// A hook of the user's own (another URL) is not the gateway's to judge.
+				if !isGatewayHook(map[string]any{"url": h.URL}) {
+					continue
+				}
 				if h.URL != want {
 					return "a hook points at " + h.URL + ", want " + want
 				}
@@ -197,24 +209,28 @@ func Routed(getenv func(string) string, baseURL string) string {
 // means plain Claude Code, never a broken or a leaking one (docs/clients/claude-code.md
 // §6). The proof is `gateway probe`, run from the installed binary by the path in binary
 // (as written in the shell, with $HOME) against apiURL with the token file at tokenFile (an
-// absolute path; spec 052 #29, ADR 0024). A missing binary or token file fails like a wrong
-// answer. When record is not "", a run that misses the gateway also appends the time (Unix
-// seconds) to that file, created 0600 in a 0700 folder; any failure there is silent and
-// never stops the launch (spec 051 AC18, AC19, D10).
+// absolute path; spec 052 #29, ADR 0024). A fallback says why on one stderr line: what
+// `gateway probe` printed (an identity.Reason), "gateway binary missing", or "identity check
+// failed" when the probe exits 1 silently. When record is not "", a run that misses the
+// gateway also appends the time (Unix seconds) to that file, created 0600 in a 0700 folder;
+// any failure there is silent and never stops the launch (spec 051 AC18, AC19, D10).
 func ShellFunc(apiURL, settingsPath, record, binary, tokenFile string) string {
 	lines := []string{
 		"claude() {",
-		`  if "` + binary + `" probe -url ` + shQuote(apiURL) + " -token-file " + shQuote(tokenFile) + " >/dev/null 2>&1; then",
+		"  local why",
+		`  if [ ! -x "` + binary + `" ]; then`,
+		`    why="gateway binary missing"`,
+		`  elif why=$("` + binary + `" probe -url ` + shQuote(apiURL) + " -token-file " + shQuote(tokenFile) + " 2>&1 >/dev/null); then",
 		`    command claude --settings "` + settingsPath + `" "$@"`,
-		"  else",
-		`    echo "llm-gateway is not running: starting plain Claude Code" >&2`,
+		"    return",
+		"  fi",
+		`  echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2`,
 	}
 	if record != "" {
-		lines = append(lines, "    ( umask 077; mkdir -p "+shQuote(filepath.Dir(record))+" && date +%s >>"+shQuote(record)+" ) 2>/dev/null || :")
+		lines = append(lines, "  ( umask 077; mkdir -p "+shQuote(filepath.Dir(record))+" && date +%s >>"+shQuote(record)+" ) 2>/dev/null || :")
 	}
 	lines = append(lines,
-		`    command claude "$@"`,
-		"  fi",
+		`  command claude "$@"`,
 		"}",
 	)
 	return strings.Join(lines, "\n") + "\n"

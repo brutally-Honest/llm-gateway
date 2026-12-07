@@ -131,6 +131,45 @@ func TestInstallAddsDirToExistingCaptureBlock(t *testing.T) {
 	}
 }
 
+// The .bak of an edited config is said once, in the Plan row, before install runs; the
+// Notes do not repeat it, in a real run or in the dry run.
+func TestCaptureDirBakSaidOnce(t *testing.T) {
+	const cfg = "listen_addr: 127.0.0.1:8197\n"
+
+	f := newFake(t, "linux")
+	f.write(cfgRel, cfg)
+	f.install(InstallOptions{Yes: true})
+	plan := f.out.String()
+	if i := strings.Index(plan, "Changes\n"); i >= 0 {
+		plan = plan[:i]
+	}
+	contains(t, plan, "keeping a .bak of the current one")
+	if n := strings.Count(plan, ".bak"); n != 1 {
+		t.Errorf("Notes and Plan say .bak %d times:\n%s", n, plan)
+	}
+
+	// The dry run's Notes, then the config's header line; the diff and the state file's
+	// preview hold paths and are not prose about the copy.
+	d := newFake(t, "linux")
+	d.write(cfgRel, cfg)
+	d.install(InstallOptions{DryRun: true})
+	dry := d.out.String()
+	notes := dry
+	if i := strings.Index(dry, "\n== "); i >= 0 {
+		notes = dry[:i]
+	}
+	lacks(t, notes, ".bak")
+	var header string
+	for _, line := range strings.Split(dry, "\n") {
+		if strings.HasPrefix(line, "== ") && strings.Contains(line, "(config): changed") {
+			header = line
+		}
+	}
+	if n := strings.Count(header, ".bak"); n != 1 {
+		t.Errorf("dry run config line says .bak %d times: %q\n%s", n, header, dry)
+	}
+}
+
 // No capture: at all: a block is appended and the existing lines are untouched.
 func TestInstallAppendsCaptureBlock(t *testing.T) {
 	f := newFake(t, "linux")

@@ -39,8 +39,9 @@ func startToken(log *zap.Logger, path string) []byte {
 }
 
 // runProbe is `gateway probe`: exit 0 only when the program at -url proves it holds the
-// token in -token-file (spec 052 AC12-AC16). It prints nothing on success and one short
-// line on stderr otherwise, never a secret. The claude shell function runs it.
+// token in -token-file (spec 052 AC12-AC16). It prints nothing on success. On a failed
+// check it prints only the reason (an identity.Reason) on stderr; a usage error prints
+// "gateway probe: <why>". Never a secret. The claude shell function runs it.
 func runProbe(d deps) int {
 	fail := func(why string) int {
 		_, _ = fmt.Fprintln(d.errOut(), "gateway probe: "+why)
@@ -60,7 +61,9 @@ func runProbe(d deps) int {
 		return fail("usage: " + probeUsage)
 	}
 	if err := identity.Check(*url, *tokenFile, probeLimit); err != nil {
-		return fail(err.Error())
+		// only the reason: the claude function shows it to the user as is (spec 053 #24)
+		_, _ = fmt.Fprintln(d.errOut(), err.Error())
+		return exitProbeFailed
 	}
 	return exitOK
 }

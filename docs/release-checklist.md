@@ -17,15 +17,13 @@ the final tag end up on the same commit and `git describe` would have to pick on
       files: `llm-gateway_X.Y.Z-rc.N_linux_amd64.tar.gz`, `…_linux_arm64.tar.gz`,
       `…_darwin_amd64.tar.gz`, `…_darwin_arm64.tar.gz` and `SHA256SUMS`, which lists all
       four (`docs/install.md` "Releases").
-- [ ] Sign the checksums with the release key (the private half of the public key embedded
-      in `install.sh`, held off the release host; ADR 0023). Do it for every rc and for
-      the final release, because install.sh refuses a release without the signature:
-      `ssh-keygen -Y sign -f ~/.ssh/llm-gateway-release -n llm-gateway-release dist/SHA256SUMS`
-      writes `dist/SHA256SUMS.sig`. Sign after `make dist`, which rewrites `SHA256SUMS`.
-- [ ] Verify it locally with the command install.sh runs, with an `allowed_signers` file
-      holding `release@llm-gateway namespaces="llm-gateway-release" <the public key line>`:
-      `ssh-keygen -Y verify -f allowed_signers -I release@llm-gateway -n llm-gateway-release -s dist/SHA256SUMS.sig < dist/SHA256SUMS`
-      prints `Good "llm-gateway-release" signature`.
+- [ ] Sign the checksums with the release key, then verify: `make dist-sign` signs
+      `dist/SHA256SUMS` into `dist/SHA256SUMS.sig` and checks it with the same command
+      install.sh runs, against the key embedded in `install.sh` (the private half is held off
+      the release host; ADR 0023). It fails, and removes the signature, if the key is not that
+      one. Do it for every rc and for the final release, because install.sh refuses a release
+      without the signature. Run it after `make dist`, which rewrites `SHA256SUMS`. The key
+      defaults to `~/.ssh/llm-gateway-release`; `SIGNING_KEY=<path>` overrides it.
 - [ ] `tar -xzOf dist/llm-gateway_X.Y.Z-rc.N_<os>_<arch>.tar.gz gateway > /tmp/gw && chmod +x /tmp/gw && /tmp/gw --version`
       for this machine prints `gateway vX.Y.Z-rc.N`.
 - [ ] `git tag vX.Y.Z-rc.N <sha> && git push origin vX.Y.Z-rc.N`, then

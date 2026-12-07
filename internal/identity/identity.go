@@ -45,6 +45,31 @@ func Path(lookupEnv func(string) (string, bool)) (string, bool) {
 	return filepath.Join(dir, fileName), true
 }
 
+// Reason is why an identity check did not pass. Its text is fixed and short, safe to print
+// on a terminal: it never holds the token, a nonce, an answer or a path. `gateway probe`
+// prints it, the claude function shows it and doctor reports it.
+type Reason string
+
+func (r Reason) Error() string { return string(r) }
+
+// The reasons Check gives (spec 053 #24). A status other than 200 is
+// Reason("identity check failed (status <code>)").
+const (
+	NotAnswering   Reason = "gateway not answering"
+	TokenMissing   Reason = "token file refused (missing)"
+	TokenNotFile   Reason = "token file refused (not a regular file)"
+	TokenNotYours  Reason = "token file refused (not owned by you)"
+	TokenReadable  Reason = "token file refused (readable by group or others)"
+	TokenWrongSize Reason = "token file refused (wrong size)"
+	FolderNotYours Reason = "token file refused (its folder is not owned by you)"
+	FolderWritable Reason = "token file refused (its folder is writable by group or others)"
+	WrongAnswer    Reason = "identity check failed (wrong answer)"
+	NoGatewayToken Reason = "identity check failed (the gateway has no token)"
+	Unreadable     Reason = "identity check failed (unreadable answer)"
+	BadURL         Reason = "identity check failed (bad url)"
+	NoNonce        Reason = "identity check failed (no random nonce)"
+)
+
 // NewToken draws a fresh token and writes it to path: mode 0600 in a folder of mode 0700
 // (created when missing), through a temp file in the same folder and a rename, so a reader
 // sees the old token or the new one, never half of one. It returns the token to hold in
@@ -135,22 +160,22 @@ func decodeNonce(s string) ([]byte, bool) {
 // nil only when the answer to a fresh nonce is the right MAC, within limit for the whole
 // exchange. The answer must be bound to baseURL's host:port. It makes no request when the
 // token file is missing, unreadable, the wrong size, a link or pipe, not ours, readable by
-// others, or in a folder others can write. Errors carry no secret.
+// others, or in a folder others can write. Every error is a Reason: fixed text, no secret and no path.
 func Check(baseURL, tokenFile string, limit time.Duration) error {
 	tok, err := readToken(tokenFile)
 	if err != nil {
 		return err
 	}
 	if len(tok) != TokenSize {
-		return errors.New("token file has the wrong size")
+		return TokenWrongSize
 	}
 	nonce := make([]byte, TokenSize)
 	if _, err := rand.Read(nonce); err != nil {
-		return errors.New("no random nonce")
+		return NoNonce
 	}
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Host == "" {
-		return errors.New("bad url")
+		return BadURL
 	}
 	u.Path = Route
 	u.RawQuery = url.Values{"nonce": {hex.EncodeToString(nonce)}}.Encode()
@@ -162,21 +187,25 @@ func Check(baseURL, tokenFile string, limit time.Duration) error {
 	}
 	resp, err := client.Get(u.String())
 	if err != nil {
-		return errors.New("no answer")
+		return NotAnswering
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d", resp.StatusCode)
+		return Reason(fmt.Sprintf("identity check failed (status %d)", resp.StatusCode))
 	}
 	var got struct {
-		MAC string `json:"mac"`
+		MAC   string `json:"mac"`
+		Known *bool  `json:"known"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&got); err != nil {
-		return errors.New("unreadable answer")
+		return Unreadable
+	}
+	if got.MAC == "" && got.Known != nil && !*got.Known {
+		return NoGatewayToken
 	}
 	gotMAC, err := hex.DecodeString(got.MAC)
 	if err != nil || !hmac.Equal(gotMAC, MAC(tok, u.Host, nonce)) {
-		return errors.New("wrong answer")
+		return WrongAnswer
 	}
 	return nil
 }

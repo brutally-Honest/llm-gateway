@@ -16,7 +16,7 @@ approved.
 The installer checks all of these first and prints them as one table: `✓` found, `!`
 missing and required, `–` optional and missing. Where a package manager can install a
 missing item it shows the exact command and asks `Run it now? [y/N]`; `--install-deps`
-answers yes to all of them. It never installs a package manager: without one (macOS with
+answers yes to all of them, and `--yes` alone skips them all without asking and says so once. It never installs a package manager: without one (macOS with
 no Homebrew, for example) it prints the manual steps.
 
 ### Required
@@ -31,7 +31,6 @@ written.
 | tar | yes | built in | install.sh unpacks the release | install.sh stops with the install hint |
 | sha256sum or shasum | either (coreutils) | built in (shasum) | install.sh verifies the download | install.sh stops with the install hint |
 | ssh-keygen with `-Y verify` (OpenSSH 8.1 or later) | yes (openssh-client) | built in | install.sh verifies the signature on `SHA256SUMS`, so the checksum comes from the release's owner | install.sh stops and says so; `LLM_GATEWAY_SKIP_SIGNATURE=1` goes on with the checksum only, which proves nothing about who made the release |
-| curl | yes | built in | install.sh and the Claude Code installer use it (the `claude` function no longer does) | `apt-get`/`dnf`/`pacman`/`brew install curl` |
 | Claude Code (`claude`) | yes | yes | the client the gateway is wired to | runs Claude Code's official installer, `curl -fsSL https://claude.ai/install.sh \| bash`; logging in stays with you (run `claude` once) |
 | Service manager | a systemd **user** session | launchd | starts the gateway at login, restarts it if it crashes | none: without a systemd user session (containers, WSL, minimal distros) use `--no-service` and start the gateway by hand |
 | Ports (the addresses the config binds: by default 7195, 7197, 7198, 7199) free | yes | yes | 7197 API, 7199 UI, 7198 HTTP proxy, 7195 SOCKS proxy. Preflight reads the config first, so a moved listener (say `effects.network.http_proxy_addr: 127.0.0.1:7298`) is probed at its new address; with no config, or one that cannot be read, the defaults are probed. A listener that is off (capture off, the UI or network effects disabled) is not probed | none: the table names the process holding a busy port. The running gateway's own ports count as free (upgrade) |
@@ -90,9 +89,9 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | Flag | What it does |
 |---|---|
 | `--check` | the preflight table only: no offers, nothing installed. Through install.sh the archive is downloaded to a temporary folder for the check and removed |
-| `--dry-run` | the preflight table, then every file it would write (full contents for a new file, the exact diff for an existing one) and every command it would run; nothing written or run |
+| `--dry-run` | the preflight table, then every file it would write (full contents for a new file, the exact diff for an existing one; a shell file's diff shows only the managed block's lines, never yours as context) and every command it would run; nothing written or run |
 | `--install-deps` | answers yes to every offer to install a missing dependency |
-| `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies |
+| `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies: it skips every offer without asking (add `--install-deps` to run them) |
 | `--no-shell` | does not touch your shell's startup file |
 | `--no-service` | no login service; the summary prints how to start the gateway by hand. It won't start at login |
 
@@ -112,7 +111,17 @@ What it writes:
   key is in [config.example.yaml](../config.example.yaml).
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
-  prerequisites passed. It is rewritten from your config on every install.
+  prerequisites passed. Install owns only the keys it writes: `env.ANTHROPIC_BASE_URL` and
+  the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`), the
+  gateway's hook entries (any whose URL path is `/_gateway/hooks/claude-code`, at any
+  address), and `sandbox.enabled`, `sandbox.network.httpProxyPort` and
+  `sandbox.network.socksProxyPort`. Each install rewrites those from your config, keeps
+  every other key you added at any depth (an env variable, a permission, a hook of your
+  own, `sandbox.network.allowAllUnixSockets`), and removes an owned key your config no
+  longer gives (the proxy variables once network effects are off). If you edited an owned
+  key, install's value wins. The keys are written in sorted order; the first time that
+  reorders your file, install says so once. A file that is not valid JSON is replaced and
+  kept as a `.bak`.
 - The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on
@@ -143,17 +152,23 @@ it. The managed block goes where your function was, so there is never a second d
 A function in another shell's file (say `~/.bashrc` while you use zsh) is reported and left
 alone.
 
-It ends by waiting for `/healthz` and printing the UI address, what was installed, what is
-off and why. "Open a new terminal, then run claude" is printed only when the shell's startup
-file changed; an upgrade that left it as it was does not say it. A fresh install prints this
-(the paths and versions are the ones of a test machine):
+It starts with a one-line banner (skipped when `install.sh` already printed one), then waits
+for `/healthz` and prints `✓ Gateway answers on <address>`, the files it changed (`Changes`),
+the notes, what is off and why, and a closing `Installed` section with the version and the UI
+address. "Open a new terminal, then run claude" is in that section only when the shell's
+startup file changed; an upgrade that left it as it was does not say it. In the plan, the
+shell row says `adds the claude function (N lines)` or `updates the claude function` and
+points at `gateway install --dry-run`, which prints the exact lines; a block install cannot
+write is printed in full under "Do by hand". A fresh install prints this (the paths and
+versions are the ones of a test machine):
 
 <!-- golden: install-fresh.txt -->
 ```text
+llm-gateway installer · 1.2.3
+
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
-  ✓ curl              required   8.5.0 /usr/bin/curl
   ✓ Service manager   required   systemd user session
   ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
   ✓ Shell             optional   zsh ~/.zshrc
@@ -176,25 +191,16 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc
-      --- ~/.zshrc
-      +++ ~/.zshrc (new)
-      @@ -1,0 +1,6 @@
-      +# >>> llm-gateway >>>
-      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
-      +claude() {
-      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-      +}
-      +# <<< llm-gateway <<<
+  ✓ shell             write      ~/.zshrc: adds the claude function (15 lines)
+                                 see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user daemon-reload
+  ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
-Waiting for http://127.0.0.1:7197/healthz ok
+✓ Gateway answers on 127.0.0.1:7197
 
-Summary
-    UI                http://127.0.0.1:7199
-
-Installed
+Changes
   ✓ binary            copied     ~/.local/bin/gateway
   ✓ config            new        ~/.config/llm-gateway/config.yaml
   ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
@@ -204,8 +210,20 @@ Installed
   ✓ shell             new        ~/.zshrc
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
-Done: llm-gateway 1.2.3 is installed.
-Open a new terminal, then run claude.
+Notes
+  – Lingering is off: the gateway starts when you log in and stops when your
+    last session ends.
+  – To keep it running without a login session (for example over ssh), run:
+    loginctl enable-linger u
+  – Node programs' network calls are seen on Node 22.21+ or 24+ (fetch;
+    http/https from 22.21 or 24.5), through NODE_USE_ENV_PROXY=1 in the
+    settings. Older Node ignores it: with the sandbox off its calls are not
+    seen, with it on they fail (ENOTFOUND).
+
+Installed
+    Version           1.2.3
+    UI                http://127.0.0.1:7199
+    Open a new terminal, then run claude.
 ```
 <!-- /golden -->
 
@@ -213,7 +231,15 @@ Every section has a heading and uses the same columns and markers: `✓` done or
 optional, skipped or kept, `!` needs action. Each fact is said once: a missing tool is
 reported in Preflight, and what to do about it is in "Do by hand". Long lines wrap at 80
 columns. A path, a command, and a line of code or of a diff are never broken, so such a line
-may be longer; the diff shows exactly the bytes written to your shell file.
+may be longer; the `--dry-run` diff shows exactly the bytes written into the managed block
+of your shell file, and none of your own lines around it.
+On a terminal the banner and the `Installed` section are in thin boxes, headings are bold,
+`✓` is green, `–` yellow, `!` and `✗` red, explanations are dim, and a spinner shows while
+the gateway starts; the commands and lines you copy are never coloured or boxed. When the
+output is not a terminal, or `NO_COLOR` is set, it is the plain text shown above, with no
+escape codes. Questions (`Proceed?`, the offers) are read from the terminal, or from
+`/dev/tty` when the script is piped into `sh`; with neither, and no `--yes`, `--check` or
+`--dry-run`, install stops before the preflight and says to use one of them.
 `gateway uninstall` and `gateway doctor` use the same markers; in doctor `pass` is `✓`, `warn`
 (the gateway still works) is `–` and `fail` is `!`. The reason a shell file is left alone, and every
 manual step, is printed once, before `Proceed?`, so a declined run or `--dry-run` shows them too.
@@ -226,10 +252,12 @@ installer prints that command and never runs it.
 
 Before the first release, pull the repository and run `make build && ./bin/gateway install`
 again. After the first release, run the same curl line again. Install keeps the config and
-the captured data, rewrites the managed files, restarts the service and lists each file as
+the captured data, rewrites the managed files, restarts the service only if its binary, unit or config changed, and lists each file as
 new, updated or unchanged, with the version before and after. Running it twice with nothing new changes no file.
 
-An upgrade (or any install run) restarts the gateway. For a sub-second gap (about 50–80 ms
+An upgrade that changes the binary, the unit or the config restarts the gateway; a reinstall
+with nothing changed leaves a running one alone, and the settings file and shell block never
+restart it. For a sub-second gap (about 50–80 ms
 when measured on Linux, about 0.6 s on macOS) the gateway's ports refuse connections. On
 macOS, launchd starts the gateway no sooner than 1 s after its last start (the plist's
 `ThrottleInterval`), so an install within a second of a start waits out the rest of that
@@ -244,11 +272,12 @@ period, then is cut and stored as cut by the gateway.
 gateway uninstall
 ```
 
-It shows what it will remove and what it will keep, and asks. It stops and removes the login
+It shows what it will remove and what it will keep, and asks. The shell row gives the
+function's length and a `sed` command that prints its lines, as install's row does. It stops and removes the login
 service, removes the marker block (putting back a function it replaced, in its place) and
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
-`rm ~/.local/bin/gateway`). It never uninstalls a dependency.
+`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It removes the `gateway-token` file in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
@@ -275,9 +304,12 @@ symlink is kept and listed ("a symlink; not deleted"), and so is a folder whose 
 purge never follows a link. Purge stops before changing anything when the folder is empty, relative,
 the root, your home folder or a parent of it, and this holds when the path reaches those through a
 symlink or a differently cased name (the check compares the folders themselves, not their spelling).
-It keeps, on macOS, the logs in
-`~/Library/Logs/llm-gateway`, the startup-error record (`startup-error.json` under
-`$XDG_STATE_HOME/llm-gateway`, else `~/.local/state/llm-gateway`), the `gateway` binary and every
+`--purge` also deletes the state folder (`~/.local/state/llm-gateway`, or the one install recorded),
+with the same checks: only when every entry in it is one the gateway makes (`gateway-token`,
+`uncaptured-runs`, `startup-error.json` and `.gateway-token-*` temp files). A folder that holds
+anything else is kept and listed with the reason, and a symlink is never followed.
+
+It keeps, on macOS, the logs in `~/Library/Logs/llm-gateway`, the `gateway` binary and every
 dependency; the "Will keep" list shows the ones that exist. `--yes` answers both questions.
 
 ## Doctor
@@ -295,9 +327,6 @@ Linux or macOS on amd64 or arm64. **Fail** elsewhere: build from source.
 ### Check: client
 Claude Code is on PATH (or in `~/.local/bin`), with its version. **Fix:** run
 `curl -fsSL https://claude.ai/install.sh | bash`, then `claude` once to log in.
-
-### Check: curl
-curl is no longer needed by the `claude` function (it runs `gateway probe`); the check remains for now. **Fix:** install the `curl` package.
 
 ### Check: service-manager
 A systemd user session (`systemctl --user show-environment` works) or launchd
@@ -461,6 +490,20 @@ The `claude` function is in your shell's startup file, in the managed block, exa
 **Fail** when it is missing or defined twice; **warn** when it is hand-written. **Fix:**
 `gateway install` (say yes to replacing a hand-written one).
 
+### Check: identity
+The program on the API address proves it is the gateway: doctor runs the check the `claude`
+function runs (see [`gateway probe`](clients/claude-code.md#the-claude-shell-function)) with
+the token file recorded at install. **Pass** when the answer is right. **Fail** shows the
+reason `claude` would print: `gateway not answering`, `token file refused (…)` (missing, not
+a regular file, not owned by you, readable by group or others, wrong size, or its folder not
+owned by you or writable by group or others) or `identity check failed (…)` (wrong answer,
+the gateway has no token, status `<code>`, unreadable answer). **Warn** for an install from
+before the token. **Fix:** for a gateway that does not answer, start it (see Login service).
+For a refused token file (not its folder), a wrong answer or a gateway with no token, restart
+the gateway (`systemctl --user restart llm-gateway.service`, or
+`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` on macOS); it writes a fresh private
+token. Otherwise `gateway install` restarts it, and another program may hold the port.
+
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old
 gateway, so upgrade.
@@ -526,12 +569,12 @@ install first.
 | `claude` runs but nothing shows in the UI | the terminal predates the install, so the function is not defined | open a new terminal; `type claude` should say it is a shell function |
 | Claude Code stops answering (connection errors) while it runs `gateway uninstall` | the session goes through the gateway, and uninstall stopped it | uninstall now warns and asks first; answer no and run it from a plain terminal. To recover a cut-off session: `gateway install` from another terminal, or `systemctl --user start llm-gateway` |
 | The UI does not load right after install or a restart | the gateway is still starting (the UI serves as soon as it binds its port) | wait a few seconds, then reload; if it still fails, run `gateway doctor` |
-| "llm-gateway is not running: starting plain Claude Code" | the gateway is stopped | `gateway doctor`; then `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
+| "llm-gateway: <reason>, starting plain Claude Code; run gateway doctor" | the reason says why: `gateway binary missing`, `gateway not answering` (stopped), `token file refused (…)` or `identity check failed (…)` (see [Check: identity](#check-identity)) | `gateway doctor`; for a stopped gateway `systemctl --user restart llm-gateway` or `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
 | `install.sh: checksum mismatch` | a corrupted or tampered download | run it again; if it repeats, report it and do not install |
 | `install.sh: the signature on SHA256SUMS does not verify …` or `… this release is not signed` | the checksums were changed, signed with another key, or the release has no `SHA256SUMS.sig` | do not install; report it. An old install.sh holds an old key, so after a key rotation fetch the current script |
 | `install.sh: cannot verify the release signature: ssh-keygen …` | OpenSSH older than 8.1, or no ssh-keygen | update OpenSSH; or `LLM_GATEWAY_SKIP_SIGNATURE=1` to go on with the checksum alone |
 | `install.sh: this release has no build for …` | an unsupported OS or CPU | build from source |
-| The installer asked nothing and stopped at "Proceed?" | no terminal to ask on (CI, a pipe with no tty) | run with `--yes` (and `--install-deps` to install dependencies) |
+| "No terminal to answer questions on" | no terminal and no `/dev/tty` (CI, a container with no tty), and none of `--yes`, `--check`, `--dry-run` | run with `--yes` (and `--install-deps` to install dependencies), or with `--check` or `--dry-run` to look first |
 | Preflight: a port held by another process | something else uses a port the config binds (7195, 7197, 7198, 7199 by default) | stop it, or move that listener in the config (for example `effects.network.http_proxy_addr: 127.0.0.1:7298`), then install again; preflight probes the new address |
 | Preflight: a port held by an unknown process | neither `lsof` nor `ss` is on PATH, so the owner cannot be named, and the port does not answer as this gateway (a running gateway is found by its health routes and counts as free) | put `/usr/sbin` (macOS) or `/usr/bin` back on PATH to see the owner, then stop it, or move the listener in the config, and install again |
 | Preflight: no systemd user session | a container, WSL or a minimal distro | `--no-service`, then start the gateway by hand |
@@ -548,17 +591,24 @@ install first.
 For maintainers: `make dist` builds what install.sh downloads, and a release publishes
 exactly these files: `llm-gateway_<version>_<os>_<arch>.tar.gz` for linux and darwin on
 amd64 and arm64, each holding `gateway`, and `SHA256SUMS`, plus `SHA256SUMS.sig`, the
-signature the maintainer adds with `ssh-keygen -Y sign -n llm-gateway-release`
-(`make dist` does not make it). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
-To try install.sh before a release exists, serve `dist/` and point it there:
+signature the maintainer adds by running `make dist-sign` after `make dist` (it signs with
+`~/.ssh/llm-gateway-release`, or `SIGNING_KEY=<path>`, and checks the result against the key
+install.sh embeds). `<version>` is the tag without its `v`. The steps before every release are in [the release checklist](release-checklist.md).
+
+### Testing
+
+To try install.sh before a release exists, point it at a local copy of one.
+`LLM_GATEWAY_BASE_URL` is for tests only. It points install.sh at a folder that holds
+`SHA256SUMS`, `SHA256SUMS.sig` and the archives. It never skips the signature check
+against the embedded key: only `LLM_GATEWAY_SKIP_SIGNATURE=1` does, and only when
+`ssh-keygen -Y verify` is missing. So sign the local release with the release key first:
 
 ```sh
 make dist
-(cd dist && python3 -m http.server 8765) &
-LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh install.sh --dry-run
+make dist-sign
+(cd dist && python3 -m http.server 8765 --bind 127.0.0.1) &
+cat install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh -s -- --dry-run
 ```
 
-`make dist` writes no `SHA256SUMS.sig`, and install.sh trusts only the embedded release
-key, so sign `dist/SHA256SUMS` with that key first (release checklist, step 2). Nothing
-swaps the key: to try it with your own, run a copy of install.sh whose `RELEASE_KEY`
-line holds your public key, as the tests do.
+Nothing swaps the key: to try it with your own, run a copy of install.sh whose
+`RELEASE_KEY` line holds your public key, as the tests do.

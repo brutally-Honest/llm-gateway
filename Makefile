@@ -8,7 +8,7 @@ GOLANGCI_LINT := $(BIN)/golangci-lint
 # `dev` when git can't describe the tree, e.g. a source tarball without .git.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: setup setup-git setup-lint setup-shellcheck setup-node build run dist test web-test lint verify \
+.PHONY: setup setup-git setup-lint setup-shellcheck setup-node build run dist dist-sign test web-test lint verify \
 	observability-up observability-down
 
 # Idempotent: safe to run again at any time.
@@ -75,6 +75,30 @@ dist:
 	@cd $(DIST) && if command -v sha256sum >/dev/null 2>&1; then sha256sum llm-gateway_*.tar.gz; \
 		else shasum -a 256 llm-gateway_*.tar.gz; fi > SHA256SUMS
 	@cat $(DIST)/SHA256SUMS
+
+# Signs dist/SHA256SUMS with the release key (ADR 0023, docs/release-checklist.md step 2), then
+# verifies it the way install.sh does, against the RELEASE_KEY line in INSTALL_SH. A signature
+# that install.sh would reject is removed, so none is left to ship. Run after `make dist`.
+SIGNING_KEY ?= $(HOME)/.ssh/llm-gateway-release
+INSTALL_SH  ?= $(CURDIR)/install.sh
+
+dist-sign:
+	@test -f $(DIST)/SHA256SUMS || { echo 'dist-sign: $(DIST)/SHA256SUMS is missing: run make dist first' >&2; exit 1; }
+	@test -f $(SIGNING_KEY) || { echo 'dist-sign: signing key $(SIGNING_KEY) not found: set SIGNING_KEY=<path> to the private half of the release key' >&2; exit 1; }
+	@key=$$(sed -n 's/^RELEASE_KEY="\(.*\)"$$/\1/p' $(INSTALL_SH)); \
+	[ -n "$$key" ] || { echo 'dist-sign: no RELEASE_KEY line in $(INSTALL_SH)' >&2; exit 1; }; \
+	rm -f $(DIST)/SHA256SUMS.sig; \
+	ssh-keygen -Y sign -f $(SIGNING_KEY) -n llm-gateway-release $(DIST)/SHA256SUMS || \
+		{ echo 'dist-sign: ssh-keygen could not sign $(DIST)/SHA256SUMS' >&2; exit 1; }; \
+	allowed=$$(mktemp -d) || exit 1; \
+	printf '%s namespaces="%s" %s\n' release@llm-gateway llm-gateway-release "$$key" >"$$allowed/allowed_signers"; \
+	if ssh-keygen -Y verify -f "$$allowed/allowed_signers" -I release@llm-gateway -n llm-gateway-release \
+		-s $(DIST)/SHA256SUMS.sig <$(DIST)/SHA256SUMS >/dev/null 2>&1; then \
+		rm -rf "$$allowed"; echo 'Signed $(DIST)/SHA256SUMS.sig and verified it with the release key in $(INSTALL_SH)'; \
+	else \
+		rm -rf "$$allowed"; rm -f $(DIST)/SHA256SUMS.sig; \
+		echo 'dist-sign: the signature does not verify against the release key embedded in install.sh ($(INSTALL_SH)); SHA256SUMS.sig removed. SIGNING_KEY must be the private half of that key' >&2; exit 1; \
+	fi
 
 # The self-observability stack (spec 021, docs/observability.md): Prometheus, Grafana and
 # Jaeger on 127.0.0.1, for a gateway running on the host. On Linux the override puts

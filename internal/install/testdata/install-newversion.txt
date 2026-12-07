@@ -1,0 +1,57 @@
+llm-gateway installer · 1.2.4
+
+Preflight
+  ✓ OS and CPU        required   linux/amd64
+  ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
+  ✓ Service manager   required   systemd user session
+  ✓ Ports             required   7195, 7197, 7198, 7199 on 127.0.0.1: held by
+                                 the running gateway (pid 4242), reused
+  ✓ Shell             optional   zsh ~/.zshrc
+  ✓ git               optional   2.43.0
+  ✓ bwrap             optional   /usr/bin/bwrap
+  ✓ socat             optional   /usr/bin/socat
+  ✓ AppArmor (bwrap)  optional   no restriction
+  ✓ docker            optional   /usr/bin/docker
+
+Environment
+    Install location  ~/.local/bin
+    Config            ~/.config/llm-gateway
+    Data              ~/.local/share/llm-gateway
+    Free disk         100.0 GiB
+    Package manager   apt
+
+Plan
+  ✓ binary            copy       ~/.local/bin/gateway
+                                 from this gateway binary
+  – config            keep       ~/.config/llm-gateway/config.yaml
+  – settings          keep       ~/.config/llm-gateway/claude-settings.json
+  – service           keep       ~/.config/systemd/user/llm-gateway.service
+  – shell             keep       ~/.zshrc
+  ✓ state             update     ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user restart llm-gateway.service
+
+✓ Gateway answers on 127.0.0.1:7197
+
+Changes
+  ✓ binary            copied     ~/.local/bin/gateway
+  – config            unchanged  ~/.config/llm-gateway/config.yaml
+  – settings          unchanged  ~/.config/llm-gateway/claude-settings.json
+  – service           unchanged  ~/.config/systemd/user/llm-gateway.service
+                                 systemd, starts at login
+                                 log: journalctl --user -u llm-gateway.service -f
+  – shell             unchanged  ~/.zshrc
+  ✓ state             updated    ~/.config/llm-gateway/install-state.json
+
+Notes
+  – Lingering is off: the gateway starts when you log in and stops when your
+    last session ends.
+  – To keep it running without a login session (for example over ssh), run:
+    loginctl enable-linger u
+  – Node programs' network calls are seen on Node 22.21+ or 24+ (fetch;
+    http/https from 22.21 or 24.5), through NODE_USE_ENV_PROXY=1 in the
+    settings. Older Node ignores it: with the sandbox off its calls are not
+    seen, with it on they fail (ENOTFOUND).
+
+Installed
+    Version           1.2.4 (was 1.2.3)
+    UI                http://127.0.0.1:7199
