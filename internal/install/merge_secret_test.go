@@ -2,6 +2,7 @@ package install
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,5 +53,46 @@ func TestInvalidSettingsNotEchoed(t *testing.T) {
 	f.installMerged(InstallOptions{DryRun: true})
 	lacks(t, f.out.String(), secret)
 	f.installMerged(InstallOptions{Yes: true})
+	lacks(t, f.out.String(), secret)
+}
+
+// 053 F7: the settings diff is taken over the owned keys only (OwnedSettings), so a user's
+// secret on the line right next to a changed owned key is not even diff context: not in
+// install's Plan, not in --dry-run, and uninstall prints no settings content at all.
+func TestSettingsSecretNextToChangedLineNotShown(t *testing.T) {
+	f := newFake(t, "linux")
+	f.installMerged(InstallOptions{Yes: true})
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(f.read(settingsRel)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	env := doc["env"].(map[string]any)
+	env["ANTHROPIC_API_KEY"] = secret // sorts right before ANTHROPIC_BASE_URL
+	env["ANTHROPIC_AUTH_TOKEN"] = secret + "-token"
+	env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:9999"
+	out, _ := json.MarshalIndent(doc, "", "  ")
+	file := string(out) + "\n"
+	lines := strings.Split(file, "\n")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ANTHROPIC_BASE_URL") })
+	if at < 1 || !strings.Contains(lines[at-1], secret) {
+		t.Fatalf("the secret is not on the line next to the changed one:\n%s", file)
+	}
+	f.write(settingsRel, file)
+
+	f.installMerged(InstallOptions{DryRun: true})
+	dry := f.out.String()
+	f.installMerged(InstallOptions{Yes: true})
+	for _, o := range []string{dry, f.out.String()} {
+		contains(t, o, `-    "ANTHROPIC_BASE_URL": "http://127.0.0.1:9999"`)
+		lacks(t, o, secret)
+		lacks(t, o, "ANTHROPIC_API_KEY")
+		lacks(t, o, "ANTHROPIC_AUTH_TOKEN")
+	}
+	if !strings.Contains(f.read(settingsRel), secret) {
+		t.Fatal("the user's key was not kept")
+	}
+
+	f.answer("n")
+	f.uninstall(UninstallOptions{})
 	lacks(t, f.out.String(), secret)
 }
