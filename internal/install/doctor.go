@@ -380,6 +380,13 @@ func identityCheck(e *Env, p Paths, svc ServiceManager, cfg config.Config, cfgOK
 			if hint := svc.StartHint(p); hint != "" {
 				r.Fix = "start the gateway: " + hint
 			}
+		case freshTokenFixes(err):
+			// The gateway writes a new private token each time it starts (spec 053 F6).
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "restart the gateway; it writes a fresh private token"
+			if hint := svc.StartHint(p); hint != "" {
+				r.Fix = "restart the gateway (" + hint + "); it writes a fresh private token"
+			}
 		default:
 			r.Level, r.Detail = Fail, err.Error()
 			r.Fix = "restart the gateway with gateway install; if it persists, another program may hold " + cfg.ListenAddr
@@ -651,4 +658,17 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// freshTokenFixes says a restart fixes the reason: the token file is refused, or the
+// gateway's answer does not match it. A refused folder is not: the gateway cannot write a
+// token into it either.
+func freshTokenFixes(err error) bool {
+	for _, r := range []identity.Reason{identity.TokenMissing, identity.TokenNotFile, identity.TokenNotYours,
+		identity.TokenReadable, identity.TokenWrongSize, identity.WrongAnswer, identity.NoGatewayToken} {
+		if errors.Is(err, r) {
+			return true
+		}
+	}
+	return false
 }

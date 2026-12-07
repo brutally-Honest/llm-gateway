@@ -497,8 +497,11 @@ reason `claude` would print: `gateway not answering`, `token file refused (…)`
 a regular file, not owned by you, readable by group or others, wrong size, or its folder not
 owned by you or writable by group or others) or `identity check failed (…)` (wrong answer,
 the gateway has no token, status `<code>`, unreadable answer). **Warn** for an install from
-before the token. **Fix:** for a gateway that does not answer, start it (see Login service);
-otherwise `gateway install` restarts it, and another program may hold the port.
+before the token. **Fix:** for a gateway that does not answer, start it (see Login service).
+For a refused token file (not its folder), a wrong answer or a gateway with no token, restart
+the gateway (`systemctl --user restart llm-gateway.service`, or
+`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` on macOS); it writes a fresh private
+token. Otherwise `gateway install` restarts it, and another program may hold the port.
 
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old
