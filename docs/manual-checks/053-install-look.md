@@ -22,6 +22,9 @@ cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh
 Answer `y` at `Proceed? [Y/n]`.
 
 Expected:
+- The version is `0.9.9-test`, with no leading `v`, in the banner, step 3 and the Installed
+  box (if the banner line says `llm-gateway installer · latest release` because no version is
+  passed, that is fine).
 - The banner `llm-gateway installer · latest release` in a thin box, then
   `Release URL: http://127.0.0.1:8765 (LLM_GATEWAY_BASE_URL)`.
 - Four steps, each with a spinner while it runs, then a green ✓:
@@ -29,6 +32,11 @@ Expected:
   `[2/4] Verifying release signature (llm-gateway-release)`,
   `[3/4] Downloading 0.9.9-test (linux/amd64, … MB)`, `[4/4] Verifying checksum (sha256)`.
 - No second banner from gateway install.
+- Under Preflight, bwrap and socat give only their own cause if missing, and the consequence is
+  said once. With bubblewrap and socat installed they are ✓ now; only the AppArmor row may be
+  –, on an Ubuntu host kernel, with `→ the restriction stops bwrap until it has a profile`,
+  followed once by `→ Until bwrap, socat and AppArmor (bwrap) all pass, Claude Code runs Bash
+  unsandboxed: its traffic that ignores HTTPS_PROXY is not seen.`
 - Bold headings; ✓ green, – yellow; the lines under a row are dim; the `log:` command is not.
 - The Plan's shell row reads `~/.zshrc: adds the claude function (15 lines)` with
   `see the lines: gateway install --dry-run` under it, and no diff.
@@ -48,7 +56,7 @@ version is `0.9.9-test` in step 3 but `v0.9.9-test` in the banner and the Instal
 ## 2. The same words without colour
 
 ```sh
-cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh -s -- --dry-run | cat > /tmp/plain.txt; grep -c "$(printf '\033')" /tmp/plain.txt; grep -c '[┌│└]' /tmp/plain.txt; head -8 /tmp/plain.txt
+cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh -s -- --dry-run | cat > /tmp/plain.txt; grep -c "$(printf '\033')" /tmp/plain.txt; LC_ALL=C.UTF-8 grep -c '[┌│└]' /tmp/plain.txt; head -8 /tmp/plain.txt
 ```
 
 ```sh
