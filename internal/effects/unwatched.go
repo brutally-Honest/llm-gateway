@@ -15,7 +15,9 @@ import (
 // store (research D13): the session page and doctor read it from the running gateway.
 // A restart forgets it, and the first checkpoint after finds the folder too big again.
 
-// markUnwatched records root as too big to watch for the session, and logs it once.
+// markUnwatched records root as too big to watch for the session, and logs it once. A new
+// mark publishes a view update for the session right away (AC29): the marking checkpoint
+// stores no effect, so nothing else would tell the session page.
 func (r *Runner) markUnwatched(id store.SessionIdent, root string, why *tooBigError) {
 	r.mu.Lock()
 	m := r.unwatched[id]
@@ -26,9 +28,13 @@ func (r *Runner) markUnwatched(id store.SessionIdent, root string, why *tooBigEr
 	_, known := m[root]
 	m[root] = r.now()
 	r.mu.Unlock()
-	if !known {
-		r.log.Warn("effects: folder too big to watch, its file changes are not tracked for this session",
-			zap.String("root", root), zap.String("why", why.why))
+	if known {
+		return
+	}
+	r.log.Warn("effects: folder too big to watch, its file changes are not tracked for this session",
+		zap.String("root", root), zap.String("why", why.why))
+	if r.onSaved != nil {
+		r.onSaved(id.Principal, id.Client, id.Key)
 	}
 }
 

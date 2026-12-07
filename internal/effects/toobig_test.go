@@ -69,6 +69,43 @@ func TestCheckpoint_TooManyFilesIsMarkedAndNeverRunsAgain(t *testing.T) {
 	}
 }
 
+// AC29: marking a folder too big to watch publishes a view update for the session right
+// away, though the marking checkpoint stores no effect. A root already marked does not
+// publish again.
+func TestCheckpoint_MarkingTooBigPublishesViewUpdate(t *testing.T) {
+	dir := resolve(t.TempDir())
+	fileTree(t, dir, 6)
+	ts := openStore(t)
+	r := newTestRunner(t, ts.st)
+	r.maxFiles = 5
+	var mu sync.Mutex
+	var published []store.SessionIdent
+	r.onSaved = func(principal, client, key string) {
+		mu.Lock()
+		defer mu.Unlock()
+		published = append(published, store.SessionIdent{Principal: principal, Client: client, Key: key})
+	}
+
+	checkpointIn(t, r, dir)
+	if rows := ts.effects(t); len(rows) != 0 {
+		t.Fatalf("the marking checkpoint stored %d effects, want none", len(rows))
+	}
+	mu.Lock()
+	got := slices.Clone(published)
+	mu.Unlock()
+	if !slices.Equal(got, []store.SessionIdent{testSession}) {
+		t.Fatalf("view updates after marking = %v, want one for the session %v", got, testSession)
+	}
+
+	checkpointIn(t, r, dir)
+	mu.Lock()
+	again := len(published)
+	mu.Unlock()
+	if again != 1 {
+		t.Fatalf("view updates = %d after a checkpoint over an already marked root, want still 1", again)
+	}
+}
+
 // A folder exactly at the cap is still watched.
 func TestCheckpoint_FolderAtTheCapIsWatched(t *testing.T) {
 	dir := resolve(t.TempDir())

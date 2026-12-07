@@ -1,7 +1,6 @@
 package install
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -99,20 +98,83 @@ func TestPortsProbeConfiguredHost(t *testing.T) {
 	contains(t, out, "[::1]:7298")
 }
 
-// Spec 052 #6: preflight recognises its own gateway on moved ports through the configured
-// API address.
+// Spec 052 #6, AC15: preflight recognises its own gateway on moved ports: the holder of
+// the configured API port is the service's main process.
 func TestPortsOwnGatewayOnMovedPorts(t *testing.T) {
 	f := newFake(t, "linux")
 	f.write(".config/llm-gateway/config.yaml", "listen_addr: 127.0.0.1:7297\n")
-	f.busy[7297] = unknownHolder
-	f.env.Fetch = func(url string) (string, error) {
-		if url == "http://127.0.0.1:7297/healthz" {
-			return realAPIBody(t, nil), nil
-		}
-		return "", os.ErrDeadlineExceeded
-	}
+	f.busy[7297] = "gateway (pid 4242)"
+	f.svc.mainPID = 4242
 	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
-	containsFlat(t, f.out.String(), "7297 held by the running gateway")
+	containsFlat(t, f.out.String(), "7195, 7198, 7199 free on 127.0.0.1; 7297 held by the running gateway (pid 4242), reused")
+}
+
+// portsRow is the Ports row of the check output: its first line and the lines that wrap
+// under it (a continuation line starts with spaces).
+func portsRow(out string) string {
+	i := strings.Index(out, "Ports ")
+	if i < 0 {
+		return ""
+	}
+	lines := strings.Split(out[i:], "\n")
+	row := lines[0]
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, " ") {
+			break
+		}
+		row += "\n" + l
+	}
+	return row
+}
+
+// Item 17 (spec AC22): when every probed port is the running gateway's, the row says it
+// once, with the pid, and never calls a port free.
+func TestPortsAllHeldByRunningGatewayWording(t *testing.T) {
+	f := newFake(t, "linux")
+	for _, p := range []int{7195, 7197, 7198, 7199} {
+		f.busy[p] = "gateway (pid 4242)"
+	}
+	f.svc.mainPID = 4242
+	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	containsFlat(t, out, "7195, 7197, 7198, 7199 on 127.0.0.1: held by the running gateway (pid 4242), reused")
+	if row := portsRow(out); strings.Contains(row, "free") {
+		t.Errorf("Ports row calls a held port free:\n%s", row)
+	}
+}
+
+// Item 17 (spec AC22): a mixed row lists the free ports and the held ports each once, and
+// no port number appears in both parts.
+func TestPortsMixedRowNeverCallsAPortFreeAndHeld(t *testing.T) {
+	f := newFake(t, "linux")
+	f.busy[7197] = "gateway (pid 4242)"
+	f.svc.mainPID = 4242
+	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	containsFlat(t, out, "7195, 7198, 7199 free on 127.0.0.1; 7197 held by the running gateway (pid 4242), reused")
+	row := portsRow(out)
+	for _, p := range []string{"7195", "7197", "7198", "7199"} {
+		if n := strings.Count(row, p); n != 1 {
+			t.Errorf("port %s appears %d times in the Ports row:\n%s", p, n, row)
+		}
+	}
+}
+
+// Item 17 (spec AC22): a gateway credited by the identity check, with no pid, says so.
+func TestPortsIdentityCreditedWording(t *testing.T) {
+	f := newFake(t, "linux")
+	for _, p := range []int{7195, 7197, 7198, 7199} {
+		f.busy[p] = ""
+	}
+	f.identityErr = nil
+	if code := f.install(InstallOptions{Check: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	containsFlat(t, f.out.String(), "7195, 7197, 7198, 7199 on 127.0.0.1: held by the running gateway (its identity answered), reused")
 }

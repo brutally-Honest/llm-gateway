@@ -16,16 +16,19 @@ import (
 func ownedPrivateDir(dir string) error {
 	st, err := os.Stat(dir)
 	if err != nil {
-		return err
+		if errors.Is(err, fs.ErrNotExist) {
+			return TokenMissing
+		}
+		return TokenNotFile
 	}
 	if !st.IsDir() {
-		return errors.New("token folder is not a folder")
+		return TokenMissing // nothing can be inside it
 	}
 	if !ownedByUs(st) {
-		return errors.New("token folder is not ours")
+		return FolderNotYours
 	}
 	if st.Mode().Perm()&0o022 != 0 {
-		return errors.New("token folder is writable by others")
+		return FolderWritable
 	}
 	return nil
 }
@@ -45,18 +48,21 @@ func readToken(path string) ([]byte, error) {
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, errors.New("token file not readable")
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, TokenMissing
+		}
+		return nil, TokenNotFile // a link (O_NOFOLLOW), or a file we cannot open
 	}
 	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, errors.New("token file is not a regular file")
+		return nil, TokenNotFile
 	}
 	if !ownedByUs(st) {
-		return nil, errors.New("token file is not ours")
+		return nil, TokenNotYours
 	}
 	if st.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("token file is readable by others")
+		return nil, TokenReadable
 	}
 	return io.ReadAll(io.LimitReader(f, TokenSize+1))
 }

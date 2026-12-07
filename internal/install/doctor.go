@@ -2,6 +2,7 @@ package install
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
@@ -67,7 +69,7 @@ func Doctor(e *Env, c Client, o DoctorOptions) int {
 			width = max(width, utf8.RuneCountInString(r.Name))
 		}
 		for _, r := range results {
-			e.hang(mark(r.Level)+" "+pad(r.Name, width)+"  ", r.Detail)
+			e.hang(e.mark(mark(r.Level))+" "+pad(r.Name, width)+"  ", r.Detail)
 			if r.Level != Pass {
 				rest := strings.Repeat(" ", 2+width+2)
 				e.hang(rest+"fix: ", r.Fix)
@@ -146,13 +148,13 @@ func Diagnose(e *Env, c Client) []Result {
 		if _, serr := os.Stat(p.Binary); serr == nil {
 			lvl = Warn
 		}
-		add("binary", "gateway on PATH", lvl, "not on PATH (version "+e.Version+")",
+		add("binary", "gateway on PATH", lvl, "not on PATH (version "+ShownVersion(e.Version)+")",
 			"add "+p.tilde(p.BinDir)+" to PATH in your shell's startup file, or run install.sh")
 	} else if rp, _ := filepath.EvalSymlinks(path); rp != p.Binary && path != p.Binary && !sameFile(path, p.Binary) {
-		add("binary", "gateway on PATH", Warn, p.tilde(path)+" comes before "+p.tilde(p.Binary)+" (version "+e.Version+")",
+		add("binary", "gateway on PATH", Warn, p.tilde(path)+" comes before "+p.tilde(p.Binary)+" (version "+ShownVersion(e.Version)+")",
 			"remove the other copy, or put "+p.tilde(p.BinDir)+" first on PATH")
 	} else {
-		add("binary", "gateway on PATH", Pass, p.tilde(path)+" (version "+e.Version+")", "")
+		add("binary", "gateway on PATH", Pass, p.tilde(path)+" (version "+ShownVersion(e.Version)+")", "")
 	}
 
 	// The config.
@@ -210,6 +212,9 @@ func Diagnose(e *Env, c Client) []Result {
 
 	// The listeners.
 	out = append(out, listenerChecks(e, cfg, cfgOK)...)
+
+	// The identity of the gateway on the API address.
+	out = append(out, identityCheck(e, p, svc, cfg, cfgOK, st))
 
 	// The settings file.
 	if data, ok, _ := readMaybe(p.Settings); !ok {
@@ -345,6 +350,47 @@ func uiWarming(e *Env, cfg config.Config, r Result, addr string) Result {
 		r.Level = Fail
 		r.Detail = fmt.Sprintf("%s does not answer, %d s after the gateway started", addr, int(now().Sub(started).Round(time.Second).Seconds()))
 		r.Fix = "past the start-up grace: see the gateway's log (Login service) and check ui.listen_addr in the config"
+	}
+	return r
+}
+
+// identityCheck runs the check the claude function runs: the program on the API address
+// must prove it holds the token the install recorded (spec 053 #11). The detail is the
+// reason text `gateway probe` prints.
+func identityCheck(e *Env, p Paths, svc ServiceManager, cfg config.Config, cfgOK bool, st *State) Result {
+	r := Result{ID: "identity", Name: "Gateway identity", Link: anchor("identity")}
+	switch {
+	case st == nil || st.Token == "":
+		r.Level, r.Detail = Warn, "no identity token recorded: this install is from before the check"
+		r.Fix = "run gateway install"
+	case !cfgOK:
+		r.Level, r.Detail = Warn, "not checked: the config does not load"
+		r.Fix = "fix the config, then run gateway doctor again"
+	case e.Identity == nil:
+		r.Level, r.Detail = Warn, "not checked on this machine"
+		r.Fix = "run gateway install"
+	default:
+		err := e.Identity("http://"+cfg.ListenAddr, st.Token)
+		switch {
+		case err == nil:
+			r.Level, r.Detail = Pass, "the gateway on "+cfg.ListenAddr+" proved its identity"
+		case errors.Is(err, identity.NotAnswering):
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "start the gateway (see Login service)"
+			if hint := svc.StartHint(p); hint != "" {
+				r.Fix = "start the gateway: " + hint
+			}
+		case freshTokenFixes(err):
+			// The gateway writes a new private token each time it starts (spec 053 F6).
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "restart the gateway; it writes a fresh private token"
+			if hint := svc.StartHint(p); hint != "" {
+				r.Fix = "restart the gateway (" + hint + "); it writes a fresh private token"
+			}
+		default:
+			r.Level, r.Detail = Fail, err.Error()
+			r.Fix = "restart the gateway with gateway install; if it persists, another program may hold " + cfg.ListenAddr
+		}
 	}
 	return r
 }
@@ -612,4 +658,17 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// freshTokenFixes says a restart fixes the reason: the token file is refused, or the
+// gateway's answer does not match it. A refused folder is not: the gateway cannot write a
+// token into it either.
+func freshTokenFixes(err error) bool {
+	for _, r := range []identity.Reason{identity.TokenMissing, identity.TokenNotFile, identity.TokenNotYours,
+		identity.TokenReadable, identity.TokenWrongSize, identity.WrongAnswer, identity.NoGatewayToken} {
+		if errors.Is(err, r) {
+			return true
+		}
+	}
+	return false
 }

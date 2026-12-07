@@ -27,6 +27,10 @@ type removal struct {
 	rewrite []byte // instead of removing: the file's new content (the shell file)
 	remove  bool
 	viaLink bool // the file may be the user's symlink: written through it, never removed
+	// blockLines is the marker block's length, for the shell row (spec 053 F4); putBack says
+	// the function it replaced is put back.
+	blockLines int
+	putBack    bool
 }
 
 // uninstaller carries what the uninstall steps share: the paths, the saved state and the
@@ -42,6 +46,10 @@ type uninstaller struct {
 	delData bool   // purge also deletes the data folder
 	keepWhy string // why the data folder is kept under --purge
 	target  string // what the purge line names
+
+	stateDir string // the gateway's state folder: the one install recorded, else today's
+	delState bool   // purge also deletes the state folder
+	stateWhy string // why the state folder is kept under --purge
 
 	steps        []removal
 	stop         [][]string
@@ -62,6 +70,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	}
 	u.planService()
 	u.planShell()
+	u.planToken()
 	u.planSettings()
 	u.planKeep()
 
@@ -128,12 +137,64 @@ func (u *uninstaller) resolve() (code int, stopped bool) {
 	if o.Purge {
 		u.delData, u.keepWhy = purgeVerdict(p.DataDir)
 	}
-	u.target = p.tilde(p.ConfigDir)
-	if u.delData {
-		u.target += " and " + p.tilde(p.DataDir)
+	// The state folder is the one install recorded for the token (spec 053 E10), else the
+	// one this environment names; purge checks it as the data folder is checked.
+	u.stateDir = stateFolder(*p, st)
+	if o.Purge && u.stateDir != "" && !safeToDelete(u.stateDir, e.Home) {
+		e.printf("Stopped: --purge would delete %s, which is empty, relative, the root, or your home\n", u.stateDir)
+		e.printf("folder or a parent of it (also through a link). Nothing was changed.\n")
+		return ExitStopped, true
 	}
+	if o.Purge {
+		u.delState, u.stateWhy = stateVerdict(u.stateDir)
+	}
+	dirs := []string{p.ConfigDir}
+	if u.delData {
+		dirs = append(dirs, p.DataDir)
+	}
+	if u.delState {
+		dirs = append(dirs, u.stateDir)
+	}
+	u.setTarget(dirs...)
 	u.svc = e.service()
 	return 0, false
+}
+
+// stateFolder is the gateway's state folder: the folder of the token file install recorded,
+// else of the token file this environment names; "" when neither places one.
+func stateFolder(p Paths, st *State) string {
+	if st != nil && st.Token != "" {
+		return filepath.Dir(st.Token)
+	}
+	if p.Token != "" {
+		return filepath.Dir(p.Token)
+	}
+	return ""
+}
+
+// setTarget sets what the purge line names: the folders purge deletes, in order.
+func (u *uninstaller) setTarget(dirs ...string) {
+	names := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		names = append(names, u.p.tilde(d))
+	}
+	u.target = strings.Join(names, " and ")
+}
+
+// planToken queues the removal of the gateway-token file, which the gateway writes at each
+// start, when it is there. A state folder that is a link is neither followed nor touched.
+func (u *uninstaller) planToken() {
+	if u.stateDir == "" {
+		return
+	}
+	if fi, err := os.Lstat(u.stateDir); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	tok := filepath.Join(u.stateDir, tokenName)
+	if _, err := os.Lstat(tok); err != nil {
+		return
+	}
+	u.steps = append(u.steps, removal{label: "token", path: tok, remove: true})
 }
 
 // planService queues the removal of the service file, only when install made it.
@@ -148,14 +209,9 @@ func (u *uninstaller) planService() {
 		return
 	}
 	if st.owns(file) || bytes.Contains(data, []byte(managedMark)) {
-		u.stop = svc.StopCommands(p)
-		r := removal{label: "service", path: file, remove: true, restore: existingBackup(st, file)}
-		// The user's own service goes back to how install found it (D25).
-		if r.restore != "" && st != nil && st.Service != nil && st.Service.Prior != nil {
-			u.prior = st.Service.Prior
-			u.restart = svc.RestoreCommands(p, u.prior.Enabled, u.prior.Running)
-		}
-		u.steps = append(u.steps, r)
+		sr := planServiceRemoval(svc, p, st, file)
+		u.stop, u.restart, u.prior = sr.stop, sr.restart, sr.prior
+		u.steps = append(u.steps, sr.step)
 	} else {
 		u.keep = append(u.keep, p.tilde(file)+" (a service file not made by install)")
 	}
@@ -184,11 +240,12 @@ func (u *uninstaller) planShell() {
 		return
 	}
 	out := f.withoutBlock(replaced)
-	r := removal{label: "shell", path: rc, rewrite: []byte(out), viaLink: true}
+	n := f.block.End - f.block.Start
+	r := removal{label: "shell", path: rc, rewrite: []byte(out), viaLink: true, blockLines: n, putBack: replaced != ""}
 	// A file install created and the user has since linked is emptied, not
 	// removed: removing it would delete the link and leave the block in the target.
 	if st != nil && st.Shell != nil && st.Shell.Created && strings.TrimSpace(out) == "" && !pathIsLink(rc) {
-		r = removal{label: "shell", path: rc, remove: true}
+		r = removal{label: "shell", path: rc, remove: true, blockLines: n}
 	}
 	u.steps = append(u.steps, r)
 }
@@ -228,47 +285,76 @@ func (u *uninstaller) planKeep() {
 	u.keep = append(u.keep, p.tilde(p.Binary)+" (the gateway binary; remove it last with `rm "+p.tilde(p.Binary)+"`)")
 	if !o.Purge {
 		u.keep = append(u.keep, p.tilde(p.Config)+" (your config)", p.tilde(p.DataDir)+" (captured data, "+humanBytes(dirSize(p.DataDir))+")")
+		u.keep = append(u.keep, u.stateKept("")...)
 	} else {
 		if u.keepWhy != "" {
 			u.keep = append(u.keep, p.tilde(p.DataDir)+" ("+u.keepWhy+")")
 		}
+		if !u.delState {
+			u.keep = append(u.keep, u.stateKept(u.stateWhy)...)
+		} else {
+			// Kept if purge is declined: the state folder then stays with its records.
+			u.declinedKeep = append(u.declinedKeep, u.stateKept("")...)
+		}
 		u.keep = append(u.keep, purgeKept(e, p, u.svc)...)
 	}
-	u.keep = append(u.keep, "every dependency ("+strings.Join(installedDeps(e, c), ", ")+")")
+	if deps := installedDeps(e, c, p.BinDir); len(deps) > 0 {
+		u.keep = append(u.keep, "dependencies found: "+strings.Join(deps, ", "))
+	}
 }
 
 // printPlan shows what will be removed and what will be kept.
 func (u *uninstaller) printPlan() {
 	e, p := u.e, u.p
-	e.printf("Uninstall\n  Will remove\n")
+	// Every row label is padded to one width, the longest label printed (at least 7), so
+	// each row's detail and each line continuing it start in the same column (item #19).
+	w := 7
+	for _, s := range u.steps {
+		w = max(w, len(s.label))
+	}
+	if len(u.stop)+len(u.restart) > 0 {
+		w = max(w, len("run"))
+	}
+	if u.o.Purge {
+		w = max(w, len("purge"))
+	}
+	row := func(label string) string { return fmt.Sprintf("    %-*s ", w, label) }
+	indent := strings.Repeat(" ", len(row("")))
+	e.heading("Uninstall")
+	e.printf("  %s\n", e.bold("Will remove"))
 	for _, cmd := range u.stop {
-		e.printf("    run     %s\n", strings.Join(cmd, " "))
+		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
 	for _, s := range u.steps {
-		switch {
-		case s.rewrite != nil:
-			old, _, _ := readMaybe(s.path)
-			e.hang(fmt.Sprintf("    %-7s ", s.label), "the marker block from "+p.linkLabel(s.path))
-			if d := unifiedDiff(p.tilde(s.path), string(old), string(s.rewrite)); d != "" {
-				e.code("        ", d)
+		switch s.label {
+		case "shell":
+			// One row, as install's: the lines are one command away, not printed (spec 053 F4).
+			text := fmt.Sprintf("%s: removes the %s function (%d lines)", p.linkLabel(s.path), u.c.Binary, s.blockLines)
+			if s.remove {
+				text = fmt.Sprintf("%s: removes the file, which holds only the %s function (%d lines)", p.tilde(s.path), u.c.Binary, s.blockLines)
 			}
+			e.hang(row(s.label), text)
+			if s.putBack {
+				e.hang(indent, "and puts back the "+u.c.Binary+" function it replaced")
+			}
+			e.hangWith(indent, "see the lines: "+unbreakable("sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' "+shellArg(p.tilde(s.path))), e.dim)
 		default:
-			e.printf("    %-7s %s\n", s.label, p.tilde(s.path))
+			e.hang(row(s.label), p.tilde(s.path))
 		}
 		if s.restore != "" {
-			e.hang("            ", "and put back the original from "+p.tilde(s.restore))
+			e.hang(indent, "and put back the original from "+p.tilde(s.restore))
 			if s.label == "service" && u.prior != nil {
-				e.hang("            ", "as it was before install: "+priorWords(*u.prior))
+				e.hang(indent, "as it was before install: "+priorWords(*u.prior))
 			}
 		}
 	}
 	for _, cmd := range u.restart {
-		e.printf("    run     %s\n", strings.Join(cmd, " "))
+		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
 	if u.o.Purge {
-		e.hang("    purge   ", u.target+u.purgeNote)
+		e.hang(row("purge"), u.target+u.purgeNote)
 	}
-	e.printf("  Will keep\n")
+	e.printf("  %s\n", e.bold("Will keep"))
 	for _, k := range u.keep {
 		e.item(4, markOff, k)
 	}
@@ -286,10 +372,7 @@ func (u *uninstaller) confirm() (code int, stopped bool) {
 	// Stopping the gateway cuts off a client session routed through it, such as the
 	// Claude Code session running this command; --yes still asks, --force does not (D27).
 	if len(u.stop) > 0 && c.Routed != nil && !o.Force {
-		if why := c.Routed(e.Getenv, uninstallConfig(e, u.p)); why != "" {
-			e.printf("\n")
-			e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
-			e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
+		if warnRouted(e, c, uninstallConfig(e, u.p)) {
 			if !e.ask("Stop the service anyway?", false) {
 				e.hang("", "Stopped. Nothing was changed. Run gateway uninstall from a terminal outside that session, or pass --yes --force.")
 				return ExitStopped, true
@@ -299,18 +382,53 @@ func (u *uninstaller) confirm() (code int, stopped bool) {
 	return 0, false
 }
 
-// askPurge asks whether to delete the config and data; it reports whether to.
+// stateKept is what stays in the state folder: the folder with its reason when it is kept
+// whole, else the record files that stay in it when it is not purged (spec 053 AC11, E9).
+func (u *uninstaller) stateKept(why string) []string {
+	p := u.p
+	if u.stateDir == "" {
+		return nil
+	}
+	if why != "" {
+		return []string{p.tilde(u.stateDir) + " (" + why + ")"}
+	}
+	var keep []string
+	if path := filepath.Join(u.stateDir, uncapturedName); pathExists(path) {
+		keep = append(keep, p.tilde(path)+" (the record of runs that missed the gateway)")
+	}
+	if path := filepath.Join(u.stateDir, startupName); pathExists(path) {
+		keep = append(keep, p.tilde(path)+" (the last startup error record)")
+	}
+	return keep
+}
+
+// pathExists says path can be stat'ed.
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// askPurge asks whether to delete the config, the data and the state; it reports whether to.
 func (u *uninstaller) askPurge() bool {
 	e, o, p := u.e, u.o, u.p
 	if !o.Purge {
 		return false
 	}
-	var purge bool
-	q := fmt.Sprintf("Delete the config in %s? This cannot be undone.", p.tilde(p.ConfigDir))
+	// What goes is said first, wrapped to the line; the question is its own last line
+	// (spec 053 F5).
+	what := []string{"the config in " + p.tilde(p.ConfigDir)}
 	if u.delData {
-		q = fmt.Sprintf("Delete %s of captured data in %s and the config in %s? This cannot be undone.",
-			humanBytes(dirSize(p.DataDir)), p.tilde(p.DataDir), p.tilde(p.ConfigDir))
+		what = []string{humanBytes(dirSize(p.DataDir)) + " of captured data in " + p.tilde(p.DataDir), what[0]}
 	}
+	if u.delState {
+		what = append(what, "the state in "+p.tilde(u.stateDir))
+	}
+	e.hang("", "Purge deletes "+joinAnd(what)+". This cannot be undone.")
+	q := "Delete it?"
+	if len(what) > 1 {
+		q = "Delete them?"
+	}
+	var purge bool
 	if o.Yes {
 		e.printf("%s yes (--yes)\n", q)
 		purge = true
@@ -327,11 +445,7 @@ func (u *uninstaller) askPurge() bool {
 // apply stops the service and carries out each removal; it returns what failed.
 func (u *uninstaller) apply() []string {
 	e, p := u.e, u.p
-	for _, cmd := range u.stop {
-		if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
-			e.printf("  %s: %v %s (continuing)\n", strings.Join(cmd, " "), err, strings.TrimSpace(out))
-		}
-	}
+	runStop(e, u.stop)
 	var failed []string
 	for _, s := range u.steps {
 		if err := doRemoval(s); err != nil {
@@ -344,27 +458,7 @@ func (u *uninstaller) apply() []string {
 // restoreService reloads the service manager and starts the user's own service again;
 // it adds failures to failed and returns the line to print about it.
 func (u *uninstaller) restoreService(failed *[]string) string {
-	e, p, svc := u.e, u.p, u.svc
-	if svc.Kind() == "systemd" && len(u.stop) > 0 {
-		_, _ = e.Run.Output("systemctl", "--user", "daemon-reload")
-	}
-	var restored string
-	if len(u.restart) > 0 {
-		ok := true
-		for _, cmd := range u.restart {
-			if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
-				ok = false
-				*failed = append(*failed, fmt.Sprintf("%s: %v %s", strings.Join(cmd, " "), err, strings.TrimSpace(out)))
-			}
-		}
-		if ok {
-			restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n  To stop it: %s\n",
-				priorWords(*u.prior), svc.StopHint(p))
-		}
-	} else if u.prior != nil {
-		restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n", priorWords(*u.prior))
-	}
-	return restored
+	return restoreUsersService(u.e, u.p, u.svc, len(u.stop) > 0, u.restart, u.prior, failed)
 }
 
 // dropShellBackup removes the rc file's .bak once its lines are back, if it holds
@@ -404,9 +498,25 @@ func (u *uninstaller) purgeFolders() []string {
 				why = "changed while asking; not deleted"
 			}
 			u.keep = append(u.keep, p.tilde(p.DataDir)+" ("+why+")")
-			u.target = p.tilde(p.ConfigDir)
 		}
 	}
+	if u.delState {
+		// As for the data folder, looked at again just before deleting: the token file is
+		// gone by now, so what is left must still be gateway files only.
+		ok, why := stateVerdict(u.stateDir)
+		if ok && !safeToDelete(u.stateDir, u.e.Home) {
+			ok, why = false, "no longer safe to delete; not deleted"
+		}
+		if ok {
+			dirs = append(dirs, u.stateDir)
+		} else if _, err := os.Lstat(u.stateDir); err == nil {
+			if why == "" {
+				why = "changed while asking; not deleted"
+			}
+			u.keep = append(u.keep, u.stateKept(why)...)
+		}
+	}
+	u.setTarget(dirs...)
 	var failed []string
 	for _, dir := range dirs {
 		if err := os.RemoveAll(dir); err != nil {
@@ -428,23 +538,13 @@ func configuredDataDir(e *Env, p Paths) string {
 }
 
 // purgeKept lists what --purge leaves behind, so the "keep" list does not imply that
-// everything else is gone: the macOS logs and the startup-error record. --purge deletes
-// the config folder and the data folder the config names.
+// everything else is gone: the macOS logs. --purge deletes the config folder, the data
+// folder the config names and the state folder (see stateKept for what stays in it).
 func purgeKept(e *Env, p Paths, svc ServiceManager) []string {
 	var keep []string
 	if svc.Kind() == "launchd" {
 		if _, err := os.Stat(logDir(p)); err == nil {
 			keep = append(keep, p.tilde(logDir(p))+" (the service logs)")
-		}
-	}
-	if p.StartupError != "" {
-		if _, err := os.Stat(p.StartupError); err == nil {
-			keep = append(keep, p.tilde(p.StartupError)+" (the last startup error record)")
-		}
-	}
-	if p.Uncaptured != "" {
-		if _, err := os.Stat(p.Uncaptured); err == nil {
-			keep = append(keep, p.tilde(p.Uncaptured)+" (the record of runs that missed the gateway)")
 		}
 	}
 	return keep
@@ -472,7 +572,7 @@ func uninstallConfig(e *Env, p Paths) config.Config {
 }
 
 func printKeep(e *Env, keep []string) {
-	e.printf("  Kept\n")
+	e.printf("  %s\n", e.bold("Kept"))
 	for _, k := range keep {
 		e.item(4, markOff, k)
 	}
@@ -503,4 +603,97 @@ func doRemoval(s removal) error {
 		return os.Rename(s.restore, s.path)
 	}
 	return nil
+}
+
+// serviceRemoval is what taking install's service away needs: the commands that stop it,
+// the file's removal (putting a user's own file back when install replaced one) and the
+// commands that bring the user's own service back to how install found it (D25). Uninstall
+// and `install --no-service` share it.
+type serviceRemoval struct {
+	stop    [][]string
+	step    removal
+	restart [][]string
+	prior   *PriorService
+}
+
+// planServiceRemoval plans removing file, the service install made, per the saved state.
+func planServiceRemoval(svc ServiceManager, p Paths, st *State, file string) serviceRemoval {
+	sr := serviceRemoval{stop: svc.StopCommands(p)}
+	sr.step = removal{label: "service", path: file, remove: true, restore: existingBackup(st, file)}
+	if sr.step.restore != "" && st != nil && st.Service != nil && st.Service.Prior != nil {
+		sr.prior = st.Service.Prior
+		sr.restart = svc.RestoreCommands(p, sr.prior.Enabled, sr.prior.Running)
+	}
+	return sr
+}
+
+// runStop runs the stop commands; a failure is printed and the rest still runs.
+func runStop(e *Env, stop [][]string) {
+	for _, cmd := range stop {
+		if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
+			e.printf("  %s: %v %s (continuing)\n", strings.Join(cmd, " "), err, strings.TrimSpace(out))
+		}
+	}
+}
+
+// restoreUsersService reloads the service manager (when a service was stopped) and starts
+// the user's own service again; it adds failures to failed and returns the line to print.
+func restoreUsersService(e *Env, p Paths, svc ServiceManager, stopped bool, restart [][]string, prior *PriorService, failed *[]string) string {
+	if svc.Kind() == "systemd" && stopped {
+		_, _ = e.Run.Output("systemctl", "--user", "daemon-reload")
+	}
+	var restored string
+	if len(restart) > 0 {
+		ok := true
+		for _, cmd := range restart {
+			if out, err := e.Run.Output(cmd[0], cmd[1:]...); err != nil {
+				ok = false
+				*failed = append(*failed, fmt.Sprintf("%s: %v %s", strings.Join(cmd, " "), err, strings.TrimSpace(out)))
+			}
+		}
+		if ok {
+			restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n  To stop it: %s\n",
+				priorWords(*prior), svc.StopHint(p))
+		}
+	} else if prior != nil {
+		restored = fmt.Sprintf("Your own service file is back as it was before install (%s).\n", priorWords(*prior))
+	}
+	return restored
+}
+
+// warnRouted prints the warning and returns true when this command runs in a session routed
+// through the gateway, whose service is about to stop.
+func warnRouted(e *Env, c Client, cfg config.Config) bool {
+	why := c.Routed(e.Getenv, cfg)
+	if why == "" {
+		return false
+	}
+	e.printf("\n")
+	e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
+	e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
+	return true
+}
+
+// shellArg is a path as a shell argument: as it is when it holds only safe characters (a
+// leading ~/ stays, so the shell expands it), else in single quotes.
+func shellArg(path string) string {
+	safe := func(r rune) bool {
+		return r == '/' || r == '.' || r == '_' || r == '-' || r == '~' || r == '+' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+	}
+	if strings.IndexFunc(path, func(r rune) bool { return !safe(r) }) < 0 {
+		return path
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return `"$HOME"/'` + strings.ReplaceAll(rest, "'", `'\''`) + "'"
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+// joinAnd joins items as a list in a sentence: "a", "a and b", "a, b and c".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }

@@ -1,7 +1,8 @@
+llm-gateway installer · 1.2.3
+
 Preflight
   ✓ OS and CPU        required   linux/amd64
   ✓ Claude Code       required   2.1.329 (Claude Code) /usr/bin/claude
-  ✓ curl              required   8.5.0 /usr/bin/curl
   ✓ Service manager   required   systemd user session
   ✓ Ports             required   7195, 7197, 7198, 7199 free on 127.0.0.1
   ✓ Shell             optional   zsh ~/.zshrc
@@ -24,25 +25,16 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc
-      --- ~/.zshrc
-      +++ ~/.zshrc (new)
-      @@ -1,0 +1,6 @@
-      +# >>> llm-gateway >>>
-      +# Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
-      +claude() {
-      +  command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-      +}
-      +# <<< llm-gateway <<<
+  ✓ shell             write      ~/.zshrc: adds the claude function (15 lines)
+                                 see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
+  ✓ service           run        systemctl --user daemon-reload
+  ✓ service           run        systemctl --user enable llm-gateway.service
   ✓ service           run        systemctl --user start llm-gateway.service
 
-Waiting for http://127.0.0.1:7197/healthz ok
+✓ Gateway answers on 127.0.0.1:7197
 
-Summary
-    UI                http://127.0.0.1:7199
-
-Installed
+Changes
   ✓ binary            copied     ~/.local/bin/gateway
   ✓ config            new        ~/.config/llm-gateway/config.yaml
   ✓ settings          new        ~/.config/llm-gateway/claude-settings.json
@@ -52,5 +44,17 @@ Installed
   ✓ shell             new        ~/.zshrc
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
-Done: llm-gateway 1.2.3 is installed.
-Open a new terminal, then run claude.
+Notes
+  – Lingering is off: the gateway starts when you log in and stops when your
+    last session ends.
+  – To keep it running without a login session (for example over ssh), run:
+    loginctl enable-linger u
+  – Node programs' network calls are seen on Node 22.21+ or 24+ (fetch;
+    http/https from 22.21 or 24.5), through NODE_USE_ENV_PROXY=1 in the
+    settings. Older Node ignores it: with the sandbox off its calls are not
+    seen, with it on they fail (ENOTFOUND).
+
+Installed
+    Version           1.2.3
+    UI                http://127.0.0.1:7199
+    Open a new terminal, then run claude.

@@ -30,8 +30,9 @@ type Runner interface {
 }
 
 // PortProbe says whether port is free on host (a loopback host from the config), and if
-// not, which process holds it.
-type PortProbe func(host string, port int) (free bool, holder string)
+// not, which process holds it: its name (with its pid) for display, and its pid, 0 when
+// nothing could name the owner.
+type PortProbe func(host string, port int) (free bool, holder string, pid int)
 
 // Env is everything the installer takes from the machine, so tests can fake each part.
 type Env struct {
@@ -47,12 +48,18 @@ type Env struct {
 	LookPath     func(string) (string, error)
 	Run          Runner
 	Ports        PortProbe
+	// ProcDir is the /proc tree a busy port's owner is looked up in when neither lsof nor
+	// ss can name it (Linux); "" means /proc. Tests point it at a fake tree.
+	ProcDir string
 	// HTTPStatus GETs url with a short timeout and returns the status code.
 	HTTPStatus func(url string) (int, error)
 	// Dial says whether something accepts TCP connections on addr.
 	Dial func(addr string) bool
 	// Fetch GETs url with a short timeout and returns its body (doctor reads /metrics).
-	Fetch     func(url string) (string, error)
+	Fetch func(url string) (string, error)
+	// Identity asks the program at url to prove it holds the token in tokenFile: the check
+	// the claude function runs (spec 053 #11). nil: not checked.
+	Identity  func(url, tokenFile string) error
 	Now       func() time.Time
 	FreeBytes func(path string) (uint64, bool)
 	OSRelease string // path of os-release; "" means /etc/os-release
@@ -62,12 +69,18 @@ type Env struct {
 	In                            io.Reader
 	Out                           io.Writer
 	Interactive                   bool // In is a terminal a person answers on
-	Exe                           string
-	Version                       string
-	Service                       ServiceManager // nil: chosen from GOOS with Run
-	LoadConfig                    func(path string) (config.Config, error)
-	Sleep                         func(time.Duration)
-	HealthWait                    time.Duration // how long install waits for /healthz
+	// Style says colour, bold, boxes and the spinner are used: Out is a terminal and
+	// NO_COLOR is unset or empty (spec 053 F). Off, the output is plain text.
+	Style bool
+	// OpenTTY opens the controlling terminal for questions when In is not one (the script
+	// piped into sh); nil, or an error, means there is none.
+	OpenTTY    func() (io.Reader, error)
+	Exe        string
+	Version    string
+	Service    ServiceManager // nil: chosen from GOOS with Run
+	LoadConfig func(path string) (config.Config, error)
+	Sleep      func(time.Duration)
+	HealthWait time.Duration // how long install waits for /healthz
 
 	reader *bufio.Reader
 }
@@ -86,6 +99,18 @@ type Client struct {
 	// CheckSettings says why data differs from want, the document Settings gives for cfg
 	// (spec 052 AC6), or "".
 	CheckSettings func(data, want []byte, cfg config.Config) string
+	// MergeSettings puts want, the document Settings gives, into old, the settings file
+	// already on disk. It rewrites only the keys install writes, keeps every other key at
+	// any depth, drops an owned key want no longer has, and returns the result with
+	// reordered true when old's keys were not already in the order it writes. An old that
+	// cannot be merged (not a JSON object) is an error. Nil means the file is replaced by
+	// want.
+	MergeSettings func(old, want []byte) (merged []byte, reordered bool, err error)
+	// OwnedSettings returns only the part of a settings document that install writes, in
+	// the form MergeSettings encodes it (nil for a document it cannot read). The Plan and
+	// the dry run diff these views, so a key of the user's, which may hold a secret, is
+	// never printed. Nil means the whole file is diffed.
+	OwnedSettings func(doc []byte) []byte
 	// ShellFunc is the shell function, given the API listener's base URL, the settings
 	// file as written in the shell (with $HOME), the absolute path of the record of runs
 	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written
@@ -199,22 +224,37 @@ func (e *Env) printf(format string, a ...any) {
 	_, _ = fmt.Fprintf(e.Out, format, a...)
 }
 
-// ask asks a yes/no question. With no terminal it answers def and says so; noTTYStop
-// questions answer no instead (research D14).
+// answers is where questions are read from: stdin when it is a terminal, else the
+// controlling terminal when it opens (install piped into sh), else nil (spec 053 AC32).
+func (e *Env) answers() *bufio.Reader {
+	if e.reader != nil {
+		return e.reader
+	}
+	switch {
+	case e.Interactive:
+		e.reader = bufio.NewReader(e.In)
+	case e.OpenTTY != nil:
+		if r, err := e.OpenTTY(); err == nil && r != nil {
+			e.reader = bufio.NewReader(r)
+		}
+	}
+	return e.reader
+}
+
+// ask asks a yes/no question. With no terminal to read from it answers no and says so
+// (research D14).
 func (e *Env) ask(question string, def bool) bool {
 	hint := "[y/N]"
 	if def {
 		hint = "[Y/n]"
 	}
 	e.printf("%s %s ", question, hint)
-	if !e.Interactive {
+	in := e.answers()
+	if in == nil {
 		e.printf("(no terminal: no)\n")
 		return false
 	}
-	if e.reader == nil {
-		e.reader = bufio.NewReader(e.In)
-	}
-	line, err := e.reader.ReadString('\n')
+	line, err := in.ReadString('\n')
 	if err != nil && line == "" {
 		e.printf("\n")
 		return false

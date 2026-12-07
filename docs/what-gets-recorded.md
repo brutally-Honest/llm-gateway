@@ -52,7 +52,7 @@ The gateway only sees what is sent through it.
   shell's startup file. The function starts Claude Code with the gateway's settings, but
   only when the gateway answers its health check. `command claude` skips shell functions,
   so it runs plain Claude Code and nothing is captured. The same happens when the gateway
-  is not running (the function then prints a notice and starts plain Claude Code).
+  is not running (the function then prints the reason and starts plain Claude Code).
 - **Non-interactive shells.** The function lives in `~/.zshrc` (or `$ZDOTDIR/.zshrc`), or
   in `~/.bashrc` on Linux and `~/.bash_profile` on macOS. Those are the files of
   interactive shells. A script, a cron job or any shell that does not read that file

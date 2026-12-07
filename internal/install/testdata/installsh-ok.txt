@@ -1,0 +1,9 @@
+llm-gateway installer · latest release
+Release URL: <BASE_URL> (LLM_GATEWAY_BASE_URL)
+
+✓ [1/4] Checking tools (curl, tar, sha256sum, ssh-keygen)
+✓ [2/4] Verifying release signature (llm-gateway-release)
+✓ [3/4] Downloading 9.9.9 (linux/amd64, <SIZE> MB)
+✓ [4/4] Verifying checksum (sha256)
+
+gateway install output

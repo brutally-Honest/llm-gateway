@@ -45,6 +45,16 @@ type release struct {
 	osArc  string
 	key    string // private key path of the throwaway release key
 	pubKey string // its public key line, which a copy of install.sh trusts
+	gw     string // body of the gateway script inside the archive
+	paths  atomic.Pointer[[]string]
+}
+
+// requested lists the URL paths the server has seen, in order.
+func (r *release) requested() []string {
+	if p := r.paths.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // setSums swaps SHA256SUMS and signs the new content with the release's key.
@@ -111,18 +121,23 @@ const fakeGateway = "#!/bin/sh\nprintf '%s\\n' \"$0 $*\" > \"$HOME/gateway-ran\"
 
 func newRelease(t *testing.T, corrupt bool) *release {
 	t.Helper()
+	return newReleaseWith(t, corrupt, fakeGateway)
+}
+
+func newReleaseWith(t *testing.T, corrupt bool, gw string) *release {
+	t.Helper()
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen not found: the release is signed with it (ADR 0023)")
 	}
 	goarch := runtime.GOARCH
-	r := &release{osArc: runtime.GOOS + "_" + goarch, file: "llm-gateway_9.9.9_" + runtime.GOOS + "_" + goarch + ".tar.gz"}
+	r := &release{gw: gw, osArc: runtime.GOOS + "_" + goarch, file: "llm-gateway_9.9.9_" + runtime.GOOS + "_" + goarch + ".tar.gz"}
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	if err := tw.WriteHeader(&tar.Header{Name: "gateway", Mode: 0o755, Size: int64(len(fakeGateway))}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "gateway", Mode: 0o755, Size: int64(len(gw))}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tw.Write([]byte(fakeGateway)); err != nil {
+	if _, err := tw.Write([]byte(gw)); err != nil {
 		t.Fatal(err)
 	}
 	if err := tw.Close(); err != nil {
@@ -141,6 +156,17 @@ func newRelease(t *testing.T, corrupt bool) *release {
 	r.setSums(t, fmt.Sprintf("%s  llm-gateway_9.9.9_other_arch.tar.gz\n%s  %s\n", strings.Repeat("1", 64), hexsum, r.file))
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.hits.Add(1)
+		for {
+			old := r.paths.Load()
+			var next []string
+			if old != nil {
+				next = append(next, *old...)
+			}
+			next = append(next, req.URL.Path)
+			if r.paths.CompareAndSwap(old, &next) {
+				break
+			}
+		}
 		switch req.URL.Path {
 		case "/rel/SHA256SUMS":
 			_, _ = w.Write([]byte(*r.sums.Load()))
@@ -166,7 +192,7 @@ func restrictedPath(t *testing.T, drop []string, extra map[string]string) string
 	t.Helper()
 	dir := t.TempDir()
 	tools := []string{"sh", "uname", "curl", "tar", "sha256sum", "shasum", "mktemp", "grep", "head", "cut",
-		"mkdir", "chmod", "rm", "cat", "gzip", "printf", "ssh-keygen"}
+		"mkdir", "chmod", "rm", "cat", "gzip", "printf", "ssh-keygen", "wc", "awk", "sleep"}
 	for _, tool := range tools {
 		if slices.Contains(drop, tool) {
 			continue
@@ -207,7 +233,7 @@ func TestInstallShGoodChecksumHandsOver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"✓ OS and CPU", "✓ curl or wget", "✓ tar", "✓ checksum tool", "Checksum ok"} {
+	for _, want := range []string{"✓ [1/4] Checking tools (", "tar, ", "✓ [2/4] Verifying release signature", "✓ [3/4] Downloading 9.9.9 (", "✓ [4/4] Verifying checksum (sha256)"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
@@ -242,7 +268,7 @@ func TestInstallShUnsupportedArchStops(t *testing.T) {
 	r := newRelease(t, false)
 	uname := "#!/bin/sh\ncase \"$1\" in -m) echo riscv64 ;; *) echo Linux ;; esac\n"
 	_, out, err := runInstallSh(t, r, restrictedPath(t, []string{"uname"}, map[string]string{"uname": uname}))
-	if err == nil || !strings.Contains(out, "✗ OS and CPU") || !strings.Contains(out, "Linux/riscv64") {
+	if err == nil || !strings.Contains(out, "✗ [1/4] Checking tools") || !strings.Contains(out, "OS and CPU: ") || !strings.Contains(out, "Linux/riscv64") {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 	if r.hits.Load() != 0 {
@@ -254,14 +280,14 @@ func TestInstallShUnsupportedArchStops(t *testing.T) {
 // any machine (spec 024 AC6, macos-v1.md B6).
 func TestInstallShMissingTarStops(t *testing.T) {
 	for osName, hint := range map[string]string{
-		"Linux":  "install the tar package",
-		"Darwin": "install it (with Homebrew: brew install tar)",
+		"Linux":  "Install the tar package",
+		"Darwin": "Install it (with Homebrew: brew install tar)",
 	} {
 		t.Run(osName, func(t *testing.T) {
 			r := newRelease(t, false)
 			uname := "#!/bin/sh\ncase \"$1\" in -m) echo x86_64 ;; *) echo " + osName + " ;; esac\n"
 			_, out, err := runInstallSh(t, r, restrictedPath(t, []string{"tar", "uname"}, map[string]string{"uname": uname}))
-			if err == nil || !strings.Contains(out, "✗ tar") || !strings.Contains(out, hint) {
+			if err == nil || !strings.Contains(out, "tar: not found. ") || !strings.Contains(out, hint) {
 				t.Fatalf("err %v, want the hint %q\n%s", err, hint, out)
 			}
 			if !strings.Contains(out, "nothing was downloaded") || r.hits.Load() != 0 {
@@ -309,7 +335,7 @@ func TestInstallShCheckSaysArchiveRemoved(t *testing.T) {
 func TestInstallShSignatureVerified(t *testing.T) {
 	r := newRelease(t, false)
 	_, out, err := runInstallSh(t, r, restrictedPath(t, nil, nil), "--check")
-	if err != nil || !strings.Contains(out, "Signature ok") {
+	if err != nil || !strings.Contains(out, "✓ [2/4] Verifying release signature (llm-gateway-release)") {
 		t.Fatalf("err %v\n%s", err, out)
 	}
 }
@@ -338,7 +364,7 @@ func TestInstallShSignatureRefusals(t *testing.T) {
 			if err == nil || !strings.Contains(out, c.want) {
 				t.Fatalf("err %v, want %q\n%s", err, c.want, out)
 			}
-			if strings.Contains(out, "Downloading llm-gateway_") || strings.Contains(out, "Checksum ok") {
+			if strings.Contains(out, "[3/4] Downloading") || strings.Contains(out, "[4/4]") {
 				t.Fatalf("went on past the signature check:\n%s", out)
 			}
 			if _, err := os.Stat(filepath.Join(home, "gateway-ran")); err == nil {
@@ -398,10 +424,10 @@ func TestInstallShOldSSHKeygen(t *testing.T) {
 			}
 
 			home, out, err = runInstallShEnv(t, r, path, []string{"LLM_GATEWAY_SKIP_SIGNATURE=1"}, "--check")
-			if err != nil || !strings.Contains(out, "WARNING") || !strings.Contains(out, "proves nothing about who made") || !strings.Contains(out, "Checksum ok") {
+			if err != nil || !strings.Contains(out, "WARNING") || !strings.Contains(out, "proves nothing about who made") || !strings.Contains(out, "✓ [4/4] Verifying checksum") || !strings.Contains(out, "– [2/4] Verifying release signature: skipped (LLM_GATEWAY_SKIP_SIGNATURE=1)") {
 				t.Fatalf("err %v\n%s", err, out)
 			}
-			if strings.Contains(out, "Signature ok") {
+			if strings.Contains(out, "✓ [2/4]") {
 				t.Fatalf("claimed a signature check:\n%s", out)
 			}
 			if _, err := os.Stat(filepath.Join(home, "gateway-ran")); err != nil {

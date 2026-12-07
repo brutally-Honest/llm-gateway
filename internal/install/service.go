@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,11 @@ type ServiceStatus struct {
 	AtLogin   bool
 }
 
+// restartWhy is what changed of the things the service reads (ADR 0027): unit is its
+// unit or plist, inputs is the binary or the config content. The client's settings file
+// and the shell block are not among them.
+type restartWhy struct{ unit, inputs bool }
+
 // ServiceManager is the OS's login service manager. Tests use a fake.
 type ServiceManager interface {
 	Kind() string // "systemd" or "launchd"
@@ -35,12 +41,14 @@ type ServiceManager interface {
 	// File is the unit or plist path; Render is its content for the given paths.
 	File(p Paths) string
 	Render(p Paths) []byte
-	// StartCommands are what Start runs after the file is written (reload, enable and
-	// (re)start), for the plan; fileChanged says the service file is new or changed.
-	StartCommands(p Paths, fileChanged bool) [][]string
+	// StartCommands are what Start runs after the file is written, for the plan: what
+	// changed (why) and the service's live state (Status) decide whether it is reloaded,
+	// enabled, (re)started or left alone; none when nothing it reads changed and it is
+	// running and enabled (ADR 0027).
+	StartCommands(p Paths, why restartWhy) [][]string
 	// Start runs StartCommands, with the waits and retries the manager needs. On error
 	// the service may be down; a *startError says so and how to start it.
-	Start(p Paths, fileChanged bool) error
+	Start(p Paths, why restartWhy) error
 	// StopCommands are run before the file is removed.
 	StopCommands(p Paths) [][]string
 	// RestoreCommands put a user's own service file, restored by uninstall, back in the
@@ -61,6 +69,10 @@ type ServiceManager interface {
 	// inherits: "" when unset or unreadable. The shell's is never the service's. ok is
 	// false when it is set but could not be parsed.
 	DataHome() (value string, ok bool)
+	// MainPID is the pid of the service's main process, 0 when it has none or the manager
+	// cannot say. A busy port is the running gateway's only when its holder has this pid
+	// (spec 052 AC15).
+	MainPID() int
 }
 
 // launchdLabel is the launchd job's label, read from the one exported copy in startup
@@ -209,16 +221,32 @@ WantedBy=default.target
 `, managedMark, p.Binary, p.Config, systemdRecordArg(p), p.stopLimit())
 }
 
-func (s *systemd) StartCommands(Paths, bool) [][]string {
-	return [][]string{
-		{"systemctl", "--user", "daemon-reload"},
-		{"systemctl", "--user", "enable", systemdUnit},
-		{"systemctl", "--user", "restart", systemdUnit},
-	}
+func (s *systemd) StartCommands(p Paths, why restartWhy) [][]string {
+	return systemdCommands(s.Status(p), why)
 }
 
-func (s *systemd) Start(p Paths, changed bool) error {
-	return runCommands(s.env, s.StartCommands(p, changed))
+// systemdCommands: a changed unit is reloaded and enabled; a service not enabled at login
+// is enabled; a stopped one is started; a running one is restarted only when the unit, the
+// binary or the config changed.
+func systemdCommands(st ServiceStatus, why restartWhy) [][]string {
+	var out [][]string
+	switch {
+	case why.unit:
+		out = append(out, []string{"systemctl", "--user", "daemon-reload"}, []string{"systemctl", "--user", "enable", systemdUnit})
+	case !st.AtLogin:
+		out = append(out, []string{"systemctl", "--user", "enable", systemdUnit})
+	}
+	switch {
+	case !st.Running:
+		out = append(out, []string{"systemctl", "--user", "start", systemdUnit})
+	case why.unit || why.inputs:
+		out = append(out, []string{"systemctl", "--user", "restart", systemdUnit})
+	}
+	return out
+}
+
+func (s *systemd) Start(p Paths, why restartWhy) error {
+	return runCommands(s.env, s.StartCommands(p, why))
 }
 
 func (s *systemd) StopCommands(Paths) [][]string {
@@ -259,6 +287,19 @@ func (s *systemd) Status(p Paths) ServiceStatus {
 	out, _ = s.env.Run.Output("systemctl", "--user", "is-enabled", systemdUnit)
 	st.AtLogin = strings.TrimSpace(out) == "enabled"
 	return st
+}
+
+// MainPID is the unit's main process, 0 when it is not running.
+func (s *systemd) MainPID() int {
+	out, err := s.env.Run.Output("systemctl", "--user", "show", "-p", "MainPID", "--value", systemdUnit)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // Notes explains lingering when it is off; the command is printed, never run (AC14).
@@ -361,19 +402,34 @@ func (l *launchd) loaded() bool {
 	return err == nil
 }
 
-// StartCommands: a loaded job whose plist is unchanged is only restarted with kickstart
-// -k. Otherwise the old job is booted out, enable keeps it on at login (and lets a job a
-// user disabled load at all), bootstrap loads the new plist and kickstart makes sure it
-// runs (spec 024 AC1, macos-v1.md B2).
-func (l *launchd) StartCommands(p Paths, changed bool) [][]string {
+// StartCommands: a loaded job whose plist is unchanged is left alone when it is running
+// and nothing it reads changed, restarted with kickstart -k when the binary or config
+// changed, and started with kickstart when it is not running. A changed plist, or a job
+// that is not loaded: the old job is booted out, enable keeps it on at login (and lets a
+// job a user disabled load at all), bootstrap loads the new plist and kickstart makes sure
+// it runs (spec 024 AC1, macos-v1.md B2; spec 053 #15, ADR 0027).
+func (l *launchd) StartCommands(p Paths, why restartWhy) [][]string {
 	mkdir := []string{"mkdir", "-p", logDir(p)}
 	enable := []string{"launchctl", "enable", l.target()}
-	loaded := l.loaded()
-	if !changed && loaded {
-		return [][]string{mkdir, enable, {"launchctl", "kickstart", "-k", l.target()}}
+	st := l.Status(p)
+	if !why.unit && st.Loaded {
+		var out [][]string
+		if !st.Running || why.inputs {
+			out = append(out, mkdir)
+		}
+		if !st.AtLogin {
+			out = append(out, enable)
+		}
+		switch {
+		case !st.Running:
+			out = append(out, []string{"launchctl", "kickstart", l.target()})
+		case why.inputs:
+			out = append(out, []string{"launchctl", "kickstart", "-k", l.target()})
+		}
+		return out
 	}
 	out := [][]string{mkdir}
-	if loaded {
+	if st.Loaded {
 		out = append(out, []string{"launchctl", "bootout", l.target()})
 	}
 	return append(out, enable, l.bootstrapCmd(p), []string{"launchctl", "kickstart", l.target()})
@@ -392,8 +448,8 @@ const (
 	launchdBackoff = 250 * time.Millisecond
 )
 
-func (l *launchd) Start(p Paths, changed bool) error {
-	cmds := l.StartCommands(p, changed)
+func (l *launchd) Start(p Paths, why restartWhy) error {
+	cmds := l.StartCommands(p, why)
 	start := func() *startError {
 		return &startError{Fix: strings.Join(l.bootstrapCmd(p), " ")}
 	}
@@ -540,6 +596,23 @@ func (l *launchd) Status(p Paths) ServiceStatus {
 	return st
 }
 
+// launchdPID matches the "pid = N" line of the job block `launchctl print` gives; a job
+// that is not running has none.
+var launchdPID = regexp.MustCompile(`(?m)^\s*pid = (\d+)\s*$`)
+
+// MainPID is the job's pid from `launchctl print gui/<uid>/dev.llm-gateway`, 0 when none.
+func (l *launchd) MainPID() int {
+	out, err := l.env.Run.Output("launchctl", "print", l.domain()+"/"+launchdLabel)
+	if err != nil {
+		return 0
+	}
+	if m := launchdPID.FindStringSubmatch(out); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	return 0
+}
+
 func (l *launchd) Notes() []string { return nil }
 
 func (l *launchd) LogHint(p Paths) string {
@@ -549,13 +622,13 @@ func (l *launchd) LogHint(p Paths) string {
 // noService stands in on an unsupported OS; preflight has already stopped there.
 type noService struct{}
 
-func (noService) Kind() string                         { return "none" }
-func (noService) Check() (bool, string)                { return false, "unsupported OS" }
-func (noService) File(Paths) string                    { return "" }
-func (noService) Render(Paths) []byte                  { return nil }
-func (noService) StartCommands(Paths, bool) [][]string { return nil }
-func (noService) Start(Paths, bool) error              { return nil }
-func (noService) StopCommands(Paths) [][]string        { return nil }
+func (noService) Kind() string                               { return "none" }
+func (noService) Check() (bool, string)                      { return false, "unsupported OS" }
+func (noService) File(Paths) string                          { return "" }
+func (noService) Render(Paths) []byte                        { return nil }
+func (noService) StartCommands(Paths, restartWhy) [][]string { return nil }
+func (noService) Start(Paths, restartWhy) error              { return nil }
+func (noService) StopCommands(Paths) [][]string              { return nil }
 func (noService) RestoreCommands(Paths, bool, bool) [][]string {
 	return nil
 }
@@ -566,6 +639,7 @@ func (noService) Status(Paths) ServiceStatus { return ServiceStatus{} }
 func (noService) Notes() []string            { return nil }
 func (noService) LogHint(Paths) string       { return "" }
 func (noService) DataHome() (string, bool)   { return "", true }
+func (noService) MainPID() int               { return 0 }
 
 // manualArg writes path for a command line the user pastes: with ~ when it needs no
 // quoting, otherwise single-quoted and absolute (a quoted ~ is not expanded).

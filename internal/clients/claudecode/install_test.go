@@ -118,16 +118,21 @@ func TestCheckSettingsIgnoresUserKeys(t *testing.T) {
 // The function is the one docs/clients/claude-code.md §6 shows.
 func TestShellFunc(t *testing.T) {
 	got := ShellFunc("http://127.0.0.1:7197", "$HOME/.config/llm-gateway/claude-settings.json", "/home/u/.local/state/llm-gateway/uncaptured-runs", "$HOME/.local/bin/gateway", "/home/u/.local/state/llm-gateway/gateway-token")
-	for _, want := range []string{
-		`( umask 077; mkdir -p '/home/u/.local/state/llm-gateway' && date +%s >>'/home/u/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :`,
-		"claude() {\n",
-		`if "$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/u/.local/state/llm-gateway/gateway-token' >/dev/null 2>&1; then`,
-		`command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"`,
-		`command claude "$@"`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("lacks %q:\n%s", want, got)
-		}
+	want := `claude() {
+  local why
+  if [ ! -x "$HOME/.local/bin/gateway" ]; then
+    why="gateway binary missing"
+  elif why=$("$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/u/.local/state/llm-gateway/gateway-token' 2>&1 >/dev/null); then
+    command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
+    return
+  fi
+  echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2
+  ( umask 077; mkdir -p '/home/u/.local/state/llm-gateway' && date +%s >>'/home/u/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :
+  command claude "$@"
+}
+`
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 	if strings.Contains(got, "curl") {
 		t.Fatalf("the function still runs curl:\n%s", got)

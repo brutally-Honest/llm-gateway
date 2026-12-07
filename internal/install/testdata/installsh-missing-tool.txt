@@ -1,0 +1,5 @@
+llm-gateway installer · latest release
+Release URL: <BASE_URL> (LLM_GATEWAY_BASE_URL)
+
+✗ [1/4] Checking tools
+    tar: not found. Install the tar package with your package manager (for example: sudo apt-get install tar), then run this again
