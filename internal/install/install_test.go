@@ -474,7 +474,7 @@ func TestUninstallPurge(t *testing.T) {
 	f.write(".local/share/llm-gateway/gateway.db", strings.Repeat("x", 2048))
 	f.answer("y", "n")
 	f.uninstall(UninstallOptions{Purge: true})
-	contains(t, f.out.String(), "Delete 2.0 KiB of captured data")
+	containsFlat(t, f.out.String(), "Purge deletes 2.0 KiB of captured data")
 	if _, err := os.Stat(filepath.Join(f.env.Home, ".local/share/llm-gateway/gateway.db")); err != nil {
 		t.Fatal("data deleted after no")
 	}

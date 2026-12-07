@@ -469,3 +469,42 @@ func TestShellArgQuotesOnlyWhenNeeded(t *testing.T) {
 		}
 	}
 }
+
+// 053 F5: purge's confirmation wraps within 80 columns, with the question alone on the
+// last line.
+func TestPurgeQuestionWrapsWithQuestionLast(t *testing.T) {
+	for _, yes := range []bool{false, true} {
+		f := newFake(t, "linux")
+		f.install(InstallOptions{Yes: true})
+		f.write(".local/state/llm-gateway/uncaptured-runs", "x\n")
+		f.write(".local/share/llm-gateway/gateway.db", "x")
+		f.answer("y", "n")
+		f.uninstall(UninstallOptions{Purge: true, Yes: yes})
+		out := f.out.String()
+		start := strings.Index(out, "Purge deletes")
+		if start < 0 {
+			t.Fatalf("yes=%v: no purge question\n%s", yes, out)
+		}
+		lines := strings.Split(out[start:], "\n")
+		var q []string
+		for _, l := range lines {
+			q = append(q, l)
+			if strings.HasPrefix(l, "Delete them?") {
+				break
+			}
+		}
+		last := q[len(q)-1]
+		if !strings.HasPrefix(last, "Delete them?") {
+			t.Fatalf("yes=%v: question not on its own line:\n%s", yes, strings.Join(q, "\n"))
+		}
+		if len(q) < 3 {
+			t.Fatalf("yes=%v: not wrapped:\n%s", yes, strings.Join(q, "\n"))
+		}
+		for _, l := range q[:len(q)-1] {
+			if n := len([]rune(l)); n > 80 {
+				t.Errorf("yes=%v: %d columns: %q", yes, n, l)
+			}
+		}
+		containsFlat(t, strings.Join(q, "\n"), "of captured data in ~/.local/share/llm-gateway, the config in ~/.config/llm-gateway and the state in ~/.local/state/llm-gateway. This cannot be undone.")
+	}
+}
