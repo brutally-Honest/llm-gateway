@@ -2,7 +2,7 @@
 
 Spec: [`specs/053-phase4-pre-release-fixes/spec.md`](spec.md). Branch
 `fix/053-phase4-pre-release-fixes`, one commit per item (#13 and #14 share one, as plan.md
-lists them); each commit's git note has the same evidence. Decisions are D1-D21 in
+lists them); each commit's git note has the same evidence. Decisions are D1-D29 in
 `research.md`; ADRs 0026 (install owns only its settings keys) and 0027 (service actions
 follow what changed). ADR 0023 is unchanged (approval point 1).
 
@@ -119,18 +119,59 @@ the version CI pins, reports no vulnerabilities.
 - **An old managed shell block still calls curl** until install rewrites it.
 - **Dated manual checks** 052 and macos-v1-retest-2 still quote the old `Upgrade` row; they
   record past runs (D20).
+- **Manual-check fixes (D22-D29).** `gateway --version` keeps the raw build version (F2 named
+  install's output only). After install, the Off section still names the sandbox part, as the
+  install's result (F3). Uninstall's `sed` line is 81 columns at its indent, so the command
+  wraps whole onto its own line (F4). For F7 the shell file's `--dry-run` diff, unlike the
+  settings diff, has no owned-key view: an `export …_API_KEY=…` within three lines of the block
+  prints as context. A probe confirmed it; it is outside F7's settings scope and was not
+  changed (D28).
 
-## Manual checks to run
+## Manual checks
 
-None has been run. All run in the Ubuntu 24.04 systemd container from
-[`docs/manual-checks/053-container.md`](../../docs/manual-checks/053-container.md). Its
-signing step (`make dist-sign` with the release key) is run on the host by hand.
+Run on 2026-12-06 and 2026-12-07 in the Ubuntu 24.04 systemd container from
+[`docs/manual-checks/053-container.md`](../../docs/manual-checks/053-container.md), with the
+Claude Code stub. Every check passed; each file's Seen lines record the result.
 
-1. [`053-install-look.md`](../../docs/manual-checks/053-install-look.md): the box, colours
-   and spinner through `cat install.sh | sh`, the plain form, no terminal, a no-change
-   reinstall, an upgrade, a bad signature.
-2. [`053-service-and-state.md`](../../docs/manual-checks/053-service-and-state.md):
-   `--no-service`, the dry run's hand-start, port holders with and without lsof and ss, no
-   curl, the `.bak` once, uninstall's lists, purge.
-3. [`053-claude-function.md`](../../docs/manual-checks/053-claude-function.md): the fallback
-   reasons, doctor's identity row, the user's settings keys kept.
+1. [`053-install-look.md`](../../docs/manual-checks/053-install-look.md): 1-6 pass. Check 2's
+   box count of 18 was a false positive (grep in a C locale counted ✓ – → ·); the check now
+   uses `LC_ALL=C.UTF-8`. Check 1 found F1, F2 and F3.
+2. [`053-claude-function.md`](../../docs/manual-checks/053-claude-function.md): 1-6 pass.
+   Checks 3 and 4 found F6, and check 6 raised F7.
+3. [`053-service-and-state.md`](../../docs/manual-checks/053-service-and-state.md): 1-8 pass.
+   Check 4 found F8, check 7 found F4 and check 8 found F5.
+
+The findings, each fixed in its own commit with a test (run against the old code, they fail
+unless marked otherwise):
+
+- **F1** `--yes` still asked the dependency offers. With `--yes` and no `--install-deps`, every
+  offer is now skipped without reading `/dev/tty`, and one line says so:
+  TestYesSkipsOffersWithoutTouchingTTY, TestOutputLinesFitEightyColumns (offers skipped).
+- **F2** `0.9.9-test` in install.sh but `v0.9.9-test` in the banner and the box. The version is
+  shown with no leading `v` everywhere install prints it: TestSummaryVersionRow/leading_v.
+- **F3** "no sandbox" in three rows. Each row now gives only its own cause, and one line after
+  the table gives the consequence: TestSandboxConsequenceSaidOnce, golden
+  install-sandbox-off.txt.
+- **F4** uninstall printed the shell block as a 15-line diff. It is now one row,
+  `~/.zshrc: removes the claude function (15 lines)`, plus a dim `sed` line:
+  TestUninstallShellRowShowsNoDiff (fails to compile against the old code, which has no
+  `shellArg`), TestShellArgQuotesOnlyWhenNeeded.
+- **F5** the purge question was one line of about 170 characters. It is now a wrapped
+  sentence, with `Delete them?` on its own line: TestPurgeQuestionWrapsWithQuestionLast.
+- **F6** doctor had no useful fix for a refused token or a wrong answer. The fix line now
+  says to restart the gateway, with the platform's command, because the gateway writes a
+  fresh private token: TestDoctorIdentityFailures, TestDoctorIdentityRefusedFolderKeepsInstallFix.
+- **F7** settings diffs hide user keys **by design**. The diff is taken over `OwnedSettings`,
+  only the keys install owns, so a user key is never diff context, whatever its name. No
+  masking was added. TestSettingsSecretNextToChangedLineNotShown puts a secret on the line
+  next to the changed `ANTHROPIC_BASE_URL` and checks the plan, the dry run and uninstall
+  (passes before: a guard).
+- **F8** a busy port ended with "a required dependency is missing … offers". Both closing
+  lines now name what blocks (a busy port, a missing dependency, or both) and mention offers
+  only for an offerable dependency: TestClosingLineNamesWhatBlocks.
+
+The check docs were fixed too: the image has bubblewrap and socat, so no sudo offer appears;
+the release server runs with `docker exec -d`; the port check edits `http_proxy_addr` with
+`sed`; uninstall's check makes its own uncaptured run first; and the box count uses a UTF-8
+locale. [`053-recheck.md`](../../docs/manual-checks/053-recheck.md) re-runs F1-F8 and has not
+been run yet.
