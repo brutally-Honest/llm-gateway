@@ -148,13 +148,13 @@ func Diagnose(e *Env, c Client) []Result {
 		if _, serr := os.Stat(p.Binary); serr == nil {
 			lvl = Warn
 		}
-		add("binary", "gateway on PATH", lvl, "not on PATH (version "+e.Version+")",
+		add("binary", "gateway on PATH", lvl, "not on PATH (version "+shownVersion(e.Version)+")",
 			"add "+p.tilde(p.BinDir)+" to PATH in your shell's startup file, or run install.sh")
 	} else if rp, _ := filepath.EvalSymlinks(path); rp != p.Binary && path != p.Binary && !sameFile(path, p.Binary) {
-		add("binary", "gateway on PATH", Warn, p.tilde(path)+" comes before "+p.tilde(p.Binary)+" (version "+e.Version+")",
+		add("binary", "gateway on PATH", Warn, p.tilde(path)+" comes before "+p.tilde(p.Binary)+" (version "+shownVersion(e.Version)+")",
 			"remove the other copy, or put "+p.tilde(p.BinDir)+" first on PATH")
 	} else {
-		add("binary", "gateway on PATH", Pass, p.tilde(path)+" (version "+e.Version+")", "")
+		add("binary", "gateway on PATH", Pass, p.tilde(path)+" (version "+shownVersion(e.Version)+")", "")
 	}
 
 	// The config.
