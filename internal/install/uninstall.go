@@ -27,6 +27,10 @@ type removal struct {
 	rewrite []byte // instead of removing: the file's new content (the shell file)
 	remove  bool
 	viaLink bool // the file may be the user's symlink: written through it, never removed
+	// blockLines is the marker block's length, for the shell row (spec 053 F4); putBack says
+	// the function it replaced is put back.
+	blockLines int
+	putBack    bool
 }
 
 // uninstaller carries what the uninstall steps share: the paths, the saved state and the
@@ -236,11 +240,12 @@ func (u *uninstaller) planShell() {
 		return
 	}
 	out := f.withoutBlock(replaced)
-	r := removal{label: "shell", path: rc, rewrite: []byte(out), viaLink: true}
+	n := f.block.End - f.block.Start
+	r := removal{label: "shell", path: rc, rewrite: []byte(out), viaLink: true, blockLines: n, putBack: replaced != ""}
 	// A file install created and the user has since linked is emptied, not
 	// removed: removing it would delete the link and leave the block in the target.
 	if st != nil && st.Shell != nil && st.Shell.Created && strings.TrimSpace(out) == "" && !pathIsLink(rc) {
-		r = removal{label: "shell", path: rc, remove: true}
+		r = removal{label: "shell", path: rc, remove: true, blockLines: n}
 	}
 	u.steps = append(u.steps, r)
 }
@@ -321,13 +326,18 @@ func (u *uninstaller) printPlan() {
 		e.command(row("run"), strings.Join(cmd, " ")) // a command to copy: never wrapped
 	}
 	for _, s := range u.steps {
-		switch {
-		case s.rewrite != nil:
-			old, _, _ := readMaybe(s.path)
-			e.hang(row(s.label), "the marker block from "+p.linkLabel(s.path))
-			if d := unifiedDiff(p.tilde(s.path), string(old), string(s.rewrite)); d != "" {
-				e.code("        ", d)
+		switch s.label {
+		case "shell":
+			// One row, as install's: the lines are one command away, not printed (spec 053 F4).
+			text := fmt.Sprintf("%s: removes the %s function (%d lines)", p.linkLabel(s.path), u.c.Binary, s.blockLines)
+			if s.remove {
+				text = fmt.Sprintf("%s: removes the file, which holds only the %s function (%d lines)", p.tilde(s.path), u.c.Binary, s.blockLines)
 			}
+			e.hang(row(s.label), text)
+			if s.putBack {
+				e.hang(indent, "and puts back the "+u.c.Binary+" function it replaced")
+			}
+			e.hangWith(indent, "see the lines: "+unbreakable("sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' "+shellArg(p.tilde(s.path))), e.dim)
 		default:
 			e.hang(row(s.label), p.tilde(s.path))
 		}
@@ -656,4 +666,20 @@ func warnRouted(e *Env, c Client, cfg config.Config) bool {
 	e.hang("", fmt.Sprintf("Warning: this command runs in a session routed through this gateway (%s).", why))
 	e.hang("", "Stopping the service cuts that session off: its model calls fail until the gateway runs again.")
 	return true
+}
+
+// shellArg is a path as a shell argument: as it is when it holds only safe characters (a
+// leading ~/ stays, so the shell expands it), else in single quotes.
+func shellArg(path string) string {
+	safe := func(r rune) bool {
+		return r == '/' || r == '.' || r == '_' || r == '-' || r == '~' || r == '+' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+	}
+	if strings.IndexFunc(path, func(r rune) bool { return !safe(r) }) < 0 {
+		return path
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return `"$HOME"/'` + strings.ReplaceAll(rest, "'", `'\''`) + "'"
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }

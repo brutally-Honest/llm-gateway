@@ -271,7 +271,8 @@ period, then is cut and stored as cut by the gateway.
 gateway uninstall
 ```
 
-It shows what it will remove and what it will keep, and asks. It stops and removes the login
+It shows what it will remove and what it will keep, and asks. The shell row gives the
+function's length and a `sed` command that prints its lines, as install's row does. It stops and removes the login
 service, removes the marker block (putting back a function it replaced, in its place) and
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with

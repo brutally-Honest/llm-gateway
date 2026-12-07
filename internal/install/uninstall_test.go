@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -425,5 +426,46 @@ func TestUninstallWillRemoveDetailsAlign(t *testing.T) {
 	}
 	if len(cols) != 1 {
 		t.Fatalf("detail columns %v, want one:\n%s", cols, section)
+	}
+}
+
+// 053 F4: uninstall's shell row is one row with the block's length, as install's, and one
+// dim line with the command that shows the lines; the block itself is not printed.
+func TestUninstallShellRowShowsNoDiff(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(".zshrc", "export A=1\n")
+	f.install(InstallOptions{Yes: true})
+	rc := f.read(".zshrc")
+	begin := strings.Index(rc, "# >>> llm-gateway >>>")
+	end := strings.Index(rc, "# <<< llm-gateway <<<")
+	if begin < 0 || end < 0 {
+		t.Fatalf("no block in\n%s", rc)
+	}
+	n := strings.Count(rc[begin:end], "\n") + 1
+	f.answer("n")
+	if code := f.uninstall(UninstallOptions{}); code != ExitStopped {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	containsFlat(t, out, "shell ~/.zshrc: removes the claude function ("+strconv.Itoa(n)+" lines)")
+	containsFlat(t, out, "see the lines: sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' ~/.zshrc")
+	lacks(t, out, "# >>> llm-gateway >>>\n")
+	lacks(t, out, "@@")
+	lacks(t, out, "-# >>>")
+	if s := strings.Count(out, "see the lines"); s != 1 {
+		t.Fatalf("see the lines said %d times\n%s", s, out)
+	}
+}
+
+func TestShellArgQuotesOnlyWhenNeeded(t *testing.T) {
+	for in, want := range map[string]string{
+		"~/.zshrc":         "~/.zshrc",
+		"/etc/zsh/zshrc":   "/etc/zsh/zshrc",
+		"~/my rc/.zshrc":   `"$HOME"/'my rc/.zshrc'`,
+		"/tmp/it's/.zshrc": `'/tmp/it'\''s/.zshrc'`,
+	} {
+		if got := shellArg(in); got != want {
+			t.Errorf("shellArg(%q) = %s, want %s", in, got, want)
+		}
 	}
 }
