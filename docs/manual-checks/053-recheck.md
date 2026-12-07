@@ -5,7 +5,8 @@ Covers the findings of the 2026-12-07 run, recorded in `053-install-look.md`,
 and F10 (the version form). Each section is copy-paste: commands,
 Expected, and an empty Seen line.
 
-Status: **not run yet**. Fill in "Seen" with the date and the result.
+Status: **run 2026-12-07** (a fresh container from this branch at `baf0291`, the release
+rebuilt and signed). Every check passed.
 
 Setup: `053-container.md` steps 1-7, rebuilt from this branch: `make build`,
 `make dist VERSION=v0.9.9-test`, then `make dist-sign` by hand on the host, and a fresh
@@ -35,7 +36,7 @@ Expected:
 
 Leave bwrap and socat moved; F3 needs that.
 
-Seen:
+Seen: 2026-12-07, pass: no offer asked, the skip line, the Installed box, `exit 0`.
 
 ## F2. The version has no leading v
 
@@ -57,7 +58,8 @@ Expected:
 - The direct run prints the banner `llm-gateway installer · 0.9.9-test` and
   `Version 0.9.9-test (unchanged)`.
 
-Seen:
+Seen: 2026-12-07, pass: `0.9.9-test` in step 3, the box and the direct run;
+0 matches for `v0.9.9`.
 
 ## F3. The sandbox consequence is said once
 
@@ -82,7 +84,8 @@ Then, Host, put the tools back:
 docker exec llmgw-053 sh -c 'mv /usr/bin/bwrap.off /usr/bin/bwrap; mv /usr/bin/socat.off /usr/bin/socat'
 ```
 
-Seen:
+Seen: 2026-12-07, pass: each row gives its own cause, one consequence line after the table,
+count `1`.
 
 ## F4. Uninstall's shell row has no diff
 
@@ -101,7 +104,7 @@ Expected:
   lines; the command itself is never broken.
 - No line from the block starting with `-` or `+`, and no `@@`.
 
-Seen:
+Seen: 2026-12-07, pass: one row, the `sed` hint on its own line, no diff.
 
 ## F5. The purge question wraps within 80 columns
 
@@ -123,7 +126,7 @@ line holding `~` is fine). The text reads `Purge deletes … of captured data in
 ~/.local/state/llm-gateway. This cannot be undone.` and the last line starts
 `Delete them? yes (--yes)`.
 
-Seen:
+Seen: 2026-12-07, pass: lengths 75, 76, 22, 24.
 
 ## F6. Doctor says how to fix a refused token
 
@@ -150,7 +153,8 @@ Expected:
   writes a fresh private token`, for both cases.
 - After the restart the identity row passes and `stat` prints `600`.
 
-Seen:
+Seen: 2026-12-07, pass: the restart fix for both cases; after each restart the identity
+row passes and `stat` prints `600`.
 
 ## F7. A user key is never diff context (no change made)
 
@@ -192,7 +196,7 @@ Run it on the terminal, answer `n`, and look:
 Expected: `0` from each of the two counts, and neither `sk-not-a-real-key` nor
 `ANTHROPIC_API_KEY` anywhere in uninstall's output.
 
-Seen:
+Seen: 2026-12-07, pass: `0`, `0`, and uninstall's output clean.
 
 ## F8. The closing line names what blocked
 
@@ -238,7 +242,8 @@ Host, put it back:
 docker exec llmgw-053 mv /usr/local/bin/claude.off /usr/local/bin/claude
 ```
 
-Seen:
+Seen: 2026-12-07, pass: the busy-port lines for `--check` and install; the missing Claude
+Code named, `exit 1`.
 
 ## F9. The shell diff shows none of your lines
 
@@ -259,7 +264,8 @@ Expected: `0`, then a diff of `~/.zshrc` whose lines are only the block's (`-# a
 with the markers and the block's own lines as context), then `0`. The secrets stay in the
 file: `grep -c not-real ~/.zshrc` prints `2`.
 
-Seen:
+Seen: 2026-12-07, pass: `0`; the diff holds only the block's lines; `0`; both secrets still in
+`~/.zshrc`.
 
 ## F10. The version has no leading v everywhere it is printed
 
@@ -278,7 +284,8 @@ Expected: `gateway 0.9.9-test`; `gateway_build_info{go_version="…",version="0.
 `grep version ~/.config/llm-gateway/install-state.json` may show `v0.9.9-test`, and a
 reinstall still reads `(unchanged)`.
 
-Seen:
+Seen: 2026-12-07, pass: `--version`, `/metrics`, the startup log and doctor show `0.9.9-test`;
+`install-state.json` keeps `v0.9.9-test`.
 
 ## Done
 

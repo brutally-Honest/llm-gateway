@@ -129,7 +129,7 @@ the version CI pins, reports no vulnerabilities.
 
 Run on 2026-12-06 and 2026-12-07 in the Ubuntu 24.04 systemd container from
 [`docs/manual-checks/053-container.md`](../../docs/manual-checks/053-container.md), with the
-Claude Code stub. Every check passed; each file's Seen lines record the result.
+Claude Code stub. All 053 checks and rechecks pass; each file's Seen lines record the result.
 
 1. [`053-install-look.md`](../../docs/manual-checks/053-install-look.md): 1-6 pass. Check 2's
    box count of 18 was a false positive (grep in a C locale counted ✓ – → ·); the check now
@@ -179,5 +179,8 @@ unless marked otherwise):
 The check docs were fixed too: the image has bubblewrap and socat, so no sudo offer appears;
 the release server runs with `docker exec -d`; the port check edits `http_proxy_addr` with
 `sed`; uninstall's check makes its own uncaptured run first; and the box count uses a UTF-8
-locale. [`053-recheck.md`](../../docs/manual-checks/053-recheck.md) re-runs F1-F10 and has not
-been run yet.
+locale.
+
+The rechecks in [`053-recheck.md`](../../docs/manual-checks/053-recheck.md) re-ran F1-F10 on
+2026-12-07 in a fresh container from this branch at `baf0291`, with the release rebuilt and
+signed. All ten pass.
