@@ -121,6 +121,12 @@
 - **D29** (2026-12-07) — F8: `blockers` words both closing lines (`--check`'s `Not ready`
   and install's `Stopped`) from the missing required rows: a busy port, the missing
   dependencies, or both; offers are named only for a dependency with an offer command.
+- **D30** (2026-12-07) — F9 closes D28's open item: the shell file's diff shows no context line
+  outside the managed block (`unifiedDiffShown` with the block spans of both sides), instead
+  of masking by key name, so no line of the user's is ever context. Changed lines are still
+  shown: replacing a hand-written function prints its removed lines, which are the change
+  install makes (and the replace question already shows them). Uninstall prints no shell diff
+  since F4. `TestShellDiffShowsNoUserLines` is D28's probe, kept as a regression test.
 
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature
