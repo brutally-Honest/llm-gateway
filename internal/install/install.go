@@ -159,12 +159,9 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		}
 	}
 	if missing := pre.MissingRequired(); len(missing) > 0 {
-		names := make([]string, 0, len(missing))
-		for _, d := range missing {
-			names = append(names, d.Name)
-		}
 		pre.printManual(append(slices.Clone(pre.manual), missing...), nil)
-		e.hang("", fmt.Sprintf("Stopped: %s missing. Nothing was written.", strings.Join(names, ", ")))
+		what, _ := blockers(missing, pre.PkgMgr, e.Root)
+		e.hang("", "Stopped: "+what+". Nothing was written.")
 		return ExitStopped
 	}
 
@@ -236,11 +233,40 @@ func onlyServiceMissing(pre *Preflight) bool {
 func checkVerdict(e *Env, pre *Preflight) int {
 	if m := pre.MissingRequired(); len(m) > 0 {
 		pre.printManual(m, nil)
-		e.hang("", "Not ready: a required dependency is missing. `gateway install` offers to install what it can.")
+		what, offered := blockers(m, pre.PkgMgr, e.Root)
+		line := "Not ready: " + what + "."
+		if len(offered) > 0 {
+			line += " `gateway install` offers to install " + joinAnd(offered) + "."
+		}
+		e.hang("", line)
 		return ExitStopped
 	}
 	e.printf("Ready to install. Nothing was installed.\n")
 	return ExitOK
+}
+
+// blockers says what stops the install, in words: a busy port, the required dependencies
+// missing, or both; and the missing ones install can offer to install (spec 053 F8).
+func blockers(missing []Dep, pkgMgr string, root bool) (string, []string) {
+	var parts, deps, offered []string
+	for _, d := range missing {
+		if d.ID == "ports" {
+			parts = append(parts, "a port the gateway needs is busy")
+			continue
+		}
+		deps = append(deps, d.Name)
+		if d.Offer != "" || (d.Pkg != "" && pkgCommand(pkgMgr, d.Pkg, root) != "") {
+			offered = append(offered, d.Name)
+		}
+	}
+	switch len(deps) {
+	case 0:
+	case 1:
+		parts = append(parts, "a required dependency is missing ("+deps[0]+")")
+	default:
+		parts = append(parts, "required dependencies are missing ("+strings.Join(deps, ", ")+")")
+	}
+	return joinAnd(parts), offered
 }
 
 // defaultConfig is the config install writes when there is none: loopback only, with
