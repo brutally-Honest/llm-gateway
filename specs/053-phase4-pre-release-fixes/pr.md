@@ -2,7 +2,7 @@
 
 Spec: [`specs/053-phase4-pre-release-fixes/spec.md`](spec.md). Branch
 `fix/053-phase4-pre-release-fixes`, one commit per item (#13 and #14 share one, as plan.md
-lists them); each commit's git note has the same evidence. Decisions are D1-D29 in
+lists them); each commit's git note has the same evidence. Decisions are D1-D31 in
 `research.md`; ADRs 0026 (install owns only its settings keys) and 0027 (service actions
 follow what changed). ADR 0023 is unchanged (approval point 1).
 
@@ -119,13 +119,11 @@ the version CI pins, reports no vulnerabilities.
 - **An old managed shell block still calls curl** until install rewrites it.
 - **Dated manual checks** 052 and macos-v1-retest-2 still quote the old `Upgrade` row; they
   record past runs (D20).
-- **Manual-check fixes (D22-D29).** `gateway --version` keeps the raw build version (F2 named
-  install's output only). After install, the Off section still names the sandbox part, as the
+- **Manual-check fixes (D22-D31).** The raw build version is kept only where it is compared:
+  `install-state.json` and the UI cache's build identity (F10). After install, the Off section still names the sandbox part, as the
   install's result (F3). Uninstall's `sed` line is 81 columns at its indent, so the command
-  wraps whole onto its own line (F4). For F7 the shell file's `--dry-run` diff, unlike the
-  settings diff, has no owned-key view: an `export …_API_KEY=…` within three lines of the block
-  prints as context. A probe confirmed it; it is outside F7's settings scope and was not
-  changed (D28).
+  wraps whole onto its own line (F4). The shell file's diff still prints changed lines,
+  so replacing a hand-written `claude` function shows its removed lines (F9, D30).
 
 ## Manual checks
 
@@ -169,9 +167,17 @@ unless marked otherwise):
 - **F8** a busy port ended with "a required dependency is missing … offers". Both closing
   lines now name what blocks (a busy port, a missing dependency, or both) and mention offers
   only for an offerable dependency: TestClosingLineNamesWhatBlocks.
+- **F9** (follow-up to F7) the shell file's `--dry-run` diff printed the user's lines around
+  the block as context, so an `export ANTHROPIC_API_KEY=…` next to it was shown. The diff now
+  shows no context line outside the managed block (by position, not by key name):
+  TestShellDiffShowsNoUserLines (secrets right above and below the block; new, updated and
+  replacing blocks; uninstall). No golden or doc sample changed.
+- **F10** (follow-up to F2) `gateway --version`, the startup log, `gateway_build_info{version}`
+  and the tracing `service.version` printed `v0.9.9-test`. They now print `0.9.9-test`, as
+  install does: TestVersionShownWithoutLeadingV. The UI prints no gateway version.
 
 The check docs were fixed too: the image has bubblewrap and socat, so no sudo offer appears;
 the release server runs with `docker exec -d`; the port check edits `http_proxy_addr` with
 `sed`; uninstall's check makes its own uncaptured run first; and the box count uses a UTF-8
-locale. [`053-recheck.md`](../../docs/manual-checks/053-recheck.md) re-runs F1-F8 and has not
+locale. [`053-recheck.md`](../../docs/manual-checks/053-recheck.md) re-runs F1-F10 and has not
 been run yet.
