@@ -414,3 +414,43 @@ func TestNoShellPrintsTheBlockByHand(t *testing.T) {
 		t.Errorf("--no-shell wrote the shell file:\n%s", b)
 	}
 }
+
+// 053 F1: --yes with no terminal and missing optional dependencies never asks an offer and
+// never opens /dev/tty: the offers are skipped, said once, and the install finishes.
+func TestYesSkipsOffersWithoutTouchingTTY(t *testing.T) {
+	f := newFake(t, "linux")
+	delete(f.path, "bwrap")
+	delete(f.path, "socat")
+	f.env.Interactive = false
+	opened := 0
+	f.env.OpenTTY = func() (io.Reader, error) { opened++; return nil, errors.New("no /dev/tty") }
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := f.out.String()
+	if opened != 0 {
+		t.Fatalf("/dev/tty opened %d times", opened)
+	}
+	lacks(t, out, "Run it now?")
+	lacks(t, out, "no terminal")
+	if len(f.run.shells) != 0 {
+		t.Fatalf("ran %v", f.run.shells)
+	}
+	if n := strings.Count(out, "skipped (--yes)"); n != 1 {
+		t.Fatalf("skip note said %d times\n%s", n, out)
+	}
+	containsFlat(t, out, "Offers to install bwrap, socat skipped (--yes). Run gateway install --yes --install-deps to install them, or gateway install to be asked.")
+
+	// --install-deps still runs them.
+	g := newFake(t, "linux")
+	delete(g.path, "socat")
+	g.env.Interactive = false
+	g.env.OpenTTY = f.env.OpenTTY
+	if code := g.install(InstallOptions{Yes: true, InstallDeps: true}); code != ExitOK {
+		t.Fatalf("install-deps exit %d\n%s", code, g.out)
+	}
+	if len(g.run.shells) != 1 {
+		t.Fatalf("install-deps ran %v", g.run.shells)
+	}
+	lacks(t, g.out.String(), "skipped (--yes)")
+}

@@ -149,7 +149,7 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		return checkVerdict(e, pre)
 	}
 	if !o.DryRun {
-		if !pre.offers(o.InstallDeps) && !o.NoService && onlyServiceMissing(pre) {
+		if !pre.offers(o.InstallDeps, o.Yes) && !o.NoService && onlyServiceMissing(pre) {
 			e.hang("", noServiceHelp(e))
 			if o.Yes || e.ask("Continue without the service (--no-service)? The gateway won't start at login.", false) {
 				o.NoService = true

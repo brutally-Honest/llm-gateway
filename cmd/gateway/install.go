@@ -45,7 +45,7 @@ Running it again upgrades: config and data are kept, managed files rewritten.
   --dry-run       preflight, then every file it would write (contents or diff) and every
                   command it would run; nothing written or run
   --yes           do not ask "Proceed?" (or before replacing a hand-written setup);
-                  does NOT install dependencies
+                  does NOT install dependencies: skips every offer without asking
   --install-deps  answer yes to every offer to install a missing dependency
   --no-shell      do not add the claude function to your shell's startup file
   --no-service    no login service: the gateway won't start at login
