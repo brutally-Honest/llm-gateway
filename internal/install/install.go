@@ -988,22 +988,24 @@ func (e *Env) spin(msg string) (stop func()) {
 // when the previous install had this version, and "(was …)" with the version it replaces
 // ("unknown" when the state recorded none).
 func versionText(prev *State, now string) string {
-	now = shownVersion(now)
+	now = ShownVersion(now)
 	switch {
 	case prev == nil:
 		return now
-	case shownVersion(prev.Version) == now:
+	case ShownVersion(prev.Version) == now:
 		return now + " (unchanged)"
 	case prev.Version == "":
 		return now + " (was unknown)"
 	default:
-		return now + " (was " + shownVersion(prev.Version) + ")"
+		return now + " (was " + ShownVersion(prev.Version) + ")"
 	}
 }
 
-// shownVersion is a version as every line shows it: with no leading v, as install.sh
-// prints it (spec 053 F2). A release tag v1.2.3 and its build 1.2.3 are the same version.
-func shownVersion(v string) string { return strings.TrimPrefix(v, "v") }
+// ShownVersion is a version as every line shows it: with no leading v, as install.sh
+// prints it (spec 053 F2, F10). A release tag v1.2.3 and its build 1.2.3 are the same
+// version. What is compared (install-state.json, the UI cache's build identity) keeps
+// the raw build string.
+func ShownVersion(v string) string { return strings.TrimPrefix(v, "v") }
 
 func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config, healthy bool) {
 	svc := e.service()

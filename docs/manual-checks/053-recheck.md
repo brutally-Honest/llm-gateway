@@ -1,7 +1,8 @@
-# 053: re-checks for findings F1-F8
+# 053: re-checks for findings F1-F10
 
 Covers the findings of the 2026-12-07 run, recorded in `053-install-look.md`,
-`053-claude-function.md` and `053-service-and-state.md`. Each section is copy-paste: commands,
+`053-claude-function.md` and `053-service-and-state.md`, and the follow-ups F9 (the shell diff)
+and F10 (the version form). Each section is copy-paste: commands,
 Expected, and an empty Seen line.
 
 Status: **not run yet**. Fill in "Seen" with the date and the result.
@@ -257,6 +258,25 @@ sed -i '/^# >>> llm-gateway >>>$/a # an old line' ~/.zshrc
 Expected: `0`, then a diff of `~/.zshrc` whose lines are only the block's (`-# an old line`
 with the markers and the block's own lines as context), then `0`. The secrets stay in the
 file: `grep -c not-real ~/.zshrc` prints `2`.
+
+Seen:
+
+## F10. The version has no leading v everywhere it is printed
+
+Installed from the release (`0.9.9-test`):
+
+```sh
+~/.local/bin/gateway --version
+curl -s http://127.0.0.1:7197/metrics | grep "^gateway_build_info"
+journalctl --user -u llm-gateway.service -o cat | grep "gateway started" | tail -1 | grep -o '"version":"[^"]*"'
+~/.local/bin/gateway doctor | grep -i 'version'
+```
+
+Expected: `gateway 0.9.9-test`; `gateway_build_info{go_version="…",version="0.9.9-test"} 1`;
+`"version":"0.9.9-test"`; doctor's `gateway on PATH` row says `(version 0.9.9-test)`. No
+`v0.9.9` in any of them. `install-state.json` still records the raw build string:
+`grep version ~/.config/llm-gateway/install-state.json` may show `v0.9.9-test`, and a
+reinstall still reads `(unchanged)`.
 
 Seen:
 
