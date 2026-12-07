@@ -127,6 +127,12 @@
   shown: replacing a hand-written function prints its removed lines, which are the change
   install makes (and the replace question already shows them). Uninstall prints no shell diff
   since F4. `TestShellDiffShowsNoUserLines` is D28's probe, kept as a regression test.
+- **D31** (2026-12-07) — F10 supersedes D23's note on `gateway --version`: it, the startup log's
+  `version`, `gateway_build_info{version}` and the tracing `service.version` now use
+  `install.ShownVersion` (no leading v). The raw build string stays where it is compared:
+  `install-state.json` with upgrade detection, and the UI disk cache's build identity. The UI
+  prints no gateway version (its `version` fields are data versions). A Grafana panel that
+  matched `version=~"v.*"` would need the new form; the shipped dashboard does not filter.
 
 ## Notes
 - install.sh already had `LLM_GATEWAY_BASE_URL` (spec 024) and it never skipped the signature

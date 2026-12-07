@@ -185,7 +185,7 @@ func run(ctx context.Context, d deps) int {
 		return runHelp(d)
 	}
 	if isVersion(d.args) {
-		_, _ = fmt.Fprintf(d.stdout, "gateway %s\n", version)
+		_, _ = fmt.Fprintf(d.stdout, "gateway %s\n", install.ShownVersion(version))
 		return exitOK
 	}
 	if len(d.args) > 0 {
@@ -222,7 +222,7 @@ func serve(ctx context.Context, d deps) int {
 	for _, a := range adapters {
 		protocols = append(protocols, a.Name())
 	}
-	metrics := observability.NewMetrics(version, protocols...)
+	metrics := observability.NewMetrics(install.ShownVersion(version), protocols...)
 	tracing, flushTracing, ok := startTracing(cfg, log)
 	if !ok {
 		return exitConfig
@@ -275,7 +275,7 @@ func serve(ctx context.Context, d deps) int {
 		configSource = "defaults"
 	}
 	log.Info("gateway started",
-		zap.String("version", version),
+		zap.String("version", install.ShownVersion(version)),
 		zap.String("addr", ln.Addr().String()),
 		zap.String("config_source", configSource),
 		zap.Strings("env_overrides", src.EnvOverrides),
@@ -331,7 +331,7 @@ func startTracing(cfg config.Config, log *zap.Logger) (tracing *observability.Tr
 	if !cfg.Tracing.Enabled {
 		return nil, func() {}, true // nil tracing: tracing off (spec 021 AC12)
 	}
-	tracing, err := observability.StartTracing(cfg.Tracing.OTLPEndpoint, version, log)
+	tracing, err := observability.StartTracing(cfg.Tracing.OTLPEndpoint, install.ShownVersion(version), log)
 	if err != nil {
 		log.Error("invalid config", zap.String("key", "tracing.otlp_endpoint"), zap.String("reason", reasonInvalidValue))
 		return nil, nil, false
