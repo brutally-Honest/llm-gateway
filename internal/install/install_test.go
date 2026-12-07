@@ -31,7 +31,7 @@ func TestRequiredMissingStopsNothingWritten(t *testing.T) {
 				t.Fatalf("exit %d, want %d\n%s", code, ExitStopped, f.out)
 			}
 			contains(t, f.out.String(), "Stopped:")
-			contains(t, f.out.String(), "Nothing was written.")
+			containsFlat(t, f.out.String(), "Nothing was written.")
 			if after := f.snapshot(); !maps.Equal(before, after) {
 				t.Fatalf("files changed: %v → %v", keys(before), keys(after))
 			}
@@ -911,4 +911,51 @@ func TestSandboxConsequenceSaidOnce(t *testing.T) {
 	ok := newFake(t, "linux")
 	ok.install(InstallOptions{Check: true})
 	lacks(t, ok.out.String(), "unsandboxed")
+}
+
+// 053 F8: the closing line names what blocks: a busy port, a missing dependency or both,
+// and mentions the offers only when a missing dependency can be offered.
+func TestClosingLineNamesWhatBlocks(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(f *fake)
+		check string
+		stop  string
+	}{
+		{"busy port", func(f *fake) { f.busy[7198] = "python3 (pid 77)" },
+			"Not ready: a port the gateway needs is busy.",
+			"Stopped: a port the gateway needs is busy. Nothing was written."},
+		{"client missing", func(f *fake) { delete(f.path, "claude") },
+			"Not ready: a required dependency is missing (Claude Code). `gateway install` offers to install Claude Code.",
+			"Stopped: a required dependency is missing (Claude Code). Nothing was written."},
+		{"service manager missing", func(f *fake) { f.svc.ok = false },
+			"Not ready: a required dependency is missing (Service manager).",
+			"Stopped: a required dependency is missing (Service manager). Nothing was written."},
+		{"both", func(f *fake) { f.busy[7198] = "python3 (pid 77)"; delete(f.path, "claude") },
+			"Not ready: a port the gateway needs is busy and a required dependency is missing (Claude Code). `gateway install` offers to install Claude Code.",
+			"Stopped: a port the gateway needs is busy and a required dependency is missing (Claude Code). Nothing was written."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFake(t, "linux")
+			c.setup(f)
+			if code := f.install(InstallOptions{Check: true}); code != ExitStopped {
+				t.Fatalf("check exit %d\n%s", code, f.out)
+			}
+			out := squash(f.out.String())
+			if !strings.HasSuffix(out, squash(c.check)) {
+				t.Fatalf("--check ends\n%s\nwant %q", f.out, c.check)
+			}
+			if c.name == "busy port" || c.name == "service manager missing" {
+				lacks(t, out, "offers")
+			}
+			f.answer("n", "n")
+			if code := f.install(InstallOptions{}); code != ExitStopped {
+				t.Fatalf("install exit %d\n%s", code, f.out)
+			}
+			if !strings.HasSuffix(squash(f.out.String()), squash(c.stop)) {
+				t.Fatalf("install ends\n%s\nwant %q", f.out, c.stop)
+			}
+		})
+	}
 }
