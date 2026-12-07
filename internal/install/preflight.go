@@ -503,10 +503,13 @@ func (p *Preflight) render() {
 }
 
 // offers asks to install each missing dependency something can install, in table order
-// (spec AC4–AC7). It returns false when a required dependency is still missing.
-func (p *Preflight) offers(installDeps bool) bool {
+// (spec AC4–AC7). With --yes and no --install-deps it asks nothing and never reads the
+// terminal: every offer is skipped, and one line says so (spec 053 F1). It returns false
+// when a required dependency is still missing.
+func (p *Preflight) offers(installDeps, yesToAll bool) bool {
 	e := p.env
 	var manual []Dep
+	var skipped []string
 	for _, d := range append([]Dep(nil), p.Deps...) {
 		if d.Found || d.Skipped {
 			continue
@@ -517,6 +520,10 @@ func (p *Preflight) offers(installDeps bool) bool {
 		}
 		if cmd == "" {
 			manual = append(manual, d)
+			continue
+		}
+		if yesToAll && !installDeps {
+			skipped = append(skipped, d.Name)
 			continue
 		}
 		e.hang("", fmt.Sprintf("%s is missing (%s). To install it, the installer would run:", d.Name, reqWord(d)))
@@ -543,6 +550,11 @@ func (p *Preflight) offers(installDeps bool) bool {
 		} else {
 			e.printf("  %s is still missing.\n\n", nd.Name)
 		}
+	}
+	if len(skipped) > 0 {
+		e.hang("", fmt.Sprintf("Offers to install %s skipped (--yes). Run gateway install --yes --install-deps to install them, or gateway install to be asked.",
+			strings.Join(skipped, ", ")))
+		e.printf("\n")
 	}
 	p.manual = manual // printed once, under Do by hand, with the plan's own steps
 	return len(p.MissingRequired()) == 0

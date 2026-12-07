@@ -16,7 +16,7 @@ approved.
 The installer checks all of these first and prints them as one table: `✓` found, `!`
 missing and required, `–` optional and missing. Where a package manager can install a
 missing item it shows the exact command and asks `Run it now? [y/N]`; `--install-deps`
-answers yes to all of them. It never installs a package manager: without one (macOS with
+answers yes to all of them, and `--yes` alone skips them all without asking and says so once. It never installs a package manager: without one (macOS with
 no Homebrew, for example) it prints the manual steps.
 
 ### Required
@@ -91,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | `--check` | the preflight table only: no offers, nothing installed. Through install.sh the archive is downloaded to a temporary folder for the check and removed |
 | `--dry-run` | the preflight table, then every file it would write (full contents for a new file, the exact diff for an existing one) and every command it would run; nothing written or run |
 | `--install-deps` | answers yes to every offer to install a missing dependency |
-| `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies |
+| `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies: it skips every offer without asking (add `--install-deps` to run them) |
 | `--no-shell` | does not touch your shell's startup file |
 | `--no-service` | no login service; the summary prints how to start the gateway by hand. It won't start at login |
 

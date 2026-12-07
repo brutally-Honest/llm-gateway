@@ -275,10 +275,17 @@ func TestOutputLinesFitEightyColumns(t *testing.T) {
 
 	offers := newFake(t, "linux")
 	delete(offers.path, "socat")
-	offers.answer("n")
-	offers.install(InstallOptions{Yes: true})
+	offers.answer("n", "y")
+	offers.install(InstallOptions{})
 	contains(t, offers.out.String(), "socat is missing")
 	check("offers", offers)
+
+	skipped := newFake(t, "linux")
+	delete(skipped.path, "socat")
+	delete(skipped.path, "bwrap")
+	skipped.install(InstallOptions{Yes: true})
+	contains(t, skipped.out.String(), "skipped (--yes)")
+	check("offers skipped", skipped)
 
 	down := newFake(t, "linux")
 	down.healthy = false
