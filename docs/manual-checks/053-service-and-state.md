@@ -2,7 +2,8 @@
 
 Covers spec 053 #7, #8, #9, #10, #13, #14, #17, #18, #19, #20 and #21.
 
-Status: **not run yet**. Fill in "Seen" with the date and the result.
+Status: **run 2026-12-07** (2026-12-06 and 2026-12-07, in the container of 053-container.md,
+Claude Code stub). Findings F1-F8 are fixed on this branch; 053-recheck.md re-runs them.
 
 Setup: `053-container.md` steps 1-5. Commands run inside the container as gw unless they say
 "host". Each check starts from a reset (step 7), then `~/gateway install --yes`, unless it says
@@ -19,7 +20,7 @@ Expected: the Plan has `service  run  systemctl --user disable --now llm-gateway
 removed; then `not-found` (or `disabled`), no `llm-gateway.service` in the listing, and `0`.
 `Do by hand` prints the hand-start command on its own line.
 
-Seen:
+Seen: 2026-12-07, pass: the disable --now and remove rows, not-found, the hand-start command.
 
 ## 2. The dry run prints the hand-start command (#14)
 
@@ -30,7 +31,7 @@ Seen:
 Expected: `! Start the gateway (it won't start at login):` and, under it, the same
 `~/.local/bin/gateway -config … -token-file …` command a real run prints.
 
-Seen:
+Seen: 2026-12-07, pass.
 
 ## 3. Ports held by the running gateway, by pid (#7, #17)
 
@@ -57,7 +58,7 @@ Expected: the same line, named from `/proc` with no tool. Put the tools back (ho
 docker exec llmgw-053 sh -c 'mv /usr/bin/lsof.off /usr/bin/lsof; mv /usr/bin/ss.off /usr/bin/ss'
 ```
 
-Seen:
+Seen: 2026-12-07, pass: the pid credited with lsof and ss, and from /proc without them.
 
 ## 4. Another program on a moved port (#7, #8)
 
@@ -73,7 +74,10 @@ block, the gateway refuses the duplicate key instead: reset and run again.
 
 Clean up: `pkill -f 'http.server 7298'`, then reset.
 
-Seen:
+Seen: 2026-12-07, pass: python3 named with its pid on 7298, the fix shown, exit 1. Found F8: the
+closing line says a required dependency is missing and that install offers to install it, though
+a busy port blocked. The appended effects block was a duplicate key (install always writes one);
+the check now edits the line with sed.
 
 ## 5. curl is not required (#9)
 
@@ -95,7 +99,7 @@ Expected: no curl row, `Ready to install`, `exit 0`. Host, put it back:
 docker exec llmgw-053 mv /usr/bin/curl.off /usr/bin/curl
 ```
 
-Seen:
+Seen: 2026-12-07, pass: no curl row, Ready to install, exit 0.
 
 ## 6. The config backup said once (#18)
 
@@ -108,7 +112,7 @@ mkdir -p ~/.config/llm-gateway && printf 'listen_addr: 127.0.0.1:7197\n' > ~/.co
 
 Expected: `1` (the Plan's config row); the note says only that `capture.dir` was added.
 
-Seen:
+Seen: 2026-12-07, pass: the .bak said once, before Gateway answers.
 
 ## 7. Uninstall's lists (#10, #19, #20)
 
@@ -128,7 +132,9 @@ Expected:
 Then `~/.local/bin/gateway uninstall --yes` and `ls -A ~/.local/state/llm-gateway`: no
 `gateway-token`, `uncaptured-runs` still there.
 
-Seen:
+Seen: 2026-12-07, pass: one column, the token row; Will keep shows uncaptured-runs and only the
+installed dependencies; after uninstall only uncaptured-runs is left. Found F4: uninstall's shell
+row prints the full 15-line diff.
 
 ## 8. Purge removes the state folder (#21)
 
@@ -148,4 +154,5 @@ Then, after a reinstall, a foreign file:
 Expected: Will keep names the folder with `holds files the gateway did not make; delete it by
 hand`; the listing shows `mine.txt` (and `uncaptured-runs` if present) but no `gateway-token`.
 
-Seen:
+Seen: 2026-12-07, pass: purge removes the state folder; with mine.txt it keeps the folder and says
+why. Found F5: the purge confirmation is one line of about 170 characters.

@@ -3,7 +3,7 @@
 Every phase 4 manual check (`053-*.md`) runs in this container, never on your own machine:
 install, uninstall and purge change files in HOME and start a login service.
 
-Status: **not run yet**. The other 053 files fill in "Seen" with the date and the result.
+Status: **run 2026-12-07** (used for every 053 check on 2026-12-06 and 2026-12-07).
 
 The container is Ubuntu 24.04 with systemd as PID 1 and a user `gw` (uid 2000, zsh, lingering
 on), so `systemctl --user` works as on a desktop. Claude Code is a stub that prints its
