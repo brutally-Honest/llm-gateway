@@ -234,9 +234,9 @@ func (p *Preflight) check(id string) Dep {
 		}
 		return d
 	case "bwrap":
-		return p.checkCmd(id, "bwrap", false, "bubblewrap", "no sandbox: Bash traffic that ignores HTTPS_PROXY is not seen")
+		return p.checkCmd(id, "bwrap", false, "bubblewrap", "Claude Code's Bash sandbox runs commands in it")
 	case "socat":
-		return p.checkCmd(id, "socat", false, "socat", "no sandbox: Bash traffic that ignores HTTPS_PROXY is not seen")
+		return p.checkCmd(id, "socat", false, "socat", "Claude Code's Bash sandbox relays its network through it")
 	case "apparmor":
 		return p.checkAppArmor()
 	case "sandbox":
@@ -409,7 +409,7 @@ func (p *Preflight) checkAppArmor() Dep {
 	}
 	d.Found = false
 	d.Detail = "unprivileged user namespaces restricted, no bwrap profile"
-	d.Meaning = "no sandbox: Claude Code runs Bash unsandboxed until bwrap has a profile"
+	d.Meaning = "the restriction stops bwrap until it has a profile"
 	d.Manual = "add the bwrap AppArmor profile from https://code.claude.com/docs/en/sandboxing (needs sudo; the installer never does it)"
 	return d
 }
@@ -485,6 +485,10 @@ func (p *Preflight) render() {
 		if !d.Found && !d.Skipped && d.Meaning != "" {
 			e.more("→ " + d.Meaning)
 		}
+	}
+	// The rows above give each cause; what they mean together is said once (spec 053 F3).
+	if e.GOOS == "linux" && !p.SandboxOK() {
+		e.hangWith("  → ", "Until bwrap, socat and AppArmor (bwrap) all pass, Claude Code runs Bash unsandboxed: its traffic that ignores HTTPS_PROXY is not seen.", e.dim)
 	}
 	e.printf("\n")
 	e.heading("Environment")
