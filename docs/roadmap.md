@@ -273,3 +273,4 @@ Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as i
   truth, Phase 6). This is not the gateway's own tracing, which Phase 8 built
   (`docs/observability.md`).
 - Other harnesses
+
