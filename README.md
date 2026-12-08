@@ -102,3 +102,8 @@ For contributors: `make setup` once, then `make verify` before you push.
 - [docs/decisions/](docs/decisions/): ADRs for decisions that are hard to reverse.
 - [PLAN.md](PLAN.md): the plan: goals, phases, stack and open questions.
 - [AGENTS.md](AGENTS.md): how work is done in this repo: workflow and rules.
+
+## License
+
+The code is under the MIT License: see [LICENSE](LICENSE). The Geist font the web UI uses
+is under the SIL Open Font License: see [docs/licenses/geist-OFL.txt](docs/licenses/geist-OFL.txt).
