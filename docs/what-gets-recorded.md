@@ -53,6 +53,13 @@ The gateway only sees what is sent through it.
   only when the gateway answers its health check. `command claude` skips shell functions,
   so it runs plain Claude Code and nothing is captured. The same happens when the gateway
   is not running (the function then prints the reason and starts plain Claude Code).
+- **Terminals opened before the install.** The `claude` function exists only in shells
+  started after `gateway install`. An older terminal runs plain Claude Code, and nothing is
+  captured. Open a new terminal.
+- **The identity check runs once.** When `claude` starts, the function asks the gateway to
+  prove it is the real one (a challenge answered with a secret, ADR 0024). It does not ask
+  again. If the gateway stops or is replaced while that run is going, the run is not
+  re-checked. See [ADR 0024](decisions/0024-gateway-identity-challenge.md).
 - **Non-interactive shells.** The function lives in `~/.zshrc` (or `$ZDOTDIR/.zshrc`), or
   in `~/.bashrc` on Linux and `~/.bash_profile` on macOS. Those are the files of
   interactive shells. A script, a cron job or any shell that does not read that file
@@ -138,8 +145,18 @@ is off by default. Further investigation of the sandbox is deferred until after 
   `localhost`. Any other address stops the gateway at start. There is no override. This
   is about what the gateway listens on; "Nothing is uploaded" above covers what it
   connects to.
+- **One user, no login.** The gateway is for one person on one machine. The web UI has no
+  login and no accounts, so any program or user on this machine that can reach its
+  loopback port can read what is stored.
 - **File permissions.** The capture folder is `0700` and every file in it is `0600`. The
   config folder and file the installer writes are `0700` and `0600`.
+
+## Day charts and daylight saving
+
+On the Sessions page, the 7 and 30 day ranges draw their tile sparklines per local day.
+Hooks are counted by the hour, each in the day that holds the start of its hour. In a time
+zone whose daylight-saving shift is 30 minutes (Lord Howe Island, for one), a hook in that
+half hour can land in the next day's sparkline. The totals are exact.
 
 ## Disk growth
 
