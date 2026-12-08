@@ -55,17 +55,9 @@ ripgrep comes with Claude Code.
 
 ## Install
 
-Build from source, then run the installer from the build:
+### One-line installer
 
-```sh
-make build && ./bin/gateway install
-```
-
-The manual setup, step by step, is in [clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
-
-### One-line installer (after the first release)
-
-These steps work after the first release. Before then, install.sh has no release to download.
+Run this line:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
@@ -83,7 +75,7 @@ Flags go after `sh -s --`; a version goes first:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- --check
-curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- 0.3.0 --yes
+curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- 1.0.0 --yes
 ```
 
 | Flag | What it does |
@@ -94,6 +86,10 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies: it skips every offer without asking (add `--install-deps` to run them) |
 | `--no-shell` | does not touch your shell's startup file |
 | `--no-service` | no login service; the summary prints how to start the gateway by hand. It won't start at login |
+
+To pin a release, put its version right after `sh -s --`, before any flag: `sh -s -- 1.0.0`
+installs release 1.0.0. A leading `v` is accepted. To build from source instead, see
+[Build from source](#build-from-source) below.
 
 What it writes:
 
@@ -248,12 +244,26 @@ On Linux, if lingering is off the summary says so: the gateway then runs while y
 logged in. `loginctl enable-linger $USER` keeps it running without a session; the
 installer prints that command and never runs it.
 
+### Build from source
+
+Instead of the one-line installer, build the binary in a copy of this repository and run
+the installer from the build. This needs the requirements above and Go 1.26.11 or later:
+
+```sh
+make build && ./bin/gateway install
+```
+
+It takes the same flags as the table above, for example `./bin/gateway install --dry-run`,
+and writes the same files. The manual setup, step by step, is in
+[clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
+
 ## Upgrade
 
-Before the first release, pull the repository and run `make build && ./bin/gateway install`
-again. After the first release, run the same curl line again. Install keeps the config and
-the captured data, rewrites the managed files, restarts the service only if its binary, unit or config changed, and lists each file as
-new, updated or unchanged, with the version before and after. Running it twice with nothing new changes no file.
+Run the same curl line again. If you built from source, pull the repository and run
+`make build && ./bin/gateway install` again. Install keeps the config and the captured data,
+rewrites the managed files, restarts the service only if its binary, unit or config changed,
+and lists each file as new, updated or unchanged, with the version before and after. Running
+it twice with nothing new changes no file.
 
 An upgrade that changes the binary, the unit or the config restarts the gateway; a reinstall
 with nothing changed leaves a running one alone, and the settings file and shell block never
