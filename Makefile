@@ -76,7 +76,7 @@ dist:
 		else shasum -a 256 llm-gateway_*.tar.gz; fi > SHA256SUMS
 	@cat $(DIST)/SHA256SUMS
 
-# Signs dist/SHA256SUMS with the release key (ADR 0023, docs/release-checklist.md step 2), then
+# Signs dist/SHA256SUMS with the release key (ADR 0023, docs/release-checklist.md "Sign the checksums"), then
 # verifies it the way install.sh does, against the RELEASE_KEY line in INSTALL_SH. A signature
 # that install.sh would reject is removed, so none is left to ship. Run after `make dist`.
 SIGNING_KEY ?= $(HOME)/.ssh/llm-gateway-release

@@ -1,15 +1,22 @@
 # Release checklist
 
-Run these steps before every release, in order. Do not go on while a step is red.
-`X.Y.Z` is the release, `N` the release candidate's number (starting at 1), and `<sha>`
-the release commit on main. Each build passes `VERSION` explicitly, because the rc and
-the final tag end up on the same commit and `git describe` would have to pick one.
+The steps for a release, in order, written for v1.0.0. For a later release, replace
+`v1.0.0` and `1.0.0` everywhere. Do not go on while a step is red. Every command runs from
+the repository root unless the step says otherwise.
 
-## 1. CI is green for the release commit
+Who runs what: steps marked **(by hand)** are yours alone, because they use the release
+key, create the tag or publish the release. Everything else can be run by anyone, an agent
+included, and changes nothing outside the machine it runs on.
 
-- [ ] Both `verify` jobs (`ubuntu-latest` and `macos-latest`) passed on `<sha>`, the
-      push-to-main run, not only the PR's run:
-      `gh run list --workflow verify.yml --commit <sha>`.
+## 1. CI is green on main
+
+```sh
+git switch main && git pull --ff-only
+gh run list --workflow verify.yml --commit "$(git rev-parse HEAD)"
+```
+
+- [ ] Both `verify` jobs (`ubuntu-latest` and `macos-latest`) passed on that commit, in the
+      push-to-main run, not only the PR's run.
 
 ### Which jobs CI runs
 
@@ -30,93 +37,239 @@ skipped job still reports its required check (`verify (ubuntu-latest)`, `verify
 both jobs run. A newer push to a PR cancels its older run. Dependabot PRs follow the same
 rules.
 
-## 2. Release candidate
+## 2. Smoke test on main
 
-- [ ] On a clean checkout of `<sha>`, `make dist VERSION=vX.Y.Z-rc.N` builds exactly five
-      files: `llm-gateway_X.Y.Z-rc.N_linux_amd64.tar.gz`, `…_linux_arm64.tar.gz`,
-      `…_darwin_amd64.tar.gz`, `…_darwin_arm64.tar.gz` and `SHA256SUMS`, which lists all
-      four (`docs/install.md` "Releases").
-- [ ] Sign the checksums with the release key, then verify: `make dist-sign` signs
-      `dist/SHA256SUMS` into `dist/SHA256SUMS.sig` and checks it with the same command
-      install.sh runs, against the key embedded in `install.sh` (the private half is held off
-      the release host; ADR 0023). It fails, and removes the signature, if the key is not that
-      one. Do it for every rc and for the final release, because install.sh refuses a release
-      without the signature. Run it after `make dist`, which rewrites `SHA256SUMS`. The key
-      defaults to `~/.ssh/llm-gateway-release`; `SIGNING_KEY=<path>` overrides it.
-- [ ] `tar -xzOf dist/llm-gateway_X.Y.Z-rc.N_<os>_<arch>.tar.gz gateway > /tmp/gw && chmod +x /tmp/gw && /tmp/gw --version`
-      for this machine prints `gateway vX.Y.Z-rc.N`.
-- [ ] `git tag vX.Y.Z-rc.N <sha> && git push origin vX.Y.Z-rc.N`, then
-      `gh release create vX.Y.Z-rc.N --prerelease --verify-tag --title vX.Y.Z-rc.N --notes-file <notes> dist/*`.
-- [ ] The pre-release holds exactly the five files and `SHA256SUMS.sig`. A pre-release is never "latest", so
-      the plain curl line still installs the last full release (spec 026 D8).
+Both machines test the commit from step 1. Nothing is tagged yet.
 
-## 3. Smoke test on a real Linux machine and a real Mac
+### 2a. Linux, in the test container
 
-Use the real curl line, pinned to the rc with install.sh's version argument. Do not use
-`gh` or `LLM_GATEWAY_BASE_URL`, so this is the same path a user takes.
+Never on your own machine: install, uninstall and purge change HOME and start a login
+service. Follow [manual-checks/053-container.md](manual-checks/053-container.md) steps 1–6
+(build the image, `make build`, `make dist VERSION=v0.9.9-test`, sign it **(by hand)**,
+start the container, enter it as `gw`, start the local release server). Then, inside the
+container:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- vX.Y.Z-rc.N --check
+cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh -s -- --check
 ```
 
-On each machine:
-- [ ] The line above (`--check`): the preflight table only, and every required row is `✓`.
-- [ ] The same line without `--check` (`… | sh -s -- vX.Y.Z-rc.N`): installs and starts
-      the gateway.
-- [ ] `gateway doctor`: every check passes, version `vX.Y.Z-rc.N`.
-- [ ] In a new terminal, `claude -p "say hi"` answers.
-- [ ] The UI (`http://127.0.0.1:7199`) shows that session with its call.
-- [ ] Install again over it: the same line, over the running gateway. Then
-      `gateway doctor` is green and the UI still shows the session.
+- [ ] The preflight table only, and every required row is `✓`.
 
-## 4. Full manual Mac check (only when needed)
+```sh
+cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh
+```
 
-Run the full Mac check (`docs/manual-checks/macos-v1.md`) against the rc only when the
-release changes one of these areas. CI does not cover them, because it runs no real
-launchd, systemd, sandbox or Claude Code:
-- **install, uninstall, doctor** (B2: a reinstall over a running gateway failed and left
-  it stopped. B3: doctor said "installed, not running" when the agent was not loaded.
-  B13: without lsof, the gateway's own ports read as foreign.)
-- **launchd or systemd units** (B15: back-to-back reinstalls left the gateway down 8–9 s
-  under launchd's throttle. 025 AC5: the crash-loop backoff.)
-- **file effects** (B1: git changes were dropped when the watched folder's path had a
-  symlink.)
-- **network effects or the sandbox** (B4: the gateway recorded its own hook traffic as
-  network effects. B5: Node's fetch failed with the sandbox on.)
-- **shutdown and ports** (024's fast shutdown and port checks. B13 above.)
+- [ ] It verifies the signature, installs, and starts the gateway.
 
-To find out: `git diff --stat <previous tag>..<sha>` touches `internal/install/`,
-`internal/effects/`, `internal/netproxy/`, `internal/startup/`, `install.sh`, or the
-shutdown and listen code in `cmd/gateway/`. The launchd and systemd units are in
-`internal/install/service.go`.
+```sh
+exec zsh
+~/.local/bin/gateway doctor
+~/.local/bin/gateway --version
+```
 
-- [ ] Not needed (say why), or done with its result written under
-      `docs/manual-checks/`.
+- [ ] Every doctor check passes; the version is `0.9.9-test` (no leading `v`).
 
-## 5. If anything fails
+```sh
+cat ~/install.sh | LLM_GATEWAY_BASE_URL=http://127.0.0.1:8765 sh
+~/.local/bin/gateway doctor
+```
 
-- [ ] Fix it on a branch and merge it through a PR with CI green. The fix's merge
-      commit is the new `<sha>`.
-- [ ] Make `rc.N+1` from step 1 on. Leave the failed rc's tag and pre-release as they
-      are, as the record of what was tested.
+- [ ] The reinstall over the running gateway lists every file as unchanged, does not
+      restart the service (ADR 0027), and doctor is still green.
 
-## 6. The release
+```sh
+~/.local/bin/gateway uninstall --yes --purge; rm -f ~/.local/bin/gateway; ls -A ~/.config ~/.local/state ~/.local/share 2>/dev/null
+```
 
-Once an rc is clean:
-- [ ] `git tag vX.Y.Z <sha>` on the clean rc's commit, then `git push origin vX.Y.Z`.
-- [ ] `make dist VERSION=vX.Y.Z` on that commit. This is a rebuild, not the rc's files:
-      the archive names and the binary's version string carry the version, so the rc's
-      archives would fail install.sh's version check for `vX.Y.Z` and would report
-      themselves as the rc. The code is the same commit, so only the version differs
-      (spec 026 D9).
-- [ ] Sign and verify `dist/SHA256SUMS` as in step 2 (the rebuild wrote a new one, so the
-      rc's `.sig` does not apply): `dist/SHA256SUMS.sig` exists and verifies.
-- [ ] `gh release create vX.Y.Z --draft --verify-tag --title vX.Y.Z --notes-file <notes> dist/*`.
-- [ ] Check the draft: exactly the five files and `SHA256SUMS.sig`, the four archives named
-      `llm-gateway_X.Y.Z_*`, and `SHA256SUMS` matching them.
-- [ ] I publish the draft myself, in the GitHub UI or with `gh release edit vX.Y.Z --draft=false`.
-- [ ] After publishing, the plain curl line with `--check` and no version
-      (`… | sh -s -- --check`) downloads `X.Y.Z`.
+- [ ] Uninstall removes everything install made. Then, on the host: `docker rm -f llmgw-053`.
+
+### 2b. macOS, on a real Mac
+
+On the Mac, from a clean checkout of the step-1 commit:
+
+```sh
+git switch main && git pull --ff-only
+make build && ./bin/gateway install
+```
+
+- [ ] It installs and starts the gateway under launchd.
+
+Open a new terminal, then:
+
+```sh
+gateway doctor
+claude -p "say hi"
+open http://127.0.0.1:7199
+```
+
+- [ ] Every doctor check passes, `claude` answers, and the UI shows that session with its
+      call.
+
+**SOCKS (7195), never exercised on a Mac (014).** Start `claude` and ask it to run this
+command with its Bash tool:
+
+```sh
+curl -sS -o /dev/null -w '%{http_code}\n' --socks5-hostname 127.0.0.1:7195 https://example.com
+```
+
+- [ ] It prints `200`, and the session page shows `example.com:443` via `socks` under that
+      Bash call (Sites tab).
+
+**A reinstall during a long streaming request (052, research D22).** In one terminal,
+start a long answer:
+
+```sh
+claude -p "Write a 1500-word story about a lighthouse keeper, one paragraph at a time."
+```
+
+While it streams, in a second terminal:
+
+```sh
+./bin/gateway install --yes
+gateway doctor
+```
+
+- [ ] With nothing changed, install does not restart the gateway and the story finishes.
+      Doctor is green.
+- [ ] Repeat with a restart forced: add `shutdown_timeout: 20s` to
+      `~/.config/llm-gateway/config.yaml`, start the story again, and run
+      `./bin/gateway install --yes` while it streams. Install waits for the old job to stop
+      (up to the old limit plus 5 s), the gateway comes back, and `gateway doctor` is green.
+      The story either finishes or shows as cut in the UI; the gateway is never left down.
+      Remove the `shutdown_timeout` line afterwards and run `./bin/gateway install --yes`
+      once more.
+
+**The full Mac check, only when needed.** Run
+[manual-checks/macos-v1.md](manual-checks/macos-v1.md) too when the release changes
+install, uninstall, doctor, the launchd or systemd units, file or network effects, the
+sandbox, or shutdown and ports. To find out (no tag yet for v1.0.0, so compare with the
+last full check, `4d778f4`):
+
+```sh
+git diff --stat 4d778f4..HEAD -- internal/install internal/effects internal/netproxy internal/startup install.sh cmd/gateway
+```
+
+- [ ] Not needed (say why), or done, with its result written under `docs/manual-checks/`.
+
+## 3. Date the changelog
+
+In a small docs PR from main, change `## [1.0.0] - release day` in `CHANGELOG.md` to today's
+date, `## [1.0.0] - YYYY-MM-DD`. Merge it. It changes only a doc, so the smoke test still
+holds; its merge commit is the release commit.
+
+```sh
+git switch main && git pull --ff-only
+grep -n '^## \[1.0.0\]' CHANGELOG.md
+```
+
+- [ ] The line shows the date, and `git status` is clean.
+
+## 4. Tag (by hand)
+
+A signed tag if you have a signing key set up for git, else an annotated one:
+
+```sh
+git tag -s v1.0.0 -m "v1.0.0"
+```
+
+or
+
+```sh
+git tag -a v1.0.0 -m "v1.0.0"
+```
+
+then:
+
+```sh
+git push origin v1.0.0
+```
+
+## 5. Build the release
+
+```sh
+make dist VERSION=v1.0.0
+ls dist
+```
+
+- [ ] Exactly five files: `llm-gateway_1.0.0_linux_amd64.tar.gz`, `…_linux_arm64.tar.gz`,
+      `…_darwin_amd64.tar.gz`, `…_darwin_arm64.tar.gz` and `SHA256SUMS`, which lists all
+      four (`docs/install.md` "Releases").
+
+```sh
+tar -xzOf "dist/llm-gateway_1.0.0_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" gateway > dist/gateway-check && chmod +x dist/gateway-check && dist/gateway-check --version && rm dist/gateway-check
+```
+
+- [ ] It prints `gateway 1.0.0`.
+
+## 6. Sign the checksums (by hand)
+
+```sh
+make dist-sign
+```
+
+It signs `dist/SHA256SUMS` into `dist/SHA256SUMS.sig` with the release key and checks the
+signature the way install.sh does, against the key embedded in `install.sh` (ADR 0023). It
+fails, and removes the signature, if the key is not that one. The key defaults to
+`~/.ssh/llm-gateway-release`; `SIGNING_KEY=<path>` overrides it. Run it after `make dist`,
+which rewrites `SHA256SUMS`.
+
+- [ ] It prints `Signed …/dist/SHA256SUMS.sig and verified it with the release key in …/install.sh`.
+
+## 7. Publish the release (by hand)
+
+The release notes are the changelog's 1.0.0 entry:
+
+```sh
+awk '/^## \[1\.0\.0\]/{p=1; next} /^## \[/{p=0} /^\[1\.0\.0\]:/{p=0} p' CHANGELOG.md > dist/notes-v1.0.0.md
+cat dist/notes-v1.0.0.md
+```
+
+Create it as a draft, check it, then publish:
+
+```sh
+gh release create v1.0.0 --draft --verify-tag --title v1.0.0 --notes-file dist/notes-v1.0.0.md dist/llm-gateway_1.0.0_*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig
+gh release view v1.0.0
+```
+
+- [ ] The draft holds exactly six files: the four `llm-gateway_1.0.0_*` archives,
+      `SHA256SUMS` and `SHA256SUMS.sig`, and its notes are the changelog entry.
+
+```sh
+gh release edit v1.0.0 --draft=false --latest
+```
+
+## 8. Install from the real release
+
+The plain curl line, exactly as a user runs it: no `LLM_GATEWAY_BASE_URL`, no `gh`. First
+anywhere:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- --check
+```
+
+- [ ] It downloads `1.0.0`, verifies the signature and the checksum, and prints the
+      preflight table with every required row `✓`.
+
+Then a real install, on Linux in a fresh test container
+([053-container.md](manual-checks/053-container.md) steps 1, 4 and 5; no local release
+server) and on the Mac after `gateway uninstall --yes` there:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
+gateway --version
+gateway doctor
+```
+
+- [ ] `gateway 1.0.0`, and every doctor check passes.
+
+## If anything fails
+
+- Before step 4: fix it on a branch, merge it through a PR with CI green, and start again
+  at step 1 on the new commit.
+- After the tag, before publishing: delete the draft (`gh release delete v1.0.0`) and the
+  tag (`git push origin :refs/tags/v1.0.0 && git tag -d v1.0.0`), fix it as above, and start
+  again at step 1. A tag nobody has installed from can be reused.
+- After publishing: never move the tag. Fix it and release `v1.0.1` from step 1.
 
 ## README screenshots
 
