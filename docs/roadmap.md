@@ -12,6 +12,11 @@ Nothing queued.
 ## Done
 Each entry describes its spec as it merged. [ui.md](ui.md) describes the UI as it is now.
 
+- **054 CI trim** (`specs/054-ci-trim/`, chore): a PR runs only the verify jobs its changed
+  files need. Docs only runs none, other code runs Linux, and Go, go.mod, go.sum,
+  install.sh, the Makefile, testdata or `.github/` also runs macOS. A push to main runs both
+  and is never cancelled. The required check names are unchanged
+  (`docs/release-checklist.md`, "Which jobs CI runs").
 - **053 phase-4 pre-release fixes** (`specs/053-phase4-pre-release-fixes/`, fix):
   - **Service.** A reinstall restarts the gateway only when the binary, unit or config
     changed, and keeps an identical binary (ADR 0027). `--no-service` removes an installed

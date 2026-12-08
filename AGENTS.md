@@ -159,8 +159,9 @@ The skill gets the message right when it is written. The repo assumes it wasn't:
   made with `--no-verify` can't get through, and blocks the push unless the pushed sha is
   HEAD, tracked files are clean and `make verify` passes (ADR 0001). It also rejects any
   push of `refs/notes/*`, deletions included.
-- CI runs the `verify` workflow on Linux and macOS for every PR and every push to main
-  (ADR 0019, which supersedes ADR 0001's "no CI").
+- CI runs the `verify` workflow on Linux and macOS for every push to main, and on every
+  PR the jobs its changed files need (ADR 0019, which supersedes ADR 0001's "no CI";
+  `docs/release-checklist.md`, "Which jobs CI runs").
 - Bypassing either hook is under "Always stop and ask first".
 
 ## Stack
