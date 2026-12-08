@@ -18,7 +18,24 @@ protocol. Other clients and providers are designed for, not built
 Someone who runs Claude Code on their own Linux or macOS machine and wants to see what it
 does and what it would cost. New to this? Start with [docs/getting-started.md](docs/getting-started.md).
 
-<!-- screenshots: added in the release PR from seeded fictional data -->
+The sessions list, one session's page, and one turn of a session in full (demo data, made
+by `docs/manual-checks/demo-screenshots.sh`; GitHub shows the light or dark one to match
+your theme):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
+  <img alt="The sessions list: tiles for sessions, calls, files, tokens and API-equivalent cost, then one row per session" src="docs/images/sessions-light.png" width="720">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.png">
+  <img alt="A session page: the turn list, the session's time and context, and a Needs a look list of a failed edit, a failed call and an edit made outside a tool" src="docs/images/session-light.png" width="720">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-turn-dark.png">
+  <img alt="One turn of a session: the prompt, the commands, the page fetched, the files edited and the answer" src="docs/images/session-turn-light.png" width="720">
+</picture>
 
 ## What you see in the UI
 
@@ -41,22 +58,20 @@ Details: [docs/what-gets-recorded.md](docs/what-gets-recorded.md).
 
 ## Install
 
-Build from source, then run the installer from the build:
-
-```sh
-make build && ./bin/gateway install
-```
-
-The installer shows its plan and asks before it changes anything. Requirements and steps are in
-[docs/install.md](docs/install.md#install).
-
-After the first release, a one-line installer will also be available:
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
 
-To look first, end that line with `sh -s -- --check` or `sh -s -- --dry-run`.
+The installer shows its plan and asks before it changes anything. To look first, end that
+line with `sh -s -- --check` or `sh -s -- --dry-run`. Every flag is in the
+[flags table](docs/install.md#one-line-installer); requirements are in
+[docs/install.md](docs/install.md#requirements).
+
+Or build from source (Go 1.26.11 or later), then run the installer from the build:
+
+```sh
+make build && ./bin/gateway install
+```
 
 When it finishes, open a new terminal and run `claude`.
 
@@ -78,18 +93,17 @@ gateway uninstall --purge    # also deletes the config folder and the default da
 
 Plain `uninstall` keeps your config, your recorded data and the `gateway` binary. `--purge` keeps a data folder set with `capture.dir`, on macOS the logs in `~/Library/Logs/llm-gateway`, and the startup-error record under `~/.local/state/llm-gateway`.
 
-## Build from source
+## Contributing
 
-```sh
-make build && ./bin/gateway install
-```
-
-For contributors: `make setup` once, then `make verify` before you push.
+`make setup` once, then `make verify` before you push.
 
 ## Docs
 
 - [docs/getting-started.md](docs/getting-started.md): install and first use, in plain words.
 - [docs/what-gets-recorded.md](docs/what-gets-recorded.md): what is kept, what is missed, privacy, disk growth.
+- **Limitations:** [docs/what-gets-recorded.md](docs/what-gets-recorded.md): what the gateway misses and the known limits of v1.
+- **Roadmap:** [docs/roadmap.md](docs/roadmap.md): what comes next.
+- [CHANGELOG.md](CHANGELOG.md): what each release changed.
 - [docs/ui.md](docs/ui.md): the web UI, page by page.
 - [docs/architecture.md](docs/architecture.md): how the gateway is built.
 - [docs/install.md](docs/install.md): requirements, flags, doctor checks, paths, troubleshooting.
@@ -97,7 +111,6 @@ For contributors: `make setup` once, then `make verify` before you push.
 - [docs/observability.md](docs/observability.md): the gateway's own metrics, traces and health.
 - [docs/clients/claude-code.md](docs/clients/claude-code.md): how Claude Code connects, and its limits.
 - [docs/clients/claude-code-hooks.md](docs/clients/claude-code-hooks.md): Claude Code hook events.
-- [docs/roadmap.md](docs/roadmap.md): what is done and what comes next.
 - [docs/release-checklist.md](docs/release-checklist.md): the steps before a release.
 - [docs/decisions/](docs/decisions/): ADRs for decisions that are hard to reverse.
 - [PLAN.md](PLAN.md): the plan: goals, phases, stack and open questions.
