@@ -1,0 +1,95 @@
+# Changelog
+
+All notable changes to this project are recorded here.
+
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the
+project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - release day
+
+First release. It is an observability-first gateway for Claude Code on your own Linux or
+macOS machine. Claude Code is the only built client and Anthropic Messages is the only built
+protocol. Other clients and providers are designed for, not built. The gateway listens on
+loopback only and has no login.
+
+### Added
+
+#### Capture
+- Passes Claude Code's model calls through unchanged and stores a copy of each prompt and
+  response, streamed replies included.
+- Groups calls into sessions by the id the client sends, and into turns by the prompts you
+  typed.
+- Records tool calls and their results as they appear in the conversation.
+- Stores copies as sent, so secrets in prompts and files are stored too. Auth headers and
+  keys are not.
+- If capture fails, the request still succeeds, and the loss is counted and shown.
+
+#### Hooks
+- Takes Claude Code's own hook events: each tool call, whether the permission check ran,
+  each tool result, sub-agents, session start and stop.
+- Shows whether a tool the model asked for actually ran, failed or was denied.
+- Hooks never allow or block a tool, and they coexist with your own project hooks.
+- `gateway install` sets the hooks up for you. `gateway hooks print` prints them for a
+  manual install.
+
+#### File and network effects
+- Finds file changes at checkpoints and shows what a session changed, with diffs.
+- Records files that Claude's own Read, Grep and Glob tools read.
+- Records network connections made through the gateway's proxy: host, port, bytes, timing
+  and outcome. HTTPS is never decrypted.
+- Needs the optional sandbox for all Bash traffic to go through the proxy. Calls that skip
+  the gateway, such as Claude Code's direct checks to `api.anthropic.com`, are missed.
+
+#### Web UI
+- A read-only page at <http://127.0.0.1:7199>: a sessions list, then a page per session
+  with its turns, tool calls, file changes and network connections.
+- A "needs a look" list of failed calls, and of effects that cannot be tied to a tool call.
+- Live updates while a session runs, a banner when capture is degraded, light and dark
+  themes, and a Legend for the labels.
+- `gateway export <id>` writes one session as a Markdown file.
+
+#### Tokens and cost
+- Shows input, output and cache tokens for every call, per turn, per session and per day.
+- Shows cost as API-equivalent: what the same calls would cost at Anthropic's published API
+  prices. It is not your bill.
+- A model with no known price is still captured. Its cost shows as unknown and totals are
+  marked partial.
+
+#### Install, doctor and uninstall
+- `gateway install` shows its plan and asks before it changes anything. `--dry-run` shows
+  the diff and `--check` only prints the requirements.
+- It sets up the config, Claude Code's settings file, a login service (systemd user unit or
+  launchd agent) and a `claude` function that goes through the gateway only when the
+  gateway answers.
+- `install.sh` downloads a release and checks its signed `SHA256SUMS`. `make build &&
+  ./bin/gateway install` builds from source.
+- `gateway doctor` checks the dependencies and the live install. It reports `pass`, `warn`
+  or `fail`, supports `--json`, and exits 1 on a failure.
+- `gateway uninstall` puts back what install replaced. `--purge` also deletes the config
+  folder and the default data folder.
+
+#### Self-observability
+- `GET /metrics` on the API and UI listeners: requests, upstream latency and errors,
+  capture and store health, open connections and build info. Labels never hold a session,
+  path, host or model.
+- `/healthz`, `/api/health` and doctor report when capture has lost data.
+- Optional OpenTelemetry traces of each proxied call, off by default.
+- `make observability-up` starts Prometheus, Grafana and Jaeger on loopback.
+
+### Notable changes for pre-release builds
+For anyone who used a pre-release build:
+
+- `gateway doctor --json` check names changed. "Shell (zsh or bash)" is now "Shell", and
+  "AppArmor and bwrap" is now "AppArmor (bwrap)". The `id` and `level` values are unchanged.
+- `gateway install` keeps keys you added to `claude-settings.json` and rewrites only the
+  keys it owns. It writes the file with sorted keys, and says so once the first time it
+  reorders yours. See [ADR 0026](docs/decisions/0026-install-owns-only-its-settings-keys.md).
+- Versions print without a leading `v`: `gateway --version`, the startup log,
+  `gateway_build_info{version}` on `/metrics` and the tracing `service.version`. A query
+  that matches `version=~"v.*"` needs the new form.
+- `gateway install` no longer restarts the service when nothing it reads has changed. See
+  [ADR 0027](docs/decisions/0027-service-actions-follow-what-changed.md).
+
+Every change is specified under [`specs/`](specs/), from 000 to 054.
+
+[1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0
