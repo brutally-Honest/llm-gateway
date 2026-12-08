@@ -8,14 +8,20 @@
 // line every tool, effect and block must show. See 016-session-page.md. Node only, no packages.
 //
 //   node docs/manual-checks/seed-session.mjs [--fast] [--live] [--dir PATH] [--gateway URL]
-//        [--ui URL] [--http-proxy HOST:PORT] [--stub-port N]
+//        [--ui URL] [--http-proxy HOST:PORT] [--stub-port N] [--model ID] [--offline]
+//        [--no-unassigned]
 //
 // The gateway must forward to the stub: start it with
 // GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL=http://127.0.0.1:<stub-port>. --fast shrinks the long
 // command from 2 minutes to 5 s and every pause. --live then adds one short turn every 5 s
 // until Ctrl-C. The harness step CONNECTs to downloads.claude.ai:443: without the internet
-// it is refused, and is still labelled harness. The scratch repo must not be under a temp
-// folder or be the home folder (the gateway never watches those); the default is
+// it is refused, and is still labelled harness. --offline skips that step, so nothing leaves
+// the machine and the session has no harness line. --model names the model of every call:
+// the default, claude-seed-016, has no price; one in the price table (claude-sonnet-5-5)
+// gives the session a cost, as the release screenshots use. --no-unassigned skips turn 6's
+// second session (a hooks-only start and end around one unassigned connection), so the
+// sessions list holds only this session. The scratch repo must not be
+// under a temp folder or be the home folder (the gateway never watches those); the default is
 // ~/llmgw-seed-session/<time>.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -35,6 +41,9 @@ const { values: args } = parseArgs({
     ui: { type: "string", default: "http://127.0.0.1:7199" },
     "http-proxy": { type: "string", default: "127.0.0.1:7198" },
     "stub-port": { type: "string", default: "7196" },
+    model: { type: "string", default: "claude-seed-016" },
+    offline: { type: "boolean", default: false },
+    "no-unassigned": { type: "boolean", default: false },
   },
 });
 const dir = args.dir;
@@ -52,7 +61,7 @@ const hostPort = (s) => {
 };
 const httpProxy = hostPort(args["http-proxy"]);
 const STUB_MARK = "x-seed-stub";
-const MODEL = "claude-seed-016";
+const MODEL = args.model;
 
 // ---- expectations: printed at the end, the lines the page and the CLI must show ----
 const expected = [];
@@ -392,9 +401,11 @@ async function seed() {
   await run(400);
   await post(fetchDocs, { result: "Keys are kept for at least 24 hours." });
   results(main, [fetchDocs, "Keys are kept for at least 24 hours."]);
-  await hook({ ...base("SessionStart", other), cwd: undefined, source: "startup" });
-  await plainHTTP("/unassigned");
-  await hook({ ...base("SessionEnd", other), cwd: undefined, reason: "other" });
+  if (!args["no-unassigned"]) {
+    await hook({ ...base("SessionStart", other), cwd: undefined, source: "startup" });
+    await plainHTTP("/unassigned");
+    await hook({ ...base("SessionEnd", other), cwd: undefined, reason: "other" });
+  }
   const c15 = await call(main, [text("Keys are kept for at least 24 hours, so reusing one across retries a few seconds apart is safe.")]);
   await stop();
   expect("turn 6", `#${err} errored, status 500 as a word in red, in "Needs a look"; #${c14} ✓ WebFetch 127.0.0.1:…/docs/idempotency with "● named ⇄ 127.0.0.1"; #${c15} answer; Sites tab names 1 unassigned connection with a link`);
@@ -430,7 +441,7 @@ async function seed() {
   const s2 = await call(sub, [use(pandoc)]);
   await pre(pandoc);
   await run(400);
-  const harness = await connectHost("downloads.claude.ai", 443);
+  const harness = args.offline ? "skipped: --offline" : await connectHost("downloads.claude.ai", 443);
   write("docs/checkout-fix.pdf", Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0xff, 0xfe, 0x00, 0x01]));
   await sleep(LONG_COMMAND_MS);
   await post(pandoc, { stdout: "", stderr: "", interrupted: false });
