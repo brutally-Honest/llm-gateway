@@ -45,3 +45,8 @@ the PR. The workflow takes the Go version from `go.mod` and golangci-lint throug
 2026-11-22: CI no longer installs the kit's tools (Homebrew bash and jq), since the kit was
 removed in 031. It still installs shellcheck, which `TestInstallShShellcheck` needs
 (031 D3).
+
+2026-12-08: A PR now runs only the jobs its changed files need: docs only runs neither,
+other code runs Linux, and Go, go.mod, go.sum, install.sh, the Makefile, testdata or
+`.github/` also runs macOS. A push to main still runs both (054 D1-D8;
+`docs/release-checklist.md`, "Which jobs CI runs").
