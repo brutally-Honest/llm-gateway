@@ -117,3 +117,35 @@ Once an rc is clean:
 - [ ] I publish the draft myself, in the GitHub UI or with `gh release edit vX.Y.Z --draft=false`.
 - [ ] After publishing, the plain curl line with `--check` and no version
       (`… | sh -s -- --check`) downloads `X.Y.Z`.
+
+## README screenshots
+
+`docs/images/sessions-{light,dark}.png` and `docs/images/session-{light,dark}.png` are made
+from seeded demo data only, never from a real store. Retake them when the sessions list or
+the session page changes how it looks:
+
+```sh
+docs/manual-checks/demo-screenshots.sh
+```
+
+It also makes `docs/images/session-turn-{light,dark}.png`, one turn of a session in full. It
+needs go, git, node 22.12+ and Chrome or Chromium (`CHROME=/path/to/chrome` picks one), and
+takes about six minutes. It builds the gateway and starts a throwaway one on ports
+17395–17399 (`DEMO_PORT_BASE` moves them) with a temp config copied from
+`config.example.yaml` and a fresh store in a temp folder. Everything goes to a local stub
+upstream, so nothing reaches a provider or the internet. It seeds five sessions:
+
+- `~/shop-api` with `docs/manual-checks/seed-session.mjs --offline --no-unassigned --model
+  claude-sonnet-5-5`: eight turns, with "Needs a look" items;
+- `~/notes-app`, `~/billing-service` and `~/queue-worker` with
+  `docs/manual-checks/seed-demo.mjs`: finished sessions, one clean, one with file changes
+  and a site (`docs.localhost`, a local server), one read only;
+- `~/export-cli`, seeded after a 5-minute wait so it is the only active session.
+
+Then `docs/manual-checks/screenshots.mjs` (headless Chrome over the DevTools protocol, no
+packages) takes the sessions list and the shop-api page at 1440×900 and billing-service's
+turn at 1440×1480 with its steps opened, each in light and dark. Last, it stops that gateway and deletes its
+store and the demo home. The seeds' scratch repos live in `data/demo-home` (git-ignored;
+the gateway never watches a temp folder), and the gateway runs with `HOME` set there, so the
+pages show `~/shop-api` and no real path. Your real config, store, ports and service are
+never touched. Each PNG must stay under 300 KB (`ls -l docs/images`).
