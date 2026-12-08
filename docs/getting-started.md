@@ -13,31 +13,41 @@ Code did and what it would cost.
 
 ## Install
 
-Build from source. Steps and requirements are in [install.md](install.md#install).
-
-1. Open a terminal in your copy of this repository.
-2. Run this line and press Enter:
-
-   ```sh
-   make build && ./bin/gateway install
-   ```
-
-3. The installer prints a table of what it checked. If something is missing and it can
-   install it, it shows the command and asks `Run it now? [y/N]`.
-4. It then shows its plan: the files it will write and the commands it will run. It asks
-   `Proceed? [Y/n]`. Nothing changes until you answer yes.
-5. When it finishes, it tells you what it installed and what is off, and says to open a new
-   terminal.
-
-**After the first release:** a one-line installer will also be available. Run this line
-instead of step 2:
+Run this line in a terminal and press Enter:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
 
 To look first without changing anything, end that line with `sh -s -- --check` (only checks)
-or `sh -s -- --dry-run` (shows every file it would write).
+or `sh -s -- --dry-run` (shows every file it would write):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- --dry-run
+```
+
+To install a specific release, put its version after `sh -s --`, for example `sh -s -- 1.0.0`.
+The flags and what the installer writes are in [install.md](install.md#one-line-installer).
+
+What happens next:
+
+1. The installer prints a table of what it checked. If something is missing and it can
+   install it, it shows the command and asks `Run it now? [y/N]`.
+2. It then shows its plan: the files it will write and the commands it will run. It asks
+   `Proceed? [Y/n]`. Nothing changes until you answer yes.
+3. When it finishes, it tells you what it installed and what is off, and says to open a new
+   terminal.
+
+### Build from source instead
+
+Open a terminal in your copy of this repository and run:
+
+```sh
+make build && ./bin/gateway install
+```
+
+It asks the same questions. Requirements are in [install.md](install.md#requirements) and
+the steps in [install.md](install.md#build-from-source).
 
 ## What happens after install
 
