@@ -1,4 +1,12 @@
-# Every PR and every push to main (spec 026, ADR 0019): Linux runs the vulnerability scan (spec 050), lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
+# Every PR and every push to main (spec 026, ADR 0019). Linux runs the vulnerability scan
+# (spec 050), lint, the Go tests (through .github/scripts/go-test-ci.sh) and the web tests;
+# macOS runs the Go tests (same script) and the web tests. Lint is Linux-only (spec 031).
+# On a PR the changes job decides from the changed files which of the two run (spec 054):
+# docs only runs neither, other code runs Linux, and Go, go.mod, go.sum, install.sh, the
+# Makefile, testdata or .github/ also runs macOS. A push to main always runs both.
+# The two verify jobs are named "verify (ubuntu-latest)" and "verify (macos-latest)",
+# the checks main's branch protection requires. A job skipped by its if still reports
+# under that name, as skipped, which the protection accepts.
 name: verify
 
 on:
@@ -9,26 +17,50 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same PR or branch cancels the run it supersedes.
+# A newer push to the same PR cancels the run it supersedes. Runs on main are not
+# cancelled, so every commit on main gets both verify results (release checklist step 1).
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: verify (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      macos: ${{ steps.diff.outputs.macos }}
+    steps:
+      # A PR checks out its merge commit; depth 2 brings its first parent, the base tip.
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # The merge commit against its first parent is exactly what the PR changes on top
+      # of main as it is now.
+      - id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            printf 'code=true\nmacos=true\n' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only HEAD^1 HEAD)
+          printf '%s\n' "$files"
+          printf '%s\n' "$files" | .github/scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
+
+  # The verify jobs also run when changes did not succeed, so a broken diff never
+  # turns into a skipped, and so passing, required check.
+  verify-linux:
+    name: verify (ubuntu-latest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       # The oldest Node the project supports (ADR 0013: 22.12 or later), so a newer-only
       # API fails here. Read by setup-node and checked in "Show tool versions".
       NODE_MAJOR: "22"
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -40,8 +72,7 @@ jobs:
 
       # Fails the job on a reachable known vulnerability in the Go modules (spec 050 AC10).
       # govulncheck is pinned to an exact version that builds with go.mod's Go.
-      - name: Vulnerability scan (Linux)
-        if: runner.os == 'Linux'
+      - name: Vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       # make web-test needs node 22.12 or later (ADR 0013).
@@ -51,15 +82,10 @@ jobs:
 
       # TestInstallShShellcheck lints install.sh with shellcheck and fails without it
       # (spec 023 AC23, spec 031 D3).
-      - name: Install shellcheck (Linux)
-        if: runner.os == 'Linux'
+      - name: Install shellcheck
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q shellcheck
-
-      - name: Install shellcheck (macOS)
-        if: runner.os == 'macOS'
-        run: brew install shellcheck
 
       # Fails if PATH hands make verify a node other than setup-node's (spec 026 D12).
       - name: Show tool versions
@@ -73,37 +99,68 @@ jobs:
           }
           shellcheck --version | sed -n 's/^version: //p'
 
-      # Lint is OS-independent, so it runs once, on Linux (spec 031). macOS skips the
-      # golangci-lint install and runs the tests only.
+      # Lint is OS-independent, so it runs only here (spec 031).
       # setup-lint skips the download when ./bin holds the pinned version, so the key is
       # the Makefile, where GOLANGCI_LINT_VERSION lives.
-      - if: runner.os == 'Linux'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: bin/golangci-lint
           key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile') }}
 
-      - name: Setup (Linux)
-        if: runner.os == 'Linux'
+      - name: Setup
         run: make setup
 
-      # make setup minus setup-lint.
-      - name: Setup (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          make setup-git setup-shellcheck setup-node
-          go mod download
-
       # go-test-ci.sh keeps a failing test's full output with timestamps in the log.
-      - name: Verify (Linux)
-        if: runner.os == 'Linux'
+      - name: Verify
         run: |
           make lint || exit 1
           .github/scripts/go-test-ci.sh || exit 1
           make web-test || exit 1
 
-      - name: Test (macOS)
-        if: runner.os == 'macOS'
+  verify-macos:
+    name: verify (macos-latest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      # As in verify-linux.
+      NODE_MAJOR: "22"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      # TestInstallShShellcheck needs shellcheck here too.
+      - name: Install shellcheck
+        run: brew install shellcheck
+
+      - name: Show tool versions
+        run: |
+          go version
+          node --version
+          got=$(node -p 'process.versions.node.split(".")[0]')
+          [ "$got" = "$NODE_MAJOR" ] || {
+            echo "::error::node on PATH is $(node --version) at $(command -v node), want major $NODE_MAJOR from setup-node"
+            exit 1
+          }
+          shellcheck --version | sed -n 's/^version: //p'
+
+      # make setup minus setup-lint: macOS runs no lint.
+      - name: Setup
+        run: |
+          make setup-git setup-shellcheck setup-node
+          go mod download
+
+      - name: Test
         run: |
           .github/scripts/go-test-ci.sh || exit 1
           make web-test || exit 1
