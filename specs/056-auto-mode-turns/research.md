@@ -86,3 +86,8 @@
   front for a disabled job, so the service and identity checks give the same command (E8).
   A wrong-token answer while the service is not loaded means a gateway started by hand; the
   fix says to stop it, then load the service.
+- **D8** (2026-12-09) — "Stop it now" is `systemctl --user stop` and `launchctl bootout`, not
+  doctor's StopHint (`disable --now` on systemd), so the gateway comes back at the next
+  login as the brief asks; turning start at login off is its own row. The docs test builds
+  each command from the service code (hints, unit, label, uid, home) and checks the section
+  quotes it, and checks the fallback line against the claude function's golden blocks.
