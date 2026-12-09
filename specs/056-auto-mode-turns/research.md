@@ -80,3 +80,9 @@
   were flagged and every planted value was gone. `--redact delta` (a word that is also a
   JSON key) refused to write. An existing `--out` is refused without `--force`. The store's
   files were byte-identical before and after a run.
+- **D7** (2026-12-09) — Doctor's identity fix comes from one helper, `startFix`, that reads
+  the service's state: not installed → `gateway install`, installed but not loaded →
+  `LoadHint`, loaded → `StartHint`. launchd's `LoadHint` puts `launchctl enable … &&` in
+  front for a disabled job, so the service and identity checks give the same command (E8).
+  A wrong-token answer while the service is not loaded means a gateway started by hand; the
+  fix says to stop it, then load the service.
