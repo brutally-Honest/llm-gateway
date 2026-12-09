@@ -185,7 +185,11 @@ At the top of the page:
   ([claude-code-hooks.md](clients/claude-code-hooks.md#4-match-states)). File changes show
   `Diff` or `View`. Prompts and answers can be shown as **Preview** or **Raw**; the choice is
   kept in the browser. A long prompt, answer or output scrolls inside its box, and the box's
-  bottom edge fades out to show there is more.
+  bottom edge fades out to show there is more. The text you typed is always shown whole; the
+  reminders a client adds before it (`+N reminders`) are shortened instead when a message is
+  long, and the page says how much it left out. If a stored request holds no typed text,
+  the prompt comes from the client's prompt hook, and the page says so. Either way the stored
+  request is complete: a call's details show all of it.
 - **Files** has **Changed**, **Read** and **Searched**, and switches between **By file** and
   **By turn**. Changes show added and removed lines and open a diff.
 - **Commands** lists the shell commands, with the longest one.

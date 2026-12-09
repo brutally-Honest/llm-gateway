@@ -91,3 +91,22 @@
   login as the brief asks; turning start at login off is its own row. The docs test builds
   each command from the service code (hints, unit, label, uid, home) and checks the section
   quotes it, and checks the fallback line against the claude function's golden blocks.
+- **D9** (2026-12-09) — The whole prompt text is read back from the call's `UserTexts`
+  (already loaded whole for the side-call rule), matched by prefix and exact length, so no
+  new store read is needed. A message with an image fails the length match (the entry holds
+  a `[media]` placeholder) and falls back to the cut text, then to the hook (AC3).
+- **D10** (2026-12-09) — Reminders share the text budget left after the typed text, each
+  keeping at least 256 bytes so every one still says what it is; the page reports the bytes
+  left out. `prompt_truncated` is replaced by `prompt_source`, `reminders_omitted_bytes` and
+  `message_omitted_bytes`; the UI's notes say what the page left out, never that storage cut.
+- **D11** (2026-12-09) — The hook fallback only fires for a call turn whose stored message
+  cannot be read back whole. A turn starts only when its stored request holds typed text
+  (CallFact.Main), so in the reported bug the stored text is read back and the hook is not
+  needed. Known limit: in the fallback case the sessions-list title and search still read the
+  stored text, not the hook's prompt (AC6 holds whenever the stored text has the typed
+  text). Matching hooks to turns in the incremental digest was left out to keep old sessions'
+  digests unchanged.
+- **D12** (2026-12-09) — The disk view cache's `diskFormat` goes from 1 to 2. The build
+  identity already hashes the executable, so a new binary never reads an old build folder;
+  the bump also makes any old entry a miss by format alone. The damage test now rewrites an
+  entry to the previous format instead of 99.
