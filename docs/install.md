@@ -408,6 +408,9 @@ own fix:
 | `running, but not started at login` | `gateway install` | `gateway install` |
 | `service is restarting after a startup error: …` | fix what the error names (often a config key); the service tries again every 10 s | the same |
 
+On macOS, launchd refuses to load a job that `launchctl disable` turned off. For such a job,
+the `installed, not loaded` fix starts with `launchctl enable gui/$(id -u)/dev.llm-gateway &&`.
+
 A gateway that fails its start under the service waits 10 s before it exits, so the
 service restarts it about every 10 s, not every second, and writes the same startup error
 to the log at most once every 10 minutes. The last error is kept in
@@ -508,11 +511,17 @@ reason `claude` would print: `gateway not answering`, `token file refused (…)`
 a regular file, not owned by you, readable by group or others, wrong size, or its folder not
 owned by you or writable by group or others) or `identity check failed (…)` (wrong answer,
 the gateway has no token, status `<code>`, unreadable answer). **Warn** for an install from
-before the token. **Fix:** for a gateway that does not answer, start it (see Login service).
-For a refused token file (not its folder), a wrong answer or a gateway with no token, restart
-the gateway (`systemctl --user restart llm-gateway.service`, or
-`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` on macOS); it writes a fresh private
-token. Otherwise `gateway install` restarts it, and another program may hold the port.
+before the token. **Fix:** for a gateway that does not answer, the command that starts it
+from the state the login service is in, the same as in [Check: service](#check-service):
+`systemctl --user restart llm-gateway.service` on Linux; on macOS,
+`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` for a loaded job, and
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-gateway.plist` for a job
+launchd no longer knows (after `launchctl bootout`, or a restart of the Mac with the job
+disabled); `gateway install` when the unit or plist is gone. For a refused token file (not
+its folder), a wrong answer or a gateway with no token, restart the gateway (the same
+commands); it writes a fresh private token. If the login service is not loaded but
+something answers, that is a gateway started by hand: stop it, then load the service.
+Otherwise `gateway install` restarts it, and another program may hold the port.
 
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old
