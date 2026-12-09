@@ -84,6 +84,9 @@ gateway doctor
 Then open <http://127.0.0.1:7199> in a browser on the same machine. Use `claude`, and the
 session shows up there.
 
+To stop, start or restart the gateway (for example after editing `config.yaml`), see
+[Stop, start and restart](docs/install.md#stop-start-and-restart).
+
 ## Uninstall
 
 ```sh
