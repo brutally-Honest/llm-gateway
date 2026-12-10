@@ -1,7 +1,7 @@
 # 056: auto-mode turns (Mac)
 
-Part A captures one auto-mode session for spec 056 items 3–5 and is done first. Part B
-checks the finished fix and is written at the end of the build.
+Part A captured one auto-mode session for spec 056 items 3–5 (done 2026-12-10). Part B
+checks the finished fix on the same Mac.
 
 ## Part A: capture the classifier calls (before the fix)
 
@@ -92,5 +92,107 @@ writes one file, `~/056-classifier-sanitised.json`.
 
 ## Part B: the fixed session page and stop/start commands (after the fix)
 
-Written at the end of the build: one auto-mode prompt that runs Bash and what the session
-page must show, then each stop, start and restart command from `docs/install.md` run once.
+Run on the same Mac, in Terminal. Write what you see in the table at the end; the check
+never records a pass for you. It installs this branch's build over the installed gateway
+(the config and the captured data are kept), so the classifier rule and the page are the
+ones this branch built.
+
+### B1. Install this branch's build
+
+The branch is not pushed. On the Linux machine, in the repository:
+
+```sh
+git bundle create ~/llm-gateway-056.bundle fix/056-auto-mode-turns
+git rev-parse --short fix/056-auto-mode-turns
+```
+
+Copy `~/llm-gateway-056.bundle` to the Mac's home folder (AirDrop, a USB stick or `scp`)
+and note the short sha. On the Mac (needs Go 1.26.11 or later, `go version`):
+
+```sh
+git clone -b fix/056-auto-mode-turns ~/llm-gateway-056.bundle ~/llm-gateway-056
+cd ~/llm-gateway-056 && git log --oneline -1
+make build && ./bin/gateway install
+exec zsh
+gateway --version
+gateway doctor
+```
+
+- The `git log` line starts with the sha you noted.
+- Install ends with `✓ Gateway answers on …`; `gateway --version` names that sha; every
+  required doctor check passes.
+
+### B2. One auto-mode prompt that runs Bash
+
+```sh
+mkdir -p ~/llm-gateway-056-check && cd ~/llm-gateway-056-check
+claude --permission-mode auto
+```
+
+Choose "Yes" if it asks whether you trust the folder; there must be no "gateway not
+answering" line. Type this one prompt, wait for the answer, then type `/exit`:
+
+```text
+Run this with your Bash tool and tell me what it printed: curl -s -o /dev/null -w '%{http_code}' https://example.com
+```
+
+### B3. What the session page must show
+
+Open http://127.0.0.1:7199 and the session whose folder is `~/llm-gateway-056-check`.
+
+- **Sessions list row:** `1 prompt`; its title is the typed prompt (or the generated
+  title), never "(system) CLAUDE.md context".
+- **One turn only.** Turn 1 is not "interrupted": it has no end mark and shows how long
+  it took. It holds 2 model calls (the one that asks for Bash and the one that answers),
+  the Bash call with `✓`, and `example.com` among its sites.
+- **PROMPT** is the typed text, whole. Under it, `+N reminders`; if the page shortened
+  them it says so ("shortened for this page", with the size left out) and that the stored
+  request is complete. Nowhere: "The prompt was cut when it was stored", "(no prompt
+  text)".
+- **ANSWER** is Claude's own reply about the `200`, never `<severity>…</severity>`.
+- **Side calls** list `quota probe`, `title generation` and `auto-mode classifier
+  (CLAUDE.md)`, and may list `prompt suggestion`. If the second kind ran, it is listed as
+  `auto-mode classifier (transcript)`. Any `possible auto-mode classifier (…)` row: write
+  down its status and open it (that is a classifier call with no grade, AC19).
+- Open each classifier row: the call details dialog shows it as a side call by the same
+  name, model `claude-sonnet-5`, and its answer starts `<severity>`.
+- **Cost** is exact (no `≥`) unless a call used a model the page lists as unpriced.
+
+Then open the session from Part A (folder `~/llm-gateway-056-test`), captured before the
+fix: it must now read the same way (one turn, the classifier a side call). Its cached view
+was built by the old binary and is never served again (AC7, research D18).
+
+### B4. Each stop, start and restart command, once
+
+The commands are `docs/install.md` → "Stop, start and restart", macOS column. Close every
+`claude` session first. Run them in this order:
+
+| # | Command | Expected |
+|---|---|---|
+| 1 | `launchctl print gui/$(id -u)/dev.llm-gateway \| grep -E 'state =\|pid ='` | `state = running` and a `pid =` line |
+| 2 | `tail -f ~/Library/Logs/llm-gateway/gateway.log` (Ctrl-C after a few lines) | the log, new lines as they come |
+| 3 | `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway`, then row 1 again | running, with a new pid |
+| 4 | `launchctl bootout gui/$(id -u)/dev.llm-gateway`, then row 1 again | `Could not find service` |
+| 5 | `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` (while stopped) | `Could not find service`: restart needs the job loaded |
+| 6 | `cd ~/llm-gateway-056-check && claude -p 'Say hi'` | first `llm-gateway: gateway not answering, starting plain Claude Code; run gateway doctor`, then a reply |
+| 7 | `gateway doctor` | the not-answering check fails with the fix `launchctl bootstrap gui/<uid> /Users/<you>/Library/LaunchAgents/dev.llm-gateway.plist` (AC10), and the uncaptured check warns, counting every line of the record (row 6's included) |
+| 8 | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-gateway.plist`, then row 1 | running |
+| 9 | `launchctl disable gui/$(id -u)/dev.llm-gateway`, then `launchctl print-disabled gui/$(id -u) \| grep llm-gateway`, then row 1 | `"dev.llm-gateway" => disabled` (or `=> true`), and still running |
+| 10 | `launchctl enable gui/$(id -u)/dev.llm-gateway`, then the `print-disabled` line again | `=> enabled` (or `=> false`) |
+| 11 | `wc -l < ~/.local/state/llm-gateway/uncaptured-runs`, then `command claude -p 'Say hi'`, then the `wc -l` line again | a reply with no "gateway not answering" line; the same line count both times; no new session on the sessions page |
+| 12 | `gateway doctor` | every required check passes |
+
+Afterwards: `rm -rf ~/llm-gateway-056-check ~/llm-gateway-056-test`. Keep
+`~/llm-gateway-056` until the branch is merged and installed from a release.
+
+### Results
+
+| Step | Expected | Seen | Match |
+|---|---|---|---|
+| B1 | build installed, doctor green, version = branch sha | | |
+| B3 list row | 1 prompt, typed title | | |
+| B3 turn | one turn, done, 2 calls, Bash ✓, example.com | | |
+| B3 prompt and answer | typed text whole, true wording, Claude's reply | | |
+| B3 side calls | classifier rows by name, none a turn | | |
+| B3 Part A session | re-read as one turn | | |
+| B4 rows 1–12 | as in the table | | |
