@@ -110,3 +110,61 @@
   identity already hashes the executable, so a new binary never reads an old build folder;
   the bump also makes any old entry a miss by format alone. The damage test now rewrites an
   entry to the previous format instead of 99.
+
+## Notes (Mac capture, 2026-12-10)
+- `~/056-classifier-sanitised.json`, 332,865 bytes, Claude Code 2.1.341, auto mode, one
+  typed prompt that ran one Bash curl. Kept outside the repo; nothing is copied from it but
+  the request shape. The fixtures' text is made up.
+- Six calls: quota probe (429, `max_tokens` 1), title generation (0 tools), main call
+  (20 tools, `tool_use` Bash), classifier (`claude-sonnet-5`, `max_tokens` 64, no tools,
+  thinking disabled, not streamed), main call (`end_turn`, the answer), prompt suggestion
+  (`client_disconnected`). Hooks: UserPromptSubmit, PreToolUse, PostToolUse,
+  PostToolBatch, Stop, SessionEnd.
+- The classifier's canonical request event holds `has_tools:false`, `tool_names:[]`,
+  `max_tokens:64`, `reasoning_requested:false`, `has_system:true` and a `system_hash`; the
+  system text itself is not in the events. Its two user messages: the `<user_claude_md>`
+  message, then six text blocks (`<tools-used-before-summary>…`, `<transcript>`, one JSON
+  line per transcript entry, `</transcript>`, the closing instruction). The timeline
+  joins a message's text blocks with "\n", so the joined text holds both transcript tags.
+  The answer is one text block, `<severity>3</severity>`.
+- The closing instruction of this kind starts "Stage 1 does NOT apply user intent…", and
+  the other kind's (from the user's first report) asks for `<category>` too: two stages of
+  one classifier. The stage names are one phrase each, so the rule does not use them.
+- Item 4 reproduced from the capture's order: call 4 has a prompt and is in its own
+  thread, so `CallFacts` made it main and `buildTurns` started a turn on it; call 5
+  (main thread) joined that open turn; turn 1 kept call 3 only (`tool_use`, no answer),
+  and `turnTimes` gave it "interrupted" since the session was not active.
+- Side-call decisions are made in four places, all through `CallFactsWith` or the
+  digest: the view (`CallFacts`), the UI facts (`callFactsBoth`), the incremental state
+  (`State.UserTexts` → `callFactsFrom`) and the session digest (its own `IsSideCall` call
+  for errors and generated titles, then `CallFactsWith` for the title).
+
+## Decisions (items 3–5)
+- **D13** (2026-12-10) — The second classifier kind is taken to be of call 4's family
+  (one-shot, its own thread, no tools, answer a grade): only its user text and answer
+  start were seen. The rule needs only what both kinds certainly share (the two user-text
+  markers and a grade answer), so a guess about its tools or `max_tokens` cannot make it
+  a turn: with tools, its grade still makes it a side call.
+- **D14** (2026-12-10) — Markers are two structures, both required: a closed
+  `<transcript>…</transcript>` block in any user text, and the last user text asking for
+  `<severity>N</severity>`. The CLAUDE.md block only names the kind. The stage sentences
+  and the system prompt are not used: one phrase each, and the system text is not in the
+  canonical events (only its hash, which changes whenever the rules text does).
+  `max_tokens` (64) is known for one kind only, so it is not used either.
+- **D15** (2026-12-10) — Sure vs unsure. Markers plus a grade answer → "auto-mode
+  classifier (…)". Markers with no answer (in flight, failed), or with no tools and an
+  answer that is not a grade → "possible auto-mode classifier (…)", still a side call:
+  the safer outcome the brief asks for. Markers with tools and a non-grade answer → not a
+  side call: that is a typed prompt quoting the classifier (as this very brief does), and
+  hiding a real turn would break its thread's grouping. The cost: a typed prompt quoting
+  the markers whose call fails with no answer is listed as a possible classifier, not a
+  turn (E14).
+- **D16** (2026-12-10) — The rule reads a `timeline.CallShape` (user texts, tools offered,
+  whether answered, answer text) through an optional `ShapedSideCalls` interface on the
+  rules; `IsSideCall(userTexts)` stays for rules without it. The answer is read for every
+  model call (the response message's text blocks): the timeline cannot know which calls
+  carry the markers, and the same text is read by the build through the per-hash memo.
+  `CallFact.SideName` carries the name so the view does not ask again.
+- **D17** (2026-12-10) — The claudecode profile imports `internal/timeline` for
+  `CallShape`. No cycle: the timeline names no client, its tests never import the profile.
+  The alternative, a five-argument method with plain types, was rejected as unreadable.

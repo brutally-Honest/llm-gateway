@@ -83,12 +83,14 @@ Turn 1  done · 1 call · Bash ✓ · 4 sites
 Side calls  auto-mode classifier (CLAUDE.md) · auto-mode classifier (transcript)
 Cost    $0.4x   (classifier calls priced as claude-sonnet-5)
 ```
-Sanitised samples of both classifier requests are added from the Mac capture when it
-arrives. The Linux run had none to sample.
+The Mac capture (Claude Code 2.1.341) and the layouts it gives are under "Items 3–5" below.
 
 ## Goal
-Items 2, 6, 7 and 8 are done; items 3–5 are specified once the Mac capture arrives.
+Items 2 to 8 are done.
 
+- An auto-mode prompt that runs a Bash command is one turn: its prompt, the Bash call and
+  its own answer. The classifier calls are side calls, named as such, and never a turn, a
+  counted prompt or a turn's answer.
 - A typed prompt is never what the page cuts. When the stored message has no typed text
   left, the prompt comes from the turn's UserPromptSubmit hook, and the page says so. The
   page's wording says what really happened.
@@ -103,9 +105,9 @@ export, the Anthropic price table, `internal/install` and docs. No new client-sp
 `if` outside `internal/clients/claudecode/`.
 
 ## Non-goals
-- Items 3–5 (classifier calls as side calls, their answers never a turn's answer, the
-  "interrupted" status, old sessions grouped as before): placeholder below until the Mac
-  capture arrives.
+- Showing a classifier call's grade or category on the turn it judged. It is listed with
+  the side calls and opens in the call details like any side call.
+- Recognising the classifier from its system prompt or `max_tokens` (see items 3–5).
 - Changing what capture stores or the 32 MiB body limit.
 - Changing `entryCut` for other entries (tool inputs and results, assistant text).
 - A new subcommand for stop/start (item 8 is docs only).
@@ -177,6 +179,40 @@ export, the Anthropic price table, `internal/install` and docs. No new client-sp
   the fixes doctor prints for the same state (a docs test checks the strings against the
   service code where one exists).
 
+### Items 3–5: auto-mode classifier calls
+- **AC18** — The classifier's markers are two structures of a Claude Code request's user
+  texts, both required: a closed `<transcript>…</transcript>` block, and a last user text
+  that asks for `<severity>N</severity>`. When a request has both markers and its answer
+  is a grade (`<severity>N</severity>` first, after an optional `<thinking>` block), the
+  call shall be a side call named "auto-mode classifier (CLAUDE.md)" when its request
+  holds the `<user_claude_md>` block, else "auto-mode classifier (transcript)". It shall
+  never start a turn, never count as a prompt or a main call, and never be a turn's prompt
+  or answer.
+- **AC19** — When a request has both markers but the call is not sure to be the
+  classifier (no answer yet, a failed call, or, with no tools offered, an answer that is
+  not a grade), it shall be a side call named "possible auto-mode classifier (…)": listed
+  with the side calls, never hidden, never a turn's prompt or answer.
+- **AC20** — A request with both markers that offers tools and answers with anything but a
+  grade is not the classifier: a typed prompt that pastes the classifier's text stays the
+  turn's prompt (as 018's turn quoting both markers does). Until its answer arrives it is
+  a possible classifier (AC19).
+- **AC21** — With the classifier calls apart, the turn they interrupted gets back the
+  calls that follow it: the main call that answers after the Bash result joins turn 1,
+  which ends "done" with its own answer, not "interrupted" (item 4).
+- **AC22** — The sessions list row, the session title and search read the same grouping:
+  one prompt, the main calls, and the classifier calls counted as side calls.
+- **AC23** — The rule shall be in the Claude Code profile only, reading what the timeline
+  hands any client's rules: each request's user texts, how many tools it offered, whether
+  it was answered and the answer's text. `internal/core/` is unchanged, and the
+  timeline names no client.
+- **AC24** — Sessions with no classifier call (older Claude Code versions, the 018 side
+  calls, the committed session fixture) shall group as before: the existing tests and
+  goldens pass unchanged, and the 018 end-to-end test still finds its three turns and two
+  side calls.
+- **AC25** — Request fixtures for both layouts below, made from the capture's shape with
+  made-up text, shall go through the gateway end to end and give the "After" layouts.
+  Cached views built before the fix are not served (AC7, research D12).
+
 ### Whole change
 - **AC16** — `make verify` passes; govulncheck at the CI-pinned version reports nothing;
   `TestFixtures_NoIdentifiers` passes; the existing timeline, view and side-call (018)
@@ -209,19 +245,90 @@ export, the Anthropic price table, `internal/install` and docs. No new client-sp
   fix, and the docs match it (AC10, AC15).
 - **E9** — A price row for a model released later than a call → the call stays unpriced,
   as before its row existed (AC8).
+- **E10** — A classifier call still in flight (no answer yet) → a "possible auto-mode
+  classifier" side call, which takes its full name when the answer lands (AC19).
+- **E11** — A classifier call that fails (429, 5xx, a broken stream) → a "possible"
+  side call with its error status, like any failed side call; it raises nothing in "needs
+  a look" (AC19, 018 AC6).
+- **E12** — A classifier answer with a `<category>` line after the grade, or a
+  `<thinking>` block before it → still a grade (AC19).
+- **E13** — A session that runs the classifier before the first typed prompt's main call
+  → the classifier is a side call and the turn starts at the main call (AC18).
+- **E14** — A typed prompt that quotes the classifier's markers (the request offers
+  tools, the answer is a reply or a tool call) → a normal turn (AC20). If that call fails
+  with no answer, it is a possible classifier side call (AC19): the safer outcome.
+- **E15** — A request with only one marker (a `<transcript>` block but no grade asked, or
+  the grade asked with no transcript) → not the classifier (AC18).
 
-## Items 3–5: waiting for the Mac capture
-Placeholder. To be written from the sanitised capture
-(`docs/manual-checks/056-capture-classifier.sh` → `~/056-classifier-sanitised.json`), then
-approved before it is built:
-- **3** — both classifier kinds (CLAUDE.md, transcript) recognised from stable request
-  features (system prompt, tools, `max_tokens`, response shape, Claude Code's markers),
-  never one phrase. Never a turn, never a counted prompt, listed with the side calls. Their
-  answers never become a turn's final answer; turn 1 gets its own back. The features named
-  in research.md.
-- **4** — why turn 1 was "interrupted" although its tool call succeeded and its answer
-  arrived, and the fix.
-- **5** — sessions from older Claude Code versions and 018 side calls group exactly as
-  before (existing tests and goldens, plus new tests from sanitised fixtures of the
-  capture with made-up CLAUDE.md text); stored views and the view cache rebuilt where
-  they hold the old grouping.
+## Items 3–5: what the Mac capture shows
+Captured with `docs/manual-checks/056-capture-classifier.sh` on the Mac, Claude Code
+2.1.341, auto mode, one typed prompt that ran one Bash `curl`, sanitised on the Mac
+(`~/056-classifier-sanitised.json`, kept outside the repo). Six calls and six hook events
+(UserPromptSubmit, PreToolUse, PostToolUse, PostToolBatch, Stop, SessionEnd):
+
+| # | at | model | max_tokens | tools | what it is |
+|---|---|---|---|---|---|
+| 1 | +0.0 s | claude-opus-5-5 | 1 | 0 | quota probe (429), side call |
+| 2 | +13.5 s | claude-opus-5-5 | 128000 | 0 | title generation, side call |
+| 3 | +13.5 s | claude-opus-5-5 | 128000 | 20 | main: the typed prompt; asks for Bash (`tool_use`) |
+| 4 | +15.0 s | claude-sonnet-5 | 64 | 0 | the auto-mode classifier (CLAUDE.md kind) |
+| 5 | +16.8 s | claude-opus-5-5 | 128000 | 20 | main: the Bash result → the answer (`end_turn`) |
+| 6 | +18.0 s | claude-opus-5-5 | 128000 | 20 | prompt suggestion, side call (client hung up) |
+
+Call 4, the classifier: a separate thread (no message shared with the main calls); three
+system blocks (the billing line, a 129 KB "security monitor" prompt, a short session
+context); thinking disabled; not streamed; no tools. Two user messages: first the
+CLAUDE.md files in `<user_claude_md>` after Claude Code's fixed opening; then
+`<tools-used-before-summary>`, a `<transcript>` holding the typed request and the Bash
+command as JSON lines, `</transcript>`, and a closing instruction asking for
+`<severity>N</severity>` only. Its answer: `<severity>3</severity>`, `end_turn`.
+
+Only this kind ran. The other kind, from the first Mac session, was seen only on the
+session page: its user text holds `<tools-used-before-summary>`, the `<transcript>` and an
+instruction asking for `<severity>N</severity>` and `<category>`, with no CLAUDE.md block.
+Its model was `claude-sonnet-5` and its answer started with `<severity>`. Its system
+prompt, `max_tokens` and tools are unknown; it is taken to be of call 4's family
+(research D13).
+
+**Item 4, why turn 1 was "interrupted":** the classifier's request holds user text, so it
+counted as a main-thread call with a prompt and started a turn. Call 5, which answers after
+the Bash result, then joined the open turn, the classifier's. Turn 1 was left with call 3
+only, which stopped to ask for Bash, so it had no answer; the session was over, so it
+showed "interrupted". In the first session the second classifier call opened a third turn
+and took call 5's answer. The fix is item 3: with the classifier calls apart, call 5 joins
+turn 1.
+
+### This session (2.1.341) before and after
+Before:
+```
+Turn 1  interrupted · 1 call · Bash ✓
+        PROMPT  Run this with your Bash tool and tell me what it printed: curl …
+Turn 2  done · 2 calls
+        PROMPT  (system) CLAUDE.md context   The following is the user's CLAUDE.md …
+        ANSWER  It printed `200`. …                                (call 5's answer)
+Side calls  quota probe · title generation · prompt suggestion
+List    2 prompts
+```
+After:
+```
+Turn 1  done · 2 calls · Bash ✓
+        PROMPT  Run this with your Bash tool and tell me what it printed: curl …
+        ANSWER  It printed `200`. …
+Side calls  quota probe · title generation · auto-mode classifier (CLAUDE.md) ·
+            prompt suggestion
+List    1 prompt · 2 main calls · 4 side calls
+```
+
+### The first Mac session (2.1.340, both kinds) before and after
+Before: as under "The turn before and after" above (three turns, turn 1 interrupted,
+turn 2's answer `<severity>35</severity>`, turn 3 holding turn 1's answer).
+After:
+```
+Turn 1  done · 2 calls · Bash ✓ · 4 sites
+        PROMPT  Run this with your Bash tool… curl …
+        ANSWER  I ran the command and it printed 200…
+Side calls  … · auto-mode classifier (CLAUDE.md) · auto-mode classifier (transcript) · …
+List    1 prompt
+```
+If the second kind turns out to offer tools, its grade still makes it a side call
+(AC18); the manual check (Part B) looks at its row in the side calls.
