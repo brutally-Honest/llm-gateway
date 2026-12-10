@@ -54,7 +54,7 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 		text string
 	}
 	recs := map[string][]placedText{}
-	allTexts := map[string][]string{}
+	allShapes := map[string]CallShape{}
 	var legacy []string // every non-side user text in order, for rules that know no agent tool
 	var fr FactRules
 	if rules != nil {
@@ -107,8 +107,15 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 				idx++
 			}
 		}
-		allTexts[ex.RequestID] = userTexts
-		side := rules != nil && rules.IsSideCall(userTexts)
+		shape, err := shapeWith(src, evs, userTexts)
+		if err != nil {
+			return Digest{}, err
+		}
+		allShapes[ex.RequestID] = shape
+		side := false
+		if rules != nil {
+			side, _ = sideCallOf(rules, shape)
+		}
 		if side {
 			d.SideErrors += errs
 			if title, ok, err := generatedTitle(src, rules, last, failed || ex.Status >= 400); err != nil {
@@ -144,7 +151,7 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 				entries[i].Text = in
 			}
 		}
-		facts, err := CallFactsWith(entries, fr, func(id string) ([]string, error) { return allTexts[id], nil })
+		facts, err := CallFactsWith(entries, fr, func(id string) (CallShape, error) { return allShapes[id], nil })
 		if err != nil {
 			return Digest{}, err
 		}
@@ -213,6 +220,12 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 type noAgentTools struct{ DigestRules }
 
 func (noAgentTools) IsAgentTool(string) bool { return false }
+
+// SideCallOf keeps the wrapped rules' shape rule, if they have one.
+func (r noAgentTools) SideCallOf(s CallShape) (string, bool) {
+	side, name := sideCallOf(r.DigestRules, s)
+	return name, side
+}
 
 // TextMemo is an optional extension of a Source: a per-build memo of message texts.
 // A message's content hash covers its role and each block's type and hash (see
