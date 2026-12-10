@@ -176,3 +176,5 @@
   sessions lists and views under the 056 rule and under the rule before it (the profile
   with its old `IsSideCall`/`SideCallName` as the shape rule); an auto-mode session must
   differ, as the control.
+- (2026-12-10) AC9: the capture's calls use two models, `claude-opus-5-5` and
+  `claude-sonnet-5`; both have a row in `prices.csv`. No other model needs a price.
