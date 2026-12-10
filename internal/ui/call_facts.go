@@ -36,16 +36,16 @@ func callFacts(src timeline.Source, built []timeline.Entry, rules ClientRules, e
 // callFactsBoth is callFacts that also returns the timeline's own facts, which the session
 // view reads.
 func callFactsBoth(src timeline.Source, built []timeline.Entry, rules ClientRules, evs map[string][]store.EventRow) (map[string]*callFactsJSON, map[string]*timeline.CallFact, error) {
-	return callFactsFrom(built, rules, func(id string) ([]string, error) { return timeline.UserTextsOf(src, evs[id]) })
+	return callFactsFrom(built, rules, func(id string) (timeline.CallShape, error) { return timeline.ShapeOf(src, evs[id]) })
 }
 
-// callFactsFrom is callFactsBoth with the user texts of a request given by texts.
-func callFactsFrom(built []timeline.Entry, rules ClientRules, texts func(requestID string) ([]string, error)) (map[string]*callFactsJSON, map[string]*timeline.CallFact, error) {
+// callFactsFrom is callFactsBoth with the shape of a request given by shapes.
+func callFactsFrom(built []timeline.Entry, rules ClientRules, shapes func(requestID string) (timeline.CallShape, error)) (map[string]*callFactsJSON, map[string]*timeline.CallFact, error) {
 	var fr timeline.FactRules
 	if rules != nil {
 		fr = rules
 	}
-	raw, err := timeline.CallFactsWith(built, fr, texts)
+	raw, err := timeline.CallFactsWith(built, fr, shapes)
 	if err != nil {
 		return nil, nil, err
 	}

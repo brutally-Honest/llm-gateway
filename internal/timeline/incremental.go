@@ -38,7 +38,7 @@ type exchangeRec struct {
 	reqMsgs int      // the request's own message count, the reply left out
 	call    *CallUsage
 	tools   []toolDatum // what the hook pass reads, see toolDataOf
-	texts   []string    // user message texts (what CallFacts reads), for model calls
+	shape   CallShape   // what CallFacts reads, for model calls
 	size    int64
 }
 
@@ -75,7 +75,7 @@ func deriveExchange(src Source, ex store.ExchangeRow, in *interner, withTexts bo
 	rec.reqMsgs = requestMessageCount(evs)
 	rec.call = callOf(ex, evs)
 	if withTexts && rec.call != nil {
-		if rec.texts, err = UserTextsOf(src, evs); err != nil {
+		if rec.shape, err = ShapeOf(src, evs); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -84,7 +84,7 @@ func deriveExchange(src Source, ex store.ExchangeRow, in *interner, withTexts bo
 }
 
 func (r *exchangeRec) measure() {
-	n := int64(unsafe.Sizeof(*r)) + rowSize(&r.row) + int64(len(r.hashes)+len(r.texts))*headerBytes +
+	n := int64(unsafe.Sizeof(*r)) + rowSize(&r.row) + int64(len(r.hashes)+len(r.shape.UserTexts))*headerBytes +
 		int64(len(r.tools))*int64(unsafe.Sizeof(toolDatum{}))
 	for _, h := range r.hashes {
 		if len(h) > 0 && h[0] == 0 { // a hash-less message's value is its own string
@@ -217,13 +217,13 @@ func (s *State) Options() Options { return s.opts }
 // Exchanges is how many exchanges the state holds.
 func (s *State) Exchanges() int { return len(s.slots) }
 
-// UserTexts is the user message texts of a request, as CallFacts reads them.
-func (s *State) UserTexts(requestID string) ([]string, error) {
+// Shape is the shape of a request, as CallFacts reads it.
+func (s *State) Shape(requestID string) (CallShape, error) {
 	i, ok := s.at[requestID]
 	if !ok {
-		return nil, nil
+		return CallShape{}, nil
 	}
-	return s.slots[i].rec.texts, nil
+	return s.slots[i].rec.shape, nil
 }
 
 func memoOf(s *State) *Memo {

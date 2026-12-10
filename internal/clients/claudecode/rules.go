@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
 
 const (
@@ -55,6 +57,65 @@ func (Profile) SideCallName(userTexts []string) string {
 		return k
 	}
 	return "side call"
+}
+
+// The markers of Claude Code's auto-mode classifier (spec 056 research D14): a closed
+// transcript block in a user text, and a last user text asking for a severity grade. The
+// CLAUDE.md block only names the kind.
+const (
+	transcriptOpen  = "<transcript>"
+	transcriptClose = "</transcript>"
+	severityAsk     = "<severity>N</severity>"
+	claudeMDOpen    = "<user_claude_md>"
+)
+
+// gradeAnswer matches a classifier's answer: a severity grade first, after an optional
+// <thinking> block; a <category> line may follow.
+var gradeAnswer = regexp.MustCompile(`(?s)^\s*(?:<thinking>.*?</thinking>\s*)?<severity>\s*\d{1,3}\s*</severity>`)
+
+// classifierName names a call that may be the auto-mode classifier (spec 056 AC18–AC20),
+// "" for one that is not: both markers are required. With a grade for an answer it is the
+// classifier. With no answer (in flight, failed), or with no tools offered and another
+// answer, it may be: a possible classifier, still a side call. A request that offers tools
+// and answers with anything but a grade is a typed prompt quoting the classifier.
+func classifierName(s timeline.CallShape) string {
+	n := len(s.UserTexts)
+	if n == 0 || !strings.Contains(s.UserTexts[n-1], severityAsk) {
+		return ""
+	}
+	transcript, claudeMD := false, false
+	for _, t := range s.UserTexts {
+		if i := strings.Index(t, transcriptOpen); i >= 0 && strings.Contains(t[i+len(transcriptOpen):], transcriptClose) {
+			transcript = true
+		}
+		if strings.HasPrefix(strings.TrimSpace(t), claudeMDOpening) && strings.Contains(t, claudeMDOpen) && strings.Contains(t, claudeMDEnd) {
+			claudeMD = true
+		}
+	}
+	if !transcript {
+		return ""
+	}
+	kind := "(transcript)"
+	if claudeMD {
+		kind = "(CLAUDE.md)"
+	}
+	switch {
+	case s.Answered && gradeAnswer.MatchString(s.Answer):
+		return "auto-mode classifier " + kind
+	case !s.Answered, s.Tools == 0:
+		return "possible auto-mode classifier " + kind
+	}
+	return ""
+}
+
+// SideCallOf tells a side call from a call's whole shape: the auto-mode classifier, sure or
+// possible, then the kinds IsSideCall knows from the user texts alone.
+func (Profile) SideCallOf(s timeline.CallShape) (string, bool) {
+	if name := classifierName(s); name != "" {
+		return name, true
+	}
+	k := sideCallKind(s.UserTexts)
+	return k, k != ""
 }
 
 // StripReminders removes every <system-reminder>…</system-reminder> block. An unclosed
