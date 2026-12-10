@@ -168,3 +168,11 @@
 - **D17** (2026-12-10) — The claudecode profile imports `internal/timeline` for
   `CallShape`. No cycle: the timeline names no client, its tests never import the profile.
   The alternative, a five-argument method with plain types, was rejected as unreadable.
+- **D18** (2026-12-10) — No second cache bump for the new grouping. The disk view cache's
+  build id hashes the gateway executable and `diskFormat` is already 2 on this branch
+  (D12), so a view or digest built by any older binary is never served; the incremental
+  state lives in memory and starts empty after the restart an upgrade needs. AC24 is
+  proved by an oracle: the committed session fixture and the 018 session give byte-equal
+  sessions lists and views under the 056 rule and under the rule before it (the profile
+  with its old `IsSideCall`/`SideCallName` as the shape rule); an auto-mode session must
+  differ, as the control.

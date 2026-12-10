@@ -58,9 +58,21 @@ func autoModeCalls(t *testing.T, session string) []autoModeCall {
 	return calls
 }
 
-// captureAutoModeSession sends one fixture session through run as Claude Code sends it and
-// reads it back through the UI API with the registered profiles.
+// captureAutoModeSession reads the session captureAutoModeStore stores back through the UI
+// API with the registered profiles.
 func captureAutoModeSession(t *testing.T, session string) sideCallSession {
+	t.Helper()
+	r, err := store.OpenReader(captureAutoModeStore(t, session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return readSideCallSession(t, r)
+}
+
+// captureAutoModeStore sends one fixture session through run as Claude Code sends it, stops
+// the gateway, and returns the store directory.
+func captureAutoModeStore(t *testing.T, session string) string {
 	t.Helper()
 	const (
 		path = "/anthropic/v1/messages"
@@ -93,26 +105,7 @@ func captureAutoModeSession(t *testing.T, session string) sideCallSession {
 	if code := g.stop(); code != exitOK {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	r, err := store.OpenReader(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-
-	var s sideCallSession
-	s.handler = uiTestHandler(t, "127.0.0.1:7199", r)
-	var page struct {
-		Items []json.RawMessage `json:"items"`
-	}
-	getSessionsReady(t, s.handler, &page)
-	if len(page.Items) != 1 {
-		t.Fatalf("sessions = %d, want 1", len(page.Items))
-	}
-	if err := json.Unmarshal(page.Items[0], &s.row); err != nil {
-		t.Fatal(err)
-	}
-	getJSON(t, s.handler, "/api/sessions/"+s.row.ID+"/view", &s.view)
-	return s
+	return dir
 }
 
 // 056 AC18, AC21, AC22, AC25: each auto-mode session is one turn holding its typed prompt,

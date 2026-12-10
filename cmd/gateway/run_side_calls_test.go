@@ -95,10 +95,22 @@ func getSessionsReady(t *testing.T, h http.Handler, into any) {
 	}
 }
 
-// captureSideCallSession sends the five fixtures through run as Claude Code sends them,
-// stops the gateway, and reads the session back through the UI API with the registered
-// profiles.
+// captureSideCallSession reads the session captureSideCallStore stores back through the UI
+// API with the registered profiles.
 func captureSideCallSession(t *testing.T) sideCallSession {
+	t.Helper()
+	dir := captureSideCallStore(t)
+	r, err := store.OpenReader(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return readSideCallSession(t, r)
+}
+
+// captureSideCallStore sends the five fixtures through run as Claude Code sends them, stops
+// the gateway, and returns the store directory.
+func captureSideCallStore(t *testing.T) string {
 	t.Helper()
 	const (
 		path    = "/anthropic/v1/messages"
@@ -151,12 +163,12 @@ func captureSideCallSession(t *testing.T) sideCallSession {
 	if code := g.stop(); code != exitOK {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
-	r, err := store.OpenReader(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
+	return dir
+}
 
+// readSideCallSession reads a store's only session through the UI API.
+func readSideCallSession(t *testing.T, r *store.Reader) sideCallSession {
+	t.Helper()
 	var s sideCallSession
 	s.handler = uiTestHandler(t, "127.0.0.1:7199", r)
 	var page struct {
