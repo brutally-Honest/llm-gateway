@@ -99,28 +99,30 @@ ones this branch built.
 
 ### B1. Install this branch's build
 
-The branch is not pushed. On the Linux machine, in the repository:
+The Mac builds the pushed branch from GitHub, in `~/Desktop/Workshop/Llm-Gateway`. On the
+Linux machine, after the push, note the sha the Mac must build:
 
 ```sh
-git bundle create ~/llm-gateway-056.bundle fix/056-auto-mode-turns
-git rev-parse --short fix/056-auto-mode-turns
+git rev-parse --short origin/fix/056-auto-mode-turns
 ```
 
-Copy `~/llm-gateway-056.bundle` to the Mac's home folder (AirDrop, a USB stick or `scp`)
-and note the short sha. On the Mac (needs Go 1.26.12 or later, `go version`):
+On the Mac (needs Go 1.26.12 or later, `go version`). If `~/Desktop/Workshop/Llm-Gateway`
+does not exist yet, first
+`git clone https://github.com/brutally-Honest/llm-gateway.git ~/Desktop/Workshop/Llm-Gateway`.
+Then:
 
 ```sh
-git clone -b fix/056-auto-mode-turns ~/llm-gateway-056.bundle ~/llm-gateway-056
-cd ~/llm-gateway-056 && git log --oneline -1
+cd ~/Desktop/Workshop/Llm-Gateway
+git status --short                     # must print nothing; else stop and ask
+git fetch origin
+git switch fix/056-auto-mode-turns     # the first time, this creates it from origin
+git merge --ff-only origin/fix/056-auto-mode-turns
+git log --oneline -1
 make build && ./bin/gateway install
 exec zsh
 gateway --version
 gateway doctor
 ```
-
-If `~/llm-gateway-056` is already there from an earlier run, update it instead of cloning:
-`cd ~/llm-gateway-056 && git pull --ff-only ~/llm-gateway-056.bundle fix/056-auto-mode-turns`,
-then the same `git log`, `make build && ./bin/gateway install` and the lines after it.
 
 - The `git log` line starts with the sha you noted.
 - Install ends with `✓ Gateway answers on …`; `gateway --version` names that sha; every
@@ -202,8 +204,9 @@ The commands are `docs/install.md` → "Stop, start and restart", macOS column. 
 | 11 | `wc -l < ~/.local/state/llm-gateway/uncaptured-runs`, then `command claude -p 'Say hi'`, then the `wc -l` line again | a reply with no "gateway not answering" line; the same line count both times; no new session on the sessions page |
 | 12 | `gateway doctor` | every required check passes |
 
-Afterwards: `rm -rf ~/llm-gateway-056-check ~/llm-gateway-056-test`. Keep
-`~/llm-gateway-056` until the branch is merged and installed from a release.
+Afterwards: `rm -rf ~/llm-gateway-056-check ~/llm-gateway-056-test`. The gateway stays
+installed from `~/Desktop/Workshop/Llm-Gateway` until the branch is merged and a release
+is installed. An older `~/llm-gateway-056` from a bundle run is no longer used.
 
 ### Results
 
