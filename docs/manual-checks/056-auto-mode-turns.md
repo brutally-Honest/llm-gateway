@@ -172,7 +172,12 @@ Open http://127.0.0.1:7199 and the session whose folder is `~/llm-gateway-056-ch
   header show. A `possible title generation` row instead: write down its status and
   answer (a title call with no usable title, AC27); the session is then named by the
   typed prompt.
-- **Cost** is exact (no `≥`) unless a call used a model the page lists as unpriced.
+- **Cost** is exact (no `≥`) unless a call used a model the page lists as unpriced, or
+  a call was cut short. A `≥` is a lower bound (spec 020): hover it and write down its
+  lines. "may have used more: a reply cut short" is expected when you typed `/exit` while
+  Claude Code was still streaming its prompt suggestion: that row's call details say
+  "The client disconnected before the reply finished." A 429 quota probe never causes it
+  ("failed with no usage and cost nothing").
 
 Then open the session from Part A (folder `~/llm-gateway-056-test`), captured before the
 fix: it must now read the same way (one turn, the classifier a side call). Its cached view
@@ -183,6 +188,14 @@ list row read "2 prompts" with a `<tools-used-before-summary>…` title: it must
 as one turn, titled by its title call's answer ("HTTP status code for example.com"), with
 `title generation` among its side calls. Its view was cached at format 2 and is rebuilt
 (AC30).
+
+Last, the original broken session (both classifier kinds, captured before the fix), whose
+cost reads "≥ $0.65": hover the cost and write down every line of the hover. Then open
+each call whose cost in the call details starts with `≥` or reads `—`, and write down its
+row name, model, cost text and health line. Expected (research D25): one line "1 call may
+have used more", from the prompt suggestion, whose health says "The client disconnected
+before the reply finished." If a line says "no price for <model>" instead, write the model
+down: that is a price to add.
 
 ### B4. Each stop, start and restart command, once
 
@@ -226,4 +239,5 @@ and fill the table below.
 | B3 title row | `title generation` side call, format seen (newer or 018), its `{"title"}` answer = the list title | | |
 | B3 Part A session | re-read as one turn | | |
 | B3 first Part B session (`f668be6`) | re-read as one turn, generated title | | |
+| B3 original session cost | the hover lines, and each `≥` or `—` call: name, model, cost, health | | |
 | B4 rows 1–12 | as in the table | | |
