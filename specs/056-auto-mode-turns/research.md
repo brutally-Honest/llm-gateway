@@ -178,3 +178,31 @@
   differ, as the control.
 - (2026-12-10) AC9: the capture's calls use two models, `claude-opus-5-5` and
   `claude-sonnet-5`; both have a row in `prices.csv`. No other model needs a price.
+
+## Notes (item 9, the title call's newer format, 2026-12-16)
+- The Mac check's Part B (Claude Code 2.1.341, build `f668be6`) showed "2 prompts": the
+  title-generation call was a turn and titled the session. 018's rule (`sideCallKind`,
+  `claudecode/rules.go`) needs a user text that starts with `<session>`; the new text
+  starts with `<tools-used-before-summary>`, so the call fell through to a main call
+  with a prompt.
+- Claude Code on this machine was already 2.1.348 (no update needed). Repro with item 1's
+  setup: `bin/gateway -config <scratchpad>` on ports 17495/17497/17498/17499, `HOME` and
+  `capture.dir` in the scratchpad, `~/.local/bin/claude --settings <hooks print>
+  --permission-mode auto` driven through `script` and a FIFO (down arrow on the trust
+  dialog), one typed prompt that ran the curl. Five calls: quota probe (429), title
+  generation, two main calls, prompt suggestion. Sessions list: 2 prompts, the title call's
+  prompt as the title. Reproduced.
+- The title request (raw body through the UI's body API): `tools: []`, `output_config`
+  with `effort` and a `json_schema` format (`title` required, no other properties),
+  three system blocks (billing, Claude Code line, a 3,159-byte naming prompt), one user
+  message with one text block: `<tools-used-before-summary>unreadable-tools-used-before-summary</tools-used-before-summary>`,
+  `<session>` + the typed prompt + `</session>`, a blank line, "Write the title in the
+  predominant language of the session — …". The answer: `{"title":"example.com HTTP status
+  code"}`-shaped JSON. The `<tools-used-before-summary>` text is Claude Code's own
+  placeholder, the same on both machines, not a scrub.
+- `tools: []` is parsed as present (`present()` in `protocols/anthropic/request.go`), so
+  the request event says `has_tools: true` with `tool_names: []`, and `shapeWith`'s
+  fallback (056, a request with tools but no names counts 1) reads it as offering a tool.
+  Its `tools_hash` content is the two bytes `[]`.
+- The 2026-12-10 Mac capture (2.1.341) had 018's format. The same version sent both, so
+  the switch is on Claude Code's side (a flag or a server-side setting), not the version.

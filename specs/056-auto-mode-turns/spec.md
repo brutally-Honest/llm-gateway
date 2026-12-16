@@ -28,6 +28,15 @@ Turns 2 and 3 are Claude Code's auto-mode safety classifier, hidden calls the us
 typed. The right page is one turn (the prompt, the Bash call, its sites and its answer),
 with the two classifier calls listed as side calls.
 
+Found by Part B of the Mac check (2026-12-16, Claude Code 2.1.341, this branch's build
+`f668be6`): one auto-mode prompt that ran Bash showed "2 prompts". Turn 2 was right. Turn 1
+was Claude Code's title-generation call in a newer format: its prompt opened with
+`<tools-used-before-summary>`, then the conversation in `<session>…</session>`, then "Write
+the title in the predominant language of the session…"; its answer was
+`{"title":"HTTP status code for example.com"}`. 018 recognises only a user text that starts
+with `<session>`, so the call became a turn, and its prompt became the session's title in
+the sessions list (item 9).
+
 Two more problems found while preparing v1.0.0:
 
 - On macOS, after `launchctl bootout`, `gateway doctor`'s fix for "gateway not answering"
@@ -86,11 +95,14 @@ Cost    $0.4x   (classifier calls priced as claude-sonnet-5)
 The Mac capture (Claude Code 2.1.341) and the layouts it gives are under "Items 3–5" below.
 
 ## Goal
-Items 2 to 8 are done.
+Items 2 to 9 are done.
 
 - An auto-mode prompt that runs a Bash command is one turn: its prompt, the Bash call and
   its own answer. The classifier calls are side calls, named as such, and never a turn, a
   counted prompt or a turn's answer.
+- Claude Code's title-generation call is a side call in both its formats, the 018 one and
+  the newer one (item 9). Its `{"title": …}` answer is the session's title; its prompt is
+  never a session title or a turn's prompt.
 - A typed prompt is never what the page cuts. When the stored message has no typed text
   left, the prompt comes from the turn's UserPromptSubmit hook, and the page says so. The
   page's wording says what really happened.
@@ -213,6 +225,40 @@ export, the Anthropic price table, `internal/install` and docs. No new client-sp
   made-up text, shall go through the gateway end to end and give the "After" layouts.
   Cached views built before the fix are not served (AC7, research D12).
 
+### Item 9: the title-generation call's newer format
+- **AC26** — The newer format's markers are two parts of a Claude Code request's last user
+  text, both required: a closed `<session>…</session>` block, and, after its
+  `</session>`, text that asks for a title (holds the word "title"). When a request has
+  both markers, offers no tools, and its answer is a JSON object with a non-empty string
+  `title`, the call shall be a side call named "title generation". 018's rule (a user text
+  that starts with `<session>` and holds "Write the title") stays as it is.
+- **AC27** — When a request has both markers but the call is not sure to be title
+  generation (no answer yet, a failed call, or, with no tools offered, an answer that is
+  not a title object), it shall be a side call named "possible title generation": listed
+  with the side calls, never hidden, never a turn's prompt or answer. A title object with
+  tools offered is still title generation. A request with both markers that offers tools
+  and answers with anything but a title object is a typed prompt quoting the format, and
+  stays a turn.
+- **AC28** — The title-generation call's `{"title": …}` answer shall be the session's
+  title in the sessions list, the session page and search, as for 018's format. The call's
+  prompt shall never be a session title or a turn's prompt. A "possible" title call gives
+  no title, so the first typed prompt names the session.
+- **AC29** — A request that offers an empty list of tools (`"tools": []`) shall count as
+  offering no tools in the call's shape; a list whose tools have no names still counts as
+  offering tools. This is read from canonical events in `internal/timeline`, which names no
+  client; `internal/core/` and capture are unchanged.
+- **AC30** — Sessions captured before the fix shall regroup: the disk view cache's
+  `diskFormat` goes from 2 to 3, and a test proves that a view cached at format 2 is
+  rebuilt, not served.
+- **AC31** — Made-up fixtures for 018's title format, the newer one, and a session with
+  both classifier kinds and the newer title call shall go through the gateway end to end:
+  one turn, the title call listed as "title generation", the generated title as the
+  session's title. Sessions without the newer format group as before (AC24's oracle).
+- **AC32** — `research.md` says whether the other Claude Code side calls (prompt
+  suggestion, away summary, compaction) have moved to the same shape, from the captures.
+  A kind the captures show in the new shape is handled the same way; the others are known
+  limits. Part B of the Mac check, `pr.md` and the CHANGELOG line cover item 9.
+
 ### Whole change
 - **AC16** — `make verify` passes; govulncheck at the CI-pinned version reports nothing;
   `TestFixtures_NoIdentifiers` passes; the existing timeline, view and side-call (018)
@@ -259,6 +305,20 @@ export, the Anthropic price table, `internal/install` and docs. No new client-sp
   with no answer, it is a possible classifier side call (AC19): the safer outcome.
 - **E15** — A request with only one marker (a `<transcript>` block but no grade asked, or
   the grade asked with no transcript) → not the classifier (AC18).
+- **E16** — A newer-format title call that fails (429, 5xx, a broken stream) or is still
+  in flight → a "possible title generation" side call; the session is named by its first
+  typed prompt (AC27, AC28).
+- **E17** — A newer-format title call whose answer is not a JSON object with a non-empty
+  `title` (empty title, bad JSON, prose) and that offers no tools → "possible title
+  generation", no title (AC27).
+- **E18** — A typed prompt that pastes a `<session>…</session>` block and asks for a
+  title (the request offers tools, the answer is a reply or a tool call) → a normal turn
+  (AC27).
+- **E19** — An unclosed `<session>` block, a title asked only before the block, or the
+  block in an earlier user text but not the last → not the newer format (AC26). 018's
+  rule still applies to a text that starts with `<session>`.
+- **E20** — A request with no `tools` member and one with `"tools": []` both offer no
+  tools; one with tools that have no `name` offers tools (AC29).
 
 ## Items 3–5: what the Mac capture shows
 Captured with `docs/manual-checks/056-capture-classifier.sh` on the Mac, Claude Code
@@ -332,3 +392,33 @@ List    1 prompt
 ```
 If the second kind turns out to offer tools, its grade still makes it a side call
 (AC18); the manual check (Part B) looks at its row in the side calls.
+
+## Item 9: what the Mac check and the Linux repro show
+On the Mac (Part B, 2026-12-16, Claude Code 2.1.341, build `f668be6`) the title call was a
+turn ("Turn 1", `claude-opus-5-5`, 0.9 s, 1 call, no tools) and the sessions list was
+titled by its prompt. Reproduced on Linux the same day with Claude Code 2.1.348, the same
+throwaway setup as item 1 (ports 17495–17499, temp config and store, `--settings`, one
+short prompt): 2 prompts, the same list title. The captured title request:
+
+| field | value |
+|---|---|
+| model, `max_tokens`, stream | `claude-opus-5-5`, 128000, streamed |
+| tools | `"tools": []` (an empty list; stored as `has_tools: true`, no tool names) |
+| output format | `output_config.format`: a JSON schema, object with a required string `title` |
+| system | the billing line, the Claude Code line, a title-naming prompt |
+| messages | one user message, one text block, below |
+| answer | `{"title":"…"}`, `end_turn`, 18 output tokens |
+
+```
+<tools-used-before-summary>unreadable-tools-used-before-summary</tools-used-before-summary>
+<session>
+<the typed prompt>
+</session>
+
+Write the title in the predominant language of the session — …
+```
+
+018's format, still in the 2026-12-10 Mac capture (2.1.341): the user text starts with
+`<session>`, no tools member. The same client version sent both formats on different
+days, so the format is not tied to a version. The output schema is not in the canonical
+events, so the rule reads the user text, the tools and the answer (AC26).
