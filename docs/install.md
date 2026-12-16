@@ -50,7 +50,7 @@ Never stops the install; the summary lists each feature that is off and why.
 ### Not needed
 
 Go, Node, make, golangci-lint and shellcheck are only for building and testing from
-source. Building needs Go 1.26.11 or later, the version on the `go` line in `go.mod`.
+source. Building needs Go 1.26.12 or later, the version on the `go` line in `go.mod`.
 ripgrep comes with Claude Code.
 
 ## Install
@@ -247,7 +247,7 @@ installer prints that command and never runs it.
 ### Build from source
 
 Instead of the one-line installer, build the binary in a copy of this repository and run
-the installer from the build. This needs the requirements above and Go 1.26.11 or later:
+the installer from the build. This needs the requirements above and Go 1.26.12 or later:
 
 ```sh
 make build && ./bin/gateway install
