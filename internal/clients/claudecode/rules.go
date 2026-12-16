@@ -108,14 +108,56 @@ func classifierName(s timeline.CallShape) string {
 	return ""
 }
 
+// The newer format of Claude Code's title-generation call (spec 056 item 9): the last user
+// text holds the conversation in a closed <session>…</session> block, then asks for a
+// title. Text may come before the block (<tools-used-before-summary> in the format seen).
+const (
+	sessionOpen  = "<session>"
+	sessionClose = "</session>"
+)
+
+var titleAsk = regexp.MustCompile(`(?i)\btitle\b`)
+
+// titleName names a call that may be title generation in its newer format (spec 056 AC26,
+// AC27), "" for one that is not: both markers are required. With a {"title": …} answer it
+// is title generation. With no answer (in flight, failed), or with no tools offered and
+// another answer, it may be: a possible title generation, still a side call. A request
+// that offers tools and answers with anything else is a typed prompt quoting the format.
+func titleName(s timeline.CallShape) string {
+	n := len(s.UserTexts)
+	if n == 0 {
+		return ""
+	}
+	last := s.UserTexts[n-1]
+	open := strings.Index(last, sessionOpen)
+	end := strings.LastIndex(last, sessionClose)
+	if open < 0 || end < open+len(sessionOpen) || !titleAsk.MatchString(last[end+len(sessionClose):]) {
+		return ""
+	}
+	_, titled := Profile{}.TitleOf(s.Answer)
+	switch {
+	case s.Answered && titled:
+		return "title generation"
+	case !s.Answered, s.Tools == 0:
+		return "possible title generation"
+	}
+	return ""
+}
+
 // SideCallOf tells a side call from a call's whole shape: the auto-mode classifier, sure or
-// possible, then the kinds IsSideCall knows from the user texts alone.
+// possible, then the kinds IsSideCall knows from the user texts alone (018's title format
+// among them), then title generation in its newer format, sure or possible.
 func (Profile) SideCallOf(s timeline.CallShape) (string, bool) {
 	if name := classifierName(s); name != "" {
 		return name, true
 	}
-	k := sideCallKind(s.UserTexts)
-	return k, k != ""
+	if k := sideCallKind(s.UserTexts); k != "" {
+		return k, true
+	}
+	if name := titleName(s); name != "" {
+		return name, true
+	}
+	return "", false
 }
 
 // StripReminders removes every <system-reminder>…</system-reminder> block. An unclosed
