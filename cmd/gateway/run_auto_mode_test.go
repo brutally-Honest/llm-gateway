@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,22 +109,26 @@ func captureAutoModeStore(t *testing.T, session string) string {
 	return dir
 }
 
-// 056 AC18, AC21, AC22, AC25: each auto-mode session is one turn holding its typed prompt,
-// both main calls and its own answer; the classifier calls are side calls by their kind's
-// name, beside the 018 ones; the sessions list counts one prompt.
+// 056 AC18, AC21, AC22, AC25, AC28, AC31: each auto-mode session is one turn holding its
+// typed prompt, both main calls and its own answer; the classifier calls are side calls by
+// their kind's name, beside the 018 ones and the title call in either format; the sessions
+// list counts one prompt, and the session is named by the title call's answer.
 func TestRun_AutoModeClassifierCallsAreSideCalls(t *testing.T) {
 	const (
 		prompt = "Run this with your Bash tool and tell me what it printed: echo fixture-056"
 		answer = "It printed `fixture-056`."
 	)
+	twoClassifiers := []string{"quota probe", "title generation", "auto-mode classifier (CLAUDE.md)",
+		"auto-mode classifier (transcript)", "prompt suggestion"}
 	for _, c := range []struct {
 		session string
 		side    []string
 		calls   int
+		title   string
 	}{
-		{"one_classifier", []string{"quota probe", "title generation", "auto-mode classifier (CLAUDE.md)", "prompt suggestion"}, 6},
-		{"two_classifiers", []string{"quota probe", "title generation", "auto-mode classifier (CLAUDE.md)",
-			"auto-mode classifier (transcript)", "prompt suggestion"}, 7},
+		{"one_classifier", []string{"quota probe", "title generation", "auto-mode classifier (CLAUDE.md)", "prompt suggestion"}, 6, "Echo a word"},
+		{"two_classifiers", twoClassifiers, 7, "Echo a word"},
+		{"two_classifiers_new_title", twoClassifiers, 7, "Fixture echo check"},
 	} {
 		t.Run(c.session, func(t *testing.T) {
 			s := captureAutoModeSession(t, c.session)
@@ -158,6 +163,18 @@ func TestRun_AutoModeClassifierCallsAreSideCalls(t *testing.T) {
 			l := s.row.List
 			if l.Prompts != 1 || l.MainCalls != 2 || l.SideCalls != len(c.side) {
 				t.Errorf("row list = %+v, want 1 prompt, 2 main calls, %d side calls", l, len(c.side))
+			}
+			if s.row.Title != c.title || v.Overview.Title != c.title || v.Overview.TitleSource != "generated" {
+				t.Errorf("title = row %q, page %q (%s); want %q, generated", s.row.Title, v.Overview.Title, v.Overview.TitleSource, c.title)
+			}
+			for q, want := range map[string]int{c.title: 1, "tools-used-before-summary": 0, "Write the title": 0} {
+				var found struct {
+					Items []json.RawMessage `json:"items"`
+				}
+				getJSON(t, s.handler, "/api/sessions?q="+neturl.QueryEscape(q), &found)
+				if len(found.Items) != want {
+					t.Errorf("search %q = %d sessions, want %d", q, len(found.Items), want)
+				}
 			}
 			for _, sc := range v.SideCalls {
 				var call struct {

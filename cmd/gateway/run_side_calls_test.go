@@ -31,9 +31,11 @@ const (
 type sideCallSession struct {
 	view struct {
 		Overview struct {
-			Turns     int               `json:"turns"`
-			Calls     int               `json:"calls"`
-			NeedsLook []json.RawMessage `json:"needs_look"`
+			Turns       int               `json:"turns"`
+			Calls       int               `json:"calls"`
+			NeedsLook   []json.RawMessage `json:"needs_look"`
+			Title       string            `json:"title"`
+			TitleSource string            `json:"title_source"`
 		} `json:"overview"`
 		Turns []struct {
 			N      int    `json:"n"`
@@ -46,8 +48,9 @@ type sideCallSession struct {
 		} `json:"side_calls"`
 	}
 	row struct {
-		ID   string `json:"id"`
-		List struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		List  struct {
 			Prompts   int `json:"prompts"`
 			MainCalls int `json:"main_calls"`
 			SideCalls int `json:"side_calls"`
