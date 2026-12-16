@@ -3,7 +3,7 @@ feature: 052-phase3-install-and-hardening
 kind: fix
 created: 2026-12-05
 branch: fix/052-phase3-install-and-hardening
-status: in progress
+status: done
 ---
 
 Phase 3 of the quick-wins list: install, uninstall and doctor fixes, then hardening, a speed
