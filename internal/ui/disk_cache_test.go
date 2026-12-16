@@ -468,6 +468,21 @@ func TestDiskCache_DamagedEntries(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"format 2": func(t *testing.T, p string) {
+			b, _ := os.ReadFile(p)
+			// what 056's first build wrote, before the newer title format (spec 056 AC30)
+			if diskFormat == 2 {
+				t.Fatal("diskFormat is still 2: views grouped before item 9 would be served")
+			}
+			cur := fmt.Appendf(nil, `"format":%d`, diskFormat)
+			if !bytes.Contains(b, cur) {
+				t.Fatalf("entry has no %s", cur)
+			}
+			b = bytes.Replace(b, cur, []byte(`"format":2`), 1)
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"another session": func(t *testing.T, p string) {
 			b, _ := os.ReadFile(p)
 			b = bytes.Replace(b, []byte(`"k"`), []byte(`"z"`), 1)
