@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
@@ -80,6 +81,56 @@ func TestUI_SessionsWithoutClassifierGroupAsBefore(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = r.Close() })
 			now, before := uiBodies(t, r, claudecode.Profile{}), uiBodies(t, r, preClassifierRules{})
+			same := len(now) == len(before)
+			for i := 0; same && i < len(now); i++ {
+				same = bytes.Equal(now[i], before[i])
+			}
+			if same != c.same {
+				t.Errorf("same = %v, want %v:\nnow    %s\nbefore %s", same, c.same, bytes.Join(now, []byte("\n")), bytes.Join(before, []byte("\n")))
+			}
+		})
+	}
+}
+
+// preNewerTitleRules is the Claude Code profile with the side-call rule it had before spec
+// 056 item 9: the classifier and 018's title format are side calls, the newer title format
+// is not. Every other rule is the profile's own.
+type preNewerTitleRules struct{ claudecode.Profile }
+
+func (p preNewerTitleRules) SideCallOf(s timeline.CallShape) (string, bool) {
+	name, side := p.Profile.SideCallOf(s)
+	if side && strings.HasSuffix(name, "title generation") && !p.IsSideCall(s.UserTexts) {
+		return "", false
+	}
+	return name, side
+}
+
+// 056 AC31: sessions without the newer title format (the committed session fixture, the 018
+// side-call session, and both auto-mode sessions with 018's title format) give byte-identical
+// sessions lists and views with item 9's rule and the rule before it. The control, the
+// session with the newer title call, must differ.
+func TestUI_SessionsWithoutNewerTitleGroupAsBefore(t *testing.T) {
+	autoMode := func(session string) func(t *testing.T) string {
+		return func(t *testing.T) string { return captureAutoModeStore(t, session) }
+	}
+	for _, c := range []struct {
+		name string
+		open func(t *testing.T) string
+		same bool
+	}{
+		{"committed fixture", fixtureStore, true},
+		{"018 side calls", captureSideCallStore, true},
+		{"one classifier, 018 title", autoMode("one_classifier"), true},
+		{"two classifiers, 018 title", autoMode("two_classifiers"), true},
+		{"control: newer title", autoMode("two_classifiers_new_title"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := store.OpenReader(c.open(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = r.Close() })
+			now, before := uiBodies(t, r, claudecode.Profile{}), uiBodies(t, r, preNewerTitleRules{})
 			same := len(now) == len(before)
 			for i := 0; same && i < len(now); i++ {
 				same = bytes.Equal(now[i], before[i])
