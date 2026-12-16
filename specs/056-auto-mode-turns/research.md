@@ -206,3 +206,70 @@
   Its `tools_hash` content is the two bytes `[]`.
 - The 2026-12-10 Mac capture (2.1.341) had 018's format. The same version sent both, so
   the switch is on Claude Code's side (a flag or a server-side setting), not the version.
+
+## Notes (item 9: have other side calls moved to the same shape? 2026-12-16)
+- What the two newer formats share: the auto-mode classifier (items 3–5) and the newer
+  title call are one-shot calls in their own thread (no message shared with the main
+  calls), offer no tools (no `tools` member, or `"tools": []`), carry a wrapped copy of the
+  conversation in one user text (`<transcript>` JSON lines, or `<session>` text) after a
+  `<tools-used-before-summary>` block, and ask for a structured answer (`<severity>N</severity>`,
+  or a JSON schema with `title`).
+- What the captures show for the other Claude Code side calls:
+  - **Prompt suggestion** — unchanged. 2.1.348 (this repro) and 2.1.341 (Mac, 2026-12-10):
+    a fork of the main thread, the main tools offered (19 here, 20 on the Mac), the whole
+    conversation as messages, the last user text opening `[SUGGESTION MODE:`. 018's rule
+    still names it.
+  - **Compaction** (`/compact` on the repro session, 2.1.348) — unchanged: a fork with 19
+    tools and the conversation as messages, the last user text opening "CRITICAL: Respond
+    with TEXT ONLY. Do NOT call any tools.", the answer a `<summary>` block. It is not a
+    side call today (046 D1: the opening is synthetic text that never titles a session),
+    and that has not changed.
+  - **Quota probe** — unchanged: user text `quota`, `max_tokens` 1, 429.
+  - **Away summary** — not in any capture: it needs the user to step away and come back.
+    Its 018 opening (`The user stepped away and is coming back.`) is untested on 2.1.341+.
+- None of the captured kinds has moved to the wrapped shape, so nothing else is handled.
+  Known limits: an away summary, or any later kind, that moves to the wrapped shape would
+  show as a turn whose prompt opens with `<tools-used-before-summary>`, as the title call
+  did, until a rule names it. The forks have a likely reason to stay forks: sending the
+  conversation as messages reuses the main thread's prompt cache (in the 2.1.348 repro the
+  prompt suggestion and the compaction read 37,620 and 37,616 tokens from the cache, the
+  title call none), which a wrapped copy cannot.
+
+## Decisions (item 9)
+- **D19** (2026-12-16) — The newer title format's markers are two parts of the last user
+  text, both required: a closed `<session>…</session>` block, and the word "title" (whole
+  word, any case) after the last `</session>`. Not used: the text before the block
+  (`<tools-used-before-summary>` is shared with the classifier and may change), the exact
+  sentence ("Write the title in the predominant language…" is one phrase), the system
+  prompt (only its hash is in the events), and `output_config`'s JSON schema, the best
+  marker but not in the canonical events: putting it there would change capture and core
+  for one client's rule.
+- **D20** (2026-12-16) — Sure vs unsure, as D15: markers plus a `{"title": …}` answer →
+  "title generation", whatever the tools (as a grade with tools stays a classifier). Markers
+  with no answer, or with no tools and another answer → "possible title generation". Markers
+  with tools and another answer → a typed prompt quoting the format, a turn. The sure name
+  is 018's, so the title is taken by the existing code (any side call whose answer
+  `TitleOf` reads); a possible one never has a usable answer, so it gives no title (AC28).
+- **D21** (2026-12-16) — The rule runs after 018's text rule, so a text that 018 names keeps
+  its name (both say "title generation"), and after the classifier, whose markers are
+  stricter. A request holding both a `<transcript>` grade ask and a session block is the
+  classifier's.
+- **D22** (2026-12-16) — `"tools": []` is fixed in the timeline's shape, not in the
+  Anthropic adapter: the adapter's `has_tools: true` is true to the request (the member is
+  there), changing it would change canonical events and leave every captured session as it
+  is, and old sessions must regroup (AC30). The shape reads the stored `tools_hash` content
+  only when a request has tools but no names (rare), and counts an empty list as none.
+  Anything it cannot read still counts as one tool, the 056 fallback, so a call that may
+  offer tools is never taken for one that offers none. Matching the hash of `[]` was
+  rejected: it ties the timeline to the hash function's output for one value.
+- **D23** (2026-12-16) — Correction to D18: the disk view cache's `diskFormat` goes to 3
+  after all. D18 still holds (a new binary never reads an old build's folder), but the brief
+  asks for the bump, and it makes the regrouping proof independent of the executable hash:
+  a test rewrites a cached entry to format 2, the format of every view this branch cached
+  before item 9, and sees it rebuilt (AC30).
+- **D24** (2026-12-16) — AC31's oracle is item 9's rule against the rule before it (the
+  profile with the newer title format taken out of `SideCallOf`), on every session without
+  that format, both auto-mode sessions with 018's title included; the control is the session
+  with the newer title. The empty-tools shape fix applies under both rules, so the oracle
+  does not cover it; `TestShapeOf_EmptyToolListOffersNone` does, and only the classifier and
+  title rules read the tool count.
