@@ -67,7 +67,7 @@ line with `sh -s -- --check` or `sh -s -- --dry-run`. Every flag is in the
 [flags table](docs/install.md#one-line-installer); requirements are in
 [docs/install.md](docs/install.md#requirements).
 
-Or build from source (Go 1.26.11 or later), then run the installer from the build:
+Or build from source (Go 1.26.12 or later), then run the installer from the build:
 
 ```sh
 make build && ./bin/gateway install
