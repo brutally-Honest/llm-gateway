@@ -273,3 +273,34 @@
   with the newer title. The empty-tools shape fix applies under both rules, so the oracle
   does not cover it; `TestShapeOf_EmptyToolListOffersNone` does, and only the classifier and
   title rules read the tool count.
+
+## Notes (the original session's "≥ $0.65", 2026-12-16)
+- Reported after item 9: the original broken Mac session (both classifier kinds, captured
+  before the fix) regroups, but its cost reads "≥ $0.65"; a fresh session reads "$0.59".
+- What makes a session total a lower bound (`cost.Total.Partial`): a call with no price
+  (`no_price`: no row for the model, or a `speed`/`inference_geo` variant, which has no
+  rows yet), a call with no usage that is not a recorded error (`no_usage`), or a priced
+  call whose usage is partial or leaves a counter unset (`at_least`). Side calls and a
+  turn's calls are added the same way (`timeline.Group.add`), so a side call is never
+  counted differently.
+- A 429 is not one of them. `callUsage` marks a call with no usage event as errored when
+  the upstream answered (`ttfb_ns` set) with a 4xx or 5xx: cost $0, counted as "failed with
+  no usage and cost nothing", not partial. TTFB is set in `modifyResponse` whenever
+  upstream answers, so a real 429 always has it. Covered already by
+  `TestCallUsage_NoUsageErroredVsMissing` ("429 with ttfb"). The repro store's two 429
+  quota probes both read errored; the fresh $0.59 session has one too and is exact.
+- Every model in the classifier sessions is priced (`claude-opus-5-5`, `claude-sonnet-5`,
+  AC9), so an unpriced model is not expected; the Mac check reads the hover to be sure.
+- Probe (a throwaway test, deleted, not committed): the `two_classifiers` fixtures through
+  the gateway with every answer given full usage counts. Complete: `partial:false`,
+  `errored:1` (the 429). The same with the client hanging up on the prompt suggestion after
+  `message_start`, as Claude Code does on `/exit` while it streams (call 6 of the
+  2026-12-10 capture was `client_disconnected`): `at_least:1`, `partial:true`, the "≥".
+- **D25** (2026-12-16) — No code change. A reply the client cut short is priced from the
+  usage it reported (input from `message_start`; output unknown), so the total is a lower
+  bound: spec 020's rule ("a call whose usage was cut short … makes the total a lower bound
+  too"), and true, since the provider may have generated more before the cancel. The
+  likely cause of the "≥ $0.65" is such a prompt suggestion; Part B reads the session's
+  cost hover and the cut call's details to confirm it on the Mac. If the hover names an
+  unpriced model instead, that is a price to add from Anthropic's pricing page, never a
+  guess.
