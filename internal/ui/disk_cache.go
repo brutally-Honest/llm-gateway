@@ -34,8 +34,9 @@ import (
 const (
 	// diskFormat is the entry format; a change makes every old entry a miss. 2: a turn's
 	// prompt fields changed (spec 056: prompt_source, reminders_omitted_bytes,
-	// message_omitted_bytes in place of prompt_truncated).
-	diskFormat = 2
+	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
+	// newer title-call format and empty tools lists (spec 056 item 9, AC30).
+	diskFormat = 3
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
