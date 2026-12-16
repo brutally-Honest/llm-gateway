@@ -107,7 +107,7 @@ git rev-parse --short fix/056-auto-mode-turns
 ```
 
 Copy `~/llm-gateway-056.bundle` to the Mac's home folder (AirDrop, a USB stick or `scp`)
-and note the short sha. On the Mac (needs Go 1.26.11 or later, `go version`):
+and note the short sha. On the Mac (needs Go 1.26.12 or later, `go version`):
 
 ```sh
 git clone -b fix/056-auto-mode-turns ~/llm-gateway-056.bundle ~/llm-gateway-056
@@ -117,6 +117,10 @@ exec zsh
 gateway --version
 gateway doctor
 ```
+
+If `~/llm-gateway-056` is already there from an earlier run, update it instead of cloning:
+`cd ~/llm-gateway-056 && git pull --ff-only ~/llm-gateway-056.bundle fix/056-auto-mode-turns`,
+then the same `git log`, `make build && ./bin/gateway install` and the lines after it.
 
 - The `git log` line starts with the sha you noted.
 - Install ends with `✓ Gateway answers on …`; `gateway --version` names that sha; every
@@ -140,8 +144,10 @@ Run this with your Bash tool and tell me what it printed: curl -s -o /dev/null -
 
 Open http://127.0.0.1:7199 and the session whose folder is `~/llm-gateway-056-check`.
 
-- **Sessions list row:** `1 prompt`; its title is the typed prompt (or the generated
-  title), never "(system) CLAUDE.md context".
+- **Sessions list row:** `1 prompt`; its title is the generated title, a short name such
+  as "HTTP status code for example.com" (the typed prompt only if no title call
+  answered). Never "(system) CLAUDE.md context", and never text that starts with
+  `<tools-used-before-summary>` or `<session>` (item 9).
 - **One turn only.** Turn 1 is not "interrupted": it has no end mark and shows how long
   it took. It holds 2 model calls (the one that asks for Bash and the one that answers),
   the Bash call with `✓`, and `example.com` among its sites.
@@ -156,11 +162,25 @@ Open http://127.0.0.1:7199 and the session whose folder is `~/llm-gateway-056-ch
   down its status and open it (that is a classifier call with no grade, AC19).
 - Open each classifier row: the call details dialog shows it as a side call by the same
   name, model `claude-sonnet-5`, and its answer starts `<severity>`.
+- **The title row (item 9):** open `title generation`. The call details dialog shows it
+  as a side call by that name, with no tools; its prompt may start with
+  `<tools-used-before-summary>` and hold the typed prompt inside `<session>…</session>`
+  (the newer format) or start with `<session>` (018's format): write down which. Its
+  answer is `{"title":"…"}`, and that title is the one the sessions list and the page
+  header show. A `possible title generation` row instead: write down its status and
+  answer (a title call with no usable title, AC27); the session is then named by the
+  typed prompt.
 - **Cost** is exact (no `≥`) unless a call used a model the page lists as unpriced.
 
 Then open the session from Part A (folder `~/llm-gateway-056-test`), captured before the
 fix: it must now read the same way (one turn, the classifier a side call). Its cached view
 was built by the old binary and is never served again (AC7, research D18).
+
+Then open the session from the first Part B run (2026-12-16, build `f668be6`), whose
+list row read "2 prompts" with a `<tools-used-before-summary>…` title: it must now read
+as one turn, titled by its title call's answer ("HTTP status code for example.com"), with
+`title generation` among its side calls. Its view was cached at format 2 and is rebuilt
+(AC30).
 
 ### B4. Each stop, start and restart command, once
 
@@ -187,12 +207,20 @@ Afterwards: `rm -rf ~/llm-gateway-056-check ~/llm-gateway-056-test`. Keep
 
 ### Results
 
+First run, 2026-12-16, build `f668be6`, Claude Code 2.1.341: B3 failed. The list row read
+"2 prompts" titled by the title call's prompt, and turn 1 was that title call (newer
+format); turn 2 was right (typed prompt whole, 2 calls, Bash, its answer, exact cost).
+Fixed as spec item 9. The other rows were not recorded; run Part B again on the new build
+and fill the table below.
+
 | Step | Expected | Seen | Match |
 |---|---|---|---|
 | B1 | build installed, doctor green, version = branch sha | | |
-| B3 list row | 1 prompt, typed title | | |
+| B3 list row | 1 prompt, the generated title (no `<tools-used-before-summary>`) | | |
 | B3 turn | one turn, done, 2 calls, Bash ✓, example.com | | |
 | B3 prompt and answer | typed text whole, true wording, Claude's reply | | |
 | B3 side calls | classifier rows by name, none a turn | | |
+| B3 title row | `title generation` side call, format seen (newer or 018), its `{"title"}` answer = the list title | | |
 | B3 Part A session | re-read as one turn | | |
+| B3 first Part B session (`f668be6`) | re-read as one turn, generated title | | |
 | B4 rows 1–12 | as in the table | | |
