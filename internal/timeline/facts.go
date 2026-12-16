@@ -53,6 +53,22 @@ func sideCallOf(rules interface{ IsSideCall([]string) bool }, s CallShape) (bool
 type requestShapePayload struct {
 	HasTools  bool     `json:"has_tools"`
 	ToolNames []string `json:"tool_names"`
+	ToolsHash string   `json:"tools_hash"`
+}
+
+// toolsOffered counts the tools of a request whose tools carry no names: an empty list
+// offers none (spec 056 AC29); anything else (unnamed tools, content not stored, not a
+// list) counts as one, so a call that may offer tools is never taken for one that does not.
+func toolsOffered(src Source, hash string) (int, error) {
+	raw, err := content(src, hash)
+	if err != nil {
+		return 0, err
+	}
+	var list []json.RawMessage
+	if raw != nil && json.Unmarshal(raw, &list) == nil && len(list) == 0 {
+		return 0, nil
+	}
+	return 1, nil
 }
 
 // ShapeOf reads a call's shape from its loaded events; src serves only message content.
@@ -75,7 +91,11 @@ func shapeWith(src Source, evs []store.EventRow, texts []string) (CallShape, err
 			if json.Unmarshal(e.Payload, &p) == nil {
 				s.Tools = len(p.ToolNames)
 				if s.Tools == 0 && p.HasTools {
-					s.Tools = 1
+					n, err := toolsOffered(src, p.ToolsHash)
+					if err != nil {
+						return CallShape{}, err
+					}
+					s.Tools = n
 				}
 			}
 		case e.Kind == "message" && e.Source == "response":

@@ -80,6 +80,34 @@ func TestShapeOf_ReadsToolsAndAnswer(t *testing.T) {
 	eq(t, "b", fmt.Sprintf("%q %d %v %q", b.UserTexts, b.Tools, b.Answered, b.Answer), `["judge: x"] 0 false ""`)
 }
 
+// AC29, E20: an empty tools list offers no tools, like no tools member; tools without names,
+// or a tools list the store cannot serve, still count as offered.
+func TestShapeOf_EmptyToolListOffersNone(t *testing.T) {
+	f := newFake()
+	cases := []struct {
+		name    string
+		payload map[string]any
+		want    int
+	}{
+		{"no tools member", map[string]any{"has_tools": false}, 0},
+		{"empty list", map[string]any{"has_tools": true, "tool_names": []string{}, "tools_hash": f.put("[]")}, 0},
+		{"unnamed tools", map[string]any{"has_tools": true, "tool_names": []string{}, "tools_hash": f.put(`[{"type":"x"}]`)}, 1},
+		{"tools not stored", map[string]any{"has_tools": true, "tools_hash": hashOf("absent")}, 1},
+		{"no tools hash", map[string]any{"has_tools": true}, 1},
+		{"named tools", map[string]any{"has_tools": true, "tool_names": []string{"Bash"}, "tools_hash": f.put("[]")}, 1},
+	}
+	for _, c := range cases {
+		payload, _ := json.Marshal(c.payload)
+		s, err := timeline.ShapeOf(f, []store.EventRow{{Kind: "request", Payload: payload}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if s.Tools != c.want {
+			t.Errorf("%s: tools = %d, want %d", c.name, s.Tools, c.want)
+		}
+	}
+}
+
 // AC18, AC21: the judge between the call that asks for a tool and the call that answers is a
 // side call; the turn holds both main calls and ends with its own answer, not "interrupted".
 func TestView_ShapedSideCallNeverStartsATurn(t *testing.T) {
