@@ -2,7 +2,7 @@
 
 Spec: [`specs/056-auto-mode-turns/spec.md`](spec.md). Branch `fix/056-auto-mode-turns` from
 main, one commit per item; each code commit's git note carries the same evidence.
-Decisions are D1–D24 in `research.md`; no ADR (none outlives the feature or is hard to
+Decisions are D1–D25 in `research.md`; no ADR (none outlives the feature or is hard to
 reverse: the shape rule is an optional interface a client may implement). `internal/core/`
 is unchanged; the classifier and title rules are in `internal/clients/claudecode/` only, and the
 timeline names no client (AC23).
@@ -150,7 +150,24 @@ asking for `title`; answer `{"title":"…"}`. 018's rule wanted the text to star
 - **AC17** (`docs(spec): write the 056 mac check for the fixed session page`,
   `docs(repo): list the 056 fixes in the 1.0.0 changelog entry`, `docs(roadmap): add 056
   auto-mode turns before the release`): `docs/manual-checks/056-auto-mode-turns.md` Part A
-  (done, the capture) and Part B (to run on the Mac); CHANGELOG `[1.0.0]`; roadmap Next.
+  (done, the capture) and Part B (passed on the Mac, 2026-12-17); CHANGELOG `[1.0.0]`;
+  roadmap Next.
+
+## Manual check results (Mac, 2026-12-17, build `58fe60e`)
+Part B of `docs/manual-checks/056-auto-mode-turns.md` passed in full; its Results table
+has each row.
+- **B1**: installed from the pushed branch; `gateway --version` 58fe60e; every required
+  doctor check passes.
+- **B3, fresh session**: 1 prompt, the generated title, one turn (prompt whole, Bash ✓,
+  sites, the real answer); side calls title generation, auto-mode classifier (CLAUDE.md),
+  quota probe and prompt suggestion; exact cost, no `≥`.
+- **B3, first Part B session (`f668be6`)**: was two turns; now 1 prompt, the generated
+  title, one turn, title generation a side call (AC30).
+- **B3, original broken session**: one turn, "≥ $0.65"; the prompt suggestion side call's
+  health line is "The client disconnected before the reply finished.", confirming D25.
+- **B4**: all 12 macOS stop, start and restart rows matched, including doctor's
+  `launchctl bootstrap` fix when the job is not loaded (AC10).
+- The Part A session's re-read row was not reported in this run.
 
 ## Known limits
 - **D11, the hook fallback and the list title.** The prompt hook is used only when a call
@@ -183,6 +200,7 @@ asking for `title`; answer `{"title":"…"}`. 018's rule wanted the text to star
   something other than a grade (spec text updated before the build, D15).
 - Part B of the manual check is written but not run: it needs the Mac. The spec stays
   `status: draft` until it is.
+- (2026-12-17) Part B passed on the Mac on build `58fe60e`; the spec is `status: done`.
 - (2026-12-16) Part B's first run, on `f668be6`, failed at B3 (the title call shown as a
   turn); item 9 was added to the spec and fixed on this branch. Part B is to run again on
   the new build.
