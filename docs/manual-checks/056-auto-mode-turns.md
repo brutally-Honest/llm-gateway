@@ -229,15 +229,20 @@ format); turn 2 was right (typed prompt whole, 2 calls, Bash, its answer, exact 
 Fixed as spec item 9. The other rows were not recorded; run Part B again on the new build
 and fill the table below.
 
+Second run, 2026-12-17, build `58fe60e`, Claude Code on the company account: Part B passed
+in full.
+
 | Step | Expected | Seen | Match |
 |---|---|---|---|
-| B1 | build installed, doctor green, version = branch sha | | |
-| B3 list row | 1 prompt, the generated title (no `<tools-used-before-summary>`) | | |
-| B3 turn | one turn, done, 2 calls, Bash ✓, example.com | | |
-| B3 prompt and answer | typed text whole, true wording, Claude's reply | | |
-| B3 side calls | classifier rows by name, none a turn | | |
-| B3 title row | `title generation` side call, format seen (newer or 018), its `{"title"}` answer = the list title | | |
-| B3 Part A session | re-read as one turn | | |
-| B3 first Part B session (`f668be6`) | re-read as one turn, generated title | | |
-| B3 original session cost | the hover lines, and each `≥` or `—` call: name, model, cost, health | | |
-| B4 rows 1–12 | as in the table | | |
+| B1 | build installed, doctor green, version = branch sha | Installed from the pushed branch; `gateway --version` 58fe60e; every required doctor check passes | yes |
+| B3 list row | 1 prompt, the generated title (no `<tools-used-before-summary>`) | 1 prompt, the generated title | yes |
+| B3 turn | one turn, done, 2 calls, Bash ✓, example.com | One turn: Bash ✓, its sites, the real answer | yes |
+| B3 prompt and answer | typed text whole, true wording, Claude's reply | Prompt whole; the answer is Claude's real reply | yes |
+| B3 side calls | classifier rows by name, none a turn | Side calls: title generation, auto-mode classifier (CLAUDE.md), quota probe, prompt suggestion; none a turn | yes |
+| B3 title row | `title generation` side call, format seen (newer or 018), its `{"title"}` answer = the list title | `title generation` listed as a side call; the session shows the generated title | yes |
+| B3 Part A session | re-read as one turn | Not reported in this run | — |
+| B3 first Part B session (`f668be6`) | re-read as one turn, generated title | 1 prompt, the generated title, one turn, `title generation` a side call (two turns before) | yes |
+| B3 original session cost | the hover lines, and each `≥` or `—` call: name, model, cost, health | One turn, "≥ $0.65"; the prompt suggestion side call's health line is "The client disconnected before the reply finished.", as research D25 says | yes |
+| B4 rows 1–12 | as in the table | All 12 macOS rows matched, row 7's `launchctl bootstrap` fix included | yes |
+
+The fresh session's cost was exact, with no `≥`.

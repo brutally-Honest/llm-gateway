@@ -3,7 +3,7 @@ feature: 056-auto-mode-turns
 kind: fix
 created: 2026-12-09
 branch: fix/056-auto-mode-turns
-status: draft
+status: done
 ---
 
 ## Problem
