@@ -5,7 +5,7 @@ All notable changes to this project are recorded here.
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - release day
+## [1.0.0] - 2026-12-18
 
 First release. It is an observability-first gateway for Claude Code on your own Linux or
 macOS machine. Claude Code is the only built client and Anthropic Messages is the only built
