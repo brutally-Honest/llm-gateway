@@ -80,7 +80,14 @@ type ViewInput struct {
 	// Home is the gateway user's home folder, shown as "~"; "" shows paths whole.
 	Home    string
 	Version string
+	// TextLimit is the most bytes of text the page shows for one entry (the timeline's
+	// cut); a turn's typed prompt is never cut, its reminders share what is left. 0 means
+	// DefaultEntryLimit.
+	TextLimit int
 }
+
+// PromptFromHook is Turn.PromptSource for a prompt read from the turn's prompt hook.
+const PromptFromHook = "hook"
 
 // Mark is a status as glyph and word; the colour only ever repeats it.
 type Mark struct {
@@ -265,17 +272,26 @@ type Turn struct {
 	Prompt string `json:"prompt"`
 	// Title is the prompt as a heading: wrappers taken off, whitespace collapsed, cut to
 	// titleRunes (046). Prompt stays the full text.
-	Title           string   `json:"title"`
-	PromptTruncated bool     `json:"prompt_truncated,omitempty"`
-	Reminders       []string `json:"reminders,omitempty"`
-	At              string   `json:"at"`
-	Models          []string `json:"models,omitempty"` // models of the turn's calls, in first-use order
-	End             *Mark    `json:"end,omitempty"`    // set when the turn has no final answer
-	ClockMS         int64    `json:"clock_ms"`
-	ModelMS         int64    `json:"model_ms"`
-	ToolMS          int64    `json:"tool_ms"`
-	WaitMS          int64    `json:"wait_ms"`
-	HooksOnly       bool     `json:"hooks_only,omitempty"`
+	Title string `json:"title"`
+	// PromptSource is PromptFromHook when the stored request held no typed text and the
+	// prompt is the turn's prompt hook's (spec 056 AC3); "" when it is the stored text.
+	PromptSource string `json:"prompt_source,omitempty"`
+	// RemindersOmitted is how many bytes of reminder text this page leaves out to keep the
+	// typed text whole (spec 056 AC1); the stored request is complete.
+	RemindersOmitted int `json:"reminders_omitted_bytes,omitempty"`
+	// MessageOmitted is how many bytes at the end of the prompt's message the page could
+	// not show, when its whole text could not be read back; the stored request is
+	// complete (spec 056 AC2).
+	MessageOmitted int      `json:"message_omitted_bytes,omitempty"`
+	Reminders      []string `json:"reminders,omitempty"`
+	At             string   `json:"at"`
+	Models         []string `json:"models,omitempty"` // models of the turn's calls, in first-use order
+	End            *Mark    `json:"end,omitempty"`    // set when the turn has no final answer
+	ClockMS        int64    `json:"clock_ms"`
+	ModelMS        int64    `json:"model_ms"`
+	ToolMS         int64    `json:"tool_ms"`
+	WaitMS         int64    `json:"wait_ms"`
+	HooksOnly      bool     `json:"hooks_only,omitempty"`
 	// Background marks a turn the client started itself to hand the model a finished
 	// background task's result: its prompt is that notice, not text the user typed (018).
 	Background bool         `json:"background,omitempty"`

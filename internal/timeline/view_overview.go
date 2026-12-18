@@ -88,7 +88,10 @@ func (b *builder) overview(v *View) {
 	namer, _ := b.in.Rules.(SideCallNamer)
 	for _, c := range b.side {
 		s := SideCall{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Name: "side call", Status: "ok"}
-		if namer != nil {
+		switch {
+		case c.fact.SideName != "":
+			s.Name = c.fact.SideName
+		case namer != nil:
 			s.Name = namer.SideCallName(c.fact.UserTexts)
 		}
 		if c.errored {

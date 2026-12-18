@@ -575,8 +575,23 @@ func (l *launchd) StopHint(Paths) string {
 	return "launchctl bootout " + l.domain() + "/" + launchdLabel
 }
 
-func (l *launchd) LoadHint(p Paths) string { return strings.Join(l.bootstrapCmd(p), " ") }
-func (l *launchd) StartHint(Paths) string  { return "launchctl kickstart -k " + l.target() }
+// LoadHint loads the job from its plist. launchd refuses to bootstrap a job a user
+// disabled (launchctl disable), so a disabled job is enabled first (spec 056 E8).
+func (l *launchd) LoadHint(p Paths) string {
+	load := strings.Join(l.bootstrapCmd(p), " ")
+	if l.disabled() {
+		return "launchctl enable " + l.target() + " && " + load
+	}
+	return load
+}
+
+// disabled says whether `launchctl disable` turned the job off in its domain.
+func (l *launchd) disabled() bool {
+	dis, err := l.env.Run.Output("launchctl", "print-disabled", l.domain())
+	return err == nil && strings.Contains(dis, `"`+launchdLabel+`" => disabled`)
+}
+
+func (l *launchd) StartHint(Paths) string { return "launchctl kickstart -k " + l.target() }
 
 func (l *launchd) Status(p Paths) ServiceStatus {
 	st := ServiceStatus{}
@@ -589,8 +604,7 @@ func (l *launchd) Status(p Paths) ServiceStatus {
 		st.Running = strings.Contains(out, "state = running")
 		st.AtLogin = st.Installed // loaded from a LaunchAgent with RunAtLoad
 	}
-	if dis, err := l.env.Run.Output("launchctl", "print-disabled", l.domain()); err == nil &&
-		strings.Contains(dis, `"`+launchdLabel+`" => disabled`) {
+	if l.disabled() {
 		st.AtLogin = false
 	}
 	return st

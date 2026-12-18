@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/identity"
 )
 
 // errEIO stands for `launchctl bootstrap` exiting 5 (Input/output error).
@@ -283,5 +285,70 @@ func TestDoctor_SystemdServiceStates(t *testing.T) {
 	if r.Level != Fail || r.Detail != "installed, not loaded" ||
 		!strings.Contains(r.Fix, "systemctl --user daemon-reload && systemctl --user enable --now llm-gateway.service") {
 		t.Fatalf("not loaded: %+v", r)
+	}
+}
+
+// Spec 056 AC10-AC12: doctor's identity fix for a gateway that does not answer, or answers
+// with the wrong token, fits the launchd job's state: bootstrap after a bootout (enable
+// first when the job is disabled), kickstart -k for a loaded job, gateway install when the
+// plist is gone. The service check gives the same load command.
+func TestDoctor_LaunchdIdentityFixFollowsJobState(t *testing.T) {
+	f, lc := launchdFake(t)
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	bootstrap := "launchctl bootstrap gui/1000 " + f.plistPath()
+	kickstart := "launchctl kickstart -k gui/1000/dev.llm-gateway"
+
+	// launchctl bootout: launchd no longer knows the job.
+	if _, err := lc.Output("launchctl", "bootout", "gui/1000/dev.llm-gateway"); err != nil {
+		t.Fatal(err)
+	}
+	f.identityErr = identity.NotAnswering
+	r := results(f)
+	if fix := r["identity"].Fix; fix != "start the gateway: run "+bootstrap {
+		t.Fatalf("not loaded: identity fix %q, want the bootstrap command", fix)
+	}
+	if !strings.Contains(r["service"].Fix, bootstrap) {
+		t.Fatalf("not loaded: service fix %q", r["service"].Fix)
+	}
+	f.identityErr = identity.WrongAnswer
+	if fix := results(f)["identity"].Fix; !strings.Contains(fix, "started by hand") || !strings.Contains(fix, bootstrap) || strings.Contains(fix, "kickstart") {
+		t.Fatalf("not loaded, wrong answer: identity fix %q", fix)
+	}
+
+	// Disabled as well: bootstrap alone would be refused (E8).
+	f.run.answers["launchctl print-disabled"] = "disabled services = {\n\t\"dev.llm-gateway\" => disabled\n}\n"
+	enable := "launchctl enable gui/1000/dev.llm-gateway && " + bootstrap
+	f.identityErr = identity.NotAnswering
+	r = results(f)
+	if fix := r["identity"].Fix; fix != "start the gateway: run "+enable {
+		t.Fatalf("disabled: identity fix %q, want %q", fix, "start the gateway: run "+enable)
+	}
+	if !strings.Contains(r["service"].Fix, enable) {
+		t.Fatalf("disabled: service fix %q", r["service"].Fix)
+	}
+	delete(f.run.answers, "launchctl print-disabled")
+
+	// Loaded again, then stopped: kickstart -k, never bootstrap.
+	if _, err := lc.Output("launchctl", "bootstrap", "gui/1000", f.plistPath()); err != nil {
+		t.Fatal(err)
+	}
+	lc.running = false
+	if fix := results(f)["identity"].Fix; fix != "start the gateway: "+kickstart {
+		t.Fatalf("loaded, not running: identity fix %q", fix)
+	}
+	f.identityErr = identity.WrongAnswer
+	if fix := results(f)["identity"].Fix; fix != "restart the gateway ("+kickstart+"); it writes a fresh private token" {
+		t.Fatalf("loaded, wrong answer: identity fix %q", fix)
+	}
+
+	// The plist is gone.
+	if err := os.Remove(f.plistPath()); err != nil {
+		t.Fatal(err)
+	}
+	f.identityErr = identity.NotAnswering
+	if fix := results(f)["identity"].Fix; fix != "start the gateway: run gateway install" {
+		t.Fatalf("no plist: identity fix %q", fix)
 	}
 }

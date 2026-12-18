@@ -28,6 +28,30 @@ func TestCostBook_TableParsesWithEveryModelSeen(t *testing.T) {
 	}
 }
 
+// TestCostBook_Sonnet5 holds claude-sonnet-5, the model of Claude Code's auto-mode
+// classifier calls, to its published prices from its release day, unpriced before it
+// (spec 056 AC8, E9), and an exact cost for a call.
+func TestCostBook_Sonnet5(t *testing.T) {
+	b := Adapter{}.CostBook()
+	from := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
+	p, ok := b.Table.Find("claude-sonnet-5", from, 0)
+	want := cost.Prices{Input: 2_000_000, Output: 10_000_000, CacheRead: 200_000, CacheWrite5m: 2_500_000, CacheWrite1h: 4_000_000}
+	if !ok || p != want {
+		t.Fatalf("claude-sonnet-5 on 2026-06-30 = %+v (found %v), want %+v", p, ok, want)
+	}
+	if _, ok := b.Table.Find("claude-sonnet-5", from.Add(-time.Nanosecond), 0); ok {
+		t.Error("claude-sonnet-5 priced before its release day")
+	}
+	cost.Register(Name, b)
+	n := func(v int64) *int64 { return &v }
+	// 5,000 input and 9 output: $0.01 + $0.00009.
+	c := cost.Price(cost.Usage{Protocol: Name, Model: "claude-sonnet-5", At: time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC),
+		Input: n(5000), Output: n(9), CacheWrite: n(0), CacheRead: n(0)})
+	if c.Status != cost.StatusPriced || c.Estimated || cost.USD(c.Amount) != "0.01009" {
+		t.Fatalf("cost = %+v (%s), want priced exact 0.01009", c, cost.USD(c.Amount))
+	}
+}
+
 // TestCostBook_RealUsageDetail prices a redacted copy of a real usage event (2 input,
 // 317 output, 199 1h writes, 226,054 reads) from the store.
 func TestCostBook_RealUsageDetail(t *testing.T) {

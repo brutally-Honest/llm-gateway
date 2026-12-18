@@ -60,6 +60,8 @@ the steps in [install.md](install.md#build-from-source).
   Claude Code and a one-line notice.
 - Open a **new** terminal. The old one does not have the function yet.
 - Run `claude` as you always do. Nothing else about using Claude Code changes.
+- To stop, start or restart the gateway, or to run one session without it, see
+  [Stop, start and restart](install.md#stop-start-and-restart).
 
 The program is installed as `~/.local/bin/gateway`. On Linux the installer does not change
 your PATH. If `gateway: command not found` appears, add `export PATH="$HOME/.local/bin:$PATH"`

@@ -46,6 +46,12 @@ loopback only and has no login.
 - A "needs a look" list of failed calls, and of effects that cannot be tied to a tool call.
 - Live updates while a session runs, a banner when capture is degraded, light and dark
   themes, and a Legend for the labels.
+- Claude Code's own calls (quota probe, title, away summary, prompt suggestion, and the
+  auto-mode classifier that checks a tool call before it runs) are listed as side calls,
+  never as turns or prompts, so a turn keeps its own answer. The title call is known in
+  both its formats, and its answer names the session.
+- A turn shows the prompt you typed whole. When the page shortens a long message, it
+  shortens the reminders Claude Code added and says how much it left out.
 - `gateway export <id>` writes one session as a Markdown file.
 
 #### Tokens and cost
@@ -54,6 +60,7 @@ loopback only and has no login.
   prices. It is not your bill.
 - A model with no known price is still captured. Its cost shows as unknown and totals are
   marked partial.
+- Prices include `claude-sonnet-5`, the model of the auto-mode classifier.
 
 #### Install, doctor and uninstall
 - `gateway install` shows its plan and asks before it changes anything. `--dry-run` shows
@@ -65,6 +72,8 @@ loopback only and has no login.
   ./bin/gateway install` builds from source.
 - `gateway doctor` checks the dependencies and the live install. It reports `pass`, `warn`
   or `fail`, supports `--json`, and exits 1 on a failure.
+- `docs/install.md` shows how to stop, start and restart the gateway, and what `claude`
+  does while it is stopped. On macOS, doctor gives the command that fits the job's state.
 - `gateway uninstall` puts back what install replaced. `--purge` also deletes the config
   folder and the default data folder.
 
@@ -89,7 +98,10 @@ For anyone who used a pre-release build:
   that matches `version=~"v.*"` needs the new form.
 - `gateway install` no longer restarts the service when nothing it reads has changed. See
   [ADR 0027](docs/decisions/0027-service-actions-follow-what-changed.md).
+- Sessions captured in Claude Code's auto mode, or with its newer title call, are grouped
+  again after the upgrade: the classifier calls and the newer title call become side
+  calls, so such a session shows fewer turns and prompts and takes its generated title.
 
-Every change is specified under [`specs/`](specs/), from 000 to 054.
+Every change is specified under [`specs/`](specs/), from 000 to 056.
 
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0
