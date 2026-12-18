@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -457,7 +458,27 @@ func TestDiskCache_DamagedEntries(t *testing.T) {
 		},
 		"unknown format": func(t *testing.T, p string) {
 			b, _ := os.ReadFile(p)
-			b = bytes.Replace(b, []byte(`"format":1`), []byte(`"format":99`), 1)
+			// the format before this one: every entry an older gateway wrote (spec 056 AC7)
+			cur, old := fmt.Appendf(nil, `"format":%d`, diskFormat), fmt.Appendf(nil, `"format":%d`, diskFormat-1)
+			if !bytes.Contains(b, cur) {
+				t.Fatalf("entry has no %s", cur)
+			}
+			b = bytes.Replace(b, cur, old, 1)
+			if err := os.WriteFile(p, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"format 2": func(t *testing.T, p string) {
+			b, _ := os.ReadFile(p)
+			// what 056's first build wrote, before the newer title format (spec 056 AC30)
+			if diskFormat == 2 {
+				t.Fatal("diskFormat is still 2: views grouped before item 9 would be served")
+			}
+			cur := fmt.Appendf(nil, `"format":%d`, diskFormat)
+			if !bytes.Contains(b, cur) {
+				t.Fatalf("entry has no %s", cur)
+			}
+			b = bytes.Replace(b, cur, []byte(`"format":2`), 1)
 			if err := os.WriteFile(p, b, 0o600); err != nil {
 				t.Fatal(err)
 			}

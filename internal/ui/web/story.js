@@ -630,17 +630,20 @@ function bodySlots(st, t, ctx) {
     want.push(node);
   };
   if (t.n) {
-    const sig = JSON.stringify([t.background, t.prompt, t.prompt_truncated, t.reminders]);
+    const sig = JSON.stringify([t.background, t.prompt, t.prompt_source, t.reminders, t.reminders_omitted_bytes, t.message_omitted_bytes]);
     slot("prompt", sig, () => {
       const extra = [];
-      if (t.prompt_truncated) extra.push(el("p", "muted small", "The prompt was cut when it was stored."));
+      // where the text came from and what this page left out; the stored request is always whole (056)
+      if (t.prompt_source === "hook") extra.push(el("p", "muted small", "Taken from the client’s prompt hook: the stored request held no typed text."));
+      if (t.message_omitted_bytes) extra.push(el("p", "muted small", `The last ${bytes(t.message_omitted_bytes)} of this message are not shown here. The stored request is complete: open the call’s details to read it.`));
       if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
+      if (t.reminders_omitted_bytes) extra.push(el("p", "muted small", `Reminders shortened for this page: ${bytes(t.reminders_omitted_bytes)} not shown. The stored request is complete: open the call’s details to read it.`));
       // a background turn's text is the client's notice of a finished task, not a prompt (018)
       return textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true });
     });
   }
   // the chips show everything but the header's and the text blocks' own fields
-  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_truncated, reminders, answer, title, ...rest } = t;
+  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, title, ...rest } = t;
   slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
   if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
   else st.slots.delete("answer");

@@ -276,6 +276,59 @@ refused request on its own, so a running session carries on. Nothing in flight i
 silently: a model call still streaming when the restart begins gets the shutdown grace
 period, then is cut and stored as cut by the gateway.
 
+## Stop, start and restart
+
+Install runs the gateway as a login service: `llm-gateway.service` (a systemd user service)
+on Linux, `dev.llm-gateway` (a launchd job) on macOS. It starts when you log in and runs in
+the background. Copy a command into a terminal as it is; `$(id -u)` fills in your user id.
+
+Stop the gateway only when no `claude` started through it is still open: such a session
+sends its calls to the gateway, and they fail until it is back.
+
+| To… | Linux | macOS |
+|---|---|---|
+| stop it now (it starts again at your next login) | `systemctl --user stop llm-gateway.service` | `launchctl bootout gui/$(id -u)/dev.llm-gateway` |
+| start it again | `systemctl --user start llm-gateway.service` | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-gateway.plist` |
+| restart it (for example after editing `config.yaml`) | `systemctl --user restart llm-gateway.service` | `launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` |
+| see whether it is running | `systemctl --user status llm-gateway.service` | `launchctl print gui/$(id -u)/dev.llm-gateway \| grep -E 'state =\|pid ='` |
+| read its log as it is written (Ctrl-C to stop reading) | `journalctl --user -u llm-gateway.service -f` | `tail -f ~/Library/Logs/llm-gateway/gateway.log` |
+| stop it starting at login (it keeps running until you stop it) | `systemctl --user disable llm-gateway.service` | `launchctl disable gui/$(id -u)/dev.llm-gateway` |
+| start it at login again | `systemctl --user enable llm-gateway.service` | `launchctl enable gui/$(id -u)/dev.llm-gateway` |
+
+On Linux with lingering on (`loginctl show-user $USER -p Linger` says `Linger=yes`), the
+gateway runs from boot, not from login: after "stop it now" it starts again at the next
+boot. On macOS, "restart it" needs the job loaded: if it prints `Could not find service`, the
+gateway is stopped, so use "start it again". A job you turned off with `launchctl disable`
+does not start again until you run its `launchctl enable` line first. `gateway doctor`
+gives the same commands for the state it finds (see [Check: service](#check-service)); for
+"running, but not started at login" it suggests `gateway install`, which also turns start
+at login back on.
+
+**Run one Claude Code session without the gateway**, with the gateway still running:
+
+```sh
+command claude
+```
+
+`command` skips the `claude` function, so this is plain Claude Code: nothing is captured,
+and the run is not counted as an uncaptured run either.
+
+**While the gateway is stopped**, `claude` still works. It prints
+
+```text
+llm-gateway: gateway not answering, starting plain Claude Code; run gateway doctor
+```
+
+and starts plain Claude Code. Nothing of that session is captured. The run is added to the
+record of runs that missed the gateway, which `gateway doctor`
+([Check: uncaptured](#check-uncaptured)) and the sessions page count. Start the gateway
+again and new `claude` runs are captured as before; a session that started plain stays
+plain.
+
+**Use `gateway uninstall` instead** when you want the gateway gone rather than paused: it
+removes the login service, the `claude` function and the Claude Code settings it added, and
+keeps your config and captured data (see [Uninstall](#uninstall)).
+
 ## Uninstall
 
 ```sh
@@ -408,6 +461,9 @@ own fix:
 | `running, but not started at login` | `gateway install` | `gateway install` |
 | `service is restarting after a startup error: …` | fix what the error names (often a config key); the service tries again every 10 s | the same |
 
+On macOS, launchd refuses to load a job that `launchctl disable` turned off. For such a job,
+the `installed, not loaded` fix starts with `launchctl enable gui/$(id -u)/dev.llm-gateway &&`.
+
 A gateway that fails its start under the service waits 10 s before it exits, so the
 service restarts it about every 10 s, not every second, and writes the same startup error
 to the log at most once every 10 minutes. The last error is kept in
@@ -508,11 +564,17 @@ reason `claude` would print: `gateway not answering`, `token file refused (…)`
 a regular file, not owned by you, readable by group or others, wrong size, or its folder not
 owned by you or writable by group or others) or `identity check failed (…)` (wrong answer,
 the gateway has no token, status `<code>`, unreadable answer). **Warn** for an install from
-before the token. **Fix:** for a gateway that does not answer, start it (see Login service).
-For a refused token file (not its folder), a wrong answer or a gateway with no token, restart
-the gateway (`systemctl --user restart llm-gateway.service`, or
-`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` on macOS); it writes a fresh private
-token. Otherwise `gateway install` restarts it, and another program may hold the port.
+before the token. **Fix:** for a gateway that does not answer, the command that starts it
+from the state the login service is in, the same as in [Check: service](#check-service):
+`systemctl --user restart llm-gateway.service` on Linux; on macOS,
+`launchctl kickstart -k gui/$(id -u)/dev.llm-gateway` for a loaded job, and
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-gateway.plist` for a job
+launchd no longer knows (after `launchctl bootout`, or a restart of the Mac with the job
+disabled); `gateway install` when the unit or plist is gone. For a refused token file (not
+its folder), a wrong answer or a gateway with no token, restart the gateway (the same
+commands); it writes a fresh private token. If the login service is not loaded but
+something answers, that is a gateway started by hand: stop it, then load the service.
+Otherwise `gateway install` restarts it, and another program may hold the port.
 
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old

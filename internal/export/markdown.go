@@ -142,8 +142,11 @@ func turn(b *strings.Builder, t timeline.Turn) {
 		b.WriteString(strings.Join(meta, " | ") + "\n\n")
 	}
 	quote(b, t.Prompt)
-	if t.PromptTruncated {
-		b.WriteString("(prompt cut short)\n\n")
+	if t.PromptSource == timeline.PromptFromHook {
+		b.WriteString("(prompt taken from the client's prompt hook: the stored request held no typed text)\n\n")
+	}
+	if t.MessageOmitted > 0 {
+		fmt.Fprintf(b, "(the last %d bytes of this message are not shown here; the stored request is complete)\n\n", t.MessageOmitted)
 	}
 	for _, s := range t.Steps {
 		step(b, s, "")

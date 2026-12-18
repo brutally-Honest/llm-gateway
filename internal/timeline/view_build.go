@@ -59,7 +59,10 @@ type vturn struct {
 	hookOnly []*vtool
 	prompt   *Entry
 	hookText string
-	loose    []*vEffect // harness, outside and unlabelled effects of the turn
+	// hookPrompt is the typed prompt of the prompt hook matched to a call turn; used only
+	// when the stored message holds no typed text (spec 056 AC3).
+	hookPrompt string
+	loose      []*vEffect // harness, outside and unlabelled effects of the turn
 }
 
 // promptHook is one prompt hook event.
@@ -393,6 +396,7 @@ func (b *builder) buildTurns() {
 		if pick != nil {
 			pick.used = true
 			t.at = min(t.at, pick.at)
+			t.hookPrompt = pick.text
 		}
 		prev = t.calls[0].start
 	}

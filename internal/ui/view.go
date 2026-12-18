@@ -92,6 +92,7 @@ func (vd viewDeps) sessionViewPartial(c viewReader, who sessIdent, bs builtSessi
 		Lines:     lineCounter(content),
 		Active:    active,
 		Version:   version,
+		TextLimit: entryCut,
 	}
 	if rules != nil {
 		in.Rules = rules

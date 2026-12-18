@@ -1,15 +1,20 @@
 # Anthropic's published Claude API prices, USD per million tokens (spec 020).
 # Source: https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-15; model
 # IDs from https://platform.claude.com/docs/en/about-claude/models/overview the same day
-# (specs/020-api-equivalent-cost/research.md D2-D5). Never write a price or an ID that is
-# not on those pages.
+# (specs/020-api-equivalent-cost/research.md D2-D5). claude-sonnet-5 from the same pricing
+# page and https://platform.claude.com/docs/en/models/sonnet-5/overview, read 2026-12-09
+# (specs/056-auto-mode-turns/research.md D2). Never write a price or an ID that is not on
+# those pages.
 # from: the UTC day a price took effect; empty means since the start (the page shows no
 # history). A price change is a new row with its date; older calls keep the old row.
+# claude-sonnet-5 starts on its release day, 2026-06-30: the pricing page says its launch
+# price is now the standard price, so it has never changed.
 # prompt_over: the row applies to prompts above that many tokens (input + cache reads +
 # cache writes); empty means any prompt. Only Claude Haiku 5.5 has such a tier.
 model,from,prompt_over,input,output,cache_read,cache_write_5m,cache_write_1h
 claude-fable-5-2,,,8,40,0.20,10,16
 claude-opus-5-5,,,4,20,0.20,5,8
 claude-sonnet-5-5,,,2,10,0.10,2.50,4
+claude-sonnet-5,2026-06-30,,2,10,0.20,2.50,4
 claude-haiku-5-5,,,0.10,0.50,0.01,0.125,0.20
 claude-haiku-5-5,,100000,0.50,2.50,0.05,0.625,1

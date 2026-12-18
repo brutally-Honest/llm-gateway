@@ -357,6 +357,24 @@ func uiWarming(e *Env, cfg config.Config, r Result, addr string) Result {
 // identityCheck runs the check the claude function runs: the program on the API address
 // must prove it holds the token the install recorded (spec 053 #11). The detail is the
 // reason text `gateway probe` prints.
+// startFix is the command that (re)starts the gateway under its login service in the
+// state the service is in now, and whether the service is loaded: the start hint for a
+// loaded job, the load hint for an installed job the manager does not know (launchd after
+// `launchctl bootout`, spec 056 AC10), and "gateway install" when it is not installed.
+// "" when there is no login service.
+func startFix(svc ServiceManager, p Paths) (string, bool) {
+	if svc.Kind() == "none" {
+		return "", false
+	}
+	switch s := svc.Status(p); {
+	case !s.Installed:
+		return "gateway install", false
+	case !s.Loaded:
+		return svc.LoadHint(p), false
+	}
+	return svc.StartHint(p), true
+}
+
 func identityCheck(e *Env, p Paths, svc ServiceManager, cfg config.Config, cfgOK bool, st *State) Result {
 	r := Result{ID: "identity", Name: "Gateway identity", Link: anchor("identity")}
 	switch {
@@ -376,15 +394,25 @@ func identityCheck(e *Env, p Paths, svc ServiceManager, cfg config.Config, cfgOK
 			r.Level, r.Detail = Pass, "the gateway on "+cfg.ListenAddr+" proved its identity"
 		case errors.Is(err, identity.NotAnswering):
 			r.Level, r.Detail = Fail, err.Error()
-			r.Fix = "start the gateway (see Login service)"
-			if hint := svc.StartHint(p); hint != "" {
+			switch hint, loaded := startFix(svc, p); {
+			case hint == "":
+				r.Fix = "start the gateway (see Login service)"
+			case !loaded:
+				r.Fix = "start the gateway: run " + hint
+			default:
 				r.Fix = "start the gateway: " + hint
 			}
 		case freshTokenFixes(err):
 			// The gateway writes a new private token each time it starts (spec 053 F6).
 			r.Level, r.Detail = Fail, err.Error()
-			r.Fix = "restart the gateway; it writes a fresh private token"
-			if hint := svc.StartHint(p); hint != "" {
+			switch hint, loaded := startFix(svc, p); {
+			case hint == "":
+				r.Fix = "restart the gateway; it writes a fresh private token"
+			case !loaded:
+				// Something answers, but the login service is not loaded: a gateway
+				// started by hand. Its replacement is the service.
+				r.Fix = "stop the gateway you started by hand, then run " + hint + "; it writes a fresh private token"
+			default:
 				r.Fix = "restart the gateway (" + hint + "); it writes a fresh private token"
 			}
 		default:

@@ -35,20 +35,30 @@ func (b *builder) renderTurn(vt *vturn) {
 	t.atNS = vt.at
 	t.At = rfc(vt.at)
 	t.Reminders = []string{}
-	text := vt.hookText
+	text, cutBytes := vt.hookText, 0
 	if vt.prompt != nil {
-		text = vt.prompt.Text
-		t.PromptTruncated = vt.prompt.Omitted > 0
-	}
-	if b.in.Rules != nil {
-		body, rem := b.in.Rules.SplitReminders(text)
-		t.Prompt = body
-		if rem != nil {
-			t.Reminders = rem
+		text, cutBytes = vt.prompt.Text, vt.prompt.Omitted
+		if cutBytes > 0 && len(vt.calls) > 0 {
+			// The entry keeps the head of the message; the client may put the typed
+			// text last, so read the whole message back (spec 056 AC1).
+			if whole, ok := wholeText(vt.prompt, vt.calls[0].fact); ok {
+				text, cutBytes = whole, 0
+			}
 		}
+	}
+	var rem []string
+	if b.in.Rules != nil {
+		t.Prompt, rem = b.in.Rules.SplitReminders(text)
 	} else {
 		t.Prompt = strings.TrimSpace(text)
 	}
+	if vt.prompt != nil && !t.Background && vt.hookPrompt != "" && noTypedText(t.Prompt) {
+		t.Prompt, t.PromptSource = strings.TrimSpace(vt.hookPrompt), PromptFromHook
+	}
+	if rem != nil {
+		t.Reminders, t.RemindersOmitted = fitReminders(rem, b.in.textLimit()-len(t.Prompt))
+	}
+	t.MessageOmitted = cutBytes
 	if t.N == 0 {
 		t.Prompt = "Before the first prompt"
 	}
@@ -365,4 +375,52 @@ func countTurn(t *Turn) TurnCounts {
 	}
 	c.Changed, c.Read, c.Sites = len(changed), len(read), len(sites)
 	return c
+}
+
+// reminderHead is the least of each reminder a page keeps when the reminders are shortened,
+// so every one still shows what it is.
+const reminderHead = 256
+
+// textLimit is the view's per-entry text budget.
+func (in ViewInput) textLimit() int {
+	if in.TextLimit > 0 {
+		return in.TextLimit
+	}
+	return DefaultEntryLimit
+}
+
+// wholeText is the uncut text of a prompt entry the timeline cut: the user message text of
+// its request that starts with what the entry kept and has the entry's full length. ok is
+// false when none does (a message with media, whose entry text holds placeholders).
+func wholeText(e *Entry, f *CallFact) (string, bool) {
+	if f == nil {
+		return "", false
+	}
+	n := len(e.Text) + e.Omitted
+	for i := len(f.UserTexts) - 1; i >= 0; i-- {
+		if u := f.UserTexts[i]; len(u) == n && strings.HasPrefix(u, e.Text) {
+			return u, true
+		}
+	}
+	return "", false
+}
+
+// noTypedText reports whether a prompt, its reminders split off, holds no typed text.
+func noTypedText(p string) bool {
+	p = strings.TrimSpace(p)
+	return p == "" || p == Unavailable
+}
+
+// fitReminders shortens reminders, in order, to share budget bytes, each keeping at least
+// reminderHead bytes; it returns them and how many bytes were left out (spec 056 AC1).
+func fitReminders(rem []string, budget int) ([]string, int) {
+	out := make([]string, len(rem))
+	omitted := 0
+	for i, r := range rem {
+		keep := max(budget, reminderHead)
+		s, n := cut(r, keep)
+		out[i], omitted = s, omitted+n
+		budget -= len(s)
+	}
+	return out, omitted
 }

@@ -11,6 +11,11 @@ below and AC44, the API-key smoke test of Phase 1.
   (LICENSE, CHANGELOG.md, README screenshots, known limitations). What is left is
   [release-checklist.md](release-checklist.md): the smoke test on main, then tag, build,
   sign and publish.
+- **056 auto-mode turns** (`specs/056-auto-mode-turns/`): auto-mode classifier calls are
+  side calls, the typed prompt is shown whole, `claude-sonnet-5` is priced, macOS doctor's
+  start fix and the stop/start docs. Built; the Mac check
+  ([manual-checks/056-auto-mode-turns.md](manual-checks/056-auto-mode-turns.md), Part B)
+  comes before the release smoke test.
 
 ## Done
 What each release changed is in [CHANGELOG.md](../CHANGELOG.md).

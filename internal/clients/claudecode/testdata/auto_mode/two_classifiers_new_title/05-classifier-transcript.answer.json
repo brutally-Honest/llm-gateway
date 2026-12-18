@@ -1,0 +1,17 @@
+{
+ "model": "claude-sonnet-5",
+ "id": "msg_056fixture",
+ "type": "message",
+ "role": "assistant",
+ "content": [
+  {
+   "type": "text",
+   "text": "<severity>20</severity>"
+  }
+ ],
+ "stop_reason": "end_turn",
+ "usage": {
+  "input_tokens": 214,
+  "output_tokens": 11
+ }
+}

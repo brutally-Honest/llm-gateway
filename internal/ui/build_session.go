@@ -175,7 +175,7 @@ func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, 
 	if err != nil {
 		return builtSession{}, err
 	}
-	facts, calls, err := callFactsFrom(entries, rules, st.UserTexts)
+	facts, calls, err := callFactsFrom(entries, rules, st.Shape)
 	if err != nil {
 		return builtSession{}, err
 	}
@@ -312,7 +312,7 @@ func incrementalUpdate(c sessionSource, who sessIdent, rules ClientRules, cut in
 	if err != nil {
 		return builtSession{}, stats, err
 	}
-	facts, calls, err := callFactsFrom(entries, rules, st.UserTexts)
+	facts, calls, err := callFactsFrom(entries, rules, st.Shape)
 	if err != nil {
 		return builtSession{}, stats, err
 	}
