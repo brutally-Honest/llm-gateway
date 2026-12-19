@@ -17,9 +17,13 @@ const flat = (e) => textOf(e).replace(/\s+/g, " ").trim();
 
 // spec 060: which groups show, what is hidden, and how a group reads.
 test("harnessGroupsAreHiddenUnlessAskedFor", () => {
-  const d = data([g("a.example", 443, 2), g("h.example", 443, 5, { harness: true, client: "client-a" }), g("b.example", 80, 1)]);
+  const d = data([g("a.example", 443, 2), g("b.example", 80, 1), g("h.example", 443, 5, { harness: true, client: "client-a", last: "2026-01-01T00:00:09Z" })]);
   assert.deepEqual(visibleGroups(d, false).map((x) => x.host), ["a.example", "b.example"], "served order kept");
-  assert.deepEqual(visibleGroups(d, true).map((x) => x.host), ["a.example", "h.example", "b.example"]);
+  // shown, harness groups are ordered with the rest: newest first, then most connections (D10a)
+  assert.deepEqual(visibleGroups(d, true).map((x) => x.host), ["h.example", "a.example", "b.example"]);
+  const old = data([g("a.example", 443, 2, { last: "2026-01-01T00:00:05Z" }), g("h.example", 443, 9, { harness: true, last: "2026-01-01T00:00:01Z" })]);
+  assert.deepEqual(visibleGroups(old, true).map((x) => x.host), ["a.example", "h.example"], "recency before count");
+  assert.equal(d.groups[2].host, "h.example", "the served list is not reordered in place");
   assert.equal(hiddenCount(d, false), 5);
   assert.equal(hiddenCount(d, true), 0);
   assert.equal(groupHost(g("a.example", 8443, 1)), "a.example:8443");

@@ -25,11 +25,18 @@ export function groupLabel(g) {
   return g.client ? `⚙ harness: ${g.client}` : "⚙ harness";
 }
 
-// visibleGroups is the groups the page shows: every one when showHarness, else the ones
-// that are not the client's own traffic. The server's order is kept.
+// visibleGroups is the groups the page shows: the ones that are not the client's own traffic,
+// in the server's order; or, when showHarness, every group ordered by the server's later keys
+// alone (newest last seen, then most connections, then host, then port), so the groups just
+// shown take their place among the rest instead of all trailing below the first page of rows
+// (research D10a).
 export function visibleGroups(data, showHarness) {
   const groups = (data && data.groups) || [];
-  return showHarness ? groups : groups.filter((g) => !g.harness);
+  if (!showHarness) return groups.filter((g) => !g.harness);
+  const at = (g) => Date.parse(g.last) || 0;
+  return [...groups].sort(
+    (a, b) => at(b) - at(a) || (b.count || 0) - (a.count || 0) || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0) || (a.port || 0) - (b.port || 0),
+  );
 }
 
 // hiddenCount is how many connections the page hides now.
