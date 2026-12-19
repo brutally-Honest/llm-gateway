@@ -123,7 +123,7 @@ if [ "$fancy" = 1 ]; then
 	bar=""
 	i=0
 	while [ "$i" -lt $((text_cols + 2)) ]; do
-		bar="$bar─"
+		bar="${bar}─"
 		i=$((i + 1))
 	done
 	printf '┌%s┐\n│ %s │\n└%s┘\n' "$bar" "$banner" "$bar"

@@ -93,6 +93,9 @@ make build && ./bin/gateway install
 ```
 
 - [ ] It installs and starts the gateway under launchd.
+- [ ] Also run `sh install.sh --check` from the checkout in a real terminal window (not
+      piped, not over a non-tty session): install.sh's fancy output runs only on a
+      terminal, and `./bin/gateway install` never runs install.sh.
 
 Open a new terminal, then:
 

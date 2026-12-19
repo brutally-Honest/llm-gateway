@@ -55,7 +55,7 @@ func TestGoldenServiceFiles(t *testing.T) {
 
 	m, mp := goldenEnv("darwin")
 	golden(t, "launchd.plist", (&launchd{env: m}).Render(mp))
-	// macOS with ~/.local/bin off PATH gets the PATH line (AC15).
+	// Both OSes carry the guarded PATH line (spec 058 AC4).
 	golden(t, "block-darwin.sh", []byte(shellBlock(m, testClientReal(), mp, "http://127.0.0.1:7197")))
 }
 

@@ -1,5 +1,6 @@
 # >>> llm-gateway >>>
 # Managed by gateway install; `gateway uninstall` removes it. Edits here are overwritten.
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 claude() {
   local why
   if [ ! -x "$HOME/.local/bin/gateway" ]; then

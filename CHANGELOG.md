@@ -5,6 +5,14 @@ All notable changes to this project are recorded here.
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-19
+
+### Fixed
+- `curl … | sh` no longer stops with "unbound variable" in a terminal on macOS.
+- On Linux, `gateway` is on PATH in a new terminal after install, in zsh and in bash.
+- Installing again, or upgrading, no longer drops `~/.local/bin` from PATH in new
+  terminals.
+
 ## [1.0.0] - 2026-12-18
 
 First release. It is an observability-first gateway for Claude Code on your own Linux or
@@ -104,4 +112,5 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
+[1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0
