@@ -38,7 +38,8 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
     connections: 2, harness: 1, files: 1,
     groups: [
       { host: "example.com", port: 443, count: 1, up: 0, down: 32, last: "2026-01-01T00:00:00Z", harness: false },
-      { host: "harness.example", port: 443, count: 1, up: 10, down: 0, last: "2026-01-01T00:01:00Z", harness: true, client: "client-a" },
+      // older than example.com, so it stays second once shown (D10a)
+      { host: "harness.example", port: 443, count: 1, up: 10, down: 0, last: "2025-12-31T23:59:00Z", harness: true, client: "client-a" },
     ],
   };
   const asked = [];

@@ -630,8 +630,9 @@ test("unassignedSectionHidesHarnessButSaysSo", () => {
   assert.deepEqual(toggles, [true]);
   p.page.update({ showHarness: true });
   sec = withClass(p.page.el, "sp-unassigned")[0];
-  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["example.com:443", "harness.example:443"]);
-  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[1].textContent), ["", "⚙ harness: client-a"], "a Label column when a harness group shows");
+  // shown, the harness group takes its place by last seen, then count (D10a): same time, 7 > 3
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["harness.example:443", "example.com:443"]);
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[1].textContent), ["⚙ harness: client-a", ""], "a Label column when a harness group shows");
   const shownLine = withClass(sec, "unassigned-hidden")[0];
   assert.match(textOf(shownLine), /7 connections from client-a's own traffic shown/);
   assert.equal(byTag(shownLine, "button")[0].textContent, "Hide them");
