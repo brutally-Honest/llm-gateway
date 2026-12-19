@@ -23,3 +23,15 @@
   - unassigned page (three pages of 5000): 36.1 ms/op, 2.73 MB of JSON, 35.8 MB allocated
 - `effects_session` is `(principal_id, client, session_key, id)`; no index helps `session_key IS NULL`, so the count, the groups and a group's rows are scans of `effects`. No index is added (no migration).
 - `/api/effects/unassigned` with no parameter returns file effects too; the count counts only `net_conn`.
+- After (branch, same benchmark, `-count 3`, steady runs; the first run of each benchmark process is ~9 ms for the list in both, a warm-up):
+  - sessions list: before 6.41–6.46 ms, after 6.42–6.64 ms. Unchanged: the list still runs the one `COUNT(*)`.
+  - list's section (`/api/effects/unassigned/groups`): before 0.14–0.18 ms (10 rows), after 0.036–0.039 ms when nothing new was stored (D16) and 10.2–10.4 ms for the first read after a new effect (one scan and a `GROUP BY` over 10,000 rows; the grouping alone is 8 ms in `sqlite3`).
+  - unassigned page: before 35.4–35.9 ms and 2.73 MB of JSON; after 0.93–0.95 ms memoised, 11.3–11.4 ms after a new effect, 1.6 KB of JSON. An opened group reads its rows: 0.87 ms for 200 rows of the 9,000-row harness group.
+- Seed for the manual check: `internal/ui/seed060_test.go` (`LLMGW_SEED_060=<new dir>`). The store's foreign key from `effects.before_hash` to `content` refuses a before copy that was never stored, so a missing before copy is made in the manual check by deleting its blob file, as `api_export_test.go` does.
+
+## Decisions (continued)
+- **D4a** (2026-12-19) — Correction to D4: the budget is checked before each change, so the change that crosses 4 MiB is still written whole. One export can pass the budget by at most one diff (≤ `effects.DiffMaxLines` lines of copies ≤ `max_copy_bytes`, 256 KiB by default). The per-copy size check before reading uses the effect's stored size, which is the after copy's; a before copy is read and then dropped when over 1 MiB, so it is bounded by `max_copy_bytes` at capture.
+- **D15** (2026-12-19) — `?port=` on the unassigned list accepts 0..65535: a connection stored with no port groups under port 0, and its group must still open.
+- **D16** (2026-12-19) — The groups answer is memoised on `MAX(id)` of `effects`. Effects are only inserted (the store has no UPDATE or DELETE on the table), so an unchanged largest id means an unchanged answer; a new effect of any session reads again. The first read after a change still scans (10 ms at 10,000 rows); there is no index to make it cheaper without a migration.
+- **D17** (2026-12-19) — The unassigned page opens its own live stream (the list's stream is stopped on every route change) and reads the groups again when the live count differs from what it shows. A count that arrives during a read triggers one more read, so the last change is not dropped. New groups close every opened group.
+- **D18** (2026-12-19) — Group rows on the unassigned page read 200 at a time, with Show more.
