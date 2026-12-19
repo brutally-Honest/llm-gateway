@@ -19,8 +19,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The exporter update includes the upstream fix for
   [GHSA-g3pw-h497-xqr9](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-g3pw-h497-xqr9),
   which keeps credentials out of exporter diagnostics when an `OTEL_EXPORTER_OTLP_*`
-  setting is malformed. The gateway was not shown to be affected; govulncheck reports
-  nothing for this release or the previous one.
+  setting is malformed. The gateway did not leak these through its log: in 1.47 a
+  malformed OTLP header or endpoint environment setting was reported only to OTel's
+  internal logger, which the gateway discards.
 
 ## [1.0.1] - 2026-12-19
 
