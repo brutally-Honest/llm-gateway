@@ -436,7 +436,8 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .unassigned-hidden { margin: 0; font-size: 13px; }
 .unassigned-page .unassigned-hidden { margin: 8px 0; }
 .unassigned-hidden .link-button { font-size: inherit; }
-.unassigned-page .group-toggle { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; text-align: left; color: var(--hi); font: inherit; cursor: pointer; }
+.unassigned-page .group-toggle { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; text-align: left; color: var(--hi); font: inherit;
+  cursor: pointer; }
 .unassigned-page .group-toggle .group-name { overflow-wrap: anywhere; }
 .unassigned-page .group-toggle:focus-visible, .unassigned-hidden .link-button:focus-visible, .unassigned-page .group-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .unassigned-page tr.group-detail[hidden] { display: none; }
@@ -983,12 +984,14 @@ dialog.export-dialog { width: min(30rem, 94vw); }
 .export-body { gap: 12px; padding-top: 14px; }
 .export-formats { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .export-formats legend { padding: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.export-opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--text); cursor: pointer; }
+.export-opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--text);
+  cursor: pointer; }
 .export-opt input { margin: 0 2px 0 0; accent-color: var(--accent-strong); align-self: center; }
 .export-opt input:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .export-warn { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--warn, var(--accent-strong)); border-radius: var(--radius); background: var(--panel); color: var(--hi); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .export-dialog .mf { flex-wrap: wrap; }
-dialog.export-dialog a.btn { text-decoration: none; cursor: pointer; }
+dialog.export-dialog a.btn { text-decoration: none;
+  cursor: pointer; }
 
 /* spec 060: export from the sessions list */
 .sessions-page > .sp-list th.sel { width: 34px; }
@@ -997,7 +1000,8 @@ dialog.export-dialog a.btn { text-decoration: none; cursor: pointer; }
 .sp-list th.act, .sp-list td.act { text-align: right; white-space: nowrap; }
 /* the row's whole-row link covers it (a.stitle::after); the controls sit above that cover */
 .sp-list td.sel .rowpick, .sp-list th.sel .rowpick, .sp-list td.act .rowexport { position: relative; z-index: 3; }
-.rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--accent-strong); cursor: pointer; }
+.rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--accent-strong);
+  cursor: pointer; }
 .rowpick:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .sp-list td.act .rowexport { font-size: 12px; }
 .sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-bg); color: var(--hi); font-size: 13px; }
@@ -1005,7 +1009,8 @@ dialog.export-dialog a.btn { text-decoration: none; cursor: pointer; }
 .sel-bar .sel-count { font-weight: 600; }
 .sel-bar .sel-msg { margin: 0; font-size: 12.5px; }
 .sel-bar .sel-msg:empty { display: none; }
-.sel-bar button[disabled] { opacity: .55; cursor: not-allowed; }
+.sel-bar button[disabled] { opacity: .55;
+  cursor: not-allowed; }
 @media (max-width: 760px) {
   .sel-bar { margin-left: 0; width: 100%; }
   .sessions-page > .sp-list th.act { width: 84px; }
