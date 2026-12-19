@@ -508,3 +508,18 @@ func TestDoctorUncapturedRuns(t *testing.T) {
 		t.Errorf("an old install shows the check: %+v", r)
 	}
 }
+
+// Spec 058 AC7: the fix for "gateway on PATH" names a step that works on Linux: add the
+// folder, or run the installed binary's install, then open a new terminal.
+func TestDoctorBinaryFixNamesInstall(t *testing.T) {
+	f := installed(t)
+	f.path["gateway"] = false
+	r := results(f)["binary"]
+	want := "add ~/.local/bin to PATH, or run ~/.local/bin/gateway install (it adds the line to your shell's startup file), then open a new terminal"
+	if r.Fix != want {
+		t.Fatalf("fix %q, want %q", r.Fix, want)
+	}
+	if strings.Contains(r.Fix, "install.sh") {
+		t.Fatalf("fix still names install.sh: %q", r.Fix)
+	}
+}

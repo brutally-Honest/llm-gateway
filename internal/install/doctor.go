@@ -149,7 +149,7 @@ func Diagnose(e *Env, c Client) []Result {
 			lvl = Warn
 		}
 		add("binary", "gateway on PATH", lvl, "not on PATH (version "+ShownVersion(e.Version)+")",
-			"add "+p.tilde(p.BinDir)+" to PATH in your shell's startup file, or run install.sh")
+			"add "+p.tilde(p.BinDir)+" to PATH, or run "+p.tilde(p.Binary)+" install (it adds the line to your shell's startup file), then open a new terminal")
 	} else if rp, _ := filepath.EvalSymlinks(path); rp != p.Binary && path != p.Binary && !sameFile(path, p.Binary) {
 		add("binary", "gateway on PATH", Warn, p.tilde(path)+" comes before "+p.tilde(p.Binary)+" (version "+ShownVersion(e.Version)+")",
 			"remove the other copy, or put "+p.tilde(p.BinDir)+" first on PATH")
