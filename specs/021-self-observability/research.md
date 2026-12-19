@@ -109,6 +109,11 @@ feature: 021-self-observability
   `claude -p` rose from ~4.2 s to ~6.7 s in the second run while the gateway-measured
   durations stayed the same, so that was outside the gateway (CLI start-up and
   Anthropic). `TestQuietExporter_RateLimitsFailures` covers the limiter.
+  (2026-12-19) Since spec 059 (otlptracehttp 1.48), a refused connection is retried
+  within the 10 s export timeout, so the first failure is logged 10–15 s after the
+  first span rather than at the first export, and a stop with spans queued takes the
+  whole 2 s flush timeout; calls are unaffected. Measurements in
+  specs/059-otel-1.48/research.md.
 - D17 (2026-11-15) — Karthik accepted the real-gateway check. Afterwards: the config is
   restored from `config.yaml.bak-021` (byte-identical, tracing off again by default) and
   the gateway restarted; the stack is stopped (`make observability-down`, volumes kept),
