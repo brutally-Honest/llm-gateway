@@ -28,9 +28,29 @@ export function exportURL(sessionId, o = DEFAULT_OPTIONS) {
   return `/api/sessions/${encodeURIComponent(sessionId)}/export?format=${encodeURIComponent(format)}&diffs=${diffs ? 1 : 0}`;
 }
 
-// createExportDialog builds the dialog once for a session. open(opener) shows it and
-// moves focus in; closing (Esc, Cancel, ×, Download) returns focus to the opener.
+// EXPORT_MAX is the most sessions one file can hold; the server refuses more.
+export const EXPORT_MAX = 20;
+
+// exportManyURL is the download address for one or more sessions. One id gives the
+// single-session address; two or more give the combined one, ids in the order given, each
+// encoded, repeats dropped. No id gives "". More than EXPORT_MAX distinct ids throw: the
+// server would refuse them, so no such address is built.
+export function exportManyURL(ids, o = DEFAULT_OPTIONS) {
+  const list = [...new Set((ids || []).map(String))];
+  if (list.length > EXPORT_MAX) throw new RangeError(`at most ${EXPORT_MAX} sessions in one export`);
+  if (list.length === 0) return "";
+  if (list.length === 1) return exportURL(list[0], o);
+  const { format, diffs } = normalizeOptions(o);
+  const q = list.map((id) => `id=${encodeURIComponent(id)}`).join("&");
+  return `/api/sessions/export?${q}&format=${encodeURIComponent(format)}&diffs=${diffs ? 1 : 0}`;
+}
+
+// createExportDialog builds the dialog once. With { sessionId } it exports that session;
+// setSessions(ids) or open(opener, ids) names the sessions to export (one or several).
+// open(opener) shows it and moves focus in; closing (Esc, Cancel, ×, Download) returns
+// focus to the opener.
 export function createExportDialog({ sessionId } = {}) {
+  let ids = sessionId === undefined || sessionId === null ? [] : [sessionId];
   const root = el("dialog", "details export-dialog");
   root.setAttribute("aria-labelledby", "export-title");
   const head = el("header", "mh");
@@ -68,7 +88,9 @@ export function createExportDialog({ sessionId } = {}) {
   diffsLabel.append(diffsBox, el("span", "", "Include full file diffs"), el("span", "muted-note", "Off by default: diffs can be large"));
   const warn = el("p", "export-warn", WARNING);
   warn.setAttribute("role", "note");
-  body.append(formats, diffsLabel, warn);
+  const tooMany = el("p", "export-warn", `Select at most ${EXPORT_MAX} sessions to export.`);
+  tooMany.hidden = true;
+  body.append(formats, diffsLabel, warn, tooMany);
 
   const foot = el("footer", "mf");
   const cancel = button("btn", "Cancel", () => close());
@@ -80,7 +102,18 @@ export function createExportDialog({ sessionId } = {}) {
 
   function set(patch) {
     state = normalizeOptions({ ...state, ...patch });
-    download.href = exportURL(sessionId, state);
+    const distinct = [...new Set(ids.map(String))];
+    const over = distinct.length > EXPORT_MAX;
+    title.textContent = distinct.length > 1 ? `Export ${distinct.length} sessions` : "Export this session";
+    tooMany.hidden = !over;
+    if (over || distinct.length === 0) {
+      download.href = "";
+      download.removeAttribute("href");
+      download.setAttribute("aria-disabled", "true");
+    } else {
+      download.removeAttribute("aria-disabled");
+      download.href = exportManyURL(distinct, state);
+    }
   }
   set({});
 
@@ -105,9 +138,16 @@ export function createExportDialog({ sessionId } = {}) {
     download,
     options: () => ({ ...state }),
     // open resets the options (the default is the safe choice) and shows the dialog.
-    open(from) {
+    // setSessions names the sessions the file holds (one or several).
+    setSessions(next) {
+      ids = [...next];
+      set({});
+    },
+    sessions: () => [...ids],
+    open(from, next) {
       if (shown && !root.open) finish();
       if (shown) return;
+      if (next) ids = [...next];
       state = { ...DEFAULT_OPTIONS };
       radios.forEach((r) => {
         r.checked = r.value === state.format;

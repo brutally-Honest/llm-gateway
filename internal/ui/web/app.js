@@ -984,6 +984,8 @@ function route() {
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
   if (shell.modalOpen()) return; // the Settings, shortcuts and Legend dialogs take no page keys
+  // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
+  if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
     key: e.key,
     ctrlKey: e.ctrlKey,
@@ -1002,6 +1004,9 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     shell.setKeyBar(parseRoute(location.hash), page.select(act.delta));
   } else if (act.type === "open" && page) {
+    // Enter on a focused button or box (Export…, a row's checkbox) is theirs, not "open the row"
+    const ae = document.activeElement;
+    if (ae && ["BUTTON", "INPUT"].includes(String(ae.tagName || "").toUpperCase())) return;
     if (page.selectedId()) location.hash = `#/sessions/${encodeURIComponent(page.selectedId())}`;
   } else if (tpage && act.type === "turn") {
     // j/k step through turns; a dialog takes no turn keys (AC13)
