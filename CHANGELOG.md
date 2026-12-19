@@ -5,6 +5,23 @@ All notable changes to this project are recorded here.
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The OpenTelemetry Go SDK and OTLP/HTTP trace exporter are updated to 1.48.0 (and
+  prometheus/common to 0.74.0). With tracing on and the collector down, the exporter now
+  retries a refused connection for up to 10 seconds per batch, so a short outage may be
+  ridden out. The first `trace export failed` warning now comes 10 to 15 seconds after
+  the first span instead of at the first export, and stopping the gateway waits up to
+  2 seconds for queued spans, then logs `trace flush failed`. Requests are not slowed.
+
+### Security
+- The exporter update includes the upstream fix for
+  [GHSA-g3pw-h497-xqr9](https://github.com/open-telemetry/opentelemetry-go/security/advisories/GHSA-g3pw-h497-xqr9),
+  which keeps credentials out of exporter diagnostics when an `OTEL_EXPORTER_OTLP_*`
+  setting is malformed. The gateway was not shown to be affected; govulncheck reports
+  nothing for this release or the previous one.
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixed
@@ -112,5 +129,6 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.0.1...HEAD
 [1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0
