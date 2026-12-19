@@ -647,6 +647,7 @@ async function showSession(id) {
     },
   });
   page = createSessionPage({
+    sessionId: id,
     callHref: (exchangeId) => buildRoute({ name: "session", id, call: exchangeId }),
     noteOpener: (node) => calls.noteOpener(node),
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
