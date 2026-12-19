@@ -25,6 +25,13 @@
   `TestReinstallWithBinOnPathKeepsPathLine` (install off PATH, reinstall on PATH, file
   byte-identical, "shell unchanged", no service command), as the review asked;
   `TestSecondInstallPathBlockUnchanged` stays as the plain invariant on both OSes.
+- **D9** (2026-12-19) — macOS CI (run 50436191324) failed `TestInstallShFancyInstall`: the
+  harness typed `y\n` up front and closed stdin; BSD `script` put the EOF ahead of the
+  answer (pty echo `^Dy`), so the fake read nothing and exited 1. install.sh is not
+  involved: under the pty stdin is a terminal, so the `-t 0` branch runs and gateway reads
+  it directly. Fixed in the harness: the answer is typed only after `Proceed? [Y/n]`
+  shows in the output, and stdin stays open until script exits (60 s cap). Chosen over
+  `--yes` because it keeps the fancy test answering a real prompt on both OSes.
 
 ## Notes
 - (2026-12-19) This Linux machine's `/bin/sh` is dash and local bash 5 does not treat
