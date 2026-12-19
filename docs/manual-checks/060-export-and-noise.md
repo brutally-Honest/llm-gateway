@@ -11,7 +11,7 @@ or bash. Use one terminal for the whole check, since the cleanup uses the `$T` i
 git fetch origin && git switch feat/060-export-and-noise
 T=$(mktemp -d)
 go build -o "$T/gateway" ./cmd/gateway
-LLMGW_SEED_060="$T/store" go test ./internal/ui -run TestSeed060 -count=1
+LLMGW_SEED_060="$T/store" go test ./cmd/gateway -run TestSeed060 -count=1
 read API UI < <(python3 -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
