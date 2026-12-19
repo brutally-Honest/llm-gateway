@@ -17,7 +17,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/ui"
 )
 
-// runExport is `gateway export`: it writes one stored session as Markdown, built from the
+// runExport is `gateway export`: it writes one stored session as Markdown or JSON, built from the
 // same server-side view the session page shows, and never writes gateway.db or a blob
 // (spec 051 #26). It opens the store read-only, so it works while the gateway runs.
 func runExport(ctx context.Context, d deps) int {
@@ -27,7 +27,11 @@ func runExport(ctx context.Context, d deps) int {
 	flags.SetOutput(io.Discard) // the flag package never prints usage text
 	configPath := flags.String("config", "", "path to the config file (default ./config.yaml if present)")
 	outPath := flags.String("o", "", "write to this file (mode 0600, must not exist); default is stdout")
-	usage := func(w io.Writer) { printUsage(w, "export [-config <path>] [-o <file>] <session-id>") }
+	format := flags.String("format", export.FormatMarkdown, "markdown or json")
+	diffs := flags.Bool("diffs", false, "include the full diff of every file change")
+	usage := func(w io.Writer) {
+		printUsage(w, "export [-config <path>] [-o <file>] [-format markdown|json] [-diffs] <session-id>")
+	}
 	// Go's flag parser stops at the first argument that is not a flag, so `export <id> -o f`
 	// needs a second pass over what follows the id: flags go before or after it.
 	parse := func(args []string) (code int, done bool) {
@@ -58,6 +62,14 @@ func runExport(ctx context.Context, d deps) int {
 		return exitConfig
 	}
 
+	opts := export.Options{Diffs: *diffs}
+	var ferr error
+	if opts.Format, ferr = export.ParseFormat(*format); ferr != nil {
+		_, _ = fmt.Fprintf(d.errOut(), "gateway export: %v\n\n", ferr)
+		usage(d.errOut())
+		return exitConfig
+	}
+
 	adapters, _ := registered()
 	cfg, _, ok := loadConfig(boot, *configPath, d.lookupEnv, adapters)
 	if !ok {
@@ -80,7 +92,7 @@ func runExport(ctx context.Context, d deps) int {
 	}
 	defer func() { _ = r.Close() }()
 
-	view, incomplete, err := ui.SessionView(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, id)
+	file, err := ui.Export(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, id, opts)
 	if err != nil {
 		if errors.Is(err, ui.ErrNoSession) {
 			log.Error("export failed", zap.String("reason", "session not found"), zap.String("session", id))
@@ -89,14 +101,14 @@ func runExport(ctx context.Context, d deps) int {
 		}
 		return exitRuntime
 	}
-	if incomplete {
+	if file.Incomplete {
 		// The export is still written, and says so in its text; the exit code stays 0.
 		log.Warn("export incomplete", zap.String("reason", "some stored content could not be read"))
 	}
-	md := export.MarkdownWith(view, incomplete)
+	md := file.Body
 
 	if *outPath == "" {
-		if _, err := io.WriteString(d.stdout, md); err != nil {
+		if _, err := d.stdout.Write(md); err != nil {
 			log.Error("export failed", zap.String("reason", "cannot write output"), zap.Error(err))
 			return exitRuntime
 		}
@@ -113,7 +125,7 @@ func runExport(ctx context.Context, d deps) int {
 		log.Error("export failed", zap.String("file", *outPath), zap.String("reason", reason))
 		return exitRuntime
 	}
-	_, werr := io.WriteString(f, md)
+	_, werr := f.Write(md)
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
