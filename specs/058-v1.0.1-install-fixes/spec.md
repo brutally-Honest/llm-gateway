@@ -65,7 +65,8 @@ any OS and shell, a new terminal finds `gateway`.
   `~/.local/bin/gateway install` (it adds the line to your shell's startup file), then
   open a new terminal.
 - **AC8** — docs/install.md shall say the block always carries the guarded line, on every
-  OS (shell-block description, "Check: binary", troubleshooting row).
+  OS (shell-block description, "Check: binary", troubleshooting row), and so shall
+  docs/getting-started.md.
 - **AC9** — CHANGELOG.md shall have a `[1.0.1]` entry with a `### Fixed` line per bug and
   its link line; the 1.0.0 entry is untouched.
 - **AC10** — Release-checklist step 2b shall say the Mac smoke test also runs install.sh
