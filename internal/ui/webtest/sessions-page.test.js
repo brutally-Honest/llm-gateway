@@ -580,9 +580,13 @@ test("emptyStoreShowsEmptyNote", () => {
   assert.equal(withClass(page.el, "sp-unassigned").length, 0);
 });
 
-// spec 017 AC2: the unassigned connections get their own section, each with its label,
-// client, host, bytes and time; a harness label names the client it belongs to.
-test("unassignedSectionListsConnections", () => {
+const grp = (host, port, count, extra = {}) => ({ host, port, count, up: 120, down: 4096, last: "2026-01-01T00:00:07Z", harness: false, ...extra });
+const groupsOf = (groups) => ({ connections: groups.reduce((n, g) => n + g.count, 0), harness: groups.filter((g) => g.harness).reduce((n, g) => n + g.count, 0), files: 0, groups });
+
+// spec 017 AC2, spec 060: the unassigned connections get their own section, grouped by host
+// and port with count, bytes each way and last seen; unassignedRow still shapes one
+// connection for the full page.
+test("unassignedSectionListsGroups", () => {
   const plain = { id: 7, kind: "net_conn", client: "unknown", host: "example.com", port: 8443, bytes_up: 120, bytes_down: 4096, at: "2026-01-01T00:00:07Z" };
   const harness = { ...plain, id: 8, host: "harness.example", port: 443, attribution: { label: "harness", client: "client-a" } };
   const r = unassignedRow(plain);
@@ -591,37 +595,70 @@ test("unassignedSectionListsConnections", () => {
   assert.deepEqual([h.label, h.client, h.host], ["harness", "client-a", "harness.example"]);
 
   const p = livePage([session()]);
-  p.page.update({ unassigned: 2, unassignedItems: [plain, harness] });
+  p.page.update({ unassigned: 2, unassignedGroups: groupsOf([grp("example.com", 8443, 2)]) });
   const sec = withClass(p.page.el, "sp-unassigned")[0];
   assert.ok(sec, "the section is shown");
   assert.match(textOf(sec), /Unassigned connections \(2\)/);
-  const rows = byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td").slice(0, 4).map((td) => td.textContent));
-  assert.deepEqual(rows, [["unassigned", "unknown", "example.com:8443", "↑ 120 B · ↓ 4.0 KB"], ["harness", "client-a", "harness.example", "↑ 120 B · ↓ 4.0 KB"]]);
-  assert.deepEqual(byTag(sec, "th").map((x) => x.textContent), ["Label", "Client", "Host", "Bytes", "Time"], "both vary, so both columns show");
-  assert.ok(!byTag(sec, "a").some((a) => a.href === "#/effects/unassigned"), "no link when every one is listed");
-  p.page.update({ unassigned: 40 });
-  assert.ok(byTag(withClass(p.page.el, "sp-unassigned")[0], "a").some((a) => a.href === "#/effects/unassigned" && /All 40/.test(a.textContent)));
+  const rows = byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td").slice(0, 3).map((td) => td.textContent));
+  assert.deepEqual(rows, [["example.com:8443", "2", "↑ 120 B · ↓ 4.0 KB"]]);
+  assert.deepEqual(byTag(sec, "th").map((x) => x.textContent), ["Host", "Connections", "Bytes", "Last seen"]);
+  assert.ok(!byTag(sec, "a").some((a) => a.href === "#/effects/unassigned"), "no link when every group is listed and none hidden");
+  p.page.update({ unassigned: 40, unassignedGroups: groupsOf([grp("example.com", 8443, 40)]) });
+  assert.ok(!byTag(withClass(p.page.el, "sp-unassigned")[0], "a").some((a) => a.href === "#/effects/unassigned"));
+  // more groups than the section shows: the link names the connections
+  const many = Array.from({ length: 12 }, (_, i) => grp(`h${i}.example`, 443, 1));
+  p.page.update({ unassigned: 12, unassignedGroups: groupsOf(many) });
+  const sec2 = withClass(p.page.el, "sp-unassigned")[0];
+  assert.equal(byTag(byTag(sec2, "tbody")[0], "tr").length, 10, "the first 10 groups");
+  assert.ok(byTag(sec2, "a").some((a) => a.href === "#/effects/unassigned" && /All 12 unassigned connections/.test(a.textContent)));
 });
 
-// spec 027 C7b item 15: Label shows only when some label is not "unassigned", Client only
-// when some client is neither unknown nor "—".
-test("unassignedColumnsHiddenWhenConstant", () => {
-  const plain = { id: 7, kind: "net_conn", client: "unknown", host: "example.com", port: 443, bytes_up: 1, bytes_down: 2, at: "2026-01-01T00:00:07Z" };
-  const heads = (items) => {
-    const p = livePage([session()]);
-    p.page.update({ unassigned: items.length, unassignedItems: items });
-    const sec = withClass(p.page.el, "sp-unassigned")[0];
-    const tr = byTag(byTag(sec, "tbody")[0], "tr")[0];
-    return [byTag(sec, "th").map((x) => x.textContent), byTag(tr, "td").length];
-  };
-  assert.deepEqual(heads([plain, { ...plain, id: 8, client: undefined }]), [["Host", "Bytes", "Time"], 3]);
-  assert.deepEqual(heads([plain, { ...plain, id: 8, attribution: { label: "harness", client: "" } }]), [["Label", "Host", "Bytes", "Time"], 4]);
-  assert.deepEqual(heads([plain, { ...plain, id: 8, client: "client-a" }]), [["Client", "Host", "Bytes", "Time"], 4]);
+// spec 060: harness groups are hidden by default, the line always says how many, the button
+// shows them, and an all-harness store never says there are none.
+test("unassignedSectionHidesHarnessButSaysSo", () => {
+  const data = groupsOf([grp("example.com", 443, 3), grp("harness.example", 443, 7, { harness: true, client: "client-a" })]);
+  const toggles = [];
+  const p = livePage([session()], { onToggleHarness: (on) => toggles.push(on) });
+  p.page.update({ unassigned: 10, unassignedGroups: data, showHarness: false });
+  let sec = withClass(p.page.el, "sp-unassigned")[0];
+  assert.match(textOf(sec), /Unassigned connections \(10\)/, "the heading counts every connection");
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["example.com:443"]);
+  const line = withClass(sec, "unassigned-hidden")[0];
+  assert.equal(textOf(line).replace(/\s+/g, " ").trim(), "7 connections from client-a's own traffic hidden Show them");
+  assert.ok(byTag(sec, "a").some((a) => a.href === "#/effects/unassigned"), "the full page is linked when some are hidden");
+  byTag(line, "button")[0].fire("click");
+  assert.deepEqual(toggles, [true]);
+  p.page.update({ showHarness: true });
+  sec = withClass(p.page.el, "sp-unassigned")[0];
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["example.com:443", "harness.example:443"]);
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[1].textContent), ["", "⚙ harness: client-a"], "a Label column when a harness group shows");
+  const shownLine = withClass(sec, "unassigned-hidden")[0];
+  assert.match(textOf(shownLine), /7 connections from client-a's own traffic shown/);
+  assert.equal(byTag(shownLine, "button")[0].textContent, "Hide them");
+
+  // every connection is the client's own: hidden, never "no unassigned connections"
+  p.page.update({ unassigned: 7, unassignedGroups: groupsOf([grp("harness.example", 443, 7, { harness: true })]), showHarness: false });
+  sec = withClass(p.page.el, "sp-unassigned")[0];
+  assert.ok(sec, "the section stays");
+  assert.equal(byTag(sec, "tbody").length, 0, "no rows are listed");
+  assert.doesNotMatch(textOf(sec), /No unassigned connections/i);
+  assert.match(textOf(withClass(sec, "unassigned-hidden")[0]), /7 connections from the client's own traffic hidden/);
+  assert.equal(byTag(sec, "button")[0].textContent, "Show them");
+});
+
+// spec 060: the server's order is kept, and hostile hosts show as text.
+test("unassignedSectionKeepsServedOrderAndShowsHostileHostsAsText", () => {
+  const hosts = ["<img src=x onerror=alert(1)>", "</td><td>x", "a\u202eb\u200bc.example", "h".repeat(400)];
+  const p = livePage([session()]);
+  p.page.update({ unassigned: 4, unassignedGroups: groupsOf(hosts.map((h) => grp(h, 443, 1))) });
+  const sec = withClass(p.page.el, "sp-unassigned")[0];
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), hosts.map((h) => `${h}:443`));
+  assert.equal(byTag(sec, "img").length, 0, "no element is made from the text");
 });
 
 test("noUnassignedSectionWhenNone", () => {
   const p = livePage([session()]);
-  p.page.update({ unassigned: 0, unassignedItems: [] });
+  p.page.update({ unassigned: 0, unassignedGroups: null });
   assert.equal(withClass(p.page.el, "sp-unassigned").length, 0);
 });
 
