@@ -42,3 +42,13 @@ The binary grows (measured in specs/021-self-observability/research.md). Metrics
 always on; a metric's labels are a public contract the dashboard reads, so renaming one
 means changing the dashboard JSON with it. Swapping the tracing backend is a config
 change (any OTLP/HTTP collector). Moving to go 1.26 later lets both libraries upgrade.
+
+**Note 2026-12-19 (spec 059):** In use now: client_golang v1.25.0, prometheus/common
+v0.74.0, and the OTel API, SDK and `otlptracehttp` v1.48.0 with proto/otlp v1.12.0; the
+module is on go 1.26.12. Two indirect modules came with them and were accepted, both MIT:
+`github.com/pandatix/go-abnf` v0.5.5, which prometheus/common's `expfmt` uses to parse
+OpenMetrics 2.0 text (the gateway only writes metrics, and the grammar is built lazily on
+first parse), and `github.com/cenkalti/backoff/v7` v7.0.3, which replaces v5 as the
+exporter's retry backoff. 1.48 retries a refused connection within the export timeout;
+the effect with the collector down is measured in specs/059-otel-1.48/research.md. The
+decision above is unchanged.
