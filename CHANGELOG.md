@@ -5,7 +5,7 @@ All notable changes to this project are recorded here.
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.1] - release day
+## [1.0.1] - 2026-12-19
 
 ### Fixed
 - `curl … | sh` no longer stops with "unbound variable" in a terminal on macOS.
