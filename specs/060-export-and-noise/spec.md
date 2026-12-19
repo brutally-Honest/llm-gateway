@@ -3,7 +3,7 @@ feature: 060-export-and-noise
 kind: feat
 created: 2026-12-19
 branch: feat/060-export-and-noise
-status: draft
+status: done
 ---
 
 ## Problem
@@ -28,7 +28,7 @@ click away.
 
 ## Non-goals
 - Redaction of any kind (ADR 0005). The export warns instead.
-- Exporting several sessions at once, or an export of the unassigned connections.
+- An export of the unassigned connections, or a zip of separate files.
 - A store migration, a new index or a new dependency.
 - Changing the session page's own "Unassigned: N connections seen while the session ran"
   note: it counts the connections inside one session's time range, not the store's total.
@@ -72,6 +72,22 @@ click away.
   "limit" status; the file says when the limit was hit and what it is.
 - **AC10** — When a copy cannot be read, the export shall carry the incomplete note (and
   `incomplete: true` in JSON), as it does today for other unreadable content.
+- **AC19** — When the user presses a session row's Export button on the sessions list, the
+  UI shall open the same export dialog for that session, without opening the session.
+- **AC20** — When the user ticks rows on the sessions list (or the page's select-all), the
+  UI shall show how many are selected with "Export selected…" and "Clear"; the selection
+  survives paging, filtering and live updates; more than 20 selected disables the export
+  and says why.
+- **AC21** — `GET /api/sessions/export?id=<id>&id=<id>…&format=…&diffs=…` shall return one
+  file holding 1 to 20 distinct sessions in the order given (a repeated id counts once):
+  Markdown with the warning once and each session's export after it, or JSON
+  `llm-gateway.sessions-export` version 1 holding each session's id, incomplete flag, view
+  and diffs. Headers and file name rules as AC3 (`sessions-<n>-<hash>`). No id, more than
+  20, or a bad option is 400; an unknown session is 404.
+- **AC22** — When diffs are asked for several sessions, the sessions shall share one diff
+  budget (AC9), and the file says where it was hit.
+- **AC23** — `gateway export` shall take several session ids and write the same bytes as
+  the route for them; with one id its output is the single-session export, unchanged.
 - **AC11** — Captured text in a diff or a diff heading shall not break the Markdown
   structure: paths are code spans, other inline text is escaped, and a diff is a fenced
   block whose fence is longer than any backtick run in it, with every line break
@@ -117,5 +133,6 @@ click away.
   rules) → shown, never hidden. (AC12, AC15)
 - **E6** — An unassigned connection stored while a page is open → the live count moves and
   the groups reload, as the list does today. (AC16)
+- **E8** — The same id ticked twice or sent twice → exported once. (AC21)
 - **E7** — A diff larger than `effects.DiffMaxLines` → cut by `effects.Diff` and marked
   truncated. (AC8)
