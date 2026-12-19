@@ -30,7 +30,7 @@ func runExport(ctx context.Context, d deps) int {
 	format := flags.String("format", export.FormatMarkdown, "markdown or json")
 	diffs := flags.Bool("diffs", false, "include the full diff of every file change")
 	usage := func(w io.Writer) {
-		printUsage(w, "export [-config <path>] [-o <file>] [-format markdown|json] [-diffs] <session-id>")
+		printUsage(w, "export [-config <path>] [-o <file>] [-format markdown|json] [-diffs] <session-id>...")
 	}
 	// Go's flag parser stops at the first argument that is not a flag, so `export <id> -o f`
 	// needs a second pass over what follows the id: flags go before or after it.
@@ -49,16 +49,17 @@ func runExport(ctx context.Context, d deps) int {
 	if code, done := parse(d.args[1:]); done {
 		return code
 	}
-	if flags.NArg() == 0 {
-		boot.Error("invalid flags", zap.String("reason", "exactly one session id required"), zap.Int("count", 0))
-		return exitConfig
+	// Every argument that is not a flag is a session id; flags may follow any of them.
+	var ids []string
+	for flags.NArg() > 0 {
+		ids = append(ids, flags.Arg(0))
+		if code, done := parse(flags.Args()[1:]); done {
+			return code
+		}
 	}
-	id := flags.Arg(0)
-	if code, done := parse(flags.Args()[1:]); done {
-		return code
-	}
-	if flags.NArg() != 0 {
-		boot.Error("invalid flags", zap.String("reason", "exactly one session id required"), zap.Int("count", flags.NArg()+1))
+	ids = ui.DistinctIDs(ids) // a repeated id is exported once
+	if n := len(ids); n == 0 || n > export.MaxSessions {
+		boot.Error("invalid flags", zap.String("reason", "1 to 20 session ids required"), zap.Int("count", n))
 		return exitConfig
 	}
 
@@ -92,10 +93,19 @@ func runExport(ctx context.Context, d deps) int {
 	}
 	defer func() { _ = r.Close() }()
 
-	file, err := ui.Export(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, id, opts)
+	// One id is the single-session export, unchanged; several share one file (spec 060 AC23).
+	var file ui.ExportFile
+	if len(ids) == 1 {
+		file, err = ui.Export(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, ids[0], opts)
+	} else {
+		file, err = ui.ExportMany(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, ids, opts)
+	}
 	if err != nil {
-		if errors.Is(err, ui.ErrNoSession) {
-			log.Error("export failed", zap.String("reason", "session not found"), zap.String("session", id))
+		var none ui.NoSessionError
+		if errors.As(err, &none) {
+			log.Error("export failed", zap.String("reason", "session not found"), zap.String("session", ids[none.N-1]))
+		} else if errors.Is(err, ui.ErrNoSession) {
+			log.Error("export failed", zap.String("reason", "session not found"), zap.String("session", ids[0]))
 		} else {
 			log.Error("export failed", zap.String("path", dir), zap.String("reason", "cannot read store"), zap.Error(err))
 		}
