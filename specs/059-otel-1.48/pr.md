@@ -2,7 +2,7 @@
 
 Spec: [`specs/059-otel-1.48/spec.md`](spec.md). Branch `chore/059-otel-1.48` from main
 (2bfd1b3), one commit per item; each commit's git note carries the same evidence.
-Decisions are D1–D6 in `research.md`; no new ADR, and a dated note in ADR 0018 records
+Decisions are D1–D7 in `research.md`; no new ADR, and a dated note in ADR 0018 records
 the versions and the two new indirect modules. `internal/core/` is unchanged; no
 provider, client or protocol axis is touched.
 
@@ -39,7 +39,7 @@ involve otel or prometheus; it reproduces on main's code with two forced delays 
 | AC7 — real exporter, closed port, bounded stop | `TestRun_TracingCollectorDownDoesNotSlowCallsOrStop`: 3 calls 200, exit `exitOK`, stop ≤ `traceFlushTimeout` + 5 s. `-race -count=20` → ok (42.3 s). A flush made unbounded on purpose fails it at 10.0 s |
 | AC8 — docs/observability.md | "Traces: off by default" says the first warning comes 10–15 s after the first span, a short outage may be ridden out by the retry, and a stop waits up to 2 s then logs `trace flush failed` |
 | AC9 — 021 research D16 | New dated line under D16 pointing to 059; old entry unchanged |
-| AC10 — CHANGELOG `[Unreleased]` | `### Changed` (otel update, collector-down behaviour) and `### Security` (GHSA-g3pw-h497-xqr9 as an upstream fix, gateway "not shown to be affected", D5) |
+| AC10 — CHANGELOG `[Unreleased]` | `### Changed` (otel update, collector-down behaviour) and `### Security` (GHSA-g3pw-h497-xqr9 as an upstream fix; in 1.47 malformed header and endpoint settings went only to OTel's logger, which the gateway discards, so they never reached its log; D5, D7) |
 | AC11 — this file | — |
 | AC12 — `make verify` | Passes on the final commit with a clean tree |
 

@@ -35,6 +35,18 @@
   each export (`sdk@v1.48.0/trace/batch_span_processor.go:112, 287`), so a span waits 0–5 s
   for its batch, then the export retries for 10 s. The measured 15 s is the case where the
   call came right at start-up.
+- **D7** (2026-12-19) — Supersedes D5's "neither claimed nor ruled out", for header and
+  endpoint settings only. In otlptracehttp 1.47, malformed header and endpoint
+  environment settings are reported only through `go.opentelemetry.io/otel/internal/global`
+  `Error` (`internal/envconfig/envconfig.go:98` parse url, `:166`, `:174`, `:181` parse
+  headers; `internal/otlpconfig/options.go:300` for `WithEndpointURL`), which calls
+  `GetLogger().Error` (`otel@v1.47.0/internal/global/internal_logging.go:49-50`), the
+  logger `otel.SetLogger` sets — not the error handler. The env is read when the exporter
+  is built (`NewHTTPConfig` → `ApplyHTTPEnvConfigs`, `options.go:101`), not at init, and
+  `otlptracehttp.New` returns no error carrying those values. `StartTracing` calls
+  `otel.SetLogger(logr.Discard())` (`internal/observability/tracing.go:36`) before
+  `otlptracehttp.New` (line 40), so those values never reached the gateway's log. The
+  CHANGELOG says so in one sentence, limited to header and endpoint settings.
 
 ## Notes
 - (2026-12-19) Cause confirmed: `internal/ui/disk_cache.go` `writeFile` does
