@@ -345,7 +345,8 @@ function rowNode(id) {
   parts.selCell.append(parts.pick);
   for (const cls of COLUMNS.map((c) => c[1])) parts.cells.push(td(tr, null, cls));
   parts.actCell = td(tr, null, "act");
-  parts.exp = document.createElement("button");
+  const exp = document.createElement("button");
+  parts.exp = exp;
   parts.exp.type = "button";
   parts.exp.className = "btn sm rowexport";
   parts.exp.textContent = "Export…";
