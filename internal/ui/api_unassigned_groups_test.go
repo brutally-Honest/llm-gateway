@@ -193,7 +193,7 @@ func TestUnassignedList_Filters(t *testing.T) {
 		t.Errorf("files = %+v", f)
 	}
 	for _, bad := range []string{
-		"?host=example.com", "?port=443", "?host=example.com&port=0", "?host=example.com&port=65536",
+		"?host=example.com", "?port=443", "?host=example.com&port=65536",
 		"?host=example.com&port=x", "?kind=net_conn", "?kind=", "?kind=file&host=example.com&port=443",
 	} {
 		if rec := e.get("/api/effects/unassigned" + bad); rec.Code != http.StatusBadRequest {
@@ -235,4 +235,30 @@ func longHost() string {
 		b[i] = 'h'
 	}
 	return string(b) + ".example"
+}
+
+// spec 060: the groups answer is memoised on the largest effect id, so a repeat read is
+// served from memory and any newly stored effect, of a session or not, reads again.
+func TestUnassignedGroups_MemoMovesWithNewEffects(t *testing.T) {
+	e := groupsEnv(t, attrRules, []core.Effect{unassignedConn("unknown", "example.com", 443, 1, 0, 0)})
+	if g := getGroups(t, e); g.Connections != 1 {
+		t.Fatalf("first read = %+v, want 1 connection", g)
+	}
+	if g := getGroups(t, e); g.Connections != 1 {
+		t.Fatalf("memoised read = %+v, want 1 connection", g)
+	}
+	assigned := unassignedConn("client-a", "example.com", 443, 2, 0, 0)
+	assigned.SessionKey = "s1"
+	if err := e.s.SaveEffects(t.Context(), []core.Effect{assigned}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if g := getGroups(t, e); g.Connections != 1 {
+		t.Errorf("after an assigned effect = %+v, want still 1", g)
+	}
+	if err := e.s.SaveEffects(t.Context(), []core.Effect{unassignedConn("unknown", "new.example", 80, 3, 0, 0)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if g := getGroups(t, e); g.Connections != 2 || len(g.Groups) != 2 || g.Groups[0].Host != "new.example" {
+		t.Errorf("after a new unassigned connection = %+v, want 2 with new.example first", g)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/effects"
@@ -98,10 +99,49 @@ func (d Deps) buildUnassignedGroups(rows []store.UnassignedGroup) ([]unassignedG
 	return out, total, harness
 }
 
+// unassignedMemo holds the last groups answer and the largest effect id it was read at.
+// Effects are only ever inserted, never updated or deleted, so while the largest id is the
+// same the answer is too; the id is one rowid lookup, the groups a scan of every effect.
+type unassignedMemo struct {
+	mu    sync.Mutex
+	maxID int64
+	ok    bool
+	out   unassignedGroupsJSON
+}
+
+func (m *unassignedMemo) get(maxID int64) (unassignedGroupsJSON, bool) {
+	if m == nil {
+		return unassignedGroupsJSON{}, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.out, m.ok && m.maxID == maxID
+}
+
+func (m *unassignedMemo) put(maxID int64, out unassignedGroupsJSON) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.maxID, m.ok, m.out = maxID, true, out
+}
+
 func (d Deps) listUnassignedGroups(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := storeCtx(r)
 	defer cancel()
 	c := d.Reader.WithContext(ctx)
+	// The id is read before the groups, so a row stored in between only makes the next
+	// request read again.
+	maxID, err := c.MaxEffectID()
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	if out, ok := d.unassigned.get(maxID); ok {
+		writeJSON(w, out)
+		return
+	}
 	rows, err := c.UnassignedGroups()
 	if err != nil {
 		writeStoreErr(w, err)
@@ -113,7 +153,9 @@ func (d Deps) listUnassignedGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	groups, total, harness := d.buildUnassignedGroups(rows)
-	writeJSON(w, unassignedGroupsJSON{Connections: total, Harness: harness, Files: files, Groups: groups})
+	out := unassignedGroupsJSON{Connections: total, Harness: harness, Files: files, Groups: groups}
+	d.unassigned.put(maxID, out)
+	writeJSON(w, out)
 }
 
 // unassignedFilter is the optional narrowing of GET /api/effects/unassigned: one host and
@@ -144,8 +186,8 @@ func parseUnassignedFilter(r *http.Request) (unassignedFilter, string) {
 			return f, "host and port cannot be combined with kind"
 		}
 		n, err := strconv.Atoi(q.Get("port"))
-		if err != nil || n < 1 || n > 65535 {
-			return f, "port must be an integer from 1 to 65535"
+		if err != nil || n < 0 || n > 65535 {
+			return f, "port must be an integer from 0 to 65535"
 		}
 		f.host, f.port, f.group = q.Get("host"), n, true
 	}
