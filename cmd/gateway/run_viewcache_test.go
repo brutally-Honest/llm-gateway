@@ -42,7 +42,8 @@ func TestRun_UIServesAtOnceAndKeepsAViewCache(t *testing.T) {
 	_ = r2.Body.Close()
 	waitSeries(t, url+"/metrics", "gateway_store_write_seconds", map[string]string{"op": "parse", "outcome": "ok"})
 
-	// a list request builds the session's memo on demand and the writer files it
+	// a list request builds the session's memo on demand and the writer files it; the writer
+	// makes a ".tmp-" file first and renames it, so a match with that prefix is skipped
 	var memo string
 	deadline := time.Now().Add(10 * time.Second)
 	for memo == "" {
@@ -51,7 +52,12 @@ func TestRun_UIServesAtOnceAndKeepsAViewCache(t *testing.T) {
 			_ = r.Body.Close()
 		}
 		if m, _ := filepath.Glob(filepath.Join(dir, "view-cache", "*", "m", "*")); len(m) > 0 {
-			memo = m[0]
+			for _, p := range m {
+				if !strings.HasPrefix(filepath.Base(p), ".tmp-") {
+					memo = p
+					break
+				}
+			}
 		}
 		if memo == "" && time.Now().After(deadline) {
 			t.Fatal("no memo file under capture.dir/view-cache")
