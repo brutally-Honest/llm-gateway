@@ -5,6 +5,8 @@ import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-st
 import { upsertSession } from "../web/entries.js";
 import { handleKey, keyBar } from "../web/keys.js";
 
+// dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
+const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel" && c.className !== "act");
 const counter = (v) => ({ value: v, unreported: 0 });
 const session = (o = {}) => ({
   id: "s1", session_key: "k-123", first_at: "2026-01-01T00:00:00Z", last_at: "2026-01-01T00:05:00Z", title: "Fix it",
@@ -52,9 +54,9 @@ test("statusGlyphOnlyForActiveFailedOrHooksOnly", () => {
   assert.equal(rowCells(session({ ...clean, active: true })).status.key, "active");
   assert.equal(rowCells(session({ ...clean, hooks_only: true })).status.key, "hooks-only");
   const p = livePage([session({ id: "a", ...clean }), session({ id: "b", active: true, ...clean }), session({ id: "c" })]);
-  const first = (id) => byTag(p.row(id), "td")[0];
+  const first = (id) => dataCells(p.row(id))[0];
   assert.equal(withClass(first("a"), "sicon").length, 0, "no glyph for an ordinary ended session");
-  assert.equal(byTag(p.row("a"), "td").length, 7, "the cell stays");
+  assert.equal(dataCells(p.row("a")).length, 7, "the cell stays");
   assert.equal(withClass(first("b"), "sicon")[0].attrs["aria-label"], "active");
   const bad = withClass(first("c"), "sicon")[0];
   assert.deepEqual([bad.textContent, bad.title, bad.attrs["aria-label"]], ["✗", "failed", "failed"]);
@@ -83,7 +85,7 @@ test("zeroPartsOfWorkAndChangesAreLeftOut", () => {
 // spec 027 C7b item 11: a hooks-only row's Tokens cell is a single dash, no cost, no bar.
 test("hooksOnlyTokensCellIsASingleDash", () => {
   const p = livePage([session({ hooks_only: true, has_calls: false, usage: {}, models: [] })]);
-  const cell = byTag(p.row("s1"), "td")[6];
+  const cell = dataCells(p.row("s1"))[6];
   const visible = all(cell).filter((e) => e !== cell && e.textContent !== "" && !e.hidden && !all(cell).some((a) => a.hidden && all(a).includes(e)));
   assert.deepEqual(visible.map((e) => e.textContent), ["—"]);
   // a live update to a row with calls shows the counts again
@@ -428,7 +430,7 @@ function livePage(items, handlers = {}) {
   const link = (id) => byTag(page.el, "a").find((a) => a.href === `#/sessions/${id}`);
   const row = (id) => byTag(page.el, "tr").find((r) => r.dataset && r.dataset.id === id);
   // a cell's text with its parts' spaces collapsed (Work and Changes are segment spans, D49)
-  const cell = (id, i) => textOf(byTag(row(id), "td")[i]).replace(/\s+/g, " ").trim();
+  const cell = (id, i) => textOf(dataCells(row(id))[i]).replace(/\s+/g, " ").trim();
   return { page, link, row, cell };
 }
 
@@ -516,7 +518,7 @@ test("listFormatsForReading", () => {
   assert.match(startText(new Date(2025, 10, 10, 6, 9).toISOString(), now), /2025/);
 
   const p = livePage([session({ usage: { input: counter(3707), output: counter(null), cache_write: counter(0), cache_read: counter(15074885) } })]);
-  const tds = byTag(p.row("s1"), "td");
+  const tds = dataCells(p.row("s1"));
   const toks = withClass(tds[6], "tok");
   assert.deepEqual(toks.map((t) => t.textContent), ["3.7k in", "— out", "0 cache write", "15.1M cache read"]);
   assert.equal(toks[0].title, "in: 3707", "the exact value is kept");
@@ -538,7 +540,7 @@ test("listFormatsForReading", () => {
   assert.equal(icon.attrs["aria-label"], "failed");
   assert.equal(icon.attrs.role, "img");
   const ths = byTag(p.page.el, "th").map((x) => x.textContent);
-  assert.deepEqual(ths.slice(0, 7), ["", "Last active", "Session", "Work", "Changes", "Time", "Tokens"], "no Sources, Status or Tools header");
+  assert.deepEqual(ths.slice(0, 9), ["", "", "Last active", "Session", "Work", "Changes", "Time", "Tokens", ""], "no Sources, Status or Tools header; a select column first and an Export column last (spec 060)");
   assert.equal(byTag(p.page.el, "th")[0].attrs["aria-label"], byTag(p.page.el, "th")[0].title, "the icon column is named");
 });
 
@@ -546,8 +548,8 @@ test("listFormatsForReading", () => {
 // start is the hover text; a live update that moves only last_at rewrites the cell.
 test("firstColumnIsLastActiveAndShowsLastActivity", () => {
   const p = livePage([session({ first_at: "2026-01-01T09:00:00Z", last_at: "2026-01-01T11:30:00Z" })]);
-  assert.equal(byTag(p.page.el, "th")[1].textContent, "Last active");
-  const time = () => byTag(byTag(p.row("s1"), "td")[1], "time")[0];
+  assert.equal(byTag(p.page.el, "th")[2].textContent, "Last active");
+  const time = () => byTag(dataCells(p.row("s1"))[1], "time")[0];
   assert.equal(time().dateTime, "2026-01-01T11:30:00Z");
   assert.equal(time().textContent, startText("2026-01-01T11:30:00Z"));
   assert.equal(time().title, `Started ${startText("2026-01-01T09:00:00Z")}`);
@@ -713,7 +715,7 @@ test("headingSaysTodayOnceWithItsHover", () => {
 // handing the count to flex-grow; a missing or zero count gets no segment.
 test("tokenBarSegmentsGrowByTheirCounts", () => {
   const p = livePage([session({ usage: { input: counter(3000), output: counter(0), cache_write: counter(0), cache_read: counter(7000) } })]);
-  const bar = withClass(byTag(p.row("s1"), "td")[6], "tokbar")[0];
+  const bar = withClass(dataCells(p.row("s1"))[6], "tokbar")[0];
   assert.equal(bar.attrs["aria-hidden"], "true", "the numbers are in text already");
   const segs = withClass(bar, "tokseg");
   assert.equal(segs.length, 4);
@@ -722,18 +724,18 @@ test("tokenBarSegmentsGrowByTheirCounts", () => {
   assert.ok(!bar.hidden);
   // a live update with other counts re-sizes the same segments
   p.page.update({ items: [session({ usage: { input: counter(5), output: counter(10), cache_write: counter(0), cache_read: counter(null) } })] });
-  const again = withClass(byTag(p.row("s1"), "td")[6], "tokseg");
+  const again = withClass(dataCells(p.row("s1"))[6], "tokseg");
   assert.deepEqual(again.map((s) => s.style.flexGrow), ["5", "10", "", ""]);
   // nothing reported: no bar at all
   p.page.update({ items: [session({ usage: {} })] });
-  assert.ok(withClass(byTag(p.row("s1"), "td")[6], "tokbar")[0].hidden);
+  assert.ok(withClass(dataCells(p.row("s1"))[6], "tokbar")[0].hidden);
 });
 
 // spec 017 AC1: the Tokens cell labels cache write, between output and cache read, and its bar
 // has a segment for it in the same order: input, output, cache write, cache read.
 test("tokensCellShowsCacheWriteBetweenOutputAndCacheRead", () => {
   const p = livePage([session({ usage: { input: counter(3707), output: counter(999), cache_write: counter(94487), cache_read: counter(15074885) } })]);
-  const cell = byTag(p.row("s1"), "td")[6];
+  const cell = dataCells(p.row("s1"))[6];
   assert.equal(p.cell("s1", 6).startsWith("3.7k in · 999 out · 94k cache write · 15.1M cache read"), true);
   const toks = withClass(cell, "tok");
   assert.deepEqual(toks.map((t) => t.textContent), ["3.7k in", "999 out", "94k cache write", "15.1M cache read"]);
@@ -781,7 +783,7 @@ test("sparklineIsAbsentWhenPeakIsZeroOrHourlyMissing", () => {
 // spec 027 C7b: a row whose cost is unknown shows no cost line (a bare "—" said nothing)
 test("unknownCostLineIsLeftOut", () => {
   const p = livePage([session({ usage: { ...session().usage, cost: null } })]);
-  const cost = withClass(byTag(p.row("s1"), "td")[6], "cost")[0];
+  const cost = withClass(dataCells(p.row("s1"))[6], "cost")[0];
   assert.equal(cost.hidden, true);
 });
 
@@ -930,5 +932,6 @@ test("anUnfilteredEmptyStoreHasNoClear", () => {
   p.page.update({ loaded: true, kind: "all", q: "", items: [], total: 0, next_after: null });
   assert.match(textOf(p.page.el), /No sessions captured yet\./);
   assert.equal(noMatchOf(p), undefined, "no no-match box");
-  assert.equal(byTag(p.page.el, "button").some((b) => b.textContent === "Clear"), false);
+  assert.equal(withClass(p.page.el, "sp-list")[0].children.some((c) => withClass(c, "sp-empty").length > 0), false, "no no-match box in the list");
+  assert.equal(byTag(withClass(p.page.el, "sp-list")[0], "button").some((b) => b.textContent === "Clear"), false);
 });

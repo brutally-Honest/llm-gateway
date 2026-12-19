@@ -4,6 +4,7 @@ import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
 import { termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
+import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 
 export const NO_TITLE = "no prompt captured";
@@ -335,7 +336,20 @@ function rowNode(id) {
   const parts = { tr, cells: [], a: document.createElement("a"), place: span("splace"), look: span("slook"), key: {} };
   parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
   parts.a.className = "stitle";
+  // the select box and the Export button sit in their own cells, never inside the title
+  // link, so clicking them cannot open the session (spec 060)
+  parts.selCell = td(tr, null, "sel");
+  parts.pick = document.createElement("input");
+  parts.pick.type = "checkbox";
+  parts.pick.className = "rowpick";
+  parts.selCell.append(parts.pick);
   for (const cls of COLUMNS.map((c) => c[1])) parts.cells.push(td(tr, null, cls));
+  parts.actCell = td(tr, null, "act");
+  parts.exp = document.createElement("button");
+  parts.exp.type = "button";
+  parts.exp.className = "btn sm rowexport";
+  parts.exp.textContent = "Export…";
+  parts.actCell.append(parts.exp);
   parts.cells[2].append(parts.a, parts.place, parts.look);
   // each count an unbreakable part, " · " between them as text, so the cell wraps only at
   // the dots, as Work and Changes do (setSegments); the cost is a line of its own
@@ -355,6 +369,12 @@ function rowNode(id) {
   parts.failed = span("bad seg");
   parts.cells[3].append(parts.work, parts.failedSep, parts.failed);
   return parts;
+}
+
+// setAttr writes an attribute only when it changed.
+function setAttr(e, name, value) {
+  if (e.attrs && e.attrs[name] === value) return;
+  e.setAttribute(name, value);
 }
 
 // setText writes text only when it changed, so an unchanged cell is not touched.
@@ -438,6 +458,10 @@ function fillRow(parts, s, selected) {
   parts.lastSel = selected;
   const c = rowCells(s);
   const { tr, cells, a, place, look, key } = parts;
+  // the controls are named by the session's title, else its key, else its id; plain text
+  const who = s.title || s.session_key || s.id;
+  setAttr(parts.pick, "aria-label", `Select session ${who}`);
+  setAttr(parts.exp, "aria-label", `Export session ${who}`);
   // the selection marks are written only when the row's selected state changed
   if (parts.marked !== selected) {
     parts.marked = selected;
@@ -511,10 +535,15 @@ function fillRow(parts, s, selected) {
 
 // COLUMNS are the list's headers and each column's class; every count carries its own label
 // in words (spec 017 AC1).
-const COLUMNS = [
+const COLUMNS_BASE = [
   ["", "status", "Status: ● active, ✗ failed, ◇ hooks only; an ordinary ended session shows none"], ["Last active", "time", "The list is sorted by last activity, newest first; hover a time for the session's start"], ["Session", "title"], ["Work", "work"],
   ["Changes", "changes"], ["Time", "dur"], ["Tokens", "tokens", `Second line: ${explain("")}`],
 ];
+
+// The table has a select column before the data columns and an Export column after them
+// (spec 060); both are empty-labelled, so their header cells are named by their titles.
+const COLUMNS = [...COLUMNS_BASE];
+const HEAD_COLUMNS = [["", "sel", "Select sessions"], ...COLUMNS_BASE, ["", "act", "Export a session"]];
 
 // unassignedShown is how many unassigned groups the list's section lists; the rest are
 // on the unassigned connections page.
@@ -749,8 +778,73 @@ export function createSessionsPage(handlers) {
   // The table and one row per session id are kept across redraws (F1): a live update
   // refills the rows in place and moves only rows whose place changed. When a move takes
   // the focused link out of the page for a moment, focus is put back on it.
-  const { table, body } = tableWithHead(COLUMNS);
+  const { table, body } = tableWithHead(HEAD_COLUMNS);
   const rows = new Map();
+  // Selection for export (spec 060): session ids in memory only. It survives paging,
+  // filtering and live updates; an id that is no longer listed stays until Clear.
+  const picked = new Set();
+  const headPick = document.createElement("input");
+  headPick.type = "checkbox";
+  headPick.setAttribute("aria-label", "Select all sessions on this page");
+  headPick.className = "rowpick";
+  table.children[0].children[0].children[0].append(headPick);
+  const exporter = createExportDialog();
+  el.append(exporter.el);
+  const selBar = document.createElement("div");
+  selBar.className = "sel-bar";
+  selBar.setAttribute("role", "group");
+  selBar.setAttribute("aria-label", "Selected sessions");
+  selBar.hidden = true;
+  const selCount = span("sel-count");
+  selCount.setAttribute("aria-live", "polite");
+  const selMsg = span("sel-msg muted");
+  const selExport = document.createElement("button");
+  selExport.type = "button";
+  selExport.className = "btn sm primary";
+  selExport.textContent = "Export selected…";
+  const selClear = document.createElement("button");
+  selClear.type = "button";
+  selClear.className = "btn sm";
+  selClear.textContent = "Clear";
+  selBar.append(selCount, selMsg, selExport, selClear);
+  bar.append(selBar);
+  // the ids to export: those on this page in list order, then the rest as they were picked
+  function exportIds() {
+    const onPage = shown.map((s) => s.id).filter((id) => picked.has(id));
+    const set = new Set(onPage);
+    return [...onPage, ...[...picked].filter((id) => !set.has(id))];
+  }
+  function drawSelection() {
+    for (const [id, p] of rows) if (p.pick.checked !== picked.has(id)) p.pick.checked = picked.has(id);
+    const n = picked.size;
+    const onPage = shown.filter((s) => picked.has(s.id)).length;
+    headPick.checked = shown.length > 0 && onPage === shown.length;
+    headPick.indeterminate = onPage > 0 && onPage < shown.length;
+    selBar.hidden = n === 0;
+    setText(selCount, n ? `${n} selected` : "");
+    const over = n > EXPORT_MAX;
+    setText(selMsg, over ? `Select at most ${EXPORT_MAX} to export` : "");
+    selExport.disabled = over;
+    if (over) selExport.setAttribute("aria-disabled", "true");
+    else selExport.removeAttribute("aria-disabled");
+  }
+  headPick.addEventListener("change", () => {
+    const all = shown.length > 0 && shown.every((s) => picked.has(s.id));
+    for (const s of shown) {
+      if (all) picked.delete(s.id);
+      else picked.add(s.id);
+    }
+    drawSelection();
+  });
+  selExport.addEventListener("click", () => {
+    if (picked.size === 0 || picked.size > EXPORT_MAX) return;
+    exporter.open(selExport, exportIds());
+  });
+  selClear.addEventListener("click", () => {
+    picked.clear();
+    drawSelection();
+    headPick.focus({ preventScroll: true });
+  });
 
   function drawRows() {
     if (list.children.length !== 1 || list.children[0] !== table) list.replaceChildren(table);
@@ -762,12 +856,20 @@ export function createSessionsPage(handlers) {
       if (!parts) {
         parts = rowNode(s.id);
         rows.set(s.id, parts);
+        const id = s.id;
+        parts.pick.addEventListener("change", () => {
+          if (parts.pick.checked) picked.add(id);
+          else picked.delete(id);
+          drawSelection();
+        });
+        parts.exp.addEventListener("click", () => exporter.open(parts.exp, [id]));
       }
       fillRow(parts, s, s.id === selected);
       want.push(parts.tr);
       keep.add(s.id);
     }
     for (const id of [...rows.keys()]) if (!keep.has(id)) rows.delete(id);
+    drawSelection();
     // move only the rows that are out of place, so an unchanged row is never re-inserted and
     // a live update does not force a full table layout (spec 042 AC3)
     let moved = false;
@@ -1051,7 +1153,12 @@ export function createSessionsPage(handlers) {
       state = { ...state, ...next };
       if (next.kind !== undefined) kind = next.kind;
       redraw();
+      drawSelection();
     },
+    // the export dialog is open: the page's shortcuts are off
+    dialogOpen: () => exporter.isOpen(),
+    exporter,
+    selected: () => [...picked],
     // setQuery puts text in the search box (the URL changed: Back, a link); typing is never
     // overwritten, since update() leaves the box alone.
     setQuery(q) {
