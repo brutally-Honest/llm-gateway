@@ -774,21 +774,31 @@ async function showUnassigned() {
   }
   draw();
   // the count moved: read the groups again; a group that was open closes
+  // A count that arrives while a read runs is read again once that read ends, so the last
+  // change is never dropped.
   let reading = false;
+  let again = false;
   closeStream = openStream(
     async (name, data) => {
       if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
-      if (reading) return;
+      if (reading) {
+        again = true;
+        return;
+      }
       reading = true;
       try {
-        const groups = await readGroups();
-        if (mine === seq) {
-          state = { ...state, groups };
-          draw();
-        }
-      } catch {
-        // the page keeps what it shows
+        do {
+          again = false;
+          try {
+            const groups = await readGroups();
+            if (mine !== seq) return;
+            state = { ...state, groups };
+            draw();
+          } catch {
+            // the page keeps what it shows
+          }
+        } while (again && mine === seq);
       } finally {
         reading = false;
       }
