@@ -156,6 +156,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountExchanges(api, d)
 			mountEffects(api, d)
 			mountView(api, d)
+			mountExport(api, d)
 		}
 		if d.Hub != nil {
 			mountStreams(api, d)
