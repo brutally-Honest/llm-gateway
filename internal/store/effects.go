@@ -419,6 +419,68 @@ func (c *CtxReader) UnassignedConnections() (int, error) {
 	return n, nil
 }
 
+// UnassignedGroup is the unassigned connections of one client to one host and port:
+// how many, the bytes each way and the newest start (unix ns).
+type UnassignedGroup struct {
+	Client    string
+	Host      string
+	Port      int
+	Count     int
+	BytesUp   int64
+	BytesDown int64
+	Last      int64
+}
+
+// UnassignedGroups groups the connections with no session by client, host and port in one
+// query. Its counts add up to UnassignedConnections. Order is unspecified.
+func (c *CtxReader) UnassignedGroups() ([]UnassignedGroup, error) {
+	rows, err := c.r.db.QueryContext(c.ctx, `SELECT client, COALESCE(host, ''), COALESCE(port, 0), COUNT(*),
+		COALESCE(SUM(bytes_up), 0), COALESCE(SUM(bytes_down), 0), MAX(at) FROM effects
+		WHERE session_key IS NULL AND kind = 'net_conn' GROUP BY client, host, port`)
+	if err != nil {
+		return nil, fmt.Errorf("store %s: unassigned groups: %w", c.r.path, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []UnassignedGroup{}
+	for rows.Next() {
+		var g UnassignedGroup
+		if err := rows.Scan(&g.Client, &g.Host, &g.Port, &g.Count, &g.BytesUp, &g.BytesDown, &g.Last); err != nil {
+			return nil, fmt.Errorf("store %s: unassigned groups: %w", c.r.path, err)
+		}
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store %s: unassigned groups: %w", c.r.path, err)
+	}
+	return out, nil
+}
+
+// ListUnassignedConns lists up to limit unassigned connections to host and port, id above
+// afterID, in id order.
+func (c *CtxReader) ListUnassignedConns(host string, port int, afterID int64, limit int) ([]EffectRow, error) {
+	return c.r.effects(c.ctx, effectSelect+` WHERE e.session_key IS NULL AND e.kind = 'net_conn'
+		AND COALESCE(e.host, '') = ? AND COALESCE(e.port, 0) = ? AND e.id > ? ORDER BY e.id LIMIT ?`,
+		host, port, afterID, limit)
+}
+
+// ListUnassignedFiles lists up to limit unassigned effects that are not connections (file
+// changes and reads), id above afterID, in id order.
+func (c *CtxReader) ListUnassignedFiles(afterID int64, limit int) ([]EffectRow, error) {
+	return c.r.effects(c.ctx, effectSelect+` WHERE e.session_key IS NULL AND e.kind != 'net_conn'
+		AND e.id > ? ORDER BY e.id LIMIT ?`, afterID, limit)
+}
+
+// UnassignedFiles counts the unassigned effects that are not connections.
+func (c *CtxReader) UnassignedFiles() (int, error) {
+	var n int
+	err := c.r.db.QueryRowContext(c.ctx, `SELECT COUNT(*) FROM effects
+		WHERE session_key IS NULL AND kind != 'net_conn'`).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("store %s: unassigned files: %w", c.r.path, err)
+	}
+	return n, nil
+}
+
 // EffectVersion moves on every effect stored for a session. Comparable.
 type EffectVersion struct {
 	Count int

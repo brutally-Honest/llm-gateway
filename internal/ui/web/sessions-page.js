@@ -3,6 +3,8 @@ import { FILTERS } from "./filters.js";
 import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
 import { termHelp } from "./terms.js";
+import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
+import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 
 export const NO_TITLE = "no prompt captured";
@@ -334,7 +336,21 @@ function rowNode(id) {
   const parts = { tr, cells: [], a: document.createElement("a"), place: span("splace"), look: span("slook"), key: {} };
   parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
   parts.a.className = "stitle";
+  // the select box and the Export button sit in their own cells, never inside the title
+  // link, so clicking them cannot open the session (spec 060)
+  parts.selCell = td(tr, null, "sel");
+  parts.pick = document.createElement("input");
+  parts.pick.type = "checkbox";
+  parts.pick.className = "rowpick";
+  parts.selCell.append(parts.pick);
   for (const cls of COLUMNS.map((c) => c[1])) parts.cells.push(td(tr, null, cls));
+  parts.actCell = td(tr, null, "act");
+  const exp = document.createElement("button");
+  parts.exp = exp;
+  parts.exp.type = "button";
+  parts.exp.className = "btn sm rowexport";
+  parts.exp.textContent = "Export…";
+  parts.actCell.append(parts.exp);
   parts.cells[2].append(parts.a, parts.place, parts.look);
   // each count an unbreakable part, " · " between them as text, so the cell wraps only at
   // the dots, as Work and Changes do (setSegments); the cost is a line of its own
@@ -354,6 +370,12 @@ function rowNode(id) {
   parts.failed = span("bad seg");
   parts.cells[3].append(parts.work, parts.failedSep, parts.failed);
   return parts;
+}
+
+// setAttr writes an attribute only when it changed.
+function setAttr(e, name, value) {
+  if (e.attrs && e.attrs[name] === value) return;
+  e.setAttribute(name, value);
 }
 
 // setText writes text only when it changed, so an unchanged cell is not touched.
@@ -437,6 +459,10 @@ function fillRow(parts, s, selected) {
   parts.lastSel = selected;
   const c = rowCells(s);
   const { tr, cells, a, place, look, key } = parts;
+  // the controls are named by the session's title, else its key, else its id; plain text
+  const who = s.title || s.session_key || s.id;
+  setAttr(parts.pick, "aria-label", `Select session ${who}`);
+  setAttr(parts.exp, "aria-label", `Export session ${who}`);
   // the selection marks are written only when the row's selected state changed
   if (parts.marked !== selected) {
     parts.marked = selected;
@@ -510,53 +536,65 @@ function fillRow(parts, s, selected) {
 
 // COLUMNS are the list's headers and each column's class; every count carries its own label
 // in words (spec 017 AC1).
-const COLUMNS = [
+const COLUMNS_BASE = [
   ["", "status", "Status: ● active, ✗ failed, ◇ hooks only; an ordinary ended session shows none"], ["Last active", "time", "The list is sorted by last activity, newest first; hover a time for the session's start"], ["Session", "title"], ["Work", "work"],
   ["Changes", "changes"], ["Time", "dur"], ["Tokens", "tokens", `Second line: ${explain("")}`],
 ];
 
-// unassignedShown is how many unassigned connections the list's section lists; the rest are
+// The table has a select column before the data columns and an Export column after them
+// (spec 060); both are empty-labelled, so their header cells are named by their titles.
+const COLUMNS = [...COLUMNS_BASE];
+const HEAD_COLUMNS = [["", "sel", "Select sessions"], ...COLUMNS_BASE, ["", "act", "Export a session"]];
+
+// unassignedShown is how many unassigned groups the list's section lists; the rest are
 // on the unassigned connections page.
 export const UNASSIGNED_SHOWN = 10;
 
-// unassignedSection lists the unassigned connections (spec 017 AC2): label, client, host,
-// bytes and time, with a link to the full page when there are more. null when none.
-function unassignedSection(count, items) {
-  if (!count) return null;
+// unassignedSection lists the unassigned connections grouped by host and port (spec 060):
+// host, connections, bytes each way and last seen. The client's own (harness) groups are
+// left out unless showHarness; a line always says how many are hidden and a button shows
+// them. count is the sessions list's own count, used until the groups arrive. null when
+// there are none.
+function unassignedSection(count, data, showHarness, onToggle, root) {
+  const total = data ? data.connections : count;
+  if (!total) return null;
   const box = document.createElement("section");
   box.className = "sp-unassigned";
   const h = document.createElement("h2");
-  h.textContent = `Unassigned connections (${count})`;
+  h.textContent = `Unassigned connections (${total})`;
   h.title = termHelp("unassigned");
   const p = note("muted", "Connections through the gateway's proxy that no session could be linked to.");
-  const shown = (items || []).slice(0, UNASSIGNED_SHOWN).map((e) => ({ r: unassignedRow(e) }));
-  // a column that says the same on every row is left out (027 C7b)
-  const showLabel = shown.some(({ r }) => r.label !== "unassigned");
-  const showClient = shown.some(({ r }) => r.client !== DASH && r.client !== "unknown");
-  const { table, body } = tableWithHead([
-    ...(showLabel ? [["Label", "label"]] : []), ...(showClient ? [["Client", "client"]] : []),
-    ["Host", "host"], ["Bytes", "bytes"], ["Time", "time"],
-  ]);
-  for (const { r } of shown) {
-    const tr = document.createElement("tr");
-    if (showLabel) td(tr, r.label, "label");
-    if (showClient) td(tr, r.client, "client");
-    td(tr, r.host, "host");
-    td(tr, r.bytes, "bytes");
-    const t = timeElement(r.at);
-    t.textContent = startText(r.at);
-    td(tr, null, "time").append(t);
-    body.append(tr);
+  box.append(h, p);
+  const visible = visibleGroups(data, showHarness);
+  const shown = visible.slice(0, UNASSIGNED_SHOWN);
+  if (shown.length) {
+    const showLabel = shown.some((g) => g.harness);
+    const { table, body } = tableWithHead([
+      ["Host", "host"], ...(showLabel ? [["Label", "label"]] : []), ["Connections", "count"], ["Bytes", "bytes"], ["Last seen", "time"],
+    ]);
+    for (const g of shown) {
+      const tr = document.createElement("tr");
+      td(tr, groupHost(g), "host");
+      if (showLabel) td(tr, groupLabel(g), "label");
+      td(tr, String(g.count), "count");
+      td(tr, groupBytes(g), "bytes");
+      const t = timeElement(g.last);
+      t.textContent = startText(g.last);
+      td(tr, null, "time").append(t);
+      body.append(tr);
+    }
+    const list = document.createElement("div");
+    list.className = "sp-list";
+    list.append(table);
+    box.append(list);
   }
-  const list = document.createElement("div");
-  list.className = "sp-list";
-  list.append(table);
-  box.append(h, p, list);
-  if (count > Math.min(UNASSIGNED_SHOWN, (items || []).length)) {
+  const hidden = hiddenNote(data, showHarness, onToggle, root);
+  if (hidden) box.append(hidden);
+  if (!data || visible.length > shown.length || (data.harness || 0) > 0) {
     const a = document.createElement("a");
     a.className = "quiet";
     a.href = "#/effects/unassigned";
-    a.textContent = `All ${count} unassigned connections →`;
+    a.textContent = `All ${total} unassigned connections →`;
     const more = document.createElement("p");
     more.append(a);
     box.append(more);
@@ -586,7 +624,7 @@ function loader() {
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
 // totals and the notes without touching the filter input, so typing keeps its focus.
 // state = { items, next_after, error, loaded, kind, q, total, scanned, checking, stalled, page, today,
-// ungrouped: { items, next_after }, unassigned, unassignedItems }; page is the page shown (or
+// ungrouped: { items, next_after }, unassigned, unassignedGroups, showHarness }; page is the page shown (or
 // being loaded). Until the
 // page has loaded the box shows a loader. The rows are shown as given: the server filtered them.
 // handlers = { onPage(n), onKind(kind), onQuery(text, now), onRetry() }.
@@ -688,7 +726,7 @@ export function createSessionsPage(handlers) {
 
   let kind = "all";
   let lastPage = 1;
-  let state = { items: [], next_after: null, error: "", loaded: true, page: 1, today: null, ungrouped: { items: [], next_after: null }, unassigned: 0, unassignedItems: [] };
+  let state = { items: [], next_after: null, error: "", loaded: true, page: 1, today: null, ungrouped: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null, showHarness: false };
 
   // drawPager updates the pager: Previous, a "Page N of M" label ("Page N" when filtered: only
   // each page's next_after says more follow) and Next. The same three nodes are kept, so the
@@ -741,8 +779,73 @@ export function createSessionsPage(handlers) {
   // The table and one row per session id are kept across redraws (F1): a live update
   // refills the rows in place and moves only rows whose place changed. When a move takes
   // the focused link out of the page for a moment, focus is put back on it.
-  const { table, body } = tableWithHead(COLUMNS);
+  const { table, body } = tableWithHead(HEAD_COLUMNS);
   const rows = new Map();
+  // Selection for export (spec 060): session ids in memory only. It survives paging,
+  // filtering and live updates; an id that is no longer listed stays until Clear.
+  const picked = new Set();
+  const headPick = document.createElement("input");
+  headPick.type = "checkbox";
+  headPick.setAttribute("aria-label", "Select all sessions on this page");
+  headPick.className = "rowpick";
+  table.children[0].children[0].children[0].append(headPick);
+  const exporter = createExportDialog();
+  el.append(exporter.el);
+  const selBar = document.createElement("div");
+  selBar.className = "sel-bar";
+  selBar.setAttribute("role", "group");
+  selBar.setAttribute("aria-label", "Selected sessions");
+  selBar.hidden = true;
+  const selCount = span("sel-count");
+  selCount.setAttribute("aria-live", "polite");
+  const selMsg = span("sel-msg muted");
+  const selExport = document.createElement("button");
+  selExport.type = "button";
+  selExport.className = "btn sm primary";
+  selExport.textContent = "Export selected…";
+  const selClear = document.createElement("button");
+  selClear.type = "button";
+  selClear.className = "btn sm";
+  selClear.textContent = "Clear";
+  selBar.append(selCount, selMsg, selExport, selClear);
+  bar.append(selBar);
+  // the ids to export: those on this page in list order, then the rest as they were picked
+  function exportIds() {
+    const onPage = shown.map((s) => s.id).filter((id) => picked.has(id));
+    const set = new Set(onPage);
+    return [...onPage, ...[...picked].filter((id) => !set.has(id))];
+  }
+  function drawSelection() {
+    for (const [id, p] of rows) if (p.pick.checked !== picked.has(id)) p.pick.checked = picked.has(id);
+    const n = picked.size;
+    const onPage = shown.filter((s) => picked.has(s.id)).length;
+    headPick.checked = shown.length > 0 && onPage === shown.length;
+    headPick.indeterminate = onPage > 0 && onPage < shown.length;
+    selBar.hidden = n === 0;
+    setText(selCount, n ? `${n} selected` : "");
+    const over = n > EXPORT_MAX;
+    setText(selMsg, over ? `Select at most ${EXPORT_MAX} to export` : "");
+    selExport.disabled = over;
+    if (over) selExport.setAttribute("aria-disabled", "true");
+    else selExport.removeAttribute("aria-disabled");
+  }
+  headPick.addEventListener("change", () => {
+    const all = shown.length > 0 && shown.every((s) => picked.has(s.id));
+    for (const s of shown) {
+      if (all) picked.delete(s.id);
+      else picked.add(s.id);
+    }
+    drawSelection();
+  });
+  selExport.addEventListener("click", () => {
+    if (picked.size === 0 || picked.size > EXPORT_MAX) return;
+    exporter.open(selExport, exportIds());
+  });
+  selClear.addEventListener("click", () => {
+    picked.clear();
+    drawSelection();
+    headPick.focus({ preventScroll: true });
+  });
 
   function drawRows() {
     if (list.children.length !== 1 || list.children[0] !== table) list.replaceChildren(table);
@@ -754,12 +857,20 @@ export function createSessionsPage(handlers) {
       if (!parts) {
         parts = rowNode(s.id);
         rows.set(s.id, parts);
+        const id = s.id;
+        parts.pick.addEventListener("change", () => {
+          if (parts.pick.checked) picked.add(id);
+          else picked.delete(id);
+          drawSelection();
+        });
+        parts.exp.addEventListener("click", () => exporter.open(parts.exp, [id]));
       }
       fillRow(parts, s, s.id === selected);
       want.push(parts.tr);
       keep.add(s.id);
     }
     for (const id of [...rows.keys()]) if (!keep.has(id)) rows.delete(id);
+    drawSelection();
     // move only the rows that are out of place, so an unchanged row is never re-inserted and
     // a live update does not force a full table layout (spec 042 AC3)
     let moved = false;
@@ -786,7 +897,8 @@ export function createSessionsPage(handlers) {
   let builtToday = NONE;
   let builtUngrouped = NONE;
   let builtUnassigned = NONE;
-  let builtUnassignedItems = NONE;
+  let builtUnassignedGroups = NONE;
+  let builtShowHarness = NONE;
   let builtError = null;
   let errorBox = null;
   // The no-match box names the filter and the search, with a Clear (spec 046 U8). It is built
@@ -1025,10 +1137,11 @@ export function createSessionsPage(handlers) {
         foot.append(p);
       }
     }
-    if (state.unassigned !== builtUnassigned || state.unassignedItems !== builtUnassignedItems) {
+    if (state.unassigned !== builtUnassigned || state.unassignedGroups !== builtUnassignedGroups || Boolean(state.showHarness) !== builtShowHarness) {
       builtUnassigned = state.unassigned;
-      builtUnassignedItems = state.unassignedItems;
-      const ua = unassignedSection(state.unassigned, state.unassignedItems);
+      builtUnassignedGroups = state.unassignedGroups;
+      builtShowHarness = Boolean(state.showHarness);
+      const ua = unassignedSection(state.unassigned, state.unassignedGroups, builtShowHarness, (on) => handlers.onToggleHarness && handlers.onToggleHarness(on), unassigned);
       if (ua) unassigned.replaceChildren(ua);
       else unassigned.replaceChildren();
     }
@@ -1041,7 +1154,12 @@ export function createSessionsPage(handlers) {
       state = { ...state, ...next };
       if (next.kind !== undefined) kind = next.kind;
       redraw();
+      drawSelection();
     },
+    // the export dialog is open: the page's shortcuts are off
+    dialogOpen: () => exporter.isOpen(),
+    exporter,
+    selected: () => [...picked],
     // setQuery puts text in the search box (the URL changed: Back, a link); typing is never
     // overwritten, since update() leaves the box alone.
     setQuery(q) {

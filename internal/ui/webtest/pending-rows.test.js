@@ -7,6 +7,8 @@ import { StubElement, byTag, installDom, textOf, withClass } from "./dom-stub.js
 // spec 043 AC6, D3, D15: a pending row (the server's cheap fields only) renders at once with a
 // quiet placeholder in every heavy cell; the facts fill in without moving anything.
 const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+// dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
+const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel" && c.className !== "act");
 const v = (n) => ({ exchanges: n, max_row: n, parsed: n, hooks: n, max_hook: n });
 const counter = (x) => ({ value: x, unreported: 0 });
 const pending = (o = {}) => ({
@@ -29,7 +31,7 @@ function mount(items, extra = {}, handlers = {}) {
   const page = createSessionsPage(handlers);
   page.update({ items, ...extra });
   const row = (id) => byTag(page.el, "tr").find((r) => r.dataset && r.dataset.id === id);
-  return { page, row, cells: (id) => byTag(row(id), "td") };
+  return { page, row, cells: (id) => dataCells(row(id)) };
 }
 
 test("aPendingRowShowsItsCheapCellsAndAPlaceholderInEveryHeavyCell", () => {
