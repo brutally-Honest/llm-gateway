@@ -171,10 +171,10 @@ func TestExportManyRoute_HeadersErrorsAndSameBytes(t *testing.T) {
 			hd.Get("X-Content-Type-Options") != "nosniff" || hd.Get("Cache-Control") != "no-store" {
 			t.Errorf("%q: headers %v or bytes differ", extra, hd)
 		}
-		for _, c := range f.Name {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') {
-				t.Errorf("file name %q holds %q", f.Name, c)
-			}
+		if i := strings.IndexFunc(f.Name, func(c rune) bool {
+			return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789-.", c)
+		}); i >= 0 {
+			t.Errorf("file name %q holds %q", f.Name, f.Name[i])
 		}
 	}
 	nope := encodeID(t, "local", "cc", "nope")
