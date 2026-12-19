@@ -187,7 +187,7 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc: adds the claude function (15 lines)
+  ✓ shell             write      ~/.zshrc: adds the claude function (16 lines)
                                  see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
