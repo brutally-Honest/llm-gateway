@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
@@ -97,7 +98,8 @@ func exportAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules
 	var set *export.DiffSet
 	if opts.Diffs {
 		var gone bool
-		if set, gone, err = buildDiffs(r.WithContext(ctx), v); err != nil {
+		used := 0
+		if set, gone, err = buildDiffs(r.WithContext(ctx), v, &used); err != nil {
 			return ExportFile{}, err
 		}
 		incomplete = incomplete || gone
@@ -111,18 +113,93 @@ func exportAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules
 	}, nil
 }
 
-// buildDiffs makes one entry for every file change in the view, in the order the view
-// lists them; a change that cannot be diffed says why. gone is true when a stored copy
-// could not be read.
-func buildDiffs(c *store.CtxReader, v timeline.View) (set *export.DiffSet, gone bool, err error) {
-	set = &export.DiffSet{Items: []export.DiffEntry{}, LimitBytes: exportDiffBudget}
+// ErrTooManySessions is returned by ExportMany for no id or more than export.MaxSessions
+// distinct ids.
+var ErrTooManySessions = errors.New("ui: export takes 1 to 20 sessions")
+
+// NoSessionError is ExportMany's error for an id that names no session; it matches
+// ErrNoSession under errors.Is. N is the id's place in the deduplicated list, from 1.
+type NoSessionError struct{ N int }
+
+func (e NoSessionError) Error() string {
+	return fmt.Sprintf("ui: session %d of the export not found", e.N)
+}
+
+// Is makes errors.Is(err, ErrNoSession) true.
+func (NoSessionError) Is(target error) bool { return target == ErrNoSession }
+
+// DistinctIDs is ids with every repeat after the first dropped, order kept.
+func DistinctIDs(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// ExportMany renders several sessions as one file, in the order given with repeats dropped:
+// the one path behind GET /api/sessions/export and `gateway export` with several ids. The
+// sessions share one diff budget. It returns ErrTooManySessions for no id or more than
+// export.MaxSessions, and a NoSessionError (ErrNoSession under errors.Is) for an unknown one.
+func ExportMany(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, ids []string, opts export.Options) (ExportFile, error) {
+	return exportManyAt(ctx, r, rules, skew, ids, opts, time.Now())
+}
+
+func exportManyAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, ids []string, opts export.Options, now time.Time) (ExportFile, error) {
+	format, err := export.ParseFormat(opts.Format)
+	if err != nil {
+		return ExportFile{}, err
+	}
+	ids = DistinctIDs(ids)
+	if len(ids) == 0 || len(ids) > export.MaxSessions {
+		return ExportFile{}, ErrTooManySessions
+	}
+	items := make([]export.Item, 0, len(ids))
 	used := 0
+	incomplete := false
+	for i, id := range ids {
+		v, inc, err := sessionViewAt(ctx, r, rules, skew, id, now)
+		if errors.Is(err, ErrNoSession) {
+			return ExportFile{}, NoSessionError{N: i + 1}
+		}
+		if err != nil {
+			return ExportFile{}, err
+		}
+		it := export.Item{ID: id, View: v, Incomplete: inc}
+		if opts.Diffs {
+			set, gone, err := buildDiffs(r.WithContext(ctx), v, &used)
+			if err != nil {
+				return ExportFile{}, err
+			}
+			it.Diffs, it.Incomplete = set, it.Incomplete || gone
+		}
+		incomplete = incomplete || it.Incomplete
+		items = append(items, it)
+	}
+	return ExportFile{
+		Name:        export.ManyFileName(ids, format),
+		ContentType: export.ContentType(format),
+		Body:        export.RenderMany(items, format),
+		Incomplete:  incomplete,
+	}, nil
+}
+
+// buildDiffs makes one entry for every file change in the view, in the order the view
+// lists them; a change that cannot be diffed says why. used is the diff text already
+// written by this export, shared by every session in it. gone is true when a stored copy
+// could not be read.
+func buildDiffs(c *store.CtxReader, v timeline.View, used *int) (set *export.DiffSet, gone bool, err error) {
+	set = &export.DiffSet{Items: []export.DiffEntry{}, LimitBytes: exportDiffBudget}
 	for _, f := range v.Files.Changed {
 		for _, line := range f.Changes {
 			path := firstNonEmpty(line.FullPath, line.Path, f.FullPath, f.Path)
 			ent := export.DiffEntry{EffectID: line.ID, Path: path, Change: line.Change, At: line.At}
 			switch {
-			case used >= exportDiffBudget:
+			case *used >= exportDiffBudget:
 				set.LimitHit = true
 				ent.Status, ent.Note = export.StatusLimit, "not shown: the export's diff limit was reached"
 			default:
@@ -140,7 +217,7 @@ func buildDiffs(c *store.CtxReader, v timeline.View) (set *export.DiffSet, gone 
 						return nil, false, err
 					}
 					gone = gone || g
-					used += len(ent.Diff)
+					*used += len(ent.Diff)
 				}
 			}
 			set.Items = append(set.Items, ent)
