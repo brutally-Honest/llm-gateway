@@ -3,7 +3,7 @@ feature: 059-otel-1.48
 kind: chore
 created: 2026-12-19
 branch: chore/059-otel-1.48
-status: draft
+status: done
 ---
 
 ## Problem
@@ -21,18 +21,23 @@ pull in two new indirect modules, `github.com/pandatix/go-abnf` and
 `github.com/cenkalti/backoff/v7`. Upstream also fixed GHSA-g3pw-h497-xqr9 (credentials in
 exporter diagnostics).
 
+Two process changes ride along. Dependabot checks weekly, which yields more update PRs
+than needed. AGENTS.md requires the human's go-ahead for every push and PR, even for
+dependency updates and docs that CI fully checks.
+
 This change touches no provider, client or protocol axis; `internal/core/` is unchanged.
 
 ## Goal
 The six updates land on our own branch with the flaky test fixed, the new indirect
 modules reviewed, and the docs saying what the gateway does now when the trace collector
-is down.
+is down. Dependabot runs monthly, and agents push branches, open PRs and auto-merge the
+small ones on their own, within the rules in AGENTS.md.
 
 ## Non-goals
 - Changing `internal/ui/disk_cache.go` or any other non-test code for the flaky test.
 - Turning off or tuning the exporter's retry, or changing `traceFlushTimeout`.
 - Any module update beyond the six in #97 and what they pull in.
-- Merging, closing or editing #97 on GitHub.
+- Editing #97. It is closed only after this PR merges, as a replaced PR.
 
 ## Acceptance criteria
 - **AC1** — `TestRun_UIServesAtOnceAndKeepsAViewCache` shall ignore `.tmp-` names and poll
@@ -67,6 +72,15 @@ is down.
 - **AC11** — specs/059-otel-1.48/pr.md shall link this spec, list each criterion with its
   evidence, say it replaces #97, and explain that #97's CI failure was the flaky test.
 - **AC12** — `make verify` passes on the final commit with a clean tree.
+- **AC13** — `.github/dependabot.yml` shall check both ecosystems (gomod,
+  github-actions) monthly.
+- **AC14** — AGENTS.md shall let agents push feature branches and open PRs without
+  asking; set auto-merge (`gh pr merge --auto --merge`) only for small fixes, docs and
+  dependency updates; open and stop for features and any PR changing `install.sh`; fix
+  and push again on a CI failure; never push to main, force-push, bypass hooks, tag or
+  release; run only related tests while working and `make verify` once at the end; and
+  group small fixes into one PR, one commit each. No other line in AGENTS.md contradicts
+  this.
 
 ## Edge cases
 - **E1** — The glob sees only a `.tmp-` file on a poll → keep polling until the deadline;

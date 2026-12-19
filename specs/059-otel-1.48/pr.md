@@ -1,4 +1,4 @@
-# PR: update otel to 1.48 and prometheus/common to 0.74, fix the flaky view-cache test (spec 059)
+# PR: update otel to 1.48 and prometheus/common to 0.74, fix the flaky view-cache test, monthly dependabot, agent push rules (spec 059)
 
 Spec: [`specs/059-otel-1.48/spec.md`](spec.md). Branch `chore/059-otel-1.48` from main
 (2bfd1b3), one commit per item; each commit's git note carries the same evidence.
@@ -25,6 +25,10 @@ involve otel or prometheus; it reproduces on main's code with two forced delays 
 | 2 — dependencies | `build(observability): update otel to 1.48 and prometheus/common to 0.74` |
 | 3 — tracing with the collector down | `test(observability): bound the stop when the trace collector is down` |
 | 4 — changelog and PR text | `docs(changelog): note the otel 1.48 update and collector-down behaviour` |
+| GHSA wording | `docs(changelog): say malformed otlp settings never reached our log` |
+| Dependabot monthly | `ci(repo): check dependabot updates monthly instead of weekly` |
+| Agent push rules | `docs(repo): let agents push branches, open prs and auto-merge small ones` |
+| Spec record | `docs(spec): add the dependabot and push-rule items to spec 059` |
 
 ## Acceptance criteria and evidence
 
@@ -42,6 +46,8 @@ involve otel or prometheus; it reproduces on main's code with two forced delays 
 | AC10 — CHANGELOG `[Unreleased]` | `### Changed` (otel update, collector-down behaviour) and `### Security` (GHSA-g3pw-h497-xqr9 as an upstream fix; in 1.47 malformed header and endpoint settings went only to OTel's logger, which the gateway discards, so they never reached its log; D5, D7) |
 | AC11 — this file | — |
 | AC12 — `make verify` | Passes on the final commit with a clean tree |
+| AC13 — Dependabot monthly | `.github/dependabot.yml`: both `interval: monthly` |
+| AC14 — AGENTS.md push rules | New "Pushes and pull requests" under Workflow; step 4, the Enforcement hook line and "Always stop and ask first" (external services, push/merge, hook bypass) changed to match |
 
 ## Deviations from the spec
 - AC1's proof needed a second temporary delay, in the test, to put the rename between
