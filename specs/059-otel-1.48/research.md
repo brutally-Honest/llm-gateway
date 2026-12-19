@@ -21,6 +21,20 @@
 - **D4** (2026-12-19) — docs/observability.md says a collector back "within a few seconds"
   may still receive the batch. This is from the retry source (first retry after 5 s
   ±50 %, all inside the 10 s export timeout), not a measured outage-and-recovery run.
+- **D5** (2026-12-19) — CHANGELOG mentions GHSA-g3pw-h497-xqr9 as an upstream fix the
+  update includes, with no claim that the gateway was affected. The advisory (read with
+  `gh api /repos/open-telemetry/opentelemetry-go/security-advisories/…`) lists
+  otlptracehttp 1.11.2–1.47.0 and needs a malformed `OTEL_EXPORTER_OTLP_HEADERS` or
+  `OTEL_EXPORTER_OTLP_TRACES_HEADERS` to be resolved at exporter construction. The gateway
+  sets only `WithEndpointURL`, so those variables would still be read, and its error
+  handler sends OTel errors to the gateway log, not stderr. Whether a malformed header
+  setting would have put a credential in that log was not tested, so it is neither claimed
+  nor ruled out. govulncheck v1.10.0 reports nothing on main or this branch.
+- **D6** (2026-12-19) — Docs say the first warning comes 10–15 s after the first span,
+  not "about 15 s": the batch timer starts when the processor is created and resets after
+  each export (`sdk@v1.48.0/trace/batch_span_processor.go:112, 287`), so a span waits 0–5 s
+  for its batch, then the export retries for 10 s. The measured 15 s is the case where the
+  call came right at start-up.
 
 ## Notes
 - (2026-12-19) Cause confirmed: `internal/ui/disk_cache.go` `writeFile` does
