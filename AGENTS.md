@@ -54,11 +54,22 @@ or `status: done`. Never code outside the current spec's scope.
    in `research.md` as `→ ADR-NNNN`. Resolving an open question (OQ) in PLAN §9 always
    produces an ADR, and PLAN.md is updated in the same PR.
 4. **PR.** Links the spec, lists each acceptance criterion with its evidence (test name,
-   log, screenshot) and notes any deviation from the spec. Opening one needs the
-   human's go-ahead (see below).
+   log, screenshot) and notes any deviation from the spec. Pushing, opening and merging
+   follow "Pushes and pull requests" below.
 
 Small fixes don't need a spec folder. The PR description states the bug, the cause, the
 fix and the test that proves it.
+
+### Pushes and pull requests
+- Push feature branches (`feat/`, `fix/`, `chore/`) and open their PRs without asking.
+- Set auto-merge (`gh pr merge --auto --merge`) only for small fixes, docs and dependency
+  updates. For a feature, and for any PR that changes `install.sh`, open the PR and stop:
+  the human merges it.
+- If CI fails, read the log, fix the cause and push again.
+- Never push to main directly, force-push, bypass a hook, tag or release.
+- While working, run only the related tests; run `make verify` once at the end, before
+  the push (the pre-push hook runs it again).
+- Group small fixes into one PR, one commit each.
 
 Manual checks for UI work live in `docs/manual-checks/`. Entries in `research.md` are
 never deleted: a correction is a new dated line, so the history of the confusion is kept.
@@ -162,7 +173,7 @@ The skill gets the message right when it is written. The repo assumes it wasn't:
 - CI runs the `verify` workflow on Linux and macOS for every push to main, and on every
   PR the jobs its changed files need (ADR 0019, which supersedes ADR 0001's "no CI";
   `docs/release-checklist.md`, "Which jobs CI runs").
-- Bypassing either hook is under "Always stop and ask first".
+- Neither hook is ever bypassed ("Pushes and pull requests").
 
 ## Stack
 Decided in `PLAN.md` §8. Adding a dependency is under "Always stop and ask first".
@@ -187,8 +198,10 @@ Decided in `PLAN.md` §8. Adding a dependency is under "Always stop and ask firs
 ## Always stop and ask first
 A D-entry is for judgment calls inside the repo. These need the human's explicit go-ahead
 every time, even mid-build:
-- Anything outside the repo: other directories, system config, external services.
-- Any push or merge (local or pull request), or change to a remote branch or ref.
+- Anything outside the repo: other directories, system config, external services
+  (pushes and PRs as "Pushes and pull requests" allows excepted).
+- Any other push or merge (local or pull request), or change to a remote branch or ref.
 - Deleting user data: local stores, captures, untracked files, or anything not in git.
 - Adding a dependency: it needs an ADR and the human's go-ahead, even with the ADR drafted.
-- Bypassing, disabling or skipping a hook, guard or check (`--no-verify` included).
+- Disabling or skipping a guard or check. The git hooks are never bypassed
+  (`--no-verify` included).

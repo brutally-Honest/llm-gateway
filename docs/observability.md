@@ -81,10 +81,16 @@ tracing:
 
 `otlp_endpoint` is an OTLP/HTTP base URL (spans go to `<it>/v1/traces`): https anywhere,
 http on loopback only. The default is the stack's Jaeger. Restart the gateway after the
-change. Spans are exported in batches; a collector that is down never fails or slows a
-request. It costs a `trace export failed` warning at the first failure, then at most one
-a minute (with `failed_batches`), and one `trace export recovered` line when it is back;
-the spans of the failed batches are dropped.
+change. Spans are exported in batches every 5 seconds; a collector that is down never
+fails or slows a request. The exporter retries a refused connection for up to 10 seconds
+per batch, so a short collector outage may be ridden out: a collector back within a few
+seconds can still receive the batch. A batch that still fails costs a
+`trace export failed` warning: the first one 10 to 15 seconds after the first span (up
+to 5 seconds waiting for the batch, plus the 10-second retry), then at most one a minute
+(with `failed_batches`), and one `trace export recovered` line when the collector is back;
+the spans of the failed batches are dropped. Stopping the gateway while the collector is
+down waits up to 2 seconds for the last spans, then logs `trace flush failed` and drops
+them; a stop before the first warning logs only that line.
 
 One trace per proxied call: `gateway.receive` → `gateway.upstream_request`,
 `gateway.response_stream`, `gateway.capture` → `gateway.store_write` (one per store call).
