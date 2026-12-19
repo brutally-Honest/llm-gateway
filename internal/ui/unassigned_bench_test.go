@@ -91,12 +91,17 @@ func BenchmarkUnassigned10k(b *testing.B) {
 }
 
 // unassignedBenchCases are the requests the browser makes for the list's unassigned section
-// and for the full unassigned page.
+// and for the full unassigned page: before spec 060 (rows, kept as "-rows" since the route
+// still answers them) and after (groups, plus the file effects on the page; an expanded
+// group adds one request for its rows, measured as "group-rows").
 var unassignedBenchCases = []struct {
 	name  string
 	paths []string
 }{
-	{"section", []string{"/api/effects/unassigned?limit=10"}},
-	{"page", []string{"/api/effects/unassigned?limit=5000", "/api/effects/unassigned?after=5000&limit=5000",
+	{"section-rows", []string{"/api/effects/unassigned?limit=10"}},
+	{"page-rows", []string{"/api/effects/unassigned?limit=5000", "/api/effects/unassigned?after=5000&limit=5000",
 		"/api/effects/unassigned?after=10000&limit=5000"}},
+	{"section", []string{"/api/effects/unassigned/groups"}},
+	{"page", []string{"/api/effects/unassigned/groups", "/api/effects/unassigned?kind=file&limit=5000"}},
+	{"group-rows", []string{"/api/effects/unassigned?host=harness.example&port=443&limit=200"}},
 }
