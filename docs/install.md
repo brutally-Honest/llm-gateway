@@ -120,9 +120,9 @@ What it writes:
   kept as a `.bak`.
 - The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
-  startup file: the `claude` function and, on macOS when it is missing, `~/.local/bin` on
-  PATH. Nothing outside the markers is edited. If the file is a symlink (GNU stow,
-  chezmoi, yadm), install and uninstall edit the file it points to and leave the link in
+  startup file: a guarded line that puts `~/.local/bin` on PATH, on every OS (it does
+  nothing when the folder is already there), then the `claude` function. Nothing outside
+  the markers is edited. If the file is a symlink (GNU stow, chezmoi, yadm), install and uninstall edit the file it points to and leave the link in
   place; a `.bak` goes beside the link, not into your dotfiles folder; a link to a missing
   file, or into a read-only place, is left alone and the lines are printed to add by hand.
 - `~/.config/llm-gateway/install-state.json`, what install made, for uninstall and doctor.
@@ -187,7 +187,7 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc: adds the claude function (15 lines)
+  ✓ shell             write      ~/.zshrc: adds the claude function (16 lines)
                                  see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
@@ -440,8 +440,9 @@ macOS only: Seatbelt is built in, so this always passes.
 
 ### Check: binary
 `gateway` on PATH is `~/.local/bin/gateway`. **Fail** when it is not on PATH at all;
-**warn** when another copy comes first. **Fix:** put `~/.local/bin` first on PATH (Ubuntu's
-`~/.profile` does it; on macOS install adds it in the marker block), or remove the other copy.
+**warn** when another copy comes first. **Fix:** put `~/.local/bin` first on PATH (install's
+marker block adds it on every OS: run `~/.local/bin/gateway install`, then open a new
+terminal), or remove the other copy.
 
 ### Check: config
 `~/.config/llm-gateway/config.yaml` exists, is valid and listens on loopback only. **Fix:**
@@ -654,7 +655,7 @@ install first.
 | Bash commands fail with `apply-seccomp: … nested userns is capability-restricted` | Claude Code's sandbox on Ubuntu 24.04+ | see [Check: apparmor](#check-apparmor); or set `effects.network.sandbox: false` and run `gateway install` |
 | `claude` is defined twice | a hand-written function beside the managed block | `gateway install`, and say yes to replacing it |
 | The gateway won't start, or doctor and install stop, with `listen_addr "0.0.0.0:7197": not loopback: v1 has no auth, and captures hold prompts and secrets as sent; use 127.0.0.1, ::1 or localhost` (or the same for `ui.listen_addr` or an `effects.network` proxy address) | a listener is set to a host other than loopback: `0.0.0.0`, `::`, an empty host, a LAN IP or a hostname. v1 refuses it, with no override, because anyone who can reach the port could read every capture | set the key named in the message to a `127.0.0.1` address (or `::1`, `localhost`) in `~/.config/llm-gateway/config.yaml`, or unset the `GATEWAY_*` env var that sets it, then `gateway doctor`. To use the gateway from another machine, tunnel to it (`ssh -L 7197:127.0.0.1:7197 <host>`) |
-| `gateway: command not found` (Linux) | `~/.local/bin` is not on PATH | add `export PATH="$HOME/.local/bin:$PATH"` to your startup file, or run `~/.local/bin/gateway doctor` |
+| `gateway: command not found` (Linux) | `~/.local/bin` is not on PATH | add `export PATH="$HOME/.local/bin:$PATH"` to your startup file, or run `~/.local/bin/gateway install` (it adds the line to your shell's startup file), then open a new terminal |
 | The UI shows "capture degraded: N lost since start"; doctor warns Capture health | the gateway dropped or could not store capture data since it started; the reason names which | see the counters in [Capture health](observability.md#capture-health); fix the cause (space, permissions, queue sizes), then restart the gateway to clear the count |
 | A message shows `[content unavailable]` | its blob file under `capture.dir/blobs` is missing or unreadable, or could not be written | check permissions and free space of `capture.dir`; the rest of the session is unaffected |
 

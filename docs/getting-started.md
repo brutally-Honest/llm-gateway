@@ -63,10 +63,11 @@ the steps in [install.md](install.md#build-from-source).
 - To stop, start or restart the gateway, or to run one session without it, see
   [Stop, start and restart](install.md#stop-start-and-restart).
 
-The program is installed as `~/.local/bin/gateway`. On Linux the installer does not change
-your PATH. If `gateway: command not found` appears, add `export PATH="$HOME/.local/bin:$PATH"`
-to your shell's startup file, or run `~/.local/bin/gateway doctor`. On macOS the installer
-adds `~/.local/bin` to PATH if it is missing.
+The program is installed as `~/.local/bin/gateway`. On every OS, the installer's block in
+your shell's startup file puts `~/.local/bin` on PATH when it is missing, so a new terminal
+finds `gateway`. If `gateway: command not found` appears, add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell's startup file, or run
+`~/.local/bin/gateway install` (it adds the line), then open a new terminal.
 
 ## Open the UI
 

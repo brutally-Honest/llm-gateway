@@ -11,22 +11,17 @@ const (
 	markEnd   = "# <<< llm-gateway <<<"
 )
 
-// shellBlock is the marker block: the function and, on macOS when it is missing,
-// ~/.local/bin on PATH (spec AC15).
+// shellBlock is the marker block: a guarded line that puts ~/.local/bin on PATH, on every
+// OS (a no-op when it is already there, so a reinstall from a shell that has it keeps the
+// line: spec 058 AC4, AC5), then the function.
 func shellBlock(e *Env, c Client, p Paths, apiURL string) string {
 	var b strings.Builder
 	b.WriteString(markBegin + "\n")
 	b.WriteString("# " + managedMark + "; `gateway uninstall` removes it. Edits here are overwritten.\n")
-	if e.GOOS == "darwin" && !onPath(e, p.BinDir) {
-		b.WriteString(`case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac` + "\n")
-	}
+	b.WriteString(`case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac` + "\n")
 	b.WriteString(strings.TrimRight(c.ShellFunc(apiURL, p.shellPath(p.Settings), p.Uncaptured, p.shellPath(p.Binary), p.Token), "\n") + "\n")
 	b.WriteString(markEnd + "\n")
 	return b.String()
-}
-
-func onPath(e *Env, dir string) bool {
-	return slices.Contains(strings.Split(e.Getenv("PATH"), ":"), dir)
 }
 
 // funcStart matches the first line of a shell function named name: `name() {`,
