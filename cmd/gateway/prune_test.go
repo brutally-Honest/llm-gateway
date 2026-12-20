@@ -265,3 +265,42 @@ func TestPrune_FlagForms(t *testing.T) {
 		t.Errorf("--help: exit %d, output %q", code, out)
 	}
 }
+
+// seedLegacy writes two parsed calls into dir as a version before spec 061 left them: no
+// references, and every call at or below legacy_below.
+func seedLegacy(t *testing.T, dir string) {
+	t.Helper()
+	s, err := store.Open(dir, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"legacy-1", "legacy-2"} {
+		ex := &core.Exchange{RequestID: id, PrincipalID: core.PrincipalLocal, Protocol: "anthropic",
+			Client: "claude-code", Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/messages", Status: 200,
+			Start: time.Now(), End: time.Now()}
+		if err := s.SaveExchange(t.Context(), ex); err != nil {
+			t.Fatal(err)
+		}
+		evs := []core.Event{{Kind: core.KindRequest, Request: &core.RequestEvent{Model: "m",
+			System: []byte(`"system of ` + id + `"`), HasSystem: true}}}
+		stored, contents, err := core.Canonicalize(evs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveParse(t.Context(), id, core.PrincipalLocal, core.ParseOK, stored, contents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = s.Close()
+	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, q := range []string{`DELETE FROM event_content`, `DELETE FROM content_links`,
+		`UPDATE prune_state SET legacy_below = (SELECT MAX(rowid) FROM exchanges)`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
