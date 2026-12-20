@@ -49,6 +49,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 	}
 	return s.counted(s.write(ctx, items, func(tx *sql.Tx) error {
 		for _, root := range cp.ClearRoots {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ?`,
+				session.Principal, session.Client, session.Key, root); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 				WHERE principal_id = ? AND client = ? AND session_key = ? AND root = ?`,
 				session.Principal, session.Client, session.Key, root); err != nil {
@@ -59,6 +63,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 			return err
 		}
 		for _, r := range cp.Upserts {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?
+				AND copy_hash IS NOT ?`, session.Principal, session.Client, session.Key, r.Root, r.Path, nullString(r.CopyHash)); err != nil {
+				return err
+			}
 			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO effect_snapshots
 				(principal_id, client, session_key, root, path, size, mtime_ns, hash, copy_hash)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -69,6 +77,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 			}
 		}
 		for _, r := range cp.Deletes {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?`,
+				session.Principal, session.Client, session.Key, r.Root, r.Path); err != nil {
+				return err
+			}
 			_, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 				WHERE principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?`,
 				session.Principal, session.Client, session.Key, r.Root, r.Path)
@@ -148,9 +160,25 @@ func (s *Store) LoadSnapshot(ctx context.Context, session SessionIdent) ([]Snaps
 	return out, nil
 }
 
+// queueCopies queues, for the next cleanup, the copies named by the snapshot rows matching
+// where, which the caller is about to drop or replace: a baseline copy may be named by its
+// snapshot row alone, and nothing else would ever check it again (spec 061 review). A
+// queued hash only becomes a candidate; the cleanup removes it only if nothing refers to it.
+func queueCopies(ctx context.Context, tx *sql.Tx, where string, args ...any) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+		SELECT copy_hash AS h FROM effect_snapshots WHERE `+where+`)`+queueTail, args...); err != nil {
+		return fmt.Errorf("queue snapshot copies: %w", err)
+	}
+	return nil
+}
+
 // DeleteSnapshot drops a session's saved checkpoint.
 func (s *Store) DeleteSnapshot(ctx context.Context, session SessionIdent) error {
 	return s.write(ctx, nil, func(tx *sql.Tx) error {
+		if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ?`,
+			session.Principal, session.Client, session.Key); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 			WHERE principal_id = ? AND client = ? AND session_key = ?`,
 			session.Principal, session.Client, session.Key)
@@ -162,11 +190,15 @@ func (s *Store) DeleteSnapshot(ctx context.Context, session SessionIdent) error 
 // after cutoff, and returns how many rows went.
 func (s *Store) SweepSnapshots(ctx context.Context, cutoff time.Time) (int64, error) {
 	var n int64
-	err := s.write(ctx, nil, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots WHERE NOT EXISTS (
+	const stale = `NOT EXISTS (
 			SELECT 1 FROM hook_events h WHERE h.principal_id = effect_snapshots.principal_id
 			AND h.client = effect_snapshots.client AND h.session_key = effect_snapshots.session_key
-			AND h.received_at >= ?)`, cutoff.UnixNano())
+			AND h.received_at >= ?)`
+	err := s.write(ctx, nil, func(tx *sql.Tx) error {
+		if err := queueCopies(ctx, tx, stale, cutoff.UnixNano()); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots WHERE `+stale, cutoff.UnixNano())
 		if err != nil {
 			return err
 		}
