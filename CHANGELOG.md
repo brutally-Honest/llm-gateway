@@ -7,7 +7,29 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Export a session from its page. **Export…** opens a dialog to choose Markdown or JSON, and
+  to include the full file diffs (off by default). The file holds prompts, replies and tool
+  output as sent, secrets included.
+- Export from the sessions list: ticked rows (up to 20) export together as one file with
+  **Export selected…**; one ticked row gives the single-session file. The JSON for several sessions is
+  `llm-gateway.sessions-export`, version 1.
+- `gateway export` takes `-format markdown|json`, `-diffs` and up to 20 session ids. With one
+  id and neither flag, the output is unchanged.
+- Session JSON export, format `llm-gateway.session-export`, version 1. See
+  [docs/ui.md](docs/ui.md#session-export).
+- File diffs in an export come from the stored copies before and after each change. A copy
+  that is missing, binary or too big is marked in the file. The diff text is capped at 4 MiB.
+- Routes: `GET /api/sessions/{id}/export`, `GET /api/sessions/export`,
+  `GET /api/effects/unassigned/groups`, and `GET /api/effects/unassigned` with `host`,
+  `port` or `kind`.
+
 ### Changed
+- Unassigned connections are grouped by host and port, showing the count, bytes up and down,
+  and last seen. A group opens to its own connections.
+- The client's own traffic, labelled "harness", is hidden by default on the sessions page and
+  the unassigned page. A line says how many are hidden, with a button to show them.
+- The unassigned count is the same on every page, and includes the hidden connections.
 - The OpenTelemetry Go SDK and OTLP/HTTP trace exporter are updated to 1.48.0 (and
   prometheus/common to 0.74.0). With tracing on and the collector down, the exporter now
   retries a refused connection for up to 10 seconds per batch, so a short outage may be
