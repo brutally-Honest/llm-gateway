@@ -996,8 +996,9 @@ dialog.export-dialog a.btn { text-decoration: none;
 /* spec 060: export from the sessions list */
 .sessions-page > .sp-list th.sel { width: 34px; }
 .sp-list th.sel, .sp-list td.sel { padding-right: 0; text-align: center; }
-/* the row's whole-row link covers it (a.stitle::after); the checkbox sits above that cover */
-.sp-list td.sel .rowpick, .sp-list th.sel .rowpick { position: relative; z-index: 3; }
+/* the row's whole-row link covers it (a.stitle::after, z-index auto); the checkbox sits above
+   that cover with z-index 1, and so under the sticky header (th, z-index 2) when scrolled */
+.sp-list td.sel .rowpick, .sp-list th.sel .rowpick { position: relative; z-index: 1; }
 .rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--accent-strong);
   cursor: pointer; }
 .rowpick:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
