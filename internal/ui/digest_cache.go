@@ -271,7 +271,8 @@ func (c *DigestCache) latest(ctx context.Context, id store.SessionIdent, ver sto
 	c.fmu.Lock()
 	r := c.joinLocked(id, ver, nil, compute)
 	c.fmu.Unlock()
-	if e, ok := c.peek(id); ok {
+	// Never an older memo from before a cleanup (spec 061): see TimelineCache.latest.
+	if e, ok := c.peek(id); ok && e.ver.Gen == ver.Gen {
 		return e.hit(), nil
 	}
 	return c.wait(ctx, r)
@@ -475,4 +476,12 @@ func (c *DigestCache) len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.ll.Len()
+}
+
+// purge drops every cached digest. Computes in flight still finish and are stored.
+func (c *DigestCache) purge() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	c.items = map[store.SessionIdent]*list.Element{}
 }

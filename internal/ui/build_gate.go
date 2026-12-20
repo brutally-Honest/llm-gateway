@@ -182,13 +182,15 @@ func (c *DigestCache) putFromDisk(id store.SessionIdent, ver store.Version, m di
 	c.store(&digestEntry{id: id, ver: ver, memo: cloneMemo(m)})
 }
 
-// memoryMemo returns a copy of the session's memo in memory, whatever its version, and
-// the version it was computed at. ok is false when memory holds none.
+// memoryMemo returns a copy of the session's memo in memory, whatever its version within
+// ver's prune generation, and the version it was computed at. ok is false when memory holds
+// none. A memo from before a cleanup is none (spec 061): its session may be a deleted one
+// whose key was stored again.
 func (c *DigestCache) memoryMemo(id store.SessionIdent, ver store.Version) (digestMemo, store.Version, bool) {
 	if e, ok := c.lookup(id, ver); ok {
 		return cloneMemo(e.memo), e.ver, true
 	}
-	if e, ok := c.peek(id); ok {
+	if e, ok := c.peek(id); ok && e.ver.Gen == ver.Gen {
 		return cloneMemo(e.memo), e.ver, true
 	}
 	return digestMemo{}, store.Version{}, false

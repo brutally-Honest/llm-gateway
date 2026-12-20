@@ -115,6 +115,9 @@ type subscriber struct {
 	ch    chan liveMsg
 	gone  chan struct{}
 	once  sync.Once
+	// pruned is the store's new prune generation when the hub ends the stream because of
+	// a cleanup, 0 otherwise: the stream then sends a "pruned" event before it closes.
+	pruned atomic.Int64
 }
 
 // poke marks a view stream dirty without waiting; pokes already pending collapse into one.
@@ -169,6 +172,13 @@ type Hub struct {
 	// effPending holds one armed effects event per session; the unassigned effects use
 	// the session with an empty name.
 	effPending map[sessIdent]*time.Timer
+
+	// genRead reads the store's prune generation; nil without a reader (hub_prune.go).
+	genRead func(ctx context.Context) (int64, error)
+	// pruneKick asks the prune watch to read the generation now.
+	pruneKick chan struct{}
+	// views is the view memo, dropped with the other caches after a cleanup.
+	views *ViewCache
 }
 
 // NewHub returns a running hub that reads from d.Reader.
@@ -205,9 +215,12 @@ func newHub(d Deps, queue int) *Hub {
 		effEvery: effectsEvery, effPending: map[sessIdent]*time.Timer{},
 		pending: map[sessIdent]*pendingRefresh{}, catching: map[sessIdent]*pendingCatch{},
 		q: make(chan capture.Committed, queue), done: make(chan struct{}),
-		subs: map[*subscriber]struct{}{},
+		subs: map[*subscriber]struct{}{}, pruneKick: make(chan struct{}, 1),
 	}
 	h.ctx, h.cancel = ctx, cancel
+	if d.Reader != nil {
+		h.genRead = func(ctx context.Context) (int64, error) { return d.Reader.WithContext(ctx).PruneGeneration() }
+	}
 	h.read = func(ctx context.Context, who sessIdent, ids []string, summary, entries bool) (liveMsg, error) {
 		return readLive(ctx, d, who, ids, summary, entries)
 	}
@@ -223,6 +236,7 @@ func newHub(d Deps, queue int) *Hub {
 	if d.Views == nil {
 		d.Views = NewViewCache()
 	}
+	h.views = d.Views
 	h.viewOf = func(ctx context.Context, who sessIdent) (timeline.View, error) {
 		return d.cachedView(ctx, who, true)
 	}
@@ -235,6 +249,7 @@ func (h *Hub) start() {
 		return
 	}
 	logging.Go(h.log, "ui_hub", func() error { defer h.end(); h.run(); return nil })
+	h.startPruneWatch()
 }
 
 // Publish queues a commit. It never waits: a full queue sets the overflow flag, and after
