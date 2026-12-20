@@ -662,6 +662,90 @@ type captureRun struct {
 	dir string
 	// metrics is the gateway's own metrics; nil in tests that leave them out.
 	metrics *observability.Metrics
+	// pruner is the one cleanup runner the UI route and the schedule share (spec 061); nil
+	// when the store is not a *store.Store, as in tests that wrap it.
+	pruner *ui.Pruner
+	// pruneStop and pruneDone are the schedule's cancel and its end; nil when capture.keep_days
+	// is off. close stops the schedule before the store closes under it.
+	pruneStop context.CancelFunc
+	pruneDone <-chan error
+}
+
+// The schedule of capture.keep_days (spec 061 AC17): the first cleanup one minute after
+// start, so a gateway that is restarted often does not clean on every start, then every
+// 24 hours: a cleanup that deletes makes the UI caches rebuild once, so it should be rare.
+// Variables so a test can shorten them.
+var (
+	pruneFirstDelay = time.Minute
+	pruneEvery      = 24 * time.Hour
+)
+
+// startPrune starts the scheduled cleanup of everything older than keepDays days, until ctx
+// ends or close stops it. It does nothing when keepDays is 0 (off).
+func (c *captureRun) startPrune(ctx context.Context, keepDays int, log *zap.Logger) {
+	if c == nil || keepDays < 1 {
+		return
+	}
+	if c.pruner == nil {
+		log.Warn("capture.keep_days is set but this store cannot be cleaned up", zap.String("key", "capture.keep_days"))
+		return
+	}
+	ctx, c.pruneStop = context.WithCancel(ctx)
+	c.pruneDone = logging.Go(log, "prune_schedule", func() error {
+		wait := pruneFirstDelay
+		for {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			c.pruneOnce(ctx, keepDays, log)
+			wait = pruneEvery
+		}
+	})
+}
+
+// pruneOnce is one scheduled cleanup: what it deleted goes to the log at info, a failure at
+// warn. A cleanup another caller is running is not a failure: this one is skipped and the
+// next tick tries again.
+func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logger) {
+	cutoff, err := store.PruneCutoff(time.Now(), keepDays)
+	if err != nil {
+		log.Warn("scheduled cleanup not run", zap.String("key", "capture.keep_days"), zap.Error(err))
+		return
+	}
+	res, err := c.pruner.Run(ctx, cutoff)
+	switch {
+	case errors.Is(err, store.ErrPruneRunning):
+		log.Info("scheduled cleanup skipped, a cleanup is already running")
+	case errors.Is(err, context.Canceled):
+		log.Info("scheduled cleanup stopped at shutdown; the next run finishes the rest", zap.Int("sessions", res.Sessions))
+	case err != nil:
+		log.Warn("scheduled cleanup failed; the next run finishes the rest", zap.Error(err))
+	default:
+		log.Info("scheduled cleanup done",
+			zap.Int("keep_days", keepDays),
+			zap.Int("sessions", res.Sessions),
+			zap.Int("calls", res.Exchanges),
+			zap.Int("hook_events", res.HookEvents),
+			zap.Int("effects", res.Effects),
+			zap.Int64("blob_bytes_freed", res.BlobBytes),
+			zap.Duration("duration", res.Duration))
+	}
+}
+
+// waitPrune waits for the schedule to end, after close cancelled it; a cleanup in hand
+// stops between its transactions, so the wait is short, and bounded all the same.
+func (c *captureRun) waitPrune() {
+	if c.pruneDone == nil {
+		return
+	}
+	select {
+	case <-c.pruneDone:
+	case <-time.After(uiWorkTimeout):
+	}
 }
 
 // hookSink is the hook sink, or nil with capture off or a store that cannot save hooks.
@@ -705,7 +789,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: uiRules(), Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
-		AttributionSkew: c.skew, Metrics: c.metrics,
+		AttributionSkew: c.skew, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
 
@@ -794,11 +878,22 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		}
 		hookSink = hooks.NewSink(hcfg, hs, log)
 	}
-	return &captureRun{
+	// One runner for the UI route and the schedule, so they share the store's one-cleanup lock.
+	var pruner *ui.Pruner
+	if real, ok := st.(*store.Store); ok {
+		pruner = &ui.Pruner{Store: real, Dir: dir, Log: log}
+		if hub != nil {
+			// Open pages reload at once after a run in this process, not at the next poll.
+			pruner.Ran = hub.NotePruned
+		}
+	}
+	run := &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
 		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
-		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx,
-	}, exitOK
+		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
+	}
+	run.startPrune(ctx, c.KeepDays, log)
+	return run, exitOK
 }
 
 // effectsStore is what the effect sensors save through.
@@ -1122,6 +1217,9 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	if c == nil {
 		return 0, nil
 	}
+	if c.pruneStop != nil {
+		c.pruneStop() // a cleanup holds the one writer: it stops between batches, before the drain needs it
+	}
 	if c.hub != nil {
 		c.hub.Close()
 	}
@@ -1137,6 +1235,7 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	c.effects.close(ctx)
 	undrained = c.sink.Close(ctx)
 	c.waitUIWork()
+	c.waitPrune() // before the store closes under a cleanup in hand
 	err = c.store.Close()
 	if c.reader != nil {
 		_ = c.reader.Close()
