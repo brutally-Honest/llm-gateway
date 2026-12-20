@@ -181,3 +181,37 @@ func TestLoad_CaptureBlockShape(t *testing.T) {
 		}
 	}
 }
+
+// Spec 061 AC17: capture.keep_days is off when absent, and takes a whole number of days
+// from 1 to 36500 from the file or env; env wins; every other value is invalid.
+func TestLoad_CaptureKeepDays(t *testing.T) {
+	cfg, _, err := config.Load(config.Options{Upstreams: specs, LookupEnv: envOf()})
+	if err != nil || cfg.Capture.KeepDays != 0 {
+		t.Fatalf("default: KeepDays = %d, err = %v; want 0 (off)", cfg.Capture.KeepDays, err)
+	}
+	cfg, src, err := config.Load(config.Options{Path: writeFile(t, "capture:\n  keep_days: 45\n"), Upstreams: specs})
+	if err != nil || cfg.Capture.KeepDays != 45 || len(src.EnvOverrides) != 0 {
+		t.Errorf("file: KeepDays = %d, err = %v", cfg.Capture.KeepDays, err)
+	}
+	cfg, src, err = config.Load(config.Options{Path: writeFile(t, "capture:\n  keep_days: 45\n"), Upstreams: specs,
+		LookupEnv: envOf("GATEWAY_CAPTURE_KEEP_DAYS", "7")})
+	if err != nil || cfg.Capture.KeepDays != 7 || !slices.Equal(src.EnvOverrides, []string{"capture.keep_days"}) {
+		t.Errorf("env: KeepDays = %d, overrides = %v, err = %v", cfg.Capture.KeepDays, src.EnvOverrides, err)
+	}
+	for _, v := range []string{"1", "36500"} {
+		if cfg, _, err := config.Load(config.Options{Upstreams: specs, LookupEnv: envOf("GATEWAY_CAPTURE_KEEP_DAYS", v)}); err != nil || cfg.Capture.KeepDays < 1 {
+			t.Errorf("keep_days %q: KeepDays = %d, err = %v", v, cfg.Capture.KeepDays, err)
+		}
+	}
+	for _, v := range []string{"0", "-1", "abc", "36501", "1.5", "30d", "99999999999999999999"} {
+		path := writeFile(t, "capture:\n  keep_days: \""+v+"\"\n")
+		want := config.Error{Key: "capture.keep_days", Source: path, Reason: "invalid value", Line: 2}
+		if e := loadError(t, config.Options{Path: path}); *e != want {
+			t.Errorf("file %q: error = %+v, want %+v", v, *e, want)
+		}
+		want = config.Error{Key: "capture.keep_days", Source: "GATEWAY_CAPTURE_KEEP_DAYS", Reason: "invalid value"}
+		if e := loadError(t, config.Options{LookupEnv: envOf("GATEWAY_CAPTURE_KEEP_DAYS", v)}); *e != want {
+			t.Errorf("env %q: error = %+v, want %+v", v, *e, want)
+		}
+	}
+}
