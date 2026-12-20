@@ -67,18 +67,20 @@ test("the dialog says how many sessions and links the combined file", () => {
   assert.ok(!d.download.href, "no link past the cap");
 });
 
-test("the selection bar is always shown; at 0 its buttons are disabled and the count reads 0", () => {
+const isOff = (e) => e.className.split(" ").includes("off");
+
+test("the selection bar keeps its place but is invisible at 0, its buttons disabled", () => {
   const p = mount(many(3));
   const clear = () => withClass(p.bar(), "btn").find((b) => b.textContent === "Clear");
   const msg = () => withClass(p.bar(), "sel-msg")[0];
-  assert.ok(!p.bar().hidden);
-  assert.match(textOf(p.bar()), /0 selected/);
+  assert.ok(!p.bar().hidden, "never the hidden attribute: its space stays reserved");
+  assert.ok(isOff(p.bar()), "invisible (visibility: hidden) with nothing selected");
   assert.equal(p.sel().disabled, true);
   assert.equal(clear().disabled, true);
-  assert.ok(!msg().classes.has("on") && !msg().className.split(" ").includes("on"), "the message keeps its place, unseen");
+  assert.ok(!msg().className.split(" ").includes("on"), "the message keeps its place, unseen");
   p.toggle("s0");
   p.toggle("s2");
-  assert.ok(!p.bar().hidden);
+  assert.ok(!isOff(p.bar()), "shown once a row is ticked");
   assert.match(textOf(p.bar()), /2 selected/);
   assert.equal(p.sel().disabled, false);
   assert.equal(clear().disabled, false);
@@ -86,15 +88,15 @@ test("the selection bar is always shown; at 0 its buttons are disabled and the c
   clear().focus();
   clear().fire("click");
   assert.ok(!p.bar().hidden);
-  assert.match(textOf(p.bar()), /0 selected/);
+  assert.ok(isOff(p.bar()), "invisible again after Clear");
   assert.equal(clear().disabled, true);
-  assert.equal(document.activeElement, p.head(), "Clear disabled itself, so the focus moved to select-all");
+  assert.equal(document.activeElement, p.head(), "Clear hid itself, so the focus moved to select-all");
   assert.equal(p.pick("s0").checked, false);
 });
 
-test("an empty list still shows the bar at 0 with its buttons disabled", () => {
+test("an empty list keeps the bar invisible with its buttons disabled", () => {
   const p = mount([]);
-  assert.match(textOf(p.bar()), /0 selected/);
+  assert.ok(isOff(p.bar()));
   assert.equal(p.sel().disabled, true);
 });
 
@@ -108,7 +110,7 @@ test("the header box selects and clears every row on the page", () => {
   assert.ok(many(4).every((x) => p.pick(x.id).checked));
   p.head().fire("change");
   assert.deepEqual(p.page.selected(), []);
-  assert.match(textOf(p.bar()), /0 selected/);
+  assert.ok(isOff(p.bar()), "unticking every row hides the bar");
 });
 
 test("the selection survives a page change and a live update", () => {

@@ -787,9 +787,11 @@ export function createSessionsPage(handlers) {
   selBar.className = "sel-bar";
   selBar.setAttribute("role", "group");
   selBar.setAttribute("aria-label", "Selected sessions");
-  // The bar is always shown, its controls disabled at 0, so ticking a row never moves the
-  // list: the count has a reserved width and the "at most" message always holds its text and
-  // its place, made visible only past the cap (the stylesheet's .sel-msg.on).
+  // The bar always holds its place, so ticking a row never moves the list: at 0 it is
+  // invisible (.sel-bar.off, visibility: hidden, so its buttons can be neither clicked nor
+  // tabbed to) and its buttons are also disabled; the count has a reserved width and the
+  // "at most" message always holds its text and its place, made visible only past the cap
+  // (the stylesheet's .sel-msg.on).
   const selCount = span("sel-count");
   selCount.setAttribute("aria-live", "polite");
   const selMsg = span("sel-msg muted", `Select at most ${EXPORT_MAX} to export`);
@@ -816,6 +818,8 @@ export function createSessionsPage(handlers) {
     headPick.checked = shown.length > 0 && onPage === shown.length;
     headPick.indeterminate = onPage > 0 && onPage < shown.length;
     setText(selCount, `${n} selected`);
+    const barCls = n === 0 ? "sel-bar off" : "sel-bar";
+    if (selBar.className !== barCls) selBar.className = barCls;
     const over = n > EXPORT_MAX;
     const msgCls = over ? "sel-msg muted on" : "sel-msg muted";
     if (selMsg.className !== msgCls) selMsg.className = msgCls;

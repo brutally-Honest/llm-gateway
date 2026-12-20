@@ -1007,6 +1007,9 @@ dialog.export-dialog a.btn { text-decoration: none;
 .sel-bar .sel-count { display: inline-block; min-width: 7.5em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sel-bar .sel-msg { margin: 0; font-size: 12.5px; white-space: nowrap; visibility: hidden; }
 .sel-bar .sel-msg.on { visibility: visible; }
+/* nothing selected: the whole bar is invisible but keeps its place; a hidden element can be
+   neither clicked nor focused, and the message stays hidden even if it were marked on */
+.sel-bar.off, .sel-bar.off .sel-msg.on { visibility: hidden; }
 .sel-bar button[disabled] { opacity: .55;
   cursor: not-allowed; }
 @media (max-width: 760px) {

@@ -77,8 +77,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    `cmp` prints nothing and "same" shows when the bytes match. Replace `<file>.json` with the
    name the browser saved.
 7. **Export from the list.** Go back to the sessions page. Rows have no Export button. Above
-   the list a bar reads "0 selected", its two buttons greyed out. Tick one row's checkbox: the
-   bar says "1 selected" and nothing on the page moves. Click **Export selected…**: the dialog
+   the list, right of the filter (under it on a narrow window), there is an empty space and no
+   bar; Tab from the filter buttons goes past it to the table. Tick one row's checkbox: a bar
+   appears in that space saying "1 selected", and nothing on the page moves. Click **Export selected…**: the dialog
    says "Export this session", and the session does not open. Close it and untick the row.
    Tick two rows' checkboxes. The bar says "2 selected" with **Export selected…** and
    **Clear**. Click **Export selected…**: the dialog says "Export 2 sessions". Download it: the

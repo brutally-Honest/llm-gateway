@@ -262,8 +262,8 @@ one rendering path.
 
 **From the sessions list.** A checkbox at the start of each row, and one in the header for
 every row on the page, picks sessions. A bar above the list says how many are picked, with
-**Export selected…** and **Clear**; it is always there, its buttons off while nothing is
-picked, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
+**Export selected…** and **Clear**. While nothing is picked the bar is invisible but keeps its
+space, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
 picked session gives that session's own file, several give one combined file. The pick stays
 while you page, filter, or the list updates live, until you clear it. One file holds at most
 20 sessions: past 20 the export is off and the bar says so.
