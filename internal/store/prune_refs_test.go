@@ -15,7 +15,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
-// convo is a made-up conversation in the shape Claude Code sends: every call resends the
+// convo is a made-up conversation in the shape a coding agent sends: every call resends the
 // whole history (messages, with the tool call and tool result events that follow them),
 // then the response, under one system prompt and tool list.
 type convo struct {

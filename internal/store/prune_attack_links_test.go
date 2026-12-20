@@ -28,7 +28,7 @@ func toolTurn(resultRaw string) []core.Event {
 }
 
 // A known limit (research.md D31): a tool block's hash is fixed by its id and value, but the
-// raw value its link also points at is not (Claude Code moves cache_control from block to
+// raw value its link also points at is not (a client moves cache_control from block to
 // block between calls). Two sessions with the same block and different raw values share
 // the block, so the link block → raw of the deleted session keeps that raw value while the
 // kept session lives. It is bounded: once that session goes too, so does the raw value.
