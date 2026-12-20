@@ -96,6 +96,10 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, session string) {
 		case <-h.done:
 			return
 		case <-sub.gone:
+			if g := sub.pruned.Load(); g != 0 {
+				_, _ = fmt.Fprint(w, prunedEvent(g))
+				_ = rc.Flush()
+			}
 			return
 		case <-tick.C:
 			_, err = fmt.Fprint(w, ": ping\n\n")
@@ -357,6 +361,10 @@ func (h *Hub) serveView(w http.ResponseWriter, r *http.Request, session string) 
 		case <-h.done:
 			return
 		case <-sub.gone:
+			if g := sub.pruned.Load(); g != 0 {
+				_, _ = fmt.Fprint(w, prunedEvent(g))
+				_ = rc.Flush()
+			}
 			return
 		case <-tick.C:
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
