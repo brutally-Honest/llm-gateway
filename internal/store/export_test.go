@@ -85,3 +85,10 @@ func SetOrphanMinAgeForTest(d time.Duration) (restore func()) {
 	orphanMinAge = d
 	return func() { orphanMinAge = old }
 }
+
+// IndexLegacyForTest is IndexLegacy with its transactions and longest lock.
+func (s *Store) IndexLegacyForTest(ctx context.Context) (int, PruneResult, error) {
+	var res PruneResult
+	n, err := s.indexLegacy(ctx, &res)
+	return n, res, err
+}

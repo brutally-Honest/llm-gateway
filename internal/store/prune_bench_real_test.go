@@ -432,11 +432,36 @@ func TestPrune_RealisticTimings(t *testing.T) {
 	}
 	specs := realSpecs(t, set)
 	dir := t.TempDir()
-	s, _ := open(t, dir)
-	t0 := time.Now()
-	calls := buildReal(t, s, specs)
-	_ = s.Close()
-	t.Logf("built %d sessions, %d calls in %s", len(specs), calls, time.Since(t0).Round(time.Second))
+	calls := 0
+	for _, sp := range specs {
+		calls += sp.calls
+	}
+	// LLMGW_PRUNE_BENCH_CACHE keeps each built store in a folder, so a rerun skips the build
+	// (it is the same store every time: the generator is seeded).
+	cache := ""
+	if c := os.Getenv("LLMGW_PRUNE_BENCH_CACHE"); c != "" {
+		cache = filepath.Join(c, set)
+	}
+	if cache != "" && fileSize(filepath.Join(cache, dbName)) > 0 {
+		if out, err := exec.Command("cp", "-a", cache+"/.", dir).CombinedOutput(); err != nil {
+			t.Fatalf("cp: %v\n%s", err, out)
+		}
+		t.Logf("copied the built store of %d calls from %s", calls, cache)
+	} else {
+		s, _ := open(t, dir)
+		t0 := time.Now()
+		buildReal(t, s, specs)
+		_ = s.Close()
+		t.Logf("built %d sessions, %d calls in %s", len(specs), calls, time.Since(t0).Round(time.Second))
+		if cache != "" {
+			if out, err := exec.Command("sh", "-c", `mkdir -p "$1" && cp -a "$2/." "$1"`, "sh", cache, dir).CombinedOutput(); err != nil {
+				t.Fatalf("cache: %v\n%s", err, out)
+			}
+		}
+	}
+	if os.Getenv("LLMGW_PRUNE_BENCH_BUILD_ONLY") != "" {
+		return // the store is in the cache; measure in another run, alone on the machine
+	}
 
 	// Step 7: take away what it made, then open the store as an upgrade does.
 	stripStep(t, dir)
@@ -464,12 +489,13 @@ func TestPrune_RealisticTimings(t *testing.T) {
 	load := startCapture(t, s)
 	time.Sleep(100 * time.Millisecond)
 	i0 := time.Now()
-	indexed, err := s.IndexLegacy(t.Context())
+	indexed, ires, err := s.IndexLegacyForTest(t.Context())
 	if err != nil {
 		load.stop()
 		t.Fatal(err)
 	}
 	took := time.Since(i0)
+	t.Logf("indexing: %d transactions, longest lock %s", ires.Batches, ires.LongestLock.Round(time.Microsecond))
 	load.finish(t, dir, "indexing")
 	// The live calls written meanwhile grow the database too, so the indexing's share is
 	// the pages of its two tables and their indexes (the live calls' rows in them included,
@@ -563,6 +589,16 @@ func TestPrune_RealisticTimings(t *testing.T) {
 	}
 	logPrune(t, "other process", hres)
 	load.finish(t, dirB, "other process")
+	_ = s.Close()
+
+	// Capture alone on the same store, the baseline for the capture figures above.
+	s, err = store.Open(dirB, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	load = startCapture(t, s)
+	time.Sleep(15 * time.Second)
+	load.finish(t, dirB, "alone (baseline)")
 }
 
 // dirBlobs is the size of the blob files under dir.
