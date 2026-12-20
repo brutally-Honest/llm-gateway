@@ -206,8 +206,11 @@ func (p *Pruner) Start(base context.Context, cutoff time.Time, limit time.Durati
 
 // Wait waits up to d for the runs Start began; it reports whether they ended.
 func (p *Pruner) Wait(d time.Duration) bool {
-	done := make(chan struct{})
-	go func() { p.bg.Wait(); close(done) }()
+	log := p.Log
+	if log == nil {
+		log = zap.NewNop()
+	}
+	done := logging.Go(log, "prune_wait", func() error { p.bg.Wait(); return nil })
 	select {
 	case <-done:
 		return true
