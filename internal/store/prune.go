@@ -885,8 +885,13 @@ func scanRows[T any](ctx context.Context, c pruneConn, q string, args []any, out
 	return rows.Err()
 }
 
+// pruneCallEvents is how many of a call's events one step deletes. Small: a long call's
+// events lie scattered through a large file, so each one can cost a page read from disk
+// (200 at a time took up to half a second on the realistic benchmark).
+const pruneCallEvents = 32
+
 // deleteCall deletes one call of a marked session, queueing every hash it refers to: its
-// events pruneSessionRows at a time while the transaction's budget (from t0) lasts, at least
+// events pruneCallEvents at a time while the transaction's budget (from t0) lasts, at least
 // one chunk, then, once none is left, its index rows and the call. A call deep in a long
 // conversation has thousands of events, too many for one short transaction. Nothing shows
 // a call whose events are partly gone: its session is marked, so readers hide the call, and
@@ -899,7 +904,7 @@ func (c pruneConn) deleteCall(ctx context.Context, id string, t0 time.Time, n *p
 		}
 		var last sql.NullInt64
 		if err := c.QueryRowContext(ctx, `SELECT MAX(seq) FROM (SELECT seq FROM events WHERE request_id = ?
-			ORDER BY seq LIMIT ?)`, id, pruneSessionRows).Scan(&last); err != nil {
+			ORDER BY seq LIMIT ?)`, id, pruneCallEvents).Scan(&last); err != nil {
 			return false, fmt.Errorf("list call events: %w", err)
 		}
 		if !last.Valid {
