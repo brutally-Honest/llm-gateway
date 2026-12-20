@@ -794,8 +794,12 @@ func (c pruneConn) deleteMarked(ctx context.Context, id SessionIdent, n *pruneCo
 		if k > 0 && time.Since(t0) >= pruneTxBudget {
 			return false, nil
 		}
-		if err := c.deleteCall(ctx, rid, n); err != nil {
+		done, err := c.deleteCall(ctx, rid, t0, n)
+		if err != nil {
 			return false, err
+		}
+		if !done {
+			return false, nil // the call's events go on in the next transaction
 		}
 	}
 	// Each table's rows go in the order of its session index (hook_events_session,
@@ -881,31 +885,50 @@ func scanRows[T any](ctx context.Context, c pruneConn, q string, args []any, out
 	return rows.Err()
 }
 
-// deleteCall deletes one call with its events and references, queueing every hash they
-// name first.
-func (c pruneConn) deleteCall(ctx context.Context, id string, n *pruneCounts) error {
+// deleteCall deletes one call of a marked session, queueing every hash it refers to: its
+// events pruneSessionRows at a time while the transaction's budget (from t0) lasts, at least
+// one chunk, then, once none is left, its index rows and the call. A call deep in a long
+// conversation has thousands of events, too many for one short transaction. Nothing shows
+// a call whose events are partly gone: its session is marked, so readers hide the call, and
+// its events with it, and after a crash the next run goes on. It reports whether the call
+// is gone.
+func (c pruneConn) deleteCall(ctx context.Context, id string, t0 time.Time, n *pruneCounts) (bool, error) {
+	for first := true; ; first = false {
+		if !first && time.Since(t0) >= pruneTxBudget {
+			return false, nil
+		}
+		var last sql.NullInt64
+		if err := c.QueryRowContext(ctx, `SELECT MAX(seq) FROM (SELECT seq FROM events WHERE request_id = ?
+			ORDER BY seq LIMIT ?)`, id, pruneSessionRows).Scan(&last); err != nil {
+			return false, fmt.Errorf("list call events: %w", err)
+		}
+		if !last.Valid {
+			break
+		}
+		if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+			SELECT content_hash AS h FROM events WHERE request_id = ?1 AND seq <= ?2)`+queueTail, id, last.Int64); err != nil {
+			return false, fmt.Errorf("queue call content: %w", err)
+		}
+		if _, err := c.ExecContext(ctx, `DELETE FROM events WHERE request_id = ? AND seq <= ?`, id, last.Int64); err != nil {
+			return false, fmt.Errorf("delete call events: %w", err)
+		}
+	}
 	if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
 		SELECT request_body AS h FROM exchanges WHERE request_id = ?1
 		UNION SELECT response_body FROM exchanges WHERE request_id = ?1
-		UNION SELECT content_hash FROM events WHERE request_id = ?1
 		UNION SELECT hash FROM event_content WHERE request_id = ?1
 	)`+queueTail, id); err != nil {
-		return fmt.Errorf("queue call content: %w", err)
+		return false, fmt.Errorf("queue call content: %w", err)
 	}
-	for _, q := range []string{
-		`DELETE FROM events WHERE request_id = ?`,
-		`DELETE FROM event_content WHERE request_id = ?`,
-	} {
-		if _, err := c.ExecContext(ctx, q, id); err != nil {
-			return fmt.Errorf("delete call rows: %w", err)
-		}
+	if _, err := c.ExecContext(ctx, `DELETE FROM event_content WHERE request_id = ?`, id); err != nil {
+		return false, fmt.Errorf("delete call rows: %w", err)
 	}
 	k, err := c.exec(ctx, `DELETE FROM exchanges WHERE request_id = ?`, id)
 	if err != nil {
-		return fmt.Errorf("delete call: %w", err)
+		return false, fmt.Errorf("delete call: %w", err)
 	}
 	n.exchanges += k
-	return nil
+	return true, nil
 }
 
 // orphanMinAge is how old a blob file with no content row must be before a cleanup removes
