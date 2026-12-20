@@ -634,6 +634,11 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 
 	// Checked again before any content goes: an older gateway may have started writing
 	// since. What was deleted stays deleted; its content stays queued for the next run.
+	// The watermark is taken first, so every call parsed after the check is above it.
+	watch, err := s.writerWatch(ctx)
+	if err != nil {
+		return res, err
+	}
 	if err := s.checkOlderWriter(ctx, &res); err != nil {
 		return res, err
 	}
@@ -644,9 +649,19 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 	for {
 		var next []string
 		var done bool
+		ahead := watch
 		err := run("content", func(c pruneConn) error {
 			if err := s.unlinkTrash(ctx, c, trashed); err != nil {
 				return err
+			}
+			// An older gateway may parse a call during this phase, naming content only in
+			// its payloads; checked under the lock, before anything goes (review finding).
+			var older bool
+			if err := c.QueryRowContext(ctx, olderWriterSQL, watch).Scan(&older, &ahead); err != nil {
+				return fmt.Errorf("check for an older writer: %w", err)
+			}
+			if older {
+				return ErrOlderWriter
 			}
 			var n contentCounts
 			var err error
@@ -663,6 +678,7 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		if err != nil {
 			return res, err
 		}
+		watch = ahead
 		trashed = next
 		if done && len(trashed) == 0 {
 			break

@@ -409,6 +409,31 @@ func (s *Store) indexRange(ctx context.Context, from, to int64, res *PruneResult
 	}
 }
 
+// writerWatch is the exchange rowid at or below which every call is parsed and therefore
+// indexed by the check that follows it: one below the first call of the last 24 hours not
+// parsed yet, else the last call. An unparsed call older than a day was left by a crash and
+// is never parsed (a parse follows its call within the same process).
+func (s *Store) writerWatch(ctx context.Context) (int64, error) {
+	var w int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(
+		(SELECT MIN(rowid) FROM exchanges WHERE started_at >= ?1 AND parse IS NULL) - 1,
+		(SELECT MAX(rowid) FROM exchanges), 0)`, time.Now().Add(-24*time.Hour).UnixNano()).Scan(&w)
+	if err != nil {
+		return 0, fmt.Errorf("store %s: cleanup: %w", s.path, err)
+	}
+	return w, nil
+}
+
+// olderWriterSQL checks, under the write lock, the calls above watermark ?1: whether one
+// was parsed without its index marker (an older gateway wrote it), and the next watermark
+// (one below the first of them not parsed yet, else the last). Each content transaction
+// reads only the calls stored since the previous one, and those still being parsed.
+const olderWriterSQL = `SELECT
+	EXISTS (SELECT 1 FROM exchanges e WHERE e.rowid > ?1 AND e.parse IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM event_content ec WHERE ec.hash = '' AND ec.request_id = e.request_id)
+		AND EXISTS (SELECT 1 FROM events ev WHERE ev.request_id = e.request_id)),
+	(SELECT COALESCE(MIN(CASE WHEN parse IS NULL THEN rowid END) - 1, MAX(rowid), ?1) FROM exchanges WHERE rowid > ?1)`
+
 // ErrOlderWriter: a parse was stored without its references after step 7, so a gateway
 // older than this store's schema still writes to it. A cleanup then could remove content
 // that gateway's next calls name, so it refuses until that gateway is restarted.
