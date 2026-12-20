@@ -67,17 +67,35 @@ test("the dialog says how many sessions and links the combined file", () => {
   assert.ok(!d.download.href, "no link past the cap");
 });
 
-test("ticking a row shows the selection bar with the count; Clear empties it", () => {
+test("the selection bar is always shown; at 0 its buttons are disabled and the count reads 0", () => {
   const p = mount(many(3));
-  assert.equal(p.bar().hidden, true);
+  const clear = () => withClass(p.bar(), "btn").find((b) => b.textContent === "Clear");
+  const msg = () => withClass(p.bar(), "sel-msg")[0];
+  assert.ok(!p.bar().hidden);
+  assert.match(textOf(p.bar()), /0 selected/);
+  assert.equal(p.sel().disabled, true);
+  assert.equal(clear().disabled, true);
+  assert.ok(!msg().classes.has("on") && !msg().className.split(" ").includes("on"), "the message keeps its place, unseen");
   p.toggle("s0");
   p.toggle("s2");
-  assert.equal(p.bar().hidden, false);
+  assert.ok(!p.bar().hidden);
   assert.match(textOf(p.bar()), /2 selected/);
+  assert.equal(p.sel().disabled, false);
+  assert.equal(clear().disabled, false);
   assert.equal(p.head().indeterminate, true);
-  withClass(p.bar(), "btn").find((b) => b.textContent === "Clear").fire("click");
-  assert.equal(p.bar().hidden, true);
+  clear().focus();
+  clear().fire("click");
+  assert.ok(!p.bar().hidden);
+  assert.match(textOf(p.bar()), /0 selected/);
+  assert.equal(clear().disabled, true);
+  assert.equal(document.activeElement, p.head(), "Clear disabled itself, so the focus moved to select-all");
   assert.equal(p.pick("s0").checked, false);
+});
+
+test("an empty list still shows the bar at 0 with its buttons disabled", () => {
+  const p = mount([]);
+  assert.match(textOf(p.bar()), /0 selected/);
+  assert.equal(p.sel().disabled, true);
 });
 
 test("the header box selects and clears every row on the page", () => {
@@ -90,7 +108,7 @@ test("the header box selects and clears every row on the page", () => {
   assert.ok(many(4).every((x) => p.pick(x.id).checked));
   p.head().fire("change");
   assert.deepEqual(p.page.selected(), []);
-  assert.equal(p.bar().hidden, true);
+  assert.match(textOf(p.bar()), /0 selected/);
 });
 
 test("the selection survives a page change and a live update", () => {
@@ -109,13 +127,16 @@ test("more than 20 selected disables the export and says why", () => {
   p.head().checked = true;
   p.head().fire("change");
   assert.match(textOf(p.bar()), /21 selected/);
-  assert.match(textOf(p.bar()), /Select at most 20 to export/);
+  const msg = withClass(p.bar(), "sel-msg")[0];
+  assert.equal(textOf(msg), "Select at most 20 to export");
+  assert.ok(msg.className.split(" ").includes("on"), "the message is shown past the cap");
   assert.equal(p.sel().disabled, true);
   p.sel().fire("click");
   assert.equal(p.page.dialogOpen(), false);
   p.toggle("s20");
   assert.equal(p.sel().disabled, false);
-  assert.doesNotMatch(textOf(p.bar()), /at most/);
+  assert.ok(!msg.className.split(" ").includes("on"), "back at 20 the message is unseen again");
+  assert.equal(textOf(msg), "Select at most 20 to export", "its text, and so its width, stays");
 });
 
 test("Export selected opens the dialog with the ids in list order", () => {
