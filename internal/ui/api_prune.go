@@ -30,6 +30,10 @@ const (
 	pruneTokenMax = 32
 	// pruneBodyMax caps the POST body.
 	pruneBodyMax = 4 << 10
+	// prunePreviewTimeout bounds a preview. It counts what a cleanup would free, so on a
+	// store of many thousand calls it can take longer than storeTimeout, which suits a page
+	// read; the page says "Looking…" until it answers (review item 4, D29).
+	prunePreviewTimeout = 2 * time.Minute
 	// pruneRunTimeout bounds one cleanup started from the page.
 	pruneRunTimeout = 30 * time.Minute
 	// storageTTL is how long the disk-usage answer is reused: it walks the blob folder.
@@ -180,14 +184,15 @@ func (d Deps) getPrunePreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "days must be a whole number from 1 to "+strconv.Itoa(store.MaxPruneDays))
 		return
 	}
-	ctx, cancel := storeCtx(r)
+	ctx, cancel := context.WithTimeout(r.Context(), prunePreviewTimeout)
 	defer cancel()
 	plan, err := d.Pruner.Plan(ctx, cutoff)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	tok, exp, err := d.prune.mint(cutoff.UnixNano(), now)
+	// The token's life starts when the preview is shown, however long the plan took.
+	tok, exp, err := d.prune.mint(cutoff.UnixNano(), d.now())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal", "internal error")
 		return
