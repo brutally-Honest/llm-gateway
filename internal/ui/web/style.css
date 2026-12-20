@@ -1038,7 +1038,8 @@ dialog.export-dialog a.btn { text-decoration: none;
   .sp-storage-line { min-height: 1lh; }
   .sp-storage-out { min-height: 28px; }
 }
-.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn:disabled { opacity: .55;
+  cursor: not-allowed; }
 .btn.danger { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
 .btn.danger:hover:not(:disabled) { background: var(--bad-bg); filter: brightness(1.12); }
 dialog.cleanup-dialog { width: min(30rem, 94vw); }
