@@ -304,3 +304,35 @@ func seedLegacy(t *testing.T, dir string) {
 		}
 	}
 }
+
+// Review 2, item 2: content normal use queued (snapshot copies replaced) is not an
+// interrupted cleanup. With nothing old the CLI says so and offers nothing; a session an
+// earlier cleanup left marked is described as an interrupted cleanup to finish.
+func TestPrune_NormalLeftoversAreNothingOld(t *testing.T) {
+	dir := t.TempDir()
+	seedPrune(t, dir)
+	if code, _, _ := pruneRun(t, dir, "", false, "--older-than", "30d", "--yes"); code != exitOK {
+		t.Fatalf("first run: exit %d", code)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	for i := range 50 {
+		if _, err := db.Exec(`INSERT INTO prune_pending (hash) VALUES (?)`, fmt.Sprintf("%064x", i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, _ := pruneRun(t, dir, "", false, "--older-than", "30d", "--dry-run")
+	if code != exitOK || !strings.Contains(out, "nothing older than 30 days") || strings.Contains(out, "stopped before its end") {
+		t.Errorf("normal leftovers: exit %d, output %q; want nothing older and no interrupted cleanup", code, out)
+	}
+	if _, err := db.Exec(`INSERT INTO prune_marks VALUES (?, 'client-a', 'gone', 1)`, string(core.PrincipalLocal)); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = pruneRun(t, dir, "", false, "--older-than", "30d", "--dry-run")
+	if code != exitOK || !strings.Contains(out, "An earlier cleanup stopped before its end; this one finishes it too.") {
+		t.Errorf("a session left marked: exit %d, output %q; want the interrupted cleanup named", code, out)
+	}
+}

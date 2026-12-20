@@ -41,10 +41,13 @@ export function parseDays(text) {
   return n >= 1 && n <= MAX_DAYS ? n : 0;
 }
 
-// nothingToDelete is true when a preview finds no row and no leftover of an earlier cleanup.
+// nothingToDelete is true when a preview finds no row and no earlier cleanup stopped before
+// its end. Content normal use queued (p.pending) is not offered: the next cleanup checks it.
 export function nothingToDelete(p) {
-  return !(p.sessions || p.calls || p.hook_events || p.effects || p.pending);
+  return !(p.sessions || p.calls || p.hook_events || p.effects || p.interrupted);
 }
+
+const INTERRUPTED = "An earlier cleanup stopped before its end";
 
 // unindexedText says the space estimate leaves out calls stored before the upgrade that
 // the gateway has not indexed yet; "" when there are none.
@@ -55,11 +58,14 @@ export function unindexedText(n) {
 
 // previewText says what a cleanup at the preview's cutoff would delete.
 export function previewText(p) {
-  if (nothingToDelete(p)) return `Nothing is older than ${count(p.days, "day")}.`;
+  const none = `Nothing is older than ${count(p.days, "day")}.`;
+  if (nothingToDelete(p)) return none;
+  if (!(p.sessions || p.calls || p.hook_events || p.effects)) return `${none} ${INTERRUPTED}; Delete finishes it.`;
   const what = `${count(p.sessions, "session")} and ${count(p.calls, "call")} would go`;
   const back = `about ${formatBytes(p.blob_bytes)} back to the disk`;
   const inline = p.inline_bytes > 0 ? `, and about ${formatBytes(p.inline_bytes)} freed inside the database for reuse` : "";
-  return `${what}, ${back}${inline}.${unindexedText(p.unindexed)}`;
+  const fin = p.interrupted ? ` ${INTERRUPTED}; this one finishes it too.` : "";
+  return `${what}, ${back}${inline}.${unindexedText(p.unindexed)}${fin}`;
 }
 
 // cutoffText is the cutoff as a local date and time, for the confirm dialog.

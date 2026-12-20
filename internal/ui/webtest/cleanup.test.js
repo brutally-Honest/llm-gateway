@@ -40,7 +40,12 @@ test("the preview says what would go, or that nothing would", () => {
   assert.equal(c.previewText(preview({ sessions: 1, calls: 1, inline_bytes: 0 })), "1 session and 1 call would go, about 3.0 MB back to the disk.");
   assert.equal(c.previewText(preview({ sessions: 0, calls: 0 })), "Nothing is older than 30 days.");
   assert.equal(c.previewText(preview({ days: 1, sessions: 0, calls: 0 })), "Nothing is older than 1 day.");
-  assert.ok(!c.nothingToDelete(preview({ sessions: 0, calls: 0, pending: 2 })), "leftovers of an interrupted run count");
+  // review 2, item 2: content normal use queued is not offered; a stopped cleanup is
+  assert.ok(c.nothingToDelete(preview({ sessions: 0, calls: 0, pending: 2 })), "normal leftovers are nothing to delete");
+  assert.equal(c.previewText(preview({ sessions: 0, calls: 0, pending: 100000 })), "Nothing is older than 30 days.");
+  assert.ok(!c.nothingToDelete(preview({ sessions: 0, calls: 0, interrupted: true })), "a stopped cleanup is work to finish");
+  assert.equal(c.previewText(preview({ sessions: 0, calls: 0, interrupted: true })), "Nothing is older than 30 days. An earlier cleanup stopped before its end; Delete finishes it.");
+  assert.match(c.previewText(preview({ interrupted: true })), /would go, .*An earlier cleanup stopped before its end; this one finishes it too\.$/);
 });
 
 test("the result and the errors are said in words", () => {

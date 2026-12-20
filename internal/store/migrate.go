@@ -176,6 +176,8 @@ CREATE TABLE prune_pending (
   hash    TEXT PRIMARY KEY,
   trashed INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
+-- the rows a stopped cleanup can leave; repair at start reads only these (D34)
+CREATE INDEX prune_pending_trashed ON prune_pending(hash) WHERE trashed = 1;
 
 CREATE TABLE prune_marks (
   principal_id TEXT NOT NULL,
