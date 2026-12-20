@@ -3,7 +3,7 @@ feature: 061-cleanup
 kind: feat
 created: 2026-12-20
 branch: feat/061-cleanup
-status: draft
+status: done
 ---
 
 ## Problem
