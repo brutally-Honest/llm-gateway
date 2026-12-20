@@ -66,6 +66,8 @@ type Store struct {
 	ckptStop chan struct{}
 	ckptDone chan struct{}
 	ckptOnce sync.Once
+	// ckptCopied counts the WAL frames the checkpointer has copied into the database.
+	ckptCopied atomic.Int64
 }
 
 // Checkpoints (ADR 0029). SQLite's automatic checkpoint runs inside the commit that pushes
@@ -94,7 +96,10 @@ func (s *Store) checkpoint(db *sql.DB) error {
 		}
 		// A failure (the file gone, a busy checkpointer in another process) is left to
 		// the next tick or to the backstop.
-		_, _ = db.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
+		var busy, log, copied int64
+		if err := db.QueryRow(`PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &log, &copied); err == nil && copied > 0 {
+			s.ckptCopied.Add(copied)
+		}
 	}
 }
 

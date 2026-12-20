@@ -444,8 +444,9 @@ func TestStore_WriteHonoursContext(t *testing.T) {
 	}
 }
 
-// ADR 0029: the background checkpointer keeps the WAL from growing to the backstop while
-// calls are written, and Close stops it (a second Close does not hang).
+// ADR 0029: the background checkpointer copies the WAL into the database while the store is
+// open, without a write asking for it (the writer's own checkpoint waits for 16,384 pages,
+// far more than this test writes), and Close stops it (a second Close does not hang).
 func TestStore_CheckpointsInTheBackground(t *testing.T) {
 	dir := t.TempDir()
 	s, err := store.Open(dir, zap.NewNop())
@@ -453,24 +454,18 @@ func TestStore_CheckpointsInTheBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 	big := []byte(strings.Repeat("x", 3000))
-	wal := filepath.Join(dir, dbName+"-wal")
-	var largest int64
-	// 1500 calls at about 500 a second, past SQLite's default 1000-page checkpoint many times
-	// over, so several of the checkpointer's ticks fall between them.
-	for i := range 1500 {
+	for i := range 200 {
 		body := append([]byte(fmt.Sprintf("%d ", i)), big...)
 		if err := s.SaveExchange(t.Context(), exchange(fmt.Sprintf("w%04d", i), body, nil)); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(2 * time.Millisecond)
-		if fi, err := os.Stat(wal); err == nil {
-			largest = max(largest, fi.Size())
-		}
 	}
-	// Without the checkpointer the WAL fills up to the 64 MiB backstop; with it, it holds
-	// what is written between ticks (a few MiB here, a peak now and then).
-	if largest > 40<<20 {
-		t.Errorf("WAL grew to %d bytes: the background checkpoints did not run", largest)
+	deadline := time.Now().Add(10 * time.Second)
+	for s.CheckpointedForTest() == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s.CheckpointedForTest() == 0 {
+		t.Error("no WAL frame was copied into the database: the background checkpoints did not run")
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)

@@ -92,3 +92,6 @@ func (s *Store) IndexLegacyForTest(ctx context.Context) (int, PruneResult, error
 	n, err := s.indexLegacy(ctx, &res)
 	return n, res, err
 }
+
+// CheckpointedForTest is how many WAL frames the background checkpointer has copied.
+func (s *Store) CheckpointedForTest() int64 { return s.ckptCopied.Load() }
