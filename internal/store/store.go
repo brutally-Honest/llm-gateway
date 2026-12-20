@@ -20,6 +20,8 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"go.uber.org/zap"
 
+	"github.com/brutally-honest/llm-gateway/internal/logging"
+
 	// The pure-Go SQLite driver, registered as "sqlite" (ADR 0004).
 	_ "modernc.org/sqlite"
 )
@@ -79,7 +81,7 @@ const (
 )
 
 // checkpoint runs PASSIVE checkpoints on its own connection until Close.
-func (s *Store) checkpoint(db *sql.DB) {
+func (s *Store) checkpoint(db *sql.DB) error {
 	defer close(s.ckptDone)
 	defer func() { _ = db.Close() }()
 	t := time.NewTicker(checkpointEvery)
@@ -87,7 +89,7 @@ func (s *Store) checkpoint(db *sql.DB) {
 	for {
 		select {
 		case <-s.ckptStop:
-			return
+			return nil
 		case <-t.C:
 		}
 		// A failure (the file gone, a busy checkpointer in another process) is left to
@@ -176,7 +178,7 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 	}
 	ckpt.SetMaxOpenConns(1)
 	s.ckptStop, s.ckptDone = make(chan struct{}), make(chan struct{})
-	go s.checkpoint(ckpt)
+	logging.Go(log, "store checkpoints", func() error { return s.checkpoint(ckpt) })
 	return s, nil
 }
 
