@@ -38,6 +38,42 @@ export async function getJSON(path, params = {}) {
   }
 }
 
+// postJSON sends body as JSON to /api/<path> and resolves to the parsed answer. It is used for
+// one route only, the cleanup (ADR 0028); the browser adds the Origin header the server
+// requires. A refusal rejects with an Error that carries .status and .code (the API's code).
+export async function postJSON(path, body) {
+  let res;
+  try {
+    res = await fetch(`/api/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (cause) {
+    throw unreachable(cause);
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    let code = "";
+    try {
+      const e = (await res.json()).error;
+      msg = e.message || msg;
+      code = e.code || "";
+    } catch {
+      // keep the status text
+    }
+    const err = msg ? new Error(msg) : unreachable();
+    err.status = res.status;
+    err.code = code;
+    throw err;
+  }
+  try {
+    return await res.json();
+  } catch (cause) {
+    throw unreachable(cause);
+  }
+}
+
 // getBody fetches one stored body of an exchange as text. It resolves to { text, truncated }
 // and rejects with an Error whose code is the API's error code, such as body_not_stored.
 export async function getBody(id, part) {
@@ -72,7 +108,7 @@ export async function getBody(id, part) {
 
 // STREAM_EVENTS are the named events the server sends on /api/.../stream. openStream listens
 // for each of them; app.js routes them.
-export const STREAM_EVENTS = ["session", "exchange", "hooks", "entries", "effects", "view", "snapshot_error"];
+export const STREAM_EVENTS = ["session", "exchange", "hooks", "entries", "effects", "view", "snapshot_error", "pruned"];
 
 // Reopen delays for a stream the browser has given up on (AC50, E12).
 const firstDelay = 1000;

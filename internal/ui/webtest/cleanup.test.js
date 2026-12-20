@@ -1,0 +1,206 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { all, byTag, installDom, withClass } from "./dom-stub.js";
+
+// Storage and cleanup by age (spec 061): the pure text, and the preview → confirm → post flow.
+
+installDom();
+const c = await import("../web/cleanup.js");
+
+const preview = (over = {}) => ({
+  days: 30, cutoff: "1700000000123456789", cutoff_time: "2023-11-14T22:13:20Z", sessions: 3, calls: 12,
+  hook_events: 0, effects: 0, blob_files: 4, blob_bytes: 3 * 1024 * 1024, inline_bytes: 2048, pending: 0, token: "tok", expires_at: "x", ...over,
+});
+
+test("bytes are shown in 1024 units up to TB", () => {
+  assert.equal(c.formatBytes(0), "0 B");
+  assert.equal(c.formatBytes(1023), "1023 B");
+  assert.equal(c.formatBytes(1536), "1.5 KB");
+  assert.equal(c.formatBytes(1.2 * 1024 ** 3), "1.2 GB");
+  assert.equal(c.formatBytes(5 * 1024 ** 4), "5.0 TB");
+  assert.equal(c.formatBytes(undefined), "—");
+  assert.equal(c.formatBytes(-1), "—");
+});
+
+test("the disk-usage line names every part", () => {
+  const t = c.storageText({ total: 1.2 * 1024 ** 3, database: 300 * 1024 ** 2, wal: 4 * 1024 ** 2, blobs: 900 * 1024 ** 2, blob_files: 12345, free: 20 * 1024 ** 2 });
+  assert.equal(t, "Store: 1.2 GB — database 300.0 MB, WAL 4.0 MB, blob files 900.0 MB (12,345 files), free inside the database 20.0 MB");
+  const one = c.storageText({ total: 2048, database: 1024, wal: 0, blobs: 137, blob_files: 1, free: 0 });
+  assert.match(one, /\(1 file\)/);
+});
+
+test("days must be a whole number from 1 to 36500", () => {
+  for (const [s, n] of [["30", 30], [" 7 ", 7], ["1", 1], ["36500", 36500], ["0", 0], ["36501", 0], ["1.5", 0], ["-3", 0], ["", 0], ["abc", 0], ["1e2", 0], ["+3", 0]]) {
+    assert.equal(c.parseDays(s), n, JSON.stringify(s));
+  }
+});
+
+test("the preview says what would go, or that nothing would", () => {
+  assert.equal(c.previewText(preview()), "3 sessions and 12 calls would go, about 3.0 MB back to the disk, and about 2.0 KB freed inside the database for reuse.");
+  assert.equal(c.previewText(preview({ sessions: 1, calls: 1, inline_bytes: 0 })), "1 session and 1 call would go, about 3.0 MB back to the disk.");
+  assert.equal(c.previewText(preview({ sessions: 0, calls: 0 })), "Nothing is older than 30 days.");
+  assert.equal(c.previewText(preview({ days: 1, sessions: 0, calls: 0 })), "Nothing is older than 1 day.");
+  assert.ok(!c.nothingToDelete(preview({ sessions: 0, calls: 0, pending: 2 })), "leftovers of an interrupted run count");
+});
+
+test("the result and the errors are said in words", () => {
+  const r = { sessions: 3, calls: 12, hook_events: 5, effects: 0, blob_bytes: 1024 * 1024, free_bytes: 2048 };
+  assert.equal(c.resultText(r), "Deleted 3 sessions, 12 calls and 5 hook events. 1.0 MB given back to the disk, 2.0 KB free inside the database for reuse.");
+  assert.match(c.errorText({ status: 403, code: "bad_token" }), /expired or was already used.*Preview again/);
+  assert.match(c.errorText({ status: 409 }), /already running/);
+  assert.equal(c.errorText({ status: 500, message: "boom" }), "boom");
+});
+
+// ---- the flow ----
+
+const delay = () => new Promise((r) => setTimeout(r, 0));
+
+function build(over = {}) {
+  const calls = { get: [], post: [], reload: 0 };
+  const deps = {
+    getJSON: async (path, params) => {
+      calls.get.push([path, params]);
+      if (path === "storage") return { total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1 };
+      if (over.getJSON) return over.getJSON(path, params);
+      return preview(params && { days: params.days });
+    },
+    postJSON: async (path, body) => {
+      calls.post.push([path, body]);
+      if (over.postJSON) return over.postJSON(path, body);
+      return { sessions: 3, calls: 12, hook_events: 0, effects: 0, blob_bytes: 1024, free_bytes: 0 };
+    },
+    reload: () => {
+      calls.reload++;
+    },
+  };
+  c.resetCleanupNote();
+  const s = c.createStorage(deps);
+  const pick = (cls) => withClass(s.el, cls)[0];
+  const btn = (text) => byTag(s.el, "button").find((b) => b.textContent === text);
+  const click = (b) => b.fire("click", {});
+  return { s, calls, pick, btn, click };
+}
+
+test("the area starts with its lines in place and no Delete button", () => {
+  const { s, pick, btn } = build();
+  assert.equal(pick("sp-storage-line").textContent, "Store: …");
+  assert.equal(btn("Delete…").hidden, true);
+  assert.equal(pick("sp-days").value, "30");
+  assert.ok(all(s.el).some((e) => e.tagName === "dialog"), "the confirm dialog is built once, not on demand");
+});
+
+test("preview, then Delete… opens the dialog with Cancel focused, then Delete posts the cutoff and token", async () => {
+  const { s, calls, pick, btn, click } = build();
+  await s.refresh();
+  assert.match(pick("sp-storage-line").textContent, /^Store: 10 B — database 5 B/);
+  click(btn("Preview"));
+  await delay();
+  assert.deepEqual(calls.get.at(-1), ["prune/preview", { days: 30 }]);
+  assert.match(pick("sp-storage-msg").textContent, /3 sessions and 12 calls would go/);
+  assert.equal(btn("Delete…").hidden, false);
+  click(btn("Delete…"));
+  const dlg = all(s.el).find((e) => e.tagName === "dialog");
+  assert.equal(dlg.open, true);
+  assert.equal(globalThis.document.activeElement, btn("Cancel"), "Cancel has the focus");
+  assert.ok(s.isDialogOpen());
+  click(btn("Delete"));
+  await delay();
+  await delay();
+  assert.deepEqual(calls.post, [["prune", { cutoff: "1700000000123456789", token: "tok" }]]);
+  assert.equal(calls.reload, 1);
+  assert.match(pick("sp-storage-msg").textContent, /^Deleted 3 sessions and 12 calls\./);
+  assert.equal(dlg.open, false);
+});
+
+test("Cancel posts nothing", async () => {
+  const { s, calls, btn, click } = build();
+  click(btn("Preview"));
+  await delay();
+  click(btn("Delete…"));
+  click(btn("Cancel"));
+  assert.equal(calls.post.length, 0);
+  assert.equal(s.isDialogOpen(), false);
+});
+
+test("a bad number asks again and fetches nothing; changing the number drops the preview", async () => {
+  const { calls, pick, btn, click } = build();
+  pick("sp-days").value = "0";
+  click(btn("Preview"));
+  await delay();
+  assert.equal(calls.get.length, 0);
+  assert.match(pick("sp-storage-msg").textContent, /whole number of days, 1 to 36,500/);
+  pick("sp-days").value = "30";
+  click(btn("Preview"));
+  await delay();
+  assert.equal(btn("Delete…").hidden, false);
+  pick("sp-days").value = "31";
+  pick("sp-days").fire("input", {});
+  assert.equal(btn("Delete…").hidden, true);
+});
+
+test("nothing older shows no Delete button", async () => {
+  const { pick, btn, click } = build({ getJSON: async (_p, q) => preview({ days: q.days, sessions: 0, calls: 0 }) });
+  click(btn("Preview"));
+  await delay();
+  assert.equal(pick("sp-storage-msg").textContent, "Nothing is older than 30 days.");
+  assert.equal(btn("Delete…").hidden, true);
+});
+
+test("an expired token says to preview again, keeps the dialog's message and posts once", async () => {
+  const { s, calls, pick, btn, click } = build({
+    postJSON: async () => {
+      throw Object.assign(new Error("expired"), { status: 403, code: "bad_token" });
+    },
+  });
+  click(btn("Preview"));
+  await delay();
+  click(btn("Delete…"));
+  click(btn("Delete"));
+  await delay();
+  await delay();
+  assert.equal(calls.post.length, 1);
+  assert.match(pick("sp-storage-msg").textContent, /Preview again/);
+  assert.equal(calls.reload, 0);
+  assert.ok(s.isDialogOpen(), "the dialog stays until Cancel, so the message is read");
+  assert.equal(btn("Delete").disabled, true, "the used preview cannot be sent again");
+  click(btn("Cancel"));
+  assert.equal(s.isDialogOpen(), false);
+});
+
+test("a running cleanup is said in words", async () => {
+  const { pick, btn, click } = build({
+    postJSON: async () => {
+      throw Object.assign(new Error("running"), { status: 409, code: "prune_running" });
+    },
+  });
+  click(btn("Preview"));
+  await delay();
+  click(btn("Delete…"));
+  click(btn("Delete"));
+  await delay();
+  await delay();
+  assert.equal(pick("sp-storage-msg").textContent, "A cleanup is already running.");
+});
+
+test("the result survives a redraw of the page", async () => {
+  const first = build();
+  first.click(first.btn("Preview"));
+  await delay();
+  first.click(first.btn("Delete…"));
+  first.click(first.btn("Delete"));
+  await delay();
+  await delay();
+  // the page is built again (the reload after a cleanup) without resetting the note
+  const again = c.createStorage({ getJSON: async () => ({}), postJSON: async () => ({}), reload: () => {} });
+  assert.match(withClass(again.el, "sp-storage-msg")[0].textContent, /^Deleted 3 sessions/);
+});
+
+test("old sessions too large to delete are named, and an older gateway is said in words", () => {
+  const p = { days: 30, sessions: 2, calls: 5, hook_events: 0, effects: 0, pending: 0, blob_bytes: 0, inline_bytes: 0, too_large: 1 };
+  assert.match(c.previewText(p), /1 old session is too large to delete while the gateway captures: it stays\.$/);
+  assert.match(c.previewText({ ...p, sessions: 0, calls: 0, too_large: 3 }), /^Nothing is older than 30 days\. 3 old sessions are too large/);
+  assert.match(c.resultText({ sessions: 1, calls: 1, blob_bytes: 0, free_bytes: 0, too_large: 2 }), /2 old sessions are too large/);
+  assert.equal(c.previewText({ ...p, too_large: 0 }).includes("too large"), false);
+  assert.match(c.errorText({ status: 409, code: "older_writer" }), /older gateway/);
+  assert.equal(c.errorText({ status: 409, code: "prune_running" }), "A cleanup is already running.");
+});
