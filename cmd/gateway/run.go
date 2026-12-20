@@ -66,6 +66,9 @@ type deps struct {
 	// stderr is where `gateway export` logs, so its stdout stays the document; nil means
 	// os.Stderr.
 	stderr io.Writer
+	// isTerminal says whether stdin is a terminal a person can answer on, for `gateway
+	// prune`'s question; nil means a real check of the file. Tests set it.
+	isTerminal func(io.Reader) bool
 }
 
 // errOut is d.stderr, or io.Discard when it is nil (main sets it to os.Stderr).
@@ -174,6 +177,9 @@ func run(ctx context.Context, d deps) int {
 	}
 	if len(d.args) > 0 && d.args[0] == "export" {
 		return runExport(ctx, d)
+	}
+	if len(d.args) > 0 && d.args[0] == "prune" {
+		return runPrune(ctx, d)
 	}
 	if len(d.args) > 0 && d.args[0] == "probe" {
 		return runProbe(d)
