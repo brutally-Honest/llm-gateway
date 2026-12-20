@@ -30,8 +30,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   database file does not shrink, and its freed pages are reused. See
   [capture.md](docs/capture.md#6-cleanup).
 - A Storage area at the bottom of the sessions page shows disk use and deletes data older
-  than N days. It previews first, then asks in a dialog that works by keyboard. Open pages
-  reload when a cleanup ends. The route is `POST /api/prune`
+  than N days. It previews first, then asks in a dialog that works by keyboard. The cleanup
+  runs in the background: the area shows its progress, on every open page and after a
+  reload, then what it deleted; open pages reload when it ends. The route is
+  `POST /api/prune`, followed by `GET /api/prune/status`
   ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
 - `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) runs the same cleanup one minute after
   the gateway starts and every 24 hours after. It is off by default.
@@ -57,8 +59,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   gateway`). Restart the gateway after upgrading: a cleanup refuses while a gateway from
   before the upgrade still writes to the store.
 - The store checkpoints its WAL on a separate connection every 250 ms instead of inside a
-  write, so a write no longer waits for a checkpoint (ADR 0029). Under heavy writing the WAL
-  file can grow to 64 MiB instead of about 4 MiB.
+  write, so a write no longer waits for a checkpoint (ADR 0029). It runs only while writes
+  go on, and sleeps when the gateway is idle. Under heavy writing the WAL file can grow to
+  64 MiB instead of about 4 MiB.
 
 ### Security
 - The exporter update includes the upstream fix for

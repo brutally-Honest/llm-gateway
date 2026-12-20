@@ -20,8 +20,8 @@ write wait more than about 100 ms.
 The store runs a PASSIVE checkpoint on a separate connection every 250 ms while writes go
 on, from `Open` to `Close`. Every commit on the writer connection wakes it; a pass that saw
 no write since the one before puts it back to sleep, so an idle gateway does no checkpoint
-work at all (amended 2026-12-20, second review of PR #103). A PASSIVE checkpoint takes SQLite's checkpointer lock, not the writer's, so writes
-go on while it copies. The writer's automatic checkpoint stays on as a backstop at 16,384
+work at all (amended 2026-12-20, second review of PR #103). A PASSIVE checkpoint takes
+SQLite's checkpointer lock, not the writer's, so writes go on while it copies. The writer's automatic checkpoint stays on as a backstop at 16,384
 pages (64 MiB), so the WAL stays bounded if the background loop ever stalls.
 
 ## Alternatives
@@ -44,6 +44,5 @@ pages (64 MiB), so the WAL stays bounded if the background loop ever stalls.
   frames the loop has not copied yet, so that write's pause stays short. The file does
   not shrink, as before.
 - Every `Store` owns one more goroutine and connection; `Close` stops them. Idle, the
-  goroutine waits on a channel and wakes nothing. A reader
-  (`OpenReader`) is unchanged.
+  goroutine waits on a channel and wakes nothing. A reader (`OpenReader`) is unchanged.
 - Reversing it is one setting and one goroutine: no data or schema depends on it.

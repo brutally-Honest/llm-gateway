@@ -145,6 +145,19 @@ anywhere afterwards.
   has its own limit, longer than the page reads', and the page shows that it is working
   until it answers.
 - **AC25** — A brand-new session's snapshot rows shall never be deleted by a cleanup.
+- **AC26** — When every check of `POST /api/prune` holds, the system shall start the cleanup
+  in the background and answer 202 at once; `GET /api/prune/status` shall report it (idle,
+  running with phase, sessions done and total and start time, done with the result, failed
+  with the same messages), a run `capture.keep_days` started included. The Storage area shall
+  show the progress without moving, with Preview and Delete waiting, after a reload and in a
+  second tab too, and keep the result until the next preview. One cleanup runs at a time;
+  shutdown stops it between transactions.
+- **AC27** — Content that normal use queues (file tracking replacing its copies) shall not be
+  described as an interrupted cleanup: with nothing old, the page and the CLI say nothing is
+  older than N days. Only marks left behind or files in their trash state are. The work at
+  gateway start shall not grow with the queue, and a stopped cleanup is still repaired.
+- **AC28** — The checkpointer shall run only while there have been writes since its last
+  pass, and sleep otherwise; the 64 MiB backstop stays.
 
 ## Edge cases
 - **E1** — Activity exactly at the cutoff → kept (AC1).
