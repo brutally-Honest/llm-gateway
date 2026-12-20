@@ -23,7 +23,10 @@ import (
 //   - two from 10 days ago, two from 40 days ago, two from 90 days ago,
 //   - "old-but-active": started 90 days ago, with a call 2 days ago (it must survive a
 //     30-day cleanup),
-//   - three calls with no session (today, 40 days ago, 90 days ago).
+//   - three calls with no session (today, 40 days ago, 90 days ago),
+//   - "long-sixty-days": 500 calls a minute apart, ending 60 days ago, each resending the
+//     whole conversation so far, as Claude Code does, with a tool call and its result per
+//     turn and the long system prompt.
 //
 // The long system prompt is the same bytes in the 10-, 40- and 90-day sessions, so it is
 // shared content: deleting the old sessions must keep it for the 10-day one. Without the
@@ -71,13 +74,16 @@ func TestSeed061(t *testing.T) {
 	sd.session("old-but-active", "", "prompt from 90 days ago, still in use", ago(days(90)), ago(days(89)), ago(days(2)))
 	sd.hook("old-but-active", ago(days(2)+time.Minute), "t4")
 
+	// A long conversation, resent in full on every call (review of PR #103).
+	sd.long("long-sixty-days", shared, 500, ago(days(60)))
+
 	// Calls with no session, judged by their own time.
 	sd.call("", ago(30*time.Minute), "", "no session, prompt from today")
 	sd.call("", ago(days(40)), "", "no session, prompt from 40 days ago")
 	sd.call("", ago(days(90)), "", "no session, prompt from 90 days ago")
 
 	t.Logf("seeded %s: sessions today-1, today-2, ten-days-1, ten-days-2, forty-days-1, forty-days-2, "+
-		"ninety-days-1, ninety-days-2, old-but-active (claude-code); 3 calls with no session; %d calls, %d hook events",
+		"ninety-days-1, ninety-days-2, old-but-active, long-sixty-days (claude-code); 3 calls with no session; %d calls, %d hook events",
 		dir, sd.calls, sd.hooks)
 }
 
@@ -141,4 +147,58 @@ func (sd *seed061) hook(key string, at time.Time, toolID string) {
 	if err := sd.s.SaveHook(sd.t.Context(), rec); err != nil {
 		sd.t.Fatal(err)
 	}
+}
+
+// long stores n calls of session key, a minute apart and ending at end. Call i sends the
+// system prompt sys, the whole history so far and a new user turn; the history grows by
+// the assistant's reply (a text and a Bash tool call) and the user's tool result.
+func (sd *seed061) long(key, sys string, n int, end time.Time) {
+	sd.t.Helper()
+	sysJSON, _ := json.Marshal([]map[string]string{{"type": "text", "text": sys}})
+	text := func(s string) json.RawMessage {
+		b, _ := json.Marshal(map[string]string{"type": "text", "text": s})
+		return b
+	}
+	var history []core.Event
+	for i := range n {
+		sd.calls++
+		id := fmt.Sprintf("seed061-%03d", sd.calls)
+		start := end.Add(-time.Duration(n-1-i) * time.Minute)
+		ex := &core.Exchange{RequestID: id, PrincipalID: core.PrincipalLocal, Protocol: "anthropic",
+			Client: "claude-code", Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/messages", Status: 200,
+			SessionKey: key, Start: start, End: start.Add(2 * time.Second)}
+		if err := sd.s.SaveExchange(sd.t.Context(), ex); err != nil {
+			sd.t.Fatal(err)
+		}
+		prompt := core.Event{Kind: core.KindMessage, Message: &core.MessageEvent{Index: len(history), Role: "user",
+			Source: core.SourceRequestHistory, Blocks: []core.Block{{Type: core.BlockText,
+				Content: text(fmt.Sprintf("long session from 60 days ago, turn %d: check the next file", i+1))}}}}
+		history = append(history, prompt)
+		evs := []core.Event{{Kind: core.KindRequest, Request: &core.RequestEvent{Model: "claude-sonnet-5",
+			System: sysJSON, HasSystem: true}}}
+		evs = append(evs, history...)
+		stored, contents, err := core.Canonicalize(evs, nil)
+		if err != nil {
+			sd.t.Fatal(err)
+		}
+		if err := sd.s.SaveParse(sd.t.Context(), id, ex.PrincipalID, core.ParseOK, stored, contents); err != nil {
+			sd.t.Fatal(err)
+		}
+		// The reply and the tool result join the history the next call resends.
+		tool := fmt.Sprintf("toolu_seed061_%d", i)
+		input := json.RawMessage(fmt.Sprintf(`{"command":"cat file_%03d.go"}`, i))
+		output := text(fmt.Sprintf("package main // file_%03d.go, %s", i, strings.Repeat("x", 200)))
+		history = append(history,
+			core.Event{Kind: core.KindMessage, Message: &core.MessageEvent{Index: len(history), Role: "assistant",
+				Source: core.SourceRequestHistory, Blocks: []core.Block{
+					{Type: core.BlockText, Content: text(fmt.Sprintf("Reading file_%03d.go.", i))},
+					{Type: core.BlockToolCall, ToolCallID: tool}}}},
+			core.Event{Kind: core.KindToolCall, ToolCall: &core.ToolCallEvent{ID: tool, Name: "Bash", Input: input,
+				ExecutedBy: core.ExecutedByClient, Source: core.SourceRequestHistory}},
+			core.Event{Kind: core.KindMessage, Message: &core.MessageEvent{Index: len(history) + 2, Role: "user",
+				Source: core.SourceRequestHistory, Blocks: []core.Block{{Type: core.BlockToolResult, ToolCallID: tool}}}},
+			core.Event{Kind: core.KindToolResult, ToolResult: &core.ToolResultEvent{ToolCallID: tool, Content: output,
+				ExecutedBy: core.ExecutedByClient, Source: core.SourceRequestHistory}})
+	}
+	sd.hook(key, end, "t-long")
 }
