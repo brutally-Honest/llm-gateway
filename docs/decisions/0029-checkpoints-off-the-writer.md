@@ -36,9 +36,11 @@ pages (64 MiB), so the WAL stays bounded if the background loop ever stalls.
 ## Consequences
 - Commits no longer carry checkpoints, so a write's time is its own work. A capture write and
   a cleanup transaction both get shorter, whatever the store's size.
-- The WAL file holds what is written between two ticks, so it can sit at a few MiB under
-  heavy writing instead of about 4 MiB, and at most at the 64 MiB backstop. SQLite reuses
-  the file from its start and does not shrink it, as before.
+- SQLite starts the WAL over only once a checkpoint has copied all of it. Under nonstop
+  writing a PASSIVE checkpoint is always a little behind, so the WAL file can grow to the
+  64 MiB backstop (instead of about 4 MiB). The backstop's checkpoint then copies only the
+  frames the loop has not copied yet, so that write's pause stays short. The file does
+  not shrink, as before.
 - Every `Store` owns one more goroutine and connection; `Close` stops them. A reader
   (`OpenReader`) is unchanged.
 - Reversing it is one setting and one goroutine: no data or schema depends on it.
