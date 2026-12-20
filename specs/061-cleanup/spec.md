@@ -49,17 +49,24 @@ anywhere afterwards.
   exchanges' start and end times, its hook events' receive times, and its effects' start
   and end times. A session that started long ago and was active after the cutoff stays
   whole.
-- **AC3** — A session shall be deleted in one transaction: its exchanges, their events, its
-  hook events, its effects and its effect snapshots. Its last activity is checked again in
-  that transaction, under the write lock, so a session that became active after the plan
-  stays whole.
+- **AC3** — A session shall be hidden in one short transaction, then deleted in short
+  batches: its exchanges, their events, its hook events, its effects and its effect
+  snapshots. The hiding transaction checks its last activity again under the write lock, so
+  a session that became active after the plan stays whole. From that commit no reader shows
+  any of its old rows (lists, totals, search, export, dump, live streams), so to every
+  reader a session is whole or gone, whatever its size. A row the session gets after it was
+  hidden is kept and shown; only its old rows go.
 - **AC4** — An exchange with no session shall be deleted when it ended before the cutoff;
   a hook event with no session when it was received before the cutoff; an effect with no
   session when it started and ended before the cutoff.
 - **AC5** — A content row, and its blob file, shall be deleted only when no row of
   `exchanges`, `events`, `hook_events`, `effects` or `effect_snapshots` refers to its hash,
   either in a column or inside a call's event payloads (system prompt, tool definitions,
-  message blocks, raw values), checked under the write lock. Content shared with a kept
+  message blocks, raw values) or inside other kept content (a message's blocks), checked
+  under the write lock. What the store keeps to know this shall grow with unique content,
+  not with messages × calls: on the realistic benchmark (sessions that resend their growing
+  history on every call) step 7 and the indexing of existing calls add at most 15% to the
+  database. Content shared with a kept
   session, call or effect stays; content only deleted rows named goes.
 - **AC6** — The view-cache entries of every deleted session shall be removed from every
   build folder under `view-cache/`, and so shall any entry whose session no longer exists
@@ -124,21 +131,29 @@ anywhere afterwards.
 
 ### Crashes and the schema
 - **AC22** — When the process stops at any point of a cleanup, the store shall open, no
-  session shall be half deleted, no content row shall point at a missing blob file, and the
-  next cleanup (with any N) shall finish the interrupted content removal.
+  reader shall show a session half deleted (a hidden session stays hidden), no content row
+  shall point at a missing blob file, and the next cleanup (with any N) shall finish the
+  interrupted session and content removal.
 - **AC23** — Schema step 7 shall add indexes on every column that refers to `content(hash)`
-  and has none, a table of the hashes each call's event payloads name (filled from the
-  existing payloads), and the cleanup's state tables. A store migrated by this version shall be
-  refused by an older binary ("schema newer than gateway"); the docs and the changelog shall
-  say so.
+  and has none, the tables of what calls and content name, and the cleanup's state tables,
+  and shall only change the schema, so the upgrade adds little to the gateway's start. The
+  calls stored before it are indexed after start, in the background, in short transactions;
+  a cleanup indexes what is left first, and its preview says how many calls its space
+  estimate leaves out. A store migrated by this version shall be refused by an older binary
+  ("schema newer than gateway"); the docs and the changelog shall say so.
+- **AC24** — The page preview shall not time out on a store of 10,000 realistic calls: it
+  has its own limit, longer than the page reads', and the page shows that it is working
+  until it answers.
+- **AC25** — A brand-new session's snapshot rows shall never be deleted by a cleanup.
 
 ## Edge cases
 - **E1** — Activity exactly at the cutoff → kept (AC1).
 - **E2** — A session started 90 days ago, last call yesterday, N = 30 → kept whole, its old
   calls too (AC2).
 - **E3** — A session idle past the cutoff that resumes during the cleanup → if its new row
-  commits before the session's transaction, the re-check keeps it whole; if after, the old
-  session is gone whole and the new row starts a session with the same key (AC3).
+  commits before the hiding transaction, the re-check keeps it whole; if after, its old
+  rows are hidden and deleted, and the new row is kept and shown, as a session with the same
+  key; its snapshot rows stay (AC3).
 - **E4** — An active session (last activity within the UI's 5-minute window) → never old
   enough, since N ≥ 1 day (AC1, AC2).
 - **E5** — Content used by a deleted session and a kept one → stays (AC5).
@@ -157,10 +172,11 @@ anywhere afterwards.
   for a missing hook.
 - **E12** — `--older-than 0d`, `-1d`, `30`, `30h`, `1.5d` → usage error (AC9).
 - **E13** — The store was migrated by an older binary only → step 7 runs at the first open
-  by this binary (gateway, prune, dump or export open it as they do today).
-- **E14** — An old session so large that deleting it would hold the write lock for about a
-  second or more → it stays whole and the plan, the result, the CLI and the page say how
-  many such sessions stay (AC3, AC19; research.md D19).
+  by this binary (gateway, prune, dump or export open it as they do today); the calls
+  already stored are indexed after the gateway starts, or by the first cleanup (AC23).
+- **E14** — An old session of any size (thousands of calls, each resending the whole
+  conversation) → hidden at once, then deleted in short batches while capture runs; no
+  lock is longer than about 100 ms (AC3, AC19; research.md D24).
 - **E15** — An older gateway started before the upgrade still writes to the migrated store
   → the cleanup refuses and says to restart the gateway; nothing is deleted before the
   refusal, and the next run after the restart goes ahead (AC5; research.md D20).
@@ -178,17 +194,21 @@ anywhere afterwards.
    relied on.
 2. **Capture never blocks or drops.** Work is planned on a read-only connection without the
    write lock, then done in short transactions, with the write lock released between them.
-   A session or content transaction stops adding work after 20 ms (at least one session or
-   hash always runs); loose rows go 200 at a time. The pause after each transaction is at
-   least as long as it held the lock. Measured on a large store with capture at about 200
-   calls a second: longest lock 39 ms, longest capture write 40 ms, nothing lost
-   (research.md). A pause stays far below the 5-second busy timeout of the other process.
+   A transaction stops adding work after 20 ms (at least one item always runs; a long
+   call's events go 32 at a time); loose rows go 200 at a time. The pause after each
+   transaction is at least as long as it held the lock, and WAL checkpoints run off the
+   writer connection (ADR 0029). On the realistic benchmark no call was lost; the measured
+   locks and capture times, and why they stay above 100 ms under the benchmark's heavy
+   capture load, are in research.md (D33, Notes).
 3. **Unindexed references.** Measured on a made-up large store (research.md): without
    indexes each content delete scans the referring tables: 25 ms a row on 45,000 calls,
    against 0.04 ms with them. Step 7 adds partial indexes (`WHERE col IS NOT NULL`) on the
-   seven columns, and `event_content`, the hashes each call's payloads name, which no column
-   held. On 45,000 calls it took 1.2 s and added 33 MiB to 142 MiB. An older binary refuses
-   the store afterwards (AC23).
+   seven columns, `content_links` (a message's hash to its blocks' hashes, a tool block's
+   hash to its tool values), written once per piece of content however often a conversation
+   resends it, and `event_content`, the few hashes a call names that no column or link
+   reaches (its system prompt and tools). Step 7 only builds the schema; the calls stored
+   before it are indexed after start (research.md D25, D27). An older binary refuses the
+   store afterwards (AC23).
 4. **Caches that assume no deletes.** The store keeps a prune generation, raised in every
    cleanup transaction. It is part of `store.Version` (session caches, disk-cache keys,
    timeline builds) and of the unassigned-groups memo key. The UI polls it every second and,
@@ -200,7 +220,10 @@ anywhere afterwards.
    as "free inside the database". No VACUUM: it locks the store for its whole run and needs
    twice the space. The WAL is not truncated by the cleanup; SQLite's own checkpoints reuse
    it.
-6. **Crash halfway.** Session deletes are single transactions. Content removal records each
+6. **Crash halfway.** A session is hidden by one transaction (a row in `prune_marks`), and
+   every reader leaves out a hidden session's old rows, so the batches that then delete it
+   are never seen half done; after a crash it stays hidden and the next run finishes it.
+   Content removal records each
    candidate hash in `prune_pending` in the same transaction that removed its last known
    reference, renames blob files to a trash name inside the content transaction and marks the
    row `trashed`, and unlinks trash files only after the commit. Opening the store and every

@@ -5,16 +5,16 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 - `gateway prune --older-than 30d` (`--dry-run`, `--yes`): shows what would go, asks, then deletes. It is safe to run while the gateway runs.
 - UI: a Storage area under the sessions list, with disk usage, "Delete data older than N days", a preview (counts and space) and a confirm dialog.
 - `capture.keep_days: N`: cleans up automatically 1 minute after start, then every 24 hours. It is off by default.
-- A session goes whole or not at all, judged by its **last** activity. Calls with no session and unassigned effects go by their own time. Content shared by hash goes only when nothing left refers to it, including references held only inside event payloads (system prompt, message blocks). View-cache entries of deleted sessions are removed too.
+- A session goes whole or not at all, judged by its **last** activity, whatever its size: it is hidden from every reader in one short transaction, then deleted in short batches while capture runs. Calls with no session and unassigned effects go by their own time. Content shared by hash goes only when nothing left refers to it, including references held only inside event payloads (system prompt, message blocks). View-cache entries of deleted sessions are removed too.
 
 ## How the known traps are handled
 
 1. **Blob written before its transaction.** The writer re-checks its blob files inside its own write transaction. The cleanup moves a blob (to `.del`) only inside its own `BEGIN IMMEDIATE`, after re-checking references. SQLite serialises the two across processes.
-2. **Capture never blocks.** The plan runs on a read-only connection. Transactions are bounded by a 20 ms budget, and the pause after each is at least as long as it held the lock. On a 45,000-call store with capture at about 200 calls/s: longest lock 39 ms, longest capture write 40 ms, no call lost.
-3. **Unindexed references.** Step 7 adds partial indexes and `event_content`, the hashes each call's payloads name. It took 1.2 s and +33 MiB on a 142 MiB store. A content delete takes 0.04 ms a row with the indexes and 25 ms without. **An older binary cannot open the store after this upgrade.**
+2. **Capture never blocks.** The plan runs on a read-only connection. Transactions are bounded by a 20 ms budget (a long call's events go in chunks), and the pause after each is at least as long as it held the lock. Figures on the realistic benchmark are in the table below.
+3. **Unindexed references.** Step 7 adds partial indexes, `content_links` (content named inside other content, written once) and `event_content` (per call, only the few hashes nothing else reaches), and only builds the schema; calls stored before it are indexed in the background after start. **An older binary cannot open the store after this upgrade.**
 4. **Caches that assume no deletes.** A store-wide prune generation is part of every cache version and of the unassigned memo stamp. Pages get an SSE `pruned` event and reload within 1 s, also for a cleanup run from the CLI.
 5. **Space.** Blob files go back to the disk at once. Freed database pages are reported as "free inside the database" and reused, and are zeroed (`secure_delete`). There is no VACUUM, and the WAL is not truncated.
-6. **Crash halfway.** Each session is deleted in one transaction. A `prune_pending` queue with a trashed flag is repaired at open and at the start of every run.
+6. **Crash halfway.** A hidden session stays hidden after a crash and the next run finishes it. A `prune_pending` queue with a trashed flag is repaired at open and at the start of every run.
 7. **GET-only UI.** There is one exception, `POST /api/prune`: Host check, required same-origin `Origin`, JSON content type, and a one-time token tied to the exact cutoff (10 min). Any local program could call it too, as ADR 0028 says.
 
 ## Acceptance criteria
@@ -23,9 +23,9 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 |---|---|
 | AC1 cutoff, N bounds | `TestPruneCutoff`, `TestPrune_CutoffBoundary`, `TestPrune_RejectsBadOlderThan`, `TestPrunePreviewValidation` |
 | AC2 session by last activity | `TestPrune_SessionsWholeAndSharedContent` (the session started 90 days ago but active yesterday stays) |
-| AC3 one transaction per session | `TestPrune_CrashAtEachStep`, `TestPrune_RecheckUnderLock` |
+| AC3 hidden, then deleted in batches | `TestPrune_EveryReaderHidesMarkedSessions` (every reader against a twin store without the session), `TestPrune_LargeSessionNeverSeenHalfGone`, `TestPrune_SessionUsedAgainAfterMark`, `TestPrune_GiantSessionDeletedCaptureGoesOn`, `TestPrune_RecheckUnderLock` |
 | AC4 loose rows by own time | `TestPrune_LooseRows`, `TestPrune_CutoffBoundary` |
-| AC5 shared content | `TestPrune_SessionsWholeAndSharedContent`, `TestPrune_ContentNamedOnlyInPayloads` |
+| AC5 shared content, size follows unique content | `TestPrune_KeptCallsKeepEveryHashTheyName` (random stores, crashes at random commits), `TestSaveParse_RefsDoNotGrowWithHistory`, `TestPrune_SessionsWholeAndSharedContent`, `TestPrune_ContentNamedOnlyInPayloads`, `TestPrune_RealisticTimings` |
 | AC6 view cache | `TestPrune_ViewCacheEntriesRemoved`, `TestPrune_DiskEntryWrittenDuringCleanupRemoved` |
 | AC7 nothing to do / second run | `TestPrune_ActiveEmptyAndSecondRun` |
 | AC8–AC11 CLI | `TestPrune_Asks`, `TestPrune_DryRunChangesNothing`, `TestPrune_NoTerminalWithoutYesRefuses`, `TestPrune_YesWithoutTerminal`, `TestPrune_BadValueChangesNothing`, `TestPrune_NoStoreCreatesNothing`, `TestPrune_FlagForms` |
@@ -37,16 +37,39 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 | AC18 no stale display | `TestPrune_UnassignedGroupsMemoMoves`, `TestPrune_RecreatedSessionNotServedFromCache`, `TestPrune_StreamsGetPrunedEvent`, `TestPrune_HighWaterRebasedAfterCleanup` |
 | AC19 capture during cleanup | `TestPrune_CaptureDuringCleanup`, `TestPrune_CaptureDuringCleanupOtherProcess` (both `-race`), `TestPrune_LargeStoreTimings` |
 | AC20–AC21 space | `TestPrune_SessionsWholeAndSharedContent` (blob bytes), `TestDiskUsage` |
-| AC22 crash | `TestPrune_CrashAtEachStep`, `TestPrune_KilledProcess`, `TestPrune_BlobRemovedBetweenBlobsAndRows` |
-| AC23 step 7 | existing migration tests, `TestPrune_LargeStoreTimings` |
+| AC22 crash | `TestPrune_CrashAtEachStep`, `TestPrune_KilledProcess` (both check what readers show), `TestPrune_MarkedSessionStaysHiddenAfterCrash`, `TestPrune_BlobRemovedBetweenBlobsAndRows` |
+| AC23 step 7, background indexing | `TestPrune_LegacyCallsIndexedFirst`, `TestRun_IndexesLegacyCallsAfterStart`, `TestPrune_RealisticTimings` |
+| AC24 preview limit | `TestPrune_RealisticTimings` (preview times), `webtest/cleanup.test.js`, browser check below ("Looking…", Preview disabled) |
+| AC25 new session's snapshots | `TestSnapshotsFollowTheFirstHookRow` |
 
 Timings are in `specs/061-cleanup/research.md` (Notes). The browser check (dark and light themes, 1400/760/420 px, keyboard dialog) is in `docs/manual-checks/061-cleanup.md`.
 
-## Adversarial review
+## Review of this PR (round 2)
+
+The first review found that Claude Code resends the whole conversation on every call, so `event_content` grew with messages × calls and sessions over 250,000 rows were never deleted. Fixed as asked, one commit per item where the code allowed (items 2, 3 and the store part of 6 share one commit: they rewrite the same functions).
+
+Realistic benchmark (`TestPrune_RealisticTimings`): sessions that resend their growing history every call, through the real write path; capture at about 200 calls a second during each phase. Before = HEAD bd6ed0d, after = this branch.
+
+| | before (3,500 calls) | after (3,500 calls) | after (10,000 calls) |
+|---|---|---|---|
+| Database growth from step 7 (+ indexing) | +70.5% (+2.8 GiB) | +0.7% (+29 MiB) | +1.0% (+61 MiB) |
+| Step 7 time (gateway start) | 6 min 14 s | 14 ms | 54 ms |
+| Background indexing | — | 3 min, longest lock 54 ms | 5 min 17 s, longest lock 83 ms |
+| Preview | 17.3 s (3 old sessions left out) | 7.0 s | 13.0 s |
+| Cleanup | 22.9 s, 1 of 4 old sessions | 4–5 min, all 4 | 8 min 19 s, all 33 |
+| Longest lock, this process / another | 727 ms / 1.06 s | 431 ms / 191 ms | 477 ms / 152 ms |
+| Capture write during cleanup, p99 / longest | 300 ms / 828 ms | 204 ms / 584 ms | 262 ms / 566 ms |
+| Capture alone on the same store, p99 / longest | — | 71 ms / 81 ms | 87 ms / 99 ms |
+
+The 3,500-call "after" column mixes two runs: this-process lock and capture are from the run with 32-event chunks; the other-process lock (191 ms) is from the run just before that change. No call was lost in any run. The remaining long locks are disk I/O inside commits and statements under that capture load (D33): about 200 full-history calls a second, tens of thousands of event rows a second into a 4–7 GB store. **The "under about 100 ms" target is met by capture alone and by the indexing's transactions, not by the cleanup under this load.**
+
+A second fresh reviewer then attacked items 2 and 3 (`internal/store/prune_attack_*_test.go`). Fixed, each with a test that failed before: an older gateway parsing during the content phase could lose shared content (now rechecked in every content transaction); baseline copies dropped by a session end or the hourly sweep were never collected (now queued); hook batches sorted the whole remainder (215 ms a batch at 200,000 hook events, now 18 ms). Kept as known limits (D31): the raw value of a tool block shared with a kept session (a fork or `--resume`) stays until that session goes; the mark reads all of a session's effects, about 100 ms near 350,000 effects in one session. Item 7: `TestRun_MetricsAfterRequest` read a histogram vector mid-scrape (Prometheus reads series one by one); the test re-scrapes, no product bug (D30).
+
+## First adversarial review
 
 A fresh reviewer tried to make the deletion code lose recent data or keep old data. It found no way to do either with this binary alone. Each finding below has a test in `internal/store/prune_review_test.go` that failed before its fix:
 - **Older gateway still running after the upgrade.** Its parses write no `event_content`, so content they name could look unused. Every parse now writes a marker row. A cleanup that finds a parse without one refuses ("restart the gateway") and lists what that call names (D20).
-- **One giant session held the lock for 6.9 s** and a writer in another process lost its write. Such a session now stays whole and is reported (D19).
+- **One giant session held the lock for 6.9 s** and a writer in another process lost its write. Such a session first stayed whole and was reported (D19); round 2 replaced that with hide-then-delete (D24).
 - **The repair walked the whole queue in one transaction.** It now runs in short transactions, and at `Open` it is best effort (D21).
 - **Blob files left by failed writes were never removed.** They are now swept under the write lock (D22).
 - **A rolled-back content transaction left blobs under their trash name.** They are now moved back before the ROLLBACK (D23).
@@ -55,16 +78,18 @@ Earlier, my own tests found two more problems, both fixed: content named only in
 
 ## Browser check
 
-Done in Chrome against a seeded temp gateway at 1400 px:
+Round 2, headless Google Chrome over DevTools with a throwaway profile, against the temp gateway seeded with the new 500-call session: 1400, 760 and 420 px in light and dark. Every case: no page overflow, no control cut off or overlapping; Preview shows "Looking…" and is disabled until the answer (5 sessions, 511 calls); the dialog is modal, fits the window, opens on Cancel, Esc closes it and gives focus back to "Delete…". The dialog's Delete was not pressed.
+
+Round 1, in Chrome against a seeded temp gateway at 1400 px:
 - No layout shift (PerformanceObserver) when the disk-usage line or the preview loads.
 - The dialog is modal and opens with Cancel focused. Cancel closes it and gives focus back to "Delete…".
 - A delete from the page left exactly today's, the 10-day and the old-but-active sessions. The shared system-prompt blob stayed.
 
-Not done by me: screenshots timed out and the window could not be resized, so the 760 and 420 px widths, the dark and light themes, and a real key press for Escape were left to the manual check `docs/manual-checks/061-cleanup.md`.
+Round 1 left the 760 and 420 px widths, the themes and a real Escape key press to the manual check; round 2 covered them above.
 
 ## Deviations from the spec
 
 - The schedule runs every 24 h (not more often), so the cache rebuild after a cleanup happens at most daily (D13).
 - Pages with no live stream (the ungrouped list, an ended session) do not reload on a cleanup until the next navigation.
-- An old session over about 250,000 rows (events included) stays whole and is reported, instead of being deleted (E14, D19).
+- The space estimate "freed inside the database" counts content rows only, not the event rows the deleted calls free, so on long sessions it is far below what the cleanup frees (found in the round-2 browser check; not changed here).
 - A cleanup refuses while an older gateway still writes to the store (E15, D20).

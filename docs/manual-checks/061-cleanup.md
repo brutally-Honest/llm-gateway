@@ -11,7 +11,7 @@ the commands use the `$T` it sets.
 git switch feat/061-cleanup
 T=$(mktemp -d)
 go build -o "$T/gateway" ./cmd/gateway
-LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1
+LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1  # about a minute
 read API UI < <(python3 -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
@@ -46,6 +46,7 @@ What each part does:
 | `forty-days-1` (3 calls, 1 hook event), `forty-days-2` (2 calls) | 40 days ago | must go |
 | `ninety-days-1`, `ninety-days-2` | 90 days ago | must go |
 | `old-but-active` | 2 days ago (it started 90 days ago) | must stay whole |
+| `long-sixty-days` (500 calls, 1 hook event) | 60 days ago | must go. Each call resends the whole conversation so far, as Claude Code does |
 
 Also 3 calls with no session: from today, 40 days ago and 90 days ago. The 40- and 90-day
 ones must go; today's stays.
@@ -58,8 +59,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    database, its WAL, the blob files and the free space inside the database. Note where the
    list and its header sit. Reload the page: the Storage line loads and nothing above it moves.
 2. **Preview with 30 days.** In **Delete data older than [N] days**, type `30`. Click
-   **Preview**. It should show **4 sessions** and **11 calls** (9 in the four old sessions and
-   2 with no session), with a rough size that comes back to the disk. If the page counts the
+   **Preview**. While it counts, the page says "Looking…" and **Preview** is disabled. It
+   should then show **5 sessions** and **511 calls** (509 in the five old sessions and 2 with
+   no session), with a rough size that comes back to the disk. If the page counts the
    loose calls differently, write down what it says. Today's and the 10-day sessions must not be
    in the count.
 3. **Confirm dialog, by keyboard.** Click **Delete…**. A dialog titled "Delete data older than
@@ -67,7 +69,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    deleted (preview again later, or check step 5). Click **Delete…** once more. Press Tab until
    **Delete** has the focus, then press Enter.
 4. **After Delete.** The dialog says it is deleting, then closes, and the list reloads by
-   itself. No reload by hand. The page says what was deleted. Only these sessions remain:
+   itself. No reload by hand. The page says what was deleted. `long-sixty-days` is gone
+   whole: at no point did the list show it with fewer than its 500 calls. Only these sessions
+   remain:
    `today-1`, `today-2`, `ten-days-1`, `ten-days-2` and `old-but-active`. (Use **Filter
    sessions** to find each one. The 7- and 30-day ranges may hide a session that is older than
    the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
