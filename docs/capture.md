@@ -283,15 +283,20 @@ There are three ways to run it:
   `sqlite3 <capture.dir>/gateway.db VACUUM`. This is optional. The cleanup never does it,
   because it would lock the store for a long time.
 
-**A stop in the middle is safe.** A crash or Ctrl-C halfway leaves no session half deleted.
+**Sessions of any size go, and never show half deleted.** The cleanup first hides an old
+session in one short step. From then on no page, total, search, export or dump shows any of
+it, and the cleanup deletes its rows in small steps while capture goes on. If the session is
+used again after it was hidden, its new calls are kept and shown; only its old rows go.
+
+**A stop in the middle is safe.** After a crash or Ctrl-C, a hidden session stays hidden.
 The store opens as before, and the next cleanup, with any N, finishes the job.
 
-**Very large sessions stay.** A session is deleted in one step or not at all. A session so
-large that deleting it would pause capture for about a second or more is left whole, and the
-cleanup says how many it left.
-
 **Upgrading.** This release changes the store (migration step 7: indexes, and small tables
-for the cleanup). On a store of 45,000 calls it took about 1.2 s and added about 33 MiB to a
-142 MiB database. Once this version has opened a store, an older gateway refuses to open it,
-with `schema newer than gateway`. Restart the gateway after upgrading, before you clean up:
+for the cleanup). Step 7 only changes the schema, so the gateway starts as fast as before
+(14 ms on a 4 GB store). About 10 seconds after start, the gateway indexes the calls it
+stored before the upgrade, in the background and in short steps, while it serves: about 3
+minutes for 3,500 long calls, adding under 1% to the database. Until that is done, a cleanup
+preview says how many calls its space estimate leaves out, and a cleanup indexes them first.
+Once this version has opened a store, an older gateway refuses to open it, with
+`schema newer than gateway`. Restart the gateway after upgrading, before you clean up:
 while an older gateway from before the upgrade still runs, the cleanup refuses and says so.

@@ -24,7 +24,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `GET /api/effects/unassigned/groups`, and `GET /api/effects/unassigned` with `host`,
   `port` or `kind`.
 - `gateway prune --older-than <N>d` deletes whole sessions, calls, hook events and effects
-  older than N whole days. It prints the plan and asks before it deletes; `--dry-run` only
+  older than N whole days. A session of any size goes: it is hidden first, so no page or
+  export ever shows part of it, then deleted in small steps while capture goes on. It prints the plan and asks before it deletes; `--dry-run` only
   prints the plan, and `--yes` skips the question. Blob files are removed at once; the
   database file does not shrink, and its freed pages are reused. See
   [capture.md](docs/capture.md#6-cleanup).
@@ -49,9 +50,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   2 seconds for queued spans, then logs `trace flush failed`. Requests are not slowed.
 - The web UI's API is GET-only except `POST /api/prune` (ADR 0028). Before, nothing the UI
   served could change captured data.
-- Store migration step 7 adds indexes and small tables for cleanup. On a store of 45,000
-  calls it took about 1.2 s and added about 33 MiB to a 142 MiB database. After this version
-  opens a store, an older gateway refuses to open it (`schema newer than gateway`). Restart
+- Store migration step 7 adds indexes and small tables for cleanup, and only changes the
+  schema, so start-up stays fast. The calls stored before the upgrade are indexed in the
+  background after start (about 3 minutes for 3,500 long calls, under 1% more disk). After
+  this version opens a store, an older gateway refuses to open it (`schema newer than
+  gateway`).
+- The store checkpoints its WAL on a separate connection every 250 ms instead of inside a
+  write, so a write no longer waits for a checkpoint (ADR 0029). The WAL file can hold a few
+  MiB more under heavy writing, at most 64 MiB. Restart
   the gateway after upgrading: a cleanup refuses while a gateway from before the upgrade still
   writes to the store.
 
