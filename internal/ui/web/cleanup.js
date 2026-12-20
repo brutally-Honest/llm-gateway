@@ -3,7 +3,9 @@ import { button, el } from "./fmt.js";
 // Storage and cleanup by age (spec 061, ADR 0028): the disk-usage line, "Delete data older
 // than N days", its preview and the confirm dialog. The server counts and deletes; this page
 // shows the preview's numbers, asks, then posts the preview's cutoff and one-time token back.
-// The pure parts are exported for tests.
+// The server answers 202 at once and runs the cleanup in the background; the page follows
+// GET /api/prune/status, which also reports a run capture.keep_days started, and shows it
+// on every page and after a reload (review 2, item 1). The pure parts are exported for tests.
 
 export const DEFAULT_DAYS = 30;
 export const MAX_DAYS = 36500;
@@ -75,6 +77,55 @@ export function cutoffText(p) {
   return d.toLocaleString();
 }
 
+// POLL_MS is how often the page reads the status while a cleanup runs.
+export const POLL_MS = 1000;
+
+const PHASES = {
+  prepare: "getting ready",
+  hide: "hiding the old sessions",
+  delete: "deleting sessions",
+  loose: "deleting old calls with no session",
+  free: "freeing space",
+};
+
+const clock = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString();
+};
+
+// whoText names who started a run.
+const whoText = (st) => (st.source === "schedule" ? "The scheduled cleanup (capture.keep_days)" : "A cleanup");
+
+// progressText says where a running cleanup is: its phase, and from the delete phase on how
+// many of its sessions are gone.
+export function progressText(st) {
+  const phase = PHASES[st.phase] || "running";
+  const n = st.sessions_total || 0;
+  let where = phase;
+  if (st.phase === "hide" && n) where = `${phase} (${group(n)})`;
+  else if (n && st.phase !== "prepare" && st.phase !== "hide") where = `${phase}, ${group(st.sessions_done || 0)} of ${count(n, "session")} done`;
+  const since = clock(st.started_at);
+  return `${whoText(st)} is running${since ? ` since ${since}` : ""}: ${where}…`;
+}
+
+// statusText is the Storage area's line for /api/prune/status: a running cleanup's progress,
+// the last one's result or failure, or "" when there is none to show. A scheduled run that
+// deleted nothing is not worth a line.
+export function statusText(st) {
+  if (!st || !st.state) return "";
+  if (st.state === "running") return progressText(st);
+  if (st.state === "failed") return errorText({ status: 500, code: st.error && st.error.code, message: st.error && st.error.message });
+  if (st.state === "done" && st.result) {
+    const r = st.result;
+    if (st.source === "schedule") {
+      if (!(r.sessions || r.calls || r.hook_events || r.effects)) return "";
+      return `${whoText(st)}: ${resultText(r)}`;
+    }
+    return resultText(r);
+  }
+  return "";
+}
+
 // resultText says what a finished cleanup deleted and what space it gave back.
 export function resultText(r) {
   const parts = [count(r.sessions, "session"), count(r.calls, "call")];
@@ -92,21 +143,15 @@ export function errorText(err) {
   if (status === 409 && code === "older_writer") return "An older gateway is still writing to this store. Restart the gateway with this version, then try again.";
   if (status === 409) return "A cleanup is already running.";
   if (status === 403) return "The gateway refused the request.";
+  if (code === "older_writer") return "An older gateway is still writing to this store. Restart the gateway with this version, then try again.";
+  if (code === "prune_failed") return "The cleanup stopped before it finished. No session is half deleted; run it again.";
   return (err && err.message) || "The cleanup failed.";
 }
 
-// the newest result survives a page redraw (a cleanup reloads the list), and the storage area
-// on screen is told when one lands.
-let lastNote = "";
-let current = null;
-
-export function resetCleanupNote() {
-  lastNote = "";
-}
-
 // createStorage builds the Storage area once per sessions page. deps: getJSON(path, params),
-// postJSON(path, body), reload() (the list is read again after a cleanup).
+// postJSON(path, body), reload() (the list is read again after a cleanup), pollMs (tests).
 export function createStorage(deps) {
+  const pollMs = deps.pollMs ?? POLL_MS;
   const root = el("section", "sp-storage");
   root.setAttribute("aria-label", "Storage");
   const line = el("p", "sp-storage-line muted", storageText(null));
@@ -125,7 +170,7 @@ export function createStorage(deps) {
   form.append(label, input, unit, previewBtn);
   const out = el("div", "sp-storage-out");
   out.setAttribute("aria-live", "polite");
-  const msg = el("span", "sp-storage-msg", lastNote);
+  const msg = el("span", "sp-storage-msg", "");
   const deleteBtn = button("btn sm danger", "Delete…", () => openConfirm());
   deleteBtn.hidden = true;
   out.append(msg, deleteBtn);
@@ -150,18 +195,26 @@ export function createStorage(deps) {
   body.append(dMsg, dCut, dWarn, dErr);
   const foot = el("footer", "mf");
   const cancel = button("btn", "Cancel", () => closeDialog());
-  const confirm = button("btn danger", "Delete", () => run());
+  const confirm = button("btn danger", "Delete", () => send());
   foot.append(el("span", "muted-note grow", "Esc cancels"), cancel, confirm);
   dlg.append(head, body, foot);
   root.append(dlg);
 
   let p = null; // the preview on offer
-  let busy = false;
+  let looking = false; // a preview is on its way
+  let sending = false; // the POST is on its way
+  let running = false; // a cleanup runs, from this page, another tab or the schedule
   let shown = false;
+  let timer = null;
 
   const say = (text, bad = false) => {
     msg.textContent = text;
     msg.className = bad ? "sp-storage-msg error" : "sp-storage-msg";
+  };
+  // Preview and Delete wait while a preview is on its way, the POST is, or a cleanup runs.
+  const sync = () => {
+    previewBtn.disabled = looking || sending || running;
+    deleteBtn.disabled = sending || running;
   };
 
   async function refresh() {
@@ -172,12 +225,58 @@ export function createStorage(deps) {
     }
   }
 
+  // show puts a status on screen. A run that ended while this page watched it reloads the
+  // list and the disk-usage line; one found ended on arrival is only shown.
+  function show(st) {
+    const was = running;
+    running = !!st && st.state === "running";
+    sync();
+    if (running) {
+      p = null; // a preview made before the run no longer says what would go
+      deleteBtn.hidden = true;
+      say(progressText(st));
+      poll();
+      return;
+    }
+    const text = statusText(st);
+    if (text || was) say(text, !!st && st.state === "failed");
+    if (was) {
+      refresh();
+      if (deps.reload) deps.reload();
+    }
+  }
+
+  function poll() {
+    if (timer !== null) return;
+    timer = setTimeout(async () => {
+      timer = null;
+      if (root.isConnected === false) return; // the page was built again: its new area follows the run
+      let st;
+      try {
+        st = await deps.getJSON("prune/status");
+      } catch {
+        if (running) poll(); // the gateway did not answer: try again
+        return;
+      }
+      show(st);
+    }, pollMs);
+  }
+
+  // status reads the run in hand, or the last one, when the area is built: after a reload,
+  // in a second tab, or after the schedule's run reloaded the page.
+  async function status() {
+    try {
+      show(await deps.getJSON("prune/status"));
+    } catch {
+      // no status: the area works as before
+    }
+  }
+
   input.addEventListener("input", () => {
     // another number is another cutoff: the old preview and its token no longer apply
     p = null;
     deleteBtn.hidden = true;
-    lastNote = "";
-    say("");
+    if (!running) say("");
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -187,7 +286,7 @@ export function createStorage(deps) {
   });
 
   async function preview() {
-    if (busy) return;
+    if (looking || sending || running) return;
     const days = parseDays(input.value);
     if (!days) {
       p = null;
@@ -195,9 +294,8 @@ export function createStorage(deps) {
       say(`Enter a whole number of days, 1 to ${group(MAX_DAYS)}.`, true);
       return;
     }
-    busy = true;
-    previewBtn.disabled = true;
-    lastNote = "";
+    looking = true;
+    sync();
     say("Looking…");
     try {
       const got = await deps.getJSON("prune/preview", { days });
@@ -209,22 +307,22 @@ export function createStorage(deps) {
       deleteBtn.hidden = true;
       say(errorText(e), true);
     } finally {
-      busy = false;
-      previewBtn.disabled = false;
+      looking = false;
+      sync();
     }
   }
 
-  function setBusy(on) {
-    busy = on;
+  function setSending(on) {
+    sending = on;
     confirm.disabled = on;
     cancel.disabled = on;
-    previewBtn.disabled = on;
-    confirm.textContent = on ? "Deleting…" : "Delete";
+    confirm.textContent = on ? "Starting…" : "Delete";
+    sync();
   }
 
   let opener = null;
   function openConfirm() {
-    if (!p || busy) return;
+    if (!p || sending || running) return;
     dMsg.textContent = `${previewText(p)}`;
     dCut.textContent = `Everything last active before ${cutoffText(p)} (${count(p.days, "day")} ago).`;
     title.textContent = `Delete data older than ${count(p.days, "day")}?`;
@@ -250,43 +348,39 @@ export function createStorage(deps) {
     const o = opener;
     opener = null;
     if (o && o.isConnected !== false && !o.hidden && typeof o.focus === "function") o.focus();
+    else if (typeof previewBtn.focus === "function") previewBtn.focus();
   }
   dlg.addEventListener("close", finish);
-  // Esc during a running cleanup must not leave the dialog half-working: it just waits
+  // Esc while the request is on its way must not leave the dialog half-working: it waits
   dlg.addEventListener("cancel", (e) => {
-    if (busy) e.preventDefault();
+    if (sending) e.preventDefault();
   });
   function closeDialog() {
-    if (busy) return;
+    if (sending) return;
     if (typeof dlg.close === "function" && dlg.open) dlg.close();
     else dlg.open = false;
     finish();
   }
 
-  async function run() {
-    if (!p || busy) return;
+  async function send() {
+    if (!p || sending) return;
     const sent = p;
     p = null; // the token is single use whatever the answer
-    setBusy(true);
+    setSending(true);
     dErr.hidden = true;
     try {
-      const r = await deps.postJSON("prune", { cutoff: sent.cutoff, token: sent.token });
-      lastNote = resultText(r);
-      setBusy(false);
-      closeDialog();
+      // 202: the cleanup runs in the background; the answer is its status
+      const st = await deps.postJSON("prune", { cutoff: sent.cutoff, token: sent.token });
+      setSending(false);
       deleteBtn.hidden = true;
-      // the page may have been redrawn by the pruned event meanwhile: tell the one on screen
-      const on = current || api;
-      on.showNote();
-      on.refresh();
-      if (deps.reload) deps.reload();
+      closeDialog();
+      show(st && st.state ? st : { state: "running", source: "page", phase: "prepare" });
     } catch (e) {
-      setBusy(false);
+      setSending(false);
       confirm.disabled = true; // its preview is used up: preview again
       deleteBtn.hidden = true;
       dErr.textContent = errorText(e);
       dErr.hidden = false;
-      lastNote = "";
       say(errorText(e), true);
       // the dialog stays so the message is read; Cancel closes it
     }
@@ -295,12 +389,10 @@ export function createStorage(deps) {
   const api = {
     el: root,
     refresh,
-    showNote() {
-      say(lastNote);
-    },
+    status,
     isDialogOpen: () => shown,
     preview,
   };
-  current = api;
+  status();
   return api;
 }

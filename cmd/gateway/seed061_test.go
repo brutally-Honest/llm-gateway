@@ -24,9 +24,10 @@ import (
 //   - "old-but-active": started 90 days ago, with a call 2 days ago (it must survive a
 //     30-day cleanup),
 //   - three calls with no session (today, 40 days ago, 90 days ago),
-//   - "long-sixty-days": 500 calls a minute apart, ending 60 days ago, each resending the
-//     whole conversation so far, as Claude Code does, with a tool call and its result per
-//     turn and the long system prompt.
+//   - "long-sixty-days" and "long-fifty-days": 500 calls each, a minute apart, ending 60 and
+//     50 days ago, each resending the whole conversation so far, as Claude Code does, with a
+//     tool call and its result per turn and the long system prompt. Two, so a 30-day cleanup
+//     takes over a minute and the page's progress can be watched (review 2 of PR #103).
 //
 // The long system prompt is the same bytes in the 10-, 40- and 90-day sessions, so it is
 // shared content: deleting the old sessions must keep it for the 10-day one. Without the
@@ -76,6 +77,7 @@ func TestSeed061(t *testing.T) {
 
 	// A long conversation, resent in full on every call (review of PR #103).
 	sd.long("long-sixty-days", shared, 500, ago(days(60)))
+	sd.long("long-fifty-days", shared, 500, ago(days(50)))
 
 	// Calls with no session, judged by their own time.
 	sd.call("", ago(30*time.Minute), "", "no session, prompt from today")
@@ -83,7 +85,7 @@ func TestSeed061(t *testing.T) {
 	sd.call("", ago(days(90)), "", "no session, prompt from 90 days ago")
 
 	t.Logf("seeded %s: sessions today-1, today-2, ten-days-1, ten-days-2, forty-days-1, forty-days-2, "+
-		"ninety-days-1, ninety-days-2, old-but-active, long-sixty-days (claude-code); 3 calls with no session; %d calls, %d hook events",
+		"ninety-days-1, ninety-days-2, old-but-active, long-sixty-days, long-fifty-days (claude-code); 3 calls with no session; %d calls, %d hook events",
 		dir, sd.calls, sd.hooks)
 }
 

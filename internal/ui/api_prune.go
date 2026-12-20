@@ -6,17 +6,14 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
@@ -34,8 +31,9 @@ const (
 	// store of many thousand calls it can take longer than storeTimeout, which suits a page
 	// read; the page says "Looking…" until it answers (review item 4, D29).
 	prunePreviewTimeout = 2 * time.Minute
-	// pruneRunTimeout bounds one cleanup started from the page.
-	pruneRunTimeout = 30 * time.Minute
+	// pruneRunTimeout bounds one cleanup started from the page. It runs in the background
+	// (review 2, item 1); on a store of many thousand long calls it takes minutes.
+	pruneRunTimeout = 2 * time.Hour
 	// storageTTL is how long the disk-usage answer is reused: it walks the blob folder.
 	storageTTL = 10 * time.Second
 )
@@ -52,8 +50,6 @@ type pruneState struct {
 	mu     sync.Mutex
 	tokens map[string]pruneToken
 	seq    uint64
-
-	running atomic.Bool
 
 	umu     sync.Mutex
 	usage   store.DiskUsage
@@ -118,6 +114,7 @@ func mountPrune(api chi.Router, d Deps) {
 	}
 	if d.Pruner != nil {
 		api.Get("/prune/preview", d.getPrunePreview)
+		api.Get("/prune/status", d.getPruneStatus)
 		api.Post("/prune", d.postPrune)
 	}
 }
@@ -192,6 +189,8 @@ func (d Deps) getPrunePreview(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
+	// A new preview replaces the last run's result on every page (review 2, item 1).
+	d.Pruner.ClearResult()
 	// The token's life starts when the preview is shown, however long the plan took.
 	tok, exp, err := d.prune.mint(cutoff.UnixNano(), d.now())
 	if err != nil {
@@ -225,6 +224,21 @@ type pruneResultJSON struct {
 	DurationMS  int64 `json:"duration_ms"`
 }
 
+func resultJSON(res store.PruneResult) pruneResultJSON {
+	return pruneResultJSON{
+		Sessions: res.Sessions, Calls: res.Exchanges, HookEvents: res.HookEvents, Effects: res.Effects,
+		Snapshots: res.Snapshots, Contents: res.Contents, BlobFiles: res.BlobFiles, BlobBytes: res.BlobBytes,
+		InlineBytes: res.InlineBytes, FreeBytes: res.FreeBytes, DurationMS: res.Duration.Milliseconds(),
+	}
+}
+
+// getPruneStatus is the cleanup this gateway is running, or the last one it ran until the
+// next preview, whoever started it: the page or capture.keep_days (review 2, item 1).
+func (d Deps) getPruneStatus(w http.ResponseWriter, _ *http.Request) {
+	noStore(w)
+	writeJSON(w, d.Pruner.Status())
+}
+
 // sameOrigin reports whether the request carries exactly one Origin header and it is the
 // UI's own origin, http:// plus the Host the request came to (which hostCheck has already
 // held to a UI host). A missing Origin, "null" and every other origin are refused.
@@ -238,8 +252,9 @@ func sameOrigin(r *http.Request) bool {
 }
 
 // postPrune is the UI's one route that changes data (ADR 0028). Checks run in this order:
-// Host (middleware), Origin, content type, body, then the token and its cutoff. It deletes
-// only when all hold.
+// Host (middleware), Origin, content type, body, then the token and its cutoff, then that no
+// cleanup is running. Only when all hold does it start one, in the background, and answer
+// 202; GET /api/prune/status follows it.
 func (d Deps) postPrune(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	if !sameOrigin(r) {
@@ -262,41 +277,14 @@ func (d Deps) postPrune(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "bad_token", "the preview has expired or was already used; preview again")
 		return
 	}
-	if !d.prune.running.CompareAndSwap(false, true) {
+	// Every check above passed: the cleanup starts in the background and the answer is at
+	// once, 202 with the status the page then follows (review 2, item 1). It runs on the
+	// server's context, so shutdown stops it between transactions.
+	if err := d.Pruner.Start(d.Ctx, time.Unix(0, cutoff), pruneRunTimeout, d.prune.forgetUsage); err != nil {
 		writeErr(w, http.StatusConflict, "prune_running", "a cleanup is already running")
 		return
 	}
-	defer d.prune.running.Store(false)
-	defer d.prune.forgetUsage()
-
-	// The run is detached from the request: a closed tab must not stop it halfway. Stopping
-	// is safe (the next run finishes), but finishing is what the user confirmed.
-	base := d.Ctx
-	if base == nil {
-		base = context.Background()
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(base), pruneRunTimeout)
-	defer cancel()
-	stop := context.AfterFunc(base, cancel) // the server's own shutdown does stop it
-	defer stop()
-
-	res, err := d.Pruner.Run(ctx, time.Unix(0, cutoff))
-	if err != nil {
-		if errors.Is(err, store.ErrOlderWriter) {
-			writeErr(w, http.StatusConflict, "older_writer", "an older gateway is still writing to this store; restart the gateway with this version, then try again")
-			return
-		}
-		if errors.Is(err, store.ErrPruneRunning) {
-			writeErr(w, http.StatusConflict, "prune_running", "a cleanup is already running")
-			return
-		}
-		d.logger().Warn("cleanup from the page failed", zap.Error(err))
-		writeErr(w, http.StatusInternalServerError, "prune_failed", "the cleanup stopped before it finished; no session is half deleted; run it again")
-		return
-	}
-	writeJSON(w, pruneResultJSON{
-		Sessions: res.Sessions, Calls: res.Exchanges, HookEvents: res.HookEvents, Effects: res.Effects,
-		Snapshots: res.Snapshots, Contents: res.Contents, BlobFiles: res.BlobFiles, BlobBytes: res.BlobBytes,
-		InlineBytes: res.InlineBytes, FreeBytes: res.FreeBytes, DurationMS: res.Duration.Milliseconds(),
-	})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(d.Pruner.Status())
 }

@@ -127,6 +127,28 @@ type PruneOptions struct {
 	// Deleted, when set, is called after each committed mark transaction with the sessions
 	// it hid, so the caller can remove what it keeps about them (the view cache).
 	Deleted func([]SessionIdent)
+	// Progress, when set, is called as the run goes: at the start of each phase and after
+	// each session it has finished deleting. It runs on the cleanup's goroutine, between
+	// transactions, with no lock held; it must return quickly.
+	Progress func(PruneProgress)
+}
+
+// The phases of a cleanup, in order.
+const (
+	PhasePrepare = "prepare" // finish an interrupted run, index older calls, plan
+	PhaseHide    = "hide"    // mark the old sessions: readers stop showing them
+	PhaseDelete  = "delete"  // delete the marked sessions' rows
+	PhaseLoose   = "loose"   // delete old rows that belong to no session
+	PhaseFree    = "free"    // remove the content and blob files nothing refers to
+)
+
+// PruneProgress is where a cleanup is. Sessions counts the sessions of the current phase:
+// in PhaseHide, those found old; from PhaseDelete on, those marked (this run's and any an
+// interrupted run left), and SessionsDone how many of them are deleted.
+type PruneProgress struct {
+	Phase         string
+	SessionsDone  int
+	SessionsTotal int
 }
 
 // planSessionsSQL lists every session whose last activity, over the rows no mark hides, is
@@ -530,6 +552,12 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 	defer s.pruneMu.Unlock()
 	start := time.Now()
 	defer func() { res.Duration = time.Since(start) }()
+	report := func(p PruneProgress) {
+		if opts.Progress != nil {
+			opts.Progress(p)
+		}
+	}
+	report(PruneProgress{Phase: PhasePrepare})
 
 	if err := s.repairPrune(ctx, &res); err != nil {
 		return res, err
@@ -562,6 +590,7 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 
 	// Mark the sessions, many to a transaction: from each commit on, readers no longer
 	// see them.
+	report(PruneProgress{Phase: PhaseHide, SessionsTotal: len(w.sessions)})
 	for i := 0; i < len(w.sessions); {
 		var marked []SessionIdent
 		taken := 0
@@ -597,9 +626,10 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 	}
 
 	// Delete what is marked: this run's sessions and any an interrupted run left.
-	if err := s.finishMarks(ctx, run, &res); err != nil {
+	if err := s.finishMarks(ctx, run, &res, report); err != nil {
 		return res, err
 	}
+	report(PruneProgress{Phase: PhaseLoose})
 
 	// Loose rows, by their own time.
 	for i := 0; i < len(w.looseEx); {
@@ -675,6 +705,7 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		return res, err
 	}
 
+	report(PruneProgress{Phase: PhaseFree})
 	// Content nothing refers to any more. Each transaction first unlinks the trash files
 	// the previous one committed, then checks the next batch of queued hashes.
 	var trashed []string
@@ -753,7 +784,7 @@ type mark struct {
 // finishMarks deletes the rows of every marked session, a batch per transaction, and then
 // the mark. Readers already hide those rows, so these transactions change nothing they
 // see and raise no generation.
-func (s *Store) finishMarks(ctx context.Context, run func(string, func(pruneConn) error) error, res *PruneResult) error {
+func (s *Store) finishMarks(ctx context.Context, run func(string, func(pruneConn) error) error, res *PruneResult, report func(PruneProgress)) error {
 	db, err := s.openRead()
 	if err != nil {
 		return err
@@ -778,7 +809,8 @@ func (s *Store) finishMarks(ctx context.Context, run func(string, func(pruneConn
 	if err != nil {
 		return fmt.Errorf("store %s: cleanup: read marks: %w", s.path, err)
 	}
-	for _, m := range marks {
+	report(PruneProgress{Phase: PhaseDelete, SessionsTotal: len(marks)})
+	for i, m := range marks {
 		for done := false; !done; {
 			err := run("session", func(c pruneConn) error {
 				var n pruneCounts
@@ -791,6 +823,7 @@ func (s *Store) finishMarks(ctx context.Context, run func(string, func(pruneConn
 				return err
 			}
 		}
+		report(PruneProgress{Phase: PhaseDelete, SessionsDone: i + 1, SessionsTotal: len(marks)})
 	}
 	return nil
 }

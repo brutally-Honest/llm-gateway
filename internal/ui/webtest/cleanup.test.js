@@ -60,26 +60,42 @@ test("the result and the errors are said in words", () => {
 
 const delay = () => new Promise((r) => setTimeout(r, 0));
 
+const queues = new WeakMap();
+const statusesFor = (s) => queues.get(s);
+// settle lets the polls and their answers run
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await delay();
+};
+
+const RESULT = { sessions: 3, calls: 12, hook_events: 0, effects: 0, blob_bytes: 1024, free_bytes: 0 };
+const RUNNING = { state: "running", source: "page", phase: "delete", sessions_done: 3, sessions_total: 33, started_at: "2026-12-20T11:02:13Z" };
+const DONE = { state: "done", source: "page", sessions_done: 33, sessions_total: 33, result: RESULT };
+
+// build makes a Storage area. over.statuses are the answers to GET prune/status in turn
+// (idle once they run out); polling is immediate.
 function build(over = {}) {
   const calls = { get: [], post: [], reload: 0 };
+  const statuses = [...(over.statuses || [])];
   const deps = {
+    pollMs: 0,
     getJSON: async (path, params) => {
       calls.get.push([path, params]);
       if (path === "storage") return { total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1 };
+      if (path === "prune/status") return statuses.length ? statuses.shift() : { state: "idle" };
       if (over.getJSON) return over.getJSON(path, params);
       return preview(params && { days: params.days });
     },
     postJSON: async (path, body) => {
       calls.post.push([path, body]);
       if (over.postJSON) return over.postJSON(path, body);
-      return { sessions: 3, calls: 12, hook_events: 0, effects: 0, blob_bytes: 1024, free_bytes: 0 };
+      return { ...RUNNING, phase: "prepare", sessions_done: 0, sessions_total: 0 };
     },
     reload: () => {
       calls.reload++;
     },
   };
-  c.resetCleanupNote();
   const s = c.createStorage(deps);
+  queues.set(s, statuses);
   const pick = (cls) => withClass(s.el, cls)[0];
   const btn = (text) => byTag(s.el, "button").find((b) => b.textContent === text);
   const click = (b) => b.fire("click", {});
@@ -108,13 +124,19 @@ test("preview, then Delete… opens the dialog with Cancel focused, then Delete 
   assert.equal(dlg.open, true);
   assert.equal(globalThis.document.activeElement, btn("Cancel"), "Cancel has the focus");
   assert.ok(s.isDialogOpen());
+  statusesFor(s).push(RUNNING, DONE);
   click(btn("Delete"));
   await delay();
-  await delay();
   assert.deepEqual(calls.post, [["prune", { cutoff: "1700000000123456789", token: "tok" }]]);
-  assert.equal(calls.reload, 1);
-  assert.match(pick("sp-storage-msg").textContent, /^Deleted 3 sessions and 12 calls\./);
+  // review 2, item 1: the 202 closes the dialog and the area follows the run
   assert.equal(dlg.open, false);
+  assert.match(pick("sp-storage-msg").textContent, /^A cleanup is running since .*: getting ready…$/);
+  assert.equal(btn("Preview").disabled, true);
+  assert.equal(calls.reload, 0);
+  await settle();
+  assert.equal(calls.reload, 1, "the list is read again once the run ends");
+  assert.match(pick("sp-storage-msg").textContent, /^Deleted 3 sessions and 12 calls\./);
+  assert.equal(btn("Preview").disabled, false);
 });
 
 test("Cancel posts nothing", async () => {
@@ -132,7 +154,7 @@ test("a bad number asks again and fetches nothing; changing the number drops the
   pick("sp-days").value = "0";
   click(btn("Preview"));
   await delay();
-  assert.equal(calls.get.length, 0);
+  assert.equal(calls.get.filter(([path]) => path === "prune/preview").length, 0);
   assert.match(pick("sp-storage-msg").textContent, /whole number of days, 1 to 36,500/);
   pick("sp-days").value = "30";
   click(btn("Preview"));
@@ -187,17 +209,62 @@ test("a running cleanup is said in words", async () => {
   assert.equal(pick("sp-storage-msg").textContent, "A cleanup is already running.");
 });
 
-test("the result survives a redraw of the page", async () => {
-  const first = build();
-  first.click(first.btn("Preview"));
+test("the result survives a redraw of the page until the next preview", async () => {
+  // the page is built again (the reload after a cleanup, another tab): the server still has the result
+  const again = build({ statuses: [DONE] });
+  await settle();
+  assert.match(again.pick("sp-storage-msg").textContent, /^Deleted 3 sessions/);
+  assert.equal(again.calls.reload, 0, "a result found on arrival reloads nothing");
+  again.click(again.btn("Preview"));
   await delay();
-  first.click(first.btn("Delete…"));
-  first.click(first.btn("Delete"));
+  assert.match(again.pick("sp-storage-msg").textContent, /would go/);
+});
+
+test("after a reload or in a second tab, a running cleanup is shown and Preview waits", async () => {
+  const { pick, btn, click, calls } = build({ statuses: [RUNNING, RUNNING] });
   await delay();
+  assert.match(pick("sp-storage-msg").textContent, /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done…$/);
+  assert.equal(btn("Preview").disabled, true);
+  assert.equal(btn("Delete…").hidden, true);
+  click(btn("Preview"));
+  pick("sp-days").fire("keydown", { key: "Enter", preventDefault() {} });
+  await settle();
+  assert.equal(calls.get.filter(([path]) => path === "prune/preview").length, 0, "no preview while it runs");
+  assert.equal(calls.reload, 1, "the list is read again when the run it watched ends");
+  assert.equal(btn("Preview").disabled, false);
+});
+
+test("a preview on screen when a run starts elsewhere loses its Delete", async () => {
+  const t = build();
+  t.click(t.btn("Preview"));
   await delay();
-  // the page is built again (the reload after a cleanup) without resetting the note
-  const again = c.createStorage({ getJSON: async () => ({}), postJSON: async () => ({}), reload: () => {} });
-  assert.match(withClass(again.el, "sp-storage-msg")[0].textContent, /^Deleted 3 sessions/);
+  assert.equal(t.btn("Delete…").hidden, false);
+  statusesFor(t.s).push(RUNNING);
+  await t.s.status();
+  assert.equal(t.btn("Delete…").hidden, true);
+  assert.equal(t.btn("Delete…").disabled, true);
+  assert.equal(t.btn("Preview").disabled, true);
+  await settle();
+});
+
+test("a run of the schedule is named, and one that deleted nothing is not shown", () => {
+  assert.equal(c.progressText({ state: "running", source: "schedule", phase: "hide", sessions_total: 4 }),
+    "The scheduled cleanup (capture.keep_days) is running: hiding the old sessions (4)…");
+  assert.equal(c.progressText({ state: "running", source: "page", phase: "free", sessions_done: 4, sessions_total: 4 }),
+    "A cleanup is running: freeing space, 4 of 4 sessions done…");
+  assert.equal(c.progressText({ state: "running", phase: "prepare" }), "A cleanup is running: getting ready…");
+  assert.match(c.statusText({ state: "done", source: "schedule", result: RESULT }), /^The scheduled cleanup \(capture\.keep_days\): Deleted 3 sessions/);
+  assert.equal(c.statusText({ state: "done", source: "schedule", result: { ...RESULT, sessions: 0, calls: 0 } }), "");
+  assert.equal(c.statusText({ state: "idle" }), "");
+  assert.equal(c.statusText({ state: "failed", error: { code: "prune_failed", message: "x" } }), "The cleanup stopped before it finished. No session is half deleted; run it again.");
+  assert.equal(c.statusText({ state: "failed", error: { code: "older_writer", message: "x" } }), "An older gateway is still writing to this store. Restart the gateway with this version, then try again.");
+});
+
+test("a failed run is said as an error", async () => {
+  const t = build({ statuses: [RUNNING, { state: "failed", source: "page", error: { code: "prune_failed", message: "x" } }] });
+  await settle();
+  assert.match(t.pick("sp-storage-msg").textContent, /^The cleanup stopped before it finished/);
+  assert.match(t.pick("sp-storage-msg").className, /error/);
 });
 
 test("calls not indexed yet are named in the estimate, and an older gateway is said in words", () => {

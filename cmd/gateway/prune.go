@@ -122,7 +122,7 @@ func runPrune(ctx context.Context, d deps) int {
 		return exitOK
 	}
 
-	res, err := pruner.Run(ctx, cutoff)
+	res, err := pruner.Run(ctx, cutoff, ui.SourceCLI)
 	printPruneResult(d.stdout, res)
 	switch {
 	case err == nil:
