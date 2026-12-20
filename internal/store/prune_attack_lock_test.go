@@ -55,51 +55,38 @@ func envInt(name string, def int) int {
 	return def
 }
 
-// Attack (perf): one old session with many hook events, effects and calls. Every cleanup
-// transaction is meant to stay near the 20 ms budget; the mark transaction reads the
-// session's last activity under the write lock (sessionLastSQL: the effects and exchanges
-// parts read every row, ended_at is in no index), and each session batch lists hook events
-// with ORDER BY id over the received_at range (a sort of every remaining hook row).
-func TestPruneAttack_LongSessionLocks(t *testing.T) {
+// longestLock builds one old session of hooks hook events and effects effects in a fresh
+// store, cleans it up and returns the run's longest lock.
+func longestLock(t *testing.T, calls, hooks, effects int) store.PruneResult {
+	t.Helper()
 	dir := t.TempDir()
 	open(t, dir) // schema
-	calls := envInt("ATTACK_CALLS", 1)
-	hooks := envInt("ATTACK_HOOKS", 200000)
-	effects := envInt("ATTACK_EFFECTS", 1)
-	t0 := time.Now()
 	longSession(t, dir, calls, hooks, effects, 3000)
-	t.Logf("fixture: %d calls, %d hooks, %d effects in %v", calls, hooks, effects, time.Since(t0))
 	s, _ := open(t, dir)
-
-	db := rawDB(t, dir)
-	for _, q := range []string{
-		`SELECT id FROM hook_events WHERE principal_id = 'local' AND client = 'client-a' AND session_key = 'long' AND received_at < 1 ORDER BY id LIMIT 200`,
-		`SELECT MAX(MAX(at, COALESCE(ended_at, at))) FROM effects WHERE principal_id = 'local' AND client = 'client-a' AND session_key = 'long'`,
-		`SELECT MAX(MAX(started_at, ended_at)) FROM exchanges WHERE principal_id = 'local' AND client = 'client-a' AND session_key = 'long'`,
-	} {
-		rows, err := db.Query(`EXPLAIN QUERY PLAN ` + q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var plan []string
-		for rows.Next() {
-			var a, b, c int
-			var d string
-			_ = rows.Scan(&a, &b, &c, &d)
-			plan = append(plan, d)
-		}
-		_ = rows.Close()
-		t.Logf("%.50s…: %s", q, strings.Join(plan, " | "))
-	}
-
-	t1 := time.Now()
 	res, err := s.Prune(t.Context(), cutoff(t, 30), store.PruneOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("run %v: %d batches, longest lock %v (%s); exchanges %d hooks %d effects %d",
-		time.Since(t1), res.Batches, res.LongestLock, res.LongestStep, res.Exchanges, res.HookEvents, res.Effects)
-	if res.LongestLock > 100*time.Millisecond {
-		t.Errorf("a cleanup transaction held the write lock for %v (%s): capture waits that long", res.LongestLock, res.LongestStep)
+	if res.HookEvents != hooks || res.Effects != effects || res.Exchanges != calls {
+		t.Fatalf("deleted %d calls, %d hooks, %d effects; want %d, %d, %d", res.Exchanges, res.HookEvents, res.Effects,
+			calls, hooks, effects)
+	}
+	return res
+}
+
+// Found by the review (D31): each batch of a hidden session's hook events listed them by
+// id, sorting every remaining row, so a batch's lock grew with the session (215 ms a batch
+// at 200,000 hook events). A batch must cost the same however many rows are left: the
+// longest lock on a session 25 times larger stays within a small factor, whatever the load
+// on the machine (both runs share it). ATTACK_HOOKS sets the larger size.
+func TestPrune_HiddenSessionBatchesDoNotGrowWithIt(t *testing.T) {
+	big := envInt("ATTACK_HOOKS", 50000)
+	small := longestLock(t, 1, big/25, 1)
+	large := longestLock(t, 1, big, 1)
+	t.Logf("longest lock: %v (%s) at %d hook events, %v (%s) at %d, in %d batches", small.LongestLock, small.LongestStep,
+		big/25, large.LongestLock, large.LongestStep, big, large.Batches)
+	if large.LongestLock > 4*small.LongestLock+20*time.Millisecond {
+		t.Errorf("the longest lock grew with the session: %v at %d hook events, %v at %d", small.LongestLock, big/25,
+			large.LongestLock, big)
 	}
 }
