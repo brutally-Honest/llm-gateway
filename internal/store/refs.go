@@ -269,6 +269,11 @@ func legacyBelow(ctx context.Context, q querier) (int64, error) {
 // changes nothing. The gateway runs it in the background after it starts; a cleanup runs
 // it first. It returns how many calls it indexed.
 func (s *Store) IndexLegacy(ctx context.Context) (int, error) {
+	return s.indexLegacy(ctx, nil)
+}
+
+// indexLegacy is IndexLegacy, adding its transactions and longest lock to res when set.
+func (s *Store) indexLegacy(ctx context.Context, res *PruneResult) (int, error) {
 	below, err := legacyBelow(ctx, s.db)
 	if err != nil {
 		return 0, fmt.Errorf("store %s: index: %w", s.path, err)
@@ -276,7 +281,7 @@ func (s *Store) IndexLegacy(ctx context.Context) (int, error) {
 	if below == 0 {
 		return 0, nil
 	}
-	n, err := s.indexRange(ctx, 0, below, nil)
+	n, err := s.indexRange(ctx, 0, below, res)
 	if err != nil {
 		return n, err
 	}
