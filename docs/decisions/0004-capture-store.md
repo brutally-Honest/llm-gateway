@@ -88,7 +88,7 @@ The forces that bound the choice:
   fidelity and re-parsing, and only parsed content is deduplicated. Each turn's
   request carries the whole conversation so far, so raw request storage grows
   quadratically with session length. zstd absorbs most of it; retention and pruning
-  are a later spec.
+  are a later spec. (2026-12-20: spec 061 adds cleanup by age; see ADR 0028.)
 - **Harder.** The file-level guarantees rest on driver behaviour two spikes observed,
   and a driver upgrade could change either. AC25 (`db_deleted`) and AC57 (dump writes
   nothing) guard them. Orphan blobs from a failure between rename and insert are

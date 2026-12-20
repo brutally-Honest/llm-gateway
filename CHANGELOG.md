@@ -23,6 +23,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Routes: `GET /api/sessions/{id}/export`, `GET /api/sessions/export`,
   `GET /api/effects/unassigned/groups`, and `GET /api/effects/unassigned` with `host`,
   `port` or `kind`.
+- `gateway prune --older-than <N>d` deletes whole sessions, calls, hook events and effects
+  older than N whole days. It prints the plan and asks before it deletes; `--dry-run` only
+  prints the plan, and `--yes` skips the question. Blob files are removed at once; the
+  database file does not shrink, and its freed pages are reused. See
+  [capture.md](docs/capture.md#6-cleanup).
+- A Storage area at the bottom of the sessions page shows disk use and deletes data older
+  than N days. It previews first, then asks in a dialog that works by keyboard. Open pages
+  reload when a cleanup ends. The route is `POST /api/prune`
+  ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
+- `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) runs the same cleanup one minute after
+  the gateway starts and every 24 hours after. It is off by default.
 
 ### Changed
 - Unassigned connections are grouped by host and port, showing the count, bytes up and down,
@@ -36,6 +47,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ridden out. The first `trace export failed` warning now comes 10 to 15 seconds after
   the first span instead of at the first export, and stopping the gateway waits up to
   2 seconds for queued spans, then logs `trace flush failed`. Requests are not slowed.
+- The web UI's API is GET-only except `POST /api/prune` (ADR 0028). Before, nothing the UI
+  served could change captured data.
+- Store migration step 7 adds indexes and small tables for cleanup. On a store of 45,000
+  calls it took about 1.2 s and added about 33 MiB to a 142 MiB database. After this version
+  opens a store, an older gateway refuses to open it (`schema newer than gateway`). Restart
+  the gateway after upgrading: a cleanup refuses while a gateway from before the upgrade still
+  writes to the store.
 
 ### Security
 - The exporter update includes the upstream fix for
