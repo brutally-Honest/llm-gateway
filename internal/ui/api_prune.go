@@ -161,7 +161,7 @@ type previewJSON struct {
 	BlobBytes   int64  `json:"blob_bytes"`
 	InlineBytes int64  `json:"inline_bytes"`
 	Pending     int    `json:"pending"`
-	TooLarge    int    `json:"too_large"`
+	Unindexed   int    `json:"unindexed"`
 	Token       string `json:"token"`
 	ExpiresAt   string `json:"expires_at"`
 }
@@ -195,7 +195,7 @@ func (d Deps) getPrunePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, previewJSON{
 		Days: days, Cutoff: strconv.FormatInt(cutoff.UnixNano(), 10), CutoffTime: cutoff.UTC().Format(time.RFC3339),
 		Sessions: plan.Sessions, Calls: plan.Exchanges, HookEvents: plan.HookEvents, Effects: plan.Effects,
-		BlobFiles: plan.BlobFiles, BlobBytes: plan.BlobBytes, InlineBytes: plan.InlineBytes, Pending: plan.Pending, TooLarge: plan.TooLarge,
+		BlobFiles: plan.BlobFiles, BlobBytes: plan.BlobBytes, InlineBytes: plan.InlineBytes, Pending: plan.Pending, Unindexed: plan.Unindexed,
 		Token: tok, ExpiresAt: exp.UTC().Format(time.RFC3339),
 	})
 }
@@ -216,7 +216,6 @@ type pruneResultJSON struct {
 	BlobBytes   int64 `json:"blob_bytes"`
 	InlineBytes int64 `json:"inline_bytes"`
 	FreeBytes   int64 `json:"free_bytes"`
-	TooLarge    int   `json:"too_large"`
 	DurationMS  int64 `json:"duration_ms"`
 }
 
@@ -292,6 +291,6 @@ func (d Deps) postPrune(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, pruneResultJSON{
 		Sessions: res.Sessions, Calls: res.Exchanges, HookEvents: res.HookEvents, Effects: res.Effects,
 		Snapshots: res.Snapshots, Contents: res.Contents, BlobFiles: res.BlobFiles, BlobBytes: res.BlobBytes,
-		InlineBytes: res.InlineBytes, FreeBytes: res.FreeBytes, TooLarge: res.TooLarge, DurationMS: res.Duration.Milliseconds(),
+		InlineBytes: res.InlineBytes, FreeBytes: res.FreeBytes, DurationMS: res.Duration.Milliseconds(),
 	})
 }

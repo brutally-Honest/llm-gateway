@@ -142,17 +142,19 @@ DROP INDEX IF EXISTS events_principal;
 	// 7: cleanup by age (spec 061). An index on every column that refers to content(hash)
 	// and had none, so the "is this hash still used" check and the foreign-key check on a
 	// content delete are lookups, not table scans; partial, since most of these columns
-	// are often NULL. prune_state holds the generation every cleanup transaction raises
-	// (caches key on it); prune_pending holds the hashes whose last known reference a
-	// cleanup removed, and whether their blob file has been moved to its trash name, so a
-	// crash at any point is repaired and finished by the next run.
-	// event_content lists every hash a call's parse refers to, the ones held only inside an
-	// event's payload (system prompt, tool definitions, message blocks, raw values) included:
-	// no column names those, and they are most of what sessions share. It is filled from the
-	// existing payloads here: every 64-character lowercase hex string in them, whatever its
-	// key, so a value read as a hash by mistake only keeps content longer. Every parsed call
-	// also gets a row with an empty hash, so a parsed call with no row at all was written by
-	// an older binary after this step (a gateway still running from before the upgrade).
+	// are often NULL.
+	// prune_state holds the generation every cleanup transaction that changes what readers
+	// see raises (caches key on it), and legacy_below: calls up to that exchange rowid were
+	// parsed before this step and are indexed later, in short transactions (D27).
+	// prune_pending holds the hashes whose last known reference a cleanup removed, and
+	// whether their blob file has been moved to its trash name, so a crash at any point is
+	// repaired and finished by the next run. prune_marks holds the sessions a cleanup has
+	// marked: every reader hides their rows older than the mark's cutoff, and later
+	// transactions delete them (D24).
+	// A call's content references beyond its columns (D25): content_links records, once per
+	// parent, which hashes a stored message or tool reference names, and event_content the
+	// few hashes of a call nothing else reaches (system prompt, tools), plus an empty-hash
+	// row that marks the call as indexed.
 	`
 CREATE INDEX exchanges_request_body ON exchanges(request_body) WHERE request_body IS NOT NULL;
 CREATE INDEX exchanges_response_body ON exchanges(response_body) WHERE response_body IS NOT NULL;
@@ -163,14 +165,24 @@ CREATE INDEX effects_before ON effects(before_hash) WHERE before_hash IS NOT NUL
 CREATE INDEX effect_snapshots_copy ON effect_snapshots(copy_hash) WHERE copy_hash IS NOT NULL;
 
 CREATE TABLE prune_state (
-  id         INTEGER PRIMARY KEY CHECK (id = 1),
-  generation INTEGER NOT NULL
+  id           INTEGER PRIMARY KEY CHECK (id = 1),
+  generation   INTEGER NOT NULL,
+  legacy_below INTEGER NOT NULL
 );
-INSERT INTO prune_state (id, generation) VALUES (1, 0);
+INSERT INTO prune_state (id, generation, legacy_below)
+  VALUES (1, 0, (SELECT COALESCE(MAX(rowid), 0) FROM exchanges));
 
 CREATE TABLE prune_pending (
   hash    TEXT PRIMARY KEY,
   trashed INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE prune_marks (
+  principal_id TEXT NOT NULL,
+  client       TEXT NOT NULL,
+  session_key  TEXT NOT NULL,
+  cutoff       INTEGER NOT NULL,
+  PRIMARY KEY (principal_id, client, session_key)
 ) WITHOUT ROWID;
 
 CREATE TABLE event_content (
@@ -179,13 +191,13 @@ CREATE TABLE event_content (
   PRIMARY KEY (hash, request_id)
 ) WITHOUT ROWID;
 CREATE INDEX event_content_request ON event_content(request_id);
-INSERT OR IGNORE INTO event_content (hash, request_id)
-  SELECT j.value, e.request_id FROM (SELECT request_id, payload FROM events WHERE json_valid(payload)) e,
-    json_tree(e.payload) j
-  WHERE j.type = 'text' AND length(j.value) = 64 AND j.value NOT GLOB '*[^0-9a-f]*';
-INSERT OR IGNORE INTO event_content (hash, request_id)
-  SELECT content_hash, request_id FROM events WHERE content_hash IS NOT NULL;
-INSERT OR IGNORE INTO event_content (hash, request_id) SELECT DISTINCT '', request_id FROM events;
+
+CREATE TABLE content_links (
+  parent TEXT NOT NULL,
+  child  TEXT NOT NULL,
+  PRIMARY KEY (parent, child)
+) WITHOUT ROWID;
+CREATE INDEX content_links_child ON content_links(child);
 `,
 }
 

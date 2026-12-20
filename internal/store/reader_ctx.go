@@ -119,7 +119,7 @@ func (c *CtxReader) SessionPageAt(offset, limit int) ([]SessionRow, error) {
 
 // sessionWindow wraps sessionSelect so every row also carries the count of all sessions,
 // computed over the aggregate before any later filter; the aggregate runs once.
-const sessionWindow = `SELECT principal_id, client, session_key, first, last, count, hooks_only, end_only, total FROM (
+var sessionWindow = `SELECT principal_id, client, session_key, first, last, count, hooks_only, end_only, total FROM (
 	SELECT *, COUNT(*) OVER () AS total FROM (` + sessionSelect + `)
 ) WHERE 1 = 1`
 
@@ -182,7 +182,7 @@ func (c *CtxReader) SessionCount() (int, error) {
 // UngroupedPage lists up to limit exchanges with no session key, newest first (ties
 // by request ID), strictly after the after key (nil: from the start).
 func (c *CtxReader) UngroupedPage(after *UngroupedAfter, limit int) ([]ExchangeRow, error) {
-	q, args := `WHERE session_key IS NULL`, []any{}
+	q, args := `session_key IS NULL`, []any{}
 	if after != nil {
 		q += ` AND (started_at < ? OR (started_at = ? AND request_id > ?))`
 		args = append(args, after.StartedAt, after.StartedAt, after.RequestID)
@@ -208,7 +208,7 @@ func (c *CtxReader) SessionByKey(principal, client, key string) (SessionRow, err
 // RowID reads the rowid of the exchange with this request ID, or ErrNotFound.
 func (c *CtxReader) RowID(requestID string) (int64, error) {
 	var id int64
-	err := c.r.db.QueryRowContext(c.ctx, `SELECT rowid FROM exchanges WHERE request_id = ?`, requestID).Scan(&id)
+	err := c.r.db.QueryRowContext(c.ctx, `SELECT rowid FROM exchanges WHERE request_id = ? AND `+liveExchange("exchanges"), requestID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("store %s: exchange %s: %w", c.r.path, requestID, ErrNotFound)
 	}
@@ -234,7 +234,8 @@ func (c *CtxReader) SessionSnapshot(principal, client, key string) ([]RowExchang
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(c.ctx, `SELECT rowid, `+exchangeColumns+` FROM exchanges
-		WHERE principal_id = ? AND client = ? AND session_key = ? ORDER BY started_at, request_id`,
+		WHERE principal_id = ? AND client = ? AND session_key = ? AND `+liveExchange("exchanges")+`
+		ORDER BY started_at, request_id`,
 		principal, client, key)
 	if err != nil {
 		return nil, 0, fmt.Errorf("store %s: session snapshot: %w", c.r.path, err)
@@ -274,5 +275,5 @@ func (s rowIDScanner) Scan(dest ...any) error {
 // ExchangesSince lists every exchange that started at or after since (unix
 // nanoseconds), grouped or not, in start order (ties by request ID).
 func (c *CtxReader) ExchangesSince(since int64) ([]ExchangeRow, error) {
-	return c.r.exchanges(c.ctx, `WHERE started_at >= ? ORDER BY started_at, request_id`, since)
+	return c.r.exchanges(c.ctx, `started_at >= ? ORDER BY started_at, request_id`, since)
 }

@@ -54,9 +54,9 @@ func (c *CtxReader) ExchangeStubsSince(since int64) ([]ExchangeStub, error) {
 	return out, nil
 }
 
-const exchangeStubsSinceSQL = `SELECT request_id, principal_id, protocol, client, session_key, status,
+var exchangeStubsSinceSQL = `SELECT request_id, principal_id, protocol, client, session_key, status,
 	started_at, ttfb_ns, parse IS NOT NULL
-	FROM exchanges WHERE started_at >= ? ORDER BY started_at, request_id`
+	FROM exchanges WHERE started_at >= ? AND ` + liveExchange("exchanges") + ` ORDER BY started_at, request_id`
 
 // CallEvents reads an exchange's request and usage events, in order: all that a call's
 // model and token counts come from. The other events (messages, tool calls) are the bulk
@@ -87,5 +87,7 @@ func (r *Reader) callEvents(ctx context.Context, id string) ([]EventRow, error) 
 	return out, nil
 }
 
-const callEventsSQL = `SELECT seq, kind, partial, payload FROM events
-	WHERE request_id = ? AND kind IN ('request', 'usage') ORDER BY seq`
+var callEventsSQL = `SELECT seq, kind, partial, payload FROM events ev
+	WHERE ev.request_id = ? AND ev.kind IN ('request', 'usage')
+	AND EXISTS (SELECT 1 FROM exchanges e WHERE e.request_id = ev.request_id AND ` + liveExchange("e") + `)
+	ORDER BY ev.seq`
