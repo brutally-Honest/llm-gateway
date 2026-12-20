@@ -756,7 +756,7 @@ func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logge
 		log.Warn("scheduled cleanup not run", zap.String("key", "capture.keep_days"), zap.Error(err))
 		return
 	}
-	res, err := c.pruner.Run(ctx, cutoff)
+	res, err := c.pruner.Run(ctx, cutoff, ui.SourceSchedule)
 	switch {
 	case errors.Is(err, store.ErrPruneRunning):
 		log.Info("scheduled cleanup skipped, a cleanup is already running")
@@ -776,15 +776,18 @@ func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logge
 	}
 }
 
-// waitPrune waits for the schedule to end, after close cancelled it; a cleanup in hand
-// stops between its transactions, so the wait is short, and bounded all the same.
+// waitPrune waits for the schedule and for a cleanup the page started to end, after close
+// cancelled them; a cleanup in hand stops between its transactions, so the wait is short,
+// and bounded all the same.
 func (c *captureRun) waitPrune() {
-	if c.pruneDone == nil {
-		return
+	if c.pruneDone != nil {
+		select {
+		case <-c.pruneDone:
+		case <-time.After(uiWorkTimeout):
+		}
 	}
-	select {
-	case <-c.pruneDone:
-	case <-time.After(uiWorkTimeout):
+	if c.pruner != nil {
+		c.pruner.Wait(uiWorkTimeout)
 	}
 }
 

@@ -27,6 +27,7 @@ type pruneEnv struct {
 	mu    sync.Mutex
 	clock time.Time
 	state *pruneState
+	p     *Pruner
 }
 
 func (e *pruneEnv) now() time.Time {
@@ -70,8 +71,43 @@ func newPruneEnv(t *testing.T) *pruneEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	e.h = testHandler(t, Deps{Addr: addr, Reader: r, Now: e.now, Pruner: &Pruner{Store: s, Dir: dir}, prune: e.state})
+	e.p = &Pruner{Store: s, Dir: dir}
+	// Registered after the store's Close, so it runs first: a cleanup the test started ends
+	// before the store closes under it.
+	t.Cleanup(func() {
+		if !e.p.Wait(time.Minute) {
+			t.Error("a cleanup started from the page did not end")
+		}
+	})
+	e.h = testHandler(t, Deps{Addr: addr, Reader: r, Now: e.now, Pruner: e.p, prune: e.state})
 	return e
+}
+
+// status reads GET /api/prune/status.
+func (e *pruneEnv) status() PruneStatus {
+	e.t.Helper()
+	rec := e.do(req{method: "GET", path: "/api/prune/status"})
+	if rec.Code != 200 {
+		e.t.Fatalf("status = %d %s", rec.Code, rec.Body)
+	}
+	var st PruneStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		e.t.Fatal(err)
+	}
+	return st
+}
+
+// finished waits for the running cleanup to end and returns its status.
+func (e *pruneEnv) finished() PruneStatus {
+	e.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if st := e.status(); st.State != PruneRunning {
+			return st
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatal("the cleanup did not end")
+		}
+	}
 }
 
 type req struct {
@@ -172,14 +208,22 @@ func TestPrunePostDeletesOldKeepsRecent(t *testing.T) {
 	e := newPruneEnv(t)
 	p, _ := e.preview("30")
 	rec := e.post(p.Cutoff, p.Token, okHeader())
-	if rec.Code != 200 {
+	if rec.Code != 202 {
 		t.Fatalf("post = %d %s", rec.Code, rec.Body)
 	}
-	var res pruneResultJSON
-	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+	// The answer is at once: the run's status, which the page follows.
+	var started PruneStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil {
 		t.Fatal(err)
 	}
-	if res.Sessions != 1 || res.Calls != 3 {
+	if started.Source != SourcePage || started.StartedAt == "" {
+		t.Fatalf("202 body = %+v", started)
+	}
+	st := e.finished()
+	if st.State != PruneDone || st.Result == nil || st.Source != SourcePage {
+		t.Fatalf("status = %+v", st)
+	}
+	if res := *st.Result; res.Sessions != 1 || res.Calls != 3 {
 		t.Fatalf("result = %+v", res)
 	}
 	if e.exists("old1") || e.exists("old2") || e.exists("loose-old") {
@@ -236,7 +280,7 @@ func TestPruneRefusalsDeleteNothing(t *testing.T) {
 			}
 			e.allKept(c.name)
 			// a refusal before the token is looked at leaves the token usable
-			if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 200 {
+			if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 202 {
 				t.Fatalf("token after %s = %d, want it still valid", c.name, rec.Code)
 			}
 		})
@@ -247,7 +291,7 @@ func TestPruneOriginCaseInsensitive(t *testing.T) {
 	e := newPruneEnv(t)
 	p, _ := e.preview("30")
 	h := map[string]string{"Origin": "HTTP://" + strings.ToUpper(addr), "Content-Type": "application/json; charset=utf-8"}
-	if rec := e.post(p.Cutoff, p.Token, h); rec.Code != 200 {
+	if rec := e.post(p.Cutoff, p.Token, h); rec.Code != 202 {
 		t.Fatalf("post = %d %s", rec.Code, rec.Body)
 	}
 }
@@ -327,7 +371,7 @@ func TestPruneTokenExactExpiry(t *testing.T) {
 	p, _ := e.preview("30")
 	e.advance(10*time.Minute - time.Nanosecond)
 	// the cutoff was fixed at preview time, so the post still names it
-	if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 200 {
+	if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 202 {
 		t.Fatalf("token just before expiry = %d %s", rec.Code, rec.Body)
 	}
 }
@@ -367,16 +411,17 @@ func TestPruneSecondPostWhileRunning409(t *testing.T) {
 	e := newPruneEnv(t)
 	p, _ := e.preview("30")
 	q, _ := e.preview("30")
-	// hold the cleanup lock the way a running cleanup does: the in-flight flag
-	st := e.state
-	st.running.Store(true)
+	// a run the schedule started holds the one cleanup
+	if !e.p.begin(SourceSchedule) {
+		t.Fatal("could not reserve the run")
+	}
 	rec := e.post(q.Cutoff, q.Token, okHeader())
-	st.running.Store(false)
+	e.p.end(store.PruneResult{}, nil)
 	if rec.Code != 409 {
 		t.Fatalf("post while running = %d %s", rec.Code, rec.Body)
 	}
 	e.allKept("409")
-	if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 200 {
+	if rec := e.post(p.Cutoff, p.Token, okHeader()); rec.Code != 202 {
 		t.Fatalf("post after = %d %s", rec.Code, rec.Body)
 	}
 }

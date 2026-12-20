@@ -33,6 +33,15 @@ GET-only (405 for any other method, HEAD included), as ADR 0009 says. The route 
 - **Narrow scope.** The route deletes only by age (whole sessions older than the cutoff,
   and loose calls and effects by their own time). There is no route to delete one session
   or anything chosen by id.
+- **Runs in the background** (amended 2026-12-20, second review of PR #103). A cleanup of a
+  large store takes minutes, longer than a browser keeps a request open. Once every check
+  above holds, the route starts the cleanup and answers `202 Accepted` with its status.
+  `GET /api/prune/status` reports it: `idle`, `running` (phase, sessions done and total,
+  start time), `done` (the result) or `failed` (the same codes and messages the route gave
+  when it waited). It reports a run `capture.keep_days` started the same way. One cleanup
+  runs at a time (`409`); the run is detached from the request, so a closed tab does not
+  stop it, and the server's shutdown stops it between transactions. The status is a read,
+  GET like every other route.
 
 **Plainly: any local program can call this route.** Anything running on this machine that
 can reach the loopback port can GET a preview, read its token and POST it, under any user
@@ -42,6 +51,9 @@ through the GET routes today, and can delete the capture folder directly if it r
 user.
 
 ## Alternatives
+- **Wait for the cleanup in the POST.** Simpler, and the answer is the result. Rejected
+  after review: 4–11 minutes on a realistic store, with the dialog locked, and a browser or
+  proxy may drop the request while the cleanup goes on.
 - **CLI only, no UI route.** Keeps ADR 0009 whole. Rejected: the user asked for it in the UI,
   and the CLI does not show what is on screen.
 - **The gateway token as a login for this route.** The UI has no login, so the browser would

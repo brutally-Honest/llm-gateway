@@ -11,7 +11,7 @@ the commands use the `$T` it sets.
 git switch feat/061-cleanup
 T=$(mktemp -d)
 go build -o "$T/gateway" ./cmd/gateway
-LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1  # about a minute
+LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1  # about 2 minutes
 read API UI < <(python3 -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
@@ -46,7 +46,7 @@ What each part does:
 | `forty-days-1` (3 calls, 1 hook event), `forty-days-2` (2 calls) | 40 days ago | must go |
 | `ninety-days-1`, `ninety-days-2` | 90 days ago | must go |
 | `old-but-active` | 2 days ago (it started 90 days ago) | must stay whole |
-| `long-sixty-days` (500 calls, 1 hook event) | 60 days ago | must go. Each call resends the whole conversation so far, as Claude Code does |
+| `long-sixty-days`, `long-fifty-days` (500 calls and 1 hook event each) | 60 and 50 days ago | must go. Each call resends the whole conversation so far, as Claude Code does; with two of them a 30-day cleanup takes over a minute, so its progress can be watched |
 
 Also 3 calls with no session: from today, 40 days ago and 90 days ago. The 40- and 90-day
 ones must go; today's stays.
@@ -60,26 +60,33 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    list and its header sit. Reload the page: the Storage line loads and nothing above it moves.
 2. **Preview with 30 days.** In **Delete data older than [N] days**, type `30`. Click
    **Preview**. While it counts, the page says "Looking…" and **Preview** is disabled. It
-   should then show **5 sessions** and **511 calls** (509 in the five old sessions and 2 with
+   should then show **6 sessions** and **1,011 calls** (1,009 in the six old sessions and 2 with
    no session), with a rough size that comes back to the disk. If the page counts the
    loose calls differently, write down what it says. Today's and the 10-day sessions must not be
    in the count.
 3. **Confirm dialog, by keyboard.** Click **Delete…**. A dialog titled "Delete data older than
    30 days?" opens, and **Cancel** has the focus. Press Esc. The dialog closes, and nothing is
-   deleted (preview again later, or check step 5). Click **Delete…** once more. Press Tab until
+   deleted (preview again later, or check step 6). Click **Delete…** once more. Press Tab until
    **Delete** has the focus, then press Enter.
-4. **After Delete.** The dialog says it is deleting, then closes, and the list reloads by
-   itself. No reload by hand. The page says what was deleted. `long-sixty-days` is gone
-   whole: at no point did the list show it with fewer than its 500 calls. Only these sessions
-   remain:
+4. **While it runs.** The dialog closes at once. The Storage area says "A cleanup is running
+   since <time>: …", first getting ready, then hiding the old sessions, then "deleting
+   sessions, N of 6 sessions done", then freeing space. Nothing above it moves as the line
+   changes. **Preview** is disabled, and **Delete…** is gone. Open the same address in a
+   second tab: it shows the same running cleanup. Reload the first tab: it still does. The
+   six old sessions leave the list as soon as they are hidden, before their rows are deleted.
+5. **After Delete.** After a minute or two the line says what was deleted, and the list reloads
+   by itself. No reload by hand. The result stays after a reload, until the next preview.
+   `long-sixty-days` and `long-fifty-days` are gone whole: at no point did the list show
+   either with fewer than its 500 calls. Only these sessions remain:
    `today-1`, `today-2`, `ten-days-1`, `ten-days-2` and `old-but-active`. (Use **Filter
    sessions** to find each one. The 7- and 30-day ranges may hide a session that is older than
    the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
    its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
    sessions is still there.
-5. **Second preview.** Type `30` again and click **Preview**. It says "Nothing is older than
-   30 days." and **Delete…** is hidden.
-6. **Command line dry run.** In the same terminal, run:
+6. **Second preview.** Type `30` again and click **Preview**. It says "Nothing is older than
+   30 days." and **Delete…** is hidden. The last result is gone, in the other tab too after a
+   reload.
+7. **Command line dry run.** In the same terminal, run:
 
    ```sh
    env -i PATH="$PATH" HOME="$T" "$T/gateway" prune --older-than 5d --dry-run -config "$T/config.yaml"
@@ -88,7 +95,7 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    It prints the cutoff and what would go: **2 sessions** (the two from 10 days ago), their
    **4 calls** and **1 hook event**, and asks nothing. Nothing is deleted: the sessions page still
    lists the same five sessions.
-7. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
+8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
    Storage area and its dialog in both. Then make the browser window about 1400 px, 760 px and
    420 px wide (or use the browser's device mode). At each width the Storage line and its
    controls wrap, nothing is cut off, nothing overlaps, and the list above does not move.

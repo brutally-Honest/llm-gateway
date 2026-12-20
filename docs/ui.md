@@ -169,6 +169,18 @@ To delete old data:
 3. Click **Delete…**. A dialog asks you to confirm. **Cancel** has the focus, so Enter does
    nothing at first. Press Escape to cancel. To delete, press Tab to **Delete**, then Enter.
 
+The cleanup then runs in the gateway, in the background: on a large store it can take
+several minutes. The dialog closes at once, and the Storage area shows how far it has got
+("deleting sessions, 3 of 33 sessions done") until it ends, then what it deleted. While it
+runs, **Preview** and **Delete…** wait. Closing the tab does not stop it. A reload, or the
+same page in another tab, shows the running cleanup too, and so does a cleanup that
+`capture.keep_days` started. The result stays until the next preview.
+
+With nothing old, the preview says **Nothing is older than N days** and offers no
+**Delete…**. Content that normal use leaves for the cleanup to check (file tracking
+replacing its copies) is not offered on its own; the next cleanup checks it. Only a cleanup
+that stopped before its end is named, and **Delete…** finishes it.
+
 When a cleanup finishes, every open page reloads its data. The gateway tells the pages with
 a `pruned` event on the live stream, so nothing you have open keeps showing deleted sessions.
 
@@ -178,7 +190,12 @@ last activity, and the space in the database is reused rather than given back. S
 
 The button sends one request, `POST /api/prune`. It is the only route in the UI that changes
 data. It works only from the UI's own address, with a JSON body and a one-time token from
-the preview. The token expires after 10 minutes. Every other route stays GET-only.
+the preview. The token expires after 10 minutes. When every check passes, it starts the
+cleanup and answers `202 Accepted` at once; `GET /api/prune/status` then reports `idle`,
+`running` (phase, sessions done and total, start time), `done` (the result) or `failed`
+(why). One cleanup runs at a time; a second gets `409`. Stopping the gateway stops a
+cleanup between two transactions, and the next one finishes it. Every other route stays
+GET-only.
 Any program on this machine can call this route too, as it can read the rest of the UI.
 The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
 

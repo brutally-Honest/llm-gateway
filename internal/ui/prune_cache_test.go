@@ -17,7 +17,7 @@ import (
 // pruneAt runs a cleanup of e's store at cutoff through a Pruner, as the server does.
 func pruneAt(t *testing.T, e *apiEnv, cutoff time.Time) store.PruneResult {
 	t.Helper()
-	res, err := (&Pruner{Store: e.s, Dir: e.dir}).Run(t.Context(), cutoff)
+	res, err := (&Pruner{Store: e.s, Dir: e.dir}).Run(t.Context(), cutoff, SourceCLI)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}

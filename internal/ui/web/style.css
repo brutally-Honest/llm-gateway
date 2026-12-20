@@ -1029,7 +1029,7 @@ dialog.export-dialog a.btn { text-decoration: none;
 .sp-days:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .sp-storage-out { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 6lh; color: var(--text); }
 .sp-storage-out .sp-storage-msg { overflow-wrap: anywhere; }
-.sp-storage-out .error { color: var(--bad); }
+.sp-storage-out .error { color: var(--bad); padding: 0; } /* not the page-wide .error box: the line keeps its height */
 @media (min-width: 761px) {
   .sp-storage-line { min-height: 2lh; }
   .sp-storage-out { min-height: 3lh; }
