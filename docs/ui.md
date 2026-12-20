@@ -260,12 +260,13 @@ The command line gives the same bytes for the same session and options (see
 [capture.md](capture.md#gateway-export-to-share-one-session)). The page and the command share
 one rendering path.
 
-**From the sessions list.** Each row has its own **Export…** button at its end: it opens the
-same dialog for that session, without opening the session. A checkbox at the start of each
-row, and one in the header for every row on the page, picks sessions. While any are picked,
-a bar says how many, with **Export selected…** and **Clear**. The pick stays while you page,
-filter, or the list updates live, until you clear it. One file holds at most 20 sessions: past
-20 the export is off and the bar says so.
+**From the sessions list.** A checkbox at the start of each row, and one in the header for
+every row on the page, picks sessions. A bar above the list says how many are picked, with
+**Export selected…** and **Clear**; it is always there, its buttons off while nothing is
+picked, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
+picked session gives that session's own file, several give one combined file. The pick stays
+while you page, filter, or the list updates live, until you clear it. One file holds at most
+20 sessions: past 20 the export is off and the bar says so.
 
 Several sessions come from `GET /api/sessions/export?id=<id>&id=<id>…&format=…&diffs=…`, one
 `id` per session, in the order given; a repeated id counts once. The answer is one file named

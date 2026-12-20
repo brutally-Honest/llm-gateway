@@ -8,7 +8,7 @@ import { StubElement, byTag, installDom, textOf, withClass } from "./dom-stub.js
 // quiet placeholder in every heavy cell; the facts fill in without moving anything.
 const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
 // dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
-const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel" && c.className !== "act");
+const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel");
 const v = (n) => ({ exchanges: n, max_row: n, parsed: n, hooks: n, max_hook: n });
 const counter = (x) => ({ value: x, unreported: 0 });
 const pending = (o = {}) => ({

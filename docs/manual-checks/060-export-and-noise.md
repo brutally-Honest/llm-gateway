@@ -76,9 +76,11 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 
    `cmp` prints nothing and "same" shows when the bytes match. Replace `<file>.json` with the
    name the browser saved.
-7. **Export from the list.** Go back to the sessions page. Each row ends with an **Export…**
-   button: click one. The same dialog opens for that session, and the session does not open.
-   Close it. Tick two rows' checkboxes. A bar says "2 selected" with **Export selected…** and
+7. **Export from the list.** Go back to the sessions page. Rows have no Export button. Above
+   the list a bar reads "0 selected", its two buttons greyed out. Tick one row's checkbox: the
+   bar says "1 selected" and nothing on the page moves. Click **Export selected…**: the dialog
+   says "Export this session", and the session does not open. Close it and untick the row.
+   Tick two rows' checkboxes. The bar says "2 selected" with **Export selected…** and
    **Clear**. Click **Export selected…**: the dialog says "Export 2 sessions". Download it: the
    file is named `sessions-2-<8 hex>.md` and holds "Session 1 of 2" and "Session 2 of 2" in the
    list's order. Click **Clear**: no row stays ticked.
@@ -88,7 +90,7 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    nothing should be cut off or overlap.
 
 Keyboard: Tab and Shift+Tab reach the **Show them** button, the group buttons, the row
-checkboxes and the Export buttons. Enter or Space activates them. Esc closes the dialog.
+checkboxes and the Export buttons (session page and selection bar). Enter or Space activates them. Esc closes the dialog.
 
 ## If something looks wrong
 

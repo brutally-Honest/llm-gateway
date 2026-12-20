@@ -48,3 +48,5 @@
   - 1400 px: row top 304.921875, filter bar 36.59375, sel-bar 472.55 × 36.59375
   - 760 px: row top 425.59375, filter bar 82.28125, sel-bar 698 × 36.59375
   - 420 px: row top 651.84375, filter bar 150.5625, sel-bar 358 × 62.734375 (count and message on one line, the buttons on a second, in every state)
+- **D25** (2026-12-20) — AC19 removed at the owner's request: the per-row Export… button and its column are gone from the sessions list, with their CSS, handler and tests, because the selection bar covers it (one ticked row exports the single-session file, as `exportManyURL` already gave the single URL for one id). The session page keeps its Export… button. Supersedes the "row's Export… the last" half of D23.
+- Layout check repeated (2026-12-20) after D25 removed the Export column: the same values at all three widths and in every state, no `.rowexport` in the page, and focus on select-all after Clear.
