@@ -7,8 +7,9 @@ import (
 )
 
 // Maxima are the largest row ids the store holds: the exchange rowid, the hook event id
-// and the effect id. Ids only grow (v1 deletes nothing), so a lower value than one seen
-// before means the store was replaced by an older copy.
+// and the effect id. Ids only grow between cleanups, so a lower value than one seen before
+// means the store was replaced by an older copy or a cleanup deleted the newest rows
+// (spec 061); either way what was built on the higher ids is dropped.
 type Maxima struct {
 	ExchangeRow int64
 	HookID      int64
@@ -31,6 +32,19 @@ func (c *CtxReader) Maxima() (Maxima, error) {
 		}
 	}
 	return m, nil
+}
+
+// EffectStamp is the largest effect id and the prune generation, read in one statement so
+// both come from one state of the store. A memo of anything computed over effects is still
+// right while both are unchanged: an insert raises the id (effects ids are never reused,
+// AUTOINCREMENT), and a cleanup raises the generation (spec 061).
+func (c *CtxReader) EffectStamp() (maxID, gen int64, err error) {
+	err = c.r.db.QueryRowContext(c.ctx, `SELECT (SELECT COALESCE(MAX(id), 0) FROM effects), (`+
+		pruneGenerationSQL+`)`).Scan(&maxID, &gen)
+	if err != nil {
+		return 0, 0, fmt.Errorf("store %s: effect stamp: %w", c.r.path, err)
+	}
+	return maxID, gen, nil
 }
 
 // MaxEffectID is the largest effect id, 0 for none: every effect stored later has a

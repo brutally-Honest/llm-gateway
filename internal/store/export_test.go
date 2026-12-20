@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 // WriteInlineForTest stores one inline content row through the store's write path:
@@ -50,4 +51,45 @@ func MigrationForTest(n int) string { return migrations[n-1] }
 func (r *Reader) ExecForTest(q string) error {
 	_, err := r.db.Exec(q)
 	return err
+}
+
+// SetPruneStepForTest sets a hook that runs at each named step of a cleanup; an error
+// stops the run there as a crash would. nil removes it.
+func (s *Store) SetPruneStepForTest(fn func(step string) error) { s.pruneStep = fn }
+
+// SetPruneBatchesForTest sets the cleanup's batch sizes and returns a func that restores
+// them.
+func SetPruneBatchesForTest(sessionRows, loose, content int) (restore func()) {
+	a, b, c := pruneSessionRows, pruneLooseBatch, pruneContentBatch
+	pruneSessionRows, pruneLooseBatch, pruneContentBatch = sessionRows, loose, content
+	return func() { pruneSessionRows, pruneLooseBatch, pruneContentBatch = a, b, c }
+}
+
+// PendingForTest counts the cleanup queue's rows.
+func (s *Store) PendingForTest(ctx context.Context) int {
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM prune_pending`).Scan(&n)
+	return n
+}
+
+// TrashPathForTest is where a blob waits between its content transaction and its unlink.
+func (s *Store) TrashPathForTest(hash string) string { return s.trashPath(hash) }
+
+// BlobPathForTest is a blob's path.
+func (s *Store) BlobPathForTest(hash string) string { return s.blobPath(hash) }
+
+// SetPruneSessionMaxWeightForTest sets the largest session a cleanup deletes and returns a
+// func that restores it.
+func SetPruneSessionMaxWeightForTest(n int) (restore func()) {
+	old := pruneSessionMaxWeight
+	pruneSessionMaxWeight = n
+	return func() { pruneSessionMaxWeight = old }
+}
+
+// SetOrphanMinAgeForTest sets how old an orphan blob file must be before a cleanup removes
+// it, and returns a func that restores it.
+func SetOrphanMinAgeForTest(d time.Duration) (restore func()) {
+	old := orphanMinAge
+	orphanMinAge = d
+	return func() { orphanMinAge = old }
 }

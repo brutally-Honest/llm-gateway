@@ -95,6 +95,32 @@ func (s *Store) SaveParse(ctx context.Context, requestID, principalID string,
 				return fmt.Errorf("insert event %s/%d: %w", requestID, e.Seq, err)
 			}
 		}
+		// Every hash the parse refers to, the ones only its payloads name included, so a
+		// cleanup knows this call still uses them (spec 061). contents holds each of them:
+		// the canonical form stores every value it names.
+		for _, it := range items {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES (?, ?)`,
+				it.hash, requestID); err != nil {
+				return fmt.Errorf("insert event content %s: %w", requestID, err)
+			}
+		}
+		// The empty hash marks the call as parsed by a binary that writes these rows, so a
+		// cleanup can tell an older gateway still writes to the store (spec 061 D20).
+		if len(events) > 0 {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES ('', ?)`,
+				requestID); err != nil {
+				return fmt.Errorf("insert event content %s: %w", requestID, err)
+			}
+		}
+		for _, e := range events {
+			if e.ContentHash == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES (?, ?)`,
+				e.ContentHash, requestID); err != nil {
+				return fmt.Errorf("insert event content %s: %w", requestID, err)
+			}
+		}
 		return nil
 	}))
 }

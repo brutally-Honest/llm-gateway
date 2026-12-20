@@ -139,6 +139,54 @@ ALTER TABLE hook_events ADD COLUMN work_dir TEXT;
 DROP INDEX IF EXISTS events_tool_call;
 DROP INDEX IF EXISTS events_principal;
 `,
+	// 7: cleanup by age (spec 061). An index on every column that refers to content(hash)
+	// and had none, so the "is this hash still used" check and the foreign-key check on a
+	// content delete are lookups, not table scans; partial, since most of these columns
+	// are often NULL. prune_state holds the generation every cleanup transaction raises
+	// (caches key on it); prune_pending holds the hashes whose last known reference a
+	// cleanup removed, and whether their blob file has been moved to its trash name, so a
+	// crash at any point is repaired and finished by the next run.
+	// event_content lists every hash a call's parse refers to, the ones held only inside an
+	// event's payload (system prompt, tool definitions, message blocks, raw values) included:
+	// no column names those, and they are most of what sessions share. It is filled from the
+	// existing payloads here: every 64-character lowercase hex string in them, whatever its
+	// key, so a value read as a hash by mistake only keeps content longer. Every parsed call
+	// also gets a row with an empty hash, so a parsed call with no row at all was written by
+	// an older binary after this step (a gateway still running from before the upgrade).
+	`
+CREATE INDEX exchanges_request_body ON exchanges(request_body) WHERE request_body IS NOT NULL;
+CREATE INDEX exchanges_response_body ON exchanges(response_body) WHERE response_body IS NOT NULL;
+CREATE INDEX hook_events_input ON hook_events(input_hash) WHERE input_hash IS NOT NULL;
+CREATE INDEX hook_events_payload ON hook_events(payload_hash);
+CREATE INDEX effects_after ON effects(after_hash) WHERE after_hash IS NOT NULL;
+CREATE INDEX effects_before ON effects(before_hash) WHERE before_hash IS NOT NULL;
+CREATE INDEX effect_snapshots_copy ON effect_snapshots(copy_hash) WHERE copy_hash IS NOT NULL;
+
+CREATE TABLE prune_state (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  generation INTEGER NOT NULL
+);
+INSERT INTO prune_state (id, generation) VALUES (1, 0);
+
+CREATE TABLE prune_pending (
+  hash    TEXT PRIMARY KEY,
+  trashed INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE event_content (
+  hash       TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  PRIMARY KEY (hash, request_id)
+) WITHOUT ROWID;
+CREATE INDEX event_content_request ON event_content(request_id);
+INSERT OR IGNORE INTO event_content (hash, request_id)
+  SELECT j.value, e.request_id FROM (SELECT request_id, payload FROM events WHERE json_valid(payload)) e,
+    json_tree(e.payload) j
+  WHERE j.type = 'text' AND length(j.value) = 64 AND j.value NOT GLOB '*[^0-9a-f]*';
+INSERT OR IGNORE INTO event_content (hash, request_id)
+  SELECT content_hash, request_id FROM events WHERE content_hash IS NOT NULL;
+INSERT OR IGNORE INTO event_content (hash, request_id) SELECT DISTINCT '', request_id FROM events;
+`,
 }
 
 // migrate brings the database to len(migrations) inside one BEGIN IMMEDIATE, so
