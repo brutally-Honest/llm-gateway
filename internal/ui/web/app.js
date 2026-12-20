@@ -5,7 +5,7 @@ import { addUnique, upsertSession } from "./entries.js";
 import { mergeRow, mergeRows } from "./merge.js";
 import { createStore } from "./store.js";
 import { createSessionPage } from "./session-page.js";
-import { createSessionsPage, note, pageCount, PAGE_SIZE, UNASSIGNED_SHOWN } from "./sessions-page.js";
+import { createSessionsPage, note, pageCount, PAGE_SIZE } from "./sessions-page.js";
 import { initStyle, initTheme } from "./theme.js";
 import { initRange, pickRange, rangeQuery } from "./range.js";
 import { buildRoute, capQuery, parseRoute } from "./route.js";
@@ -36,7 +36,7 @@ const shell = mountShell({
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedItems: [] });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -451,20 +451,27 @@ function clearHead() {
   headFloor = null;
 }
 
-// loadUnassigned reads the first unassigned connections for the list's own section
-// (spec 017 AC2); none are read when there are none.
+// loadUnassigned reads the unassigned connections grouped by host and port for the list's
+// own section (spec 060); nothing is read when there are none. An answer for a count that is
+// no longer the latest is dropped.
+let unassignedGen = 0;
 async function loadUnassigned(count) {
+  const gen = ++unassignedGen;
   if (!count) {
-    store.set({ unassignedItems: [] });
+    store.set({ unassignedGroups: null });
     return;
   }
   try {
-    const p = await getJSON("effects/unassigned", { limit: UNASSIGNED_SHOWN });
-    store.set({ unassignedItems: p.effects || [] });
+    const p = await getJSON("effects/unassigned/groups");
+    if (gen === unassignedGen) store.set({ unassignedGroups: p });
   } catch {
     // the section still says how many there are and links to the full page
   }
 }
+
+// setShowHarness is the one in-memory flag both unassigned views share: whether the
+// client's own (harness) connections are listed. It is not saved.
+const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 
 // The range the tiles total over (spec 051), kept in storage like the theme. An answer for a
 // range that is no longer the picked one is dropped. While the picked range has no answer the
@@ -647,6 +654,7 @@ async function showSession(id) {
     },
   });
   page = createSessionPage({
+    sessionId: id,
     callHref: (exchangeId) => buildRoute({ name: "session", id, call: exchangeId }),
     noteOpener: (node) => calls.noteOpener(node),
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
@@ -721,33 +729,82 @@ function setPage(name) {
   }
 }
 
-// showUnassigned lists the connections linked to no session (spec 014 AC15, 017 AC12).
+// showUnassigned lists the connections linked to no session, grouped by host and port, and
+// the unassigned file effects (spec 014 AC15, 017 AC12, 060). While it is open a small stream
+// of its own reloads the groups when the unassigned count moves.
 async function showUnassigned() {
   const mine = ++seq;
   const open = new Set();
-  let state = { items: [], loading: true, error: "" };
+  let state = { groups: null, files: [], loading: true, error: "" };
+  const draw = () => pg.render({ ...state, showHarness: store.get().showHarness, onToggleHarness: setShowHarness });
   const pg = createUnassignedPage({
     isOpen: (k) => open.has(k),
     setOpen: (k, on) => (on ? open.add(k) : open.delete(k)),
     getJSON,
-    redraw: () => pg.render(state),
+    redraw: draw,
   });
   app.replaceChildren(pg.el);
-  pg.render(state);
-  try {
-    let items = [];
-    for (;;) {
-      const p = await getJSON("effects/unassigned", { after: lastID(items), limit: 5000 });
-      if (mine !== seq) return;
-      items = items.concat(p.effects);
-      if (p.effects.length < 5000) break;
+  draw();
+  let shownHarness = store.get().showHarness;
+  view = store.subscribe((s) => {
+    if (s.showHarness !== shownHarness) {
+      shownHarness = s.showHarness;
+      if (!state.loading) draw();
     }
-    state = { items, loading: false, error: "" };
+  });
+  const readGroups = () => getJSON("effects/unassigned/groups");
+  try {
+    let files = [];
+    const [groups] = await Promise.all([
+      readGroups(),
+      (async () => {
+        for (;;) {
+          const p = await getJSON("effects/unassigned", { kind: "file", after: lastID(files), limit: 5000 });
+          if (mine !== seq) return;
+          files = files.concat(p.effects);
+          if (p.effects.length < 5000) break;
+        }
+      })(),
+    ]);
+    if (mine !== seq) return;
+    state = { groups, files, loading: false, error: "" };
   } catch (e) {
     if (mine !== seq) return;
-    state = { items: [], loading: false, error: e.message };
+    state = { groups: null, files: [], loading: false, error: e.message };
   }
-  pg.render(state);
+  draw();
+  // the count moved: read the groups again; a group that was open closes
+  // A count that arrives while a read runs is read again once that read ends, so the last
+  // change is never dropped.
+  let reading = false;
+  let again = false;
+  closeStream = openStream(
+    async (name, data) => {
+      if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
+      if (state.groups && data.unassigned_connections === state.groups.connections) return;
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      try {
+        do {
+          again = false;
+          try {
+            const groups = await readGroups();
+            if (mine !== seq) return;
+            state = { ...state, groups };
+            draw();
+          } catch {
+            // the page keeps what it shows
+          }
+        } while (again && mine === seq);
+      } finally {
+        reading = false;
+      }
+    },
+    () => {},
+  );
 }
 
 // showExchange loads one exchange's detail; its bodies load only when their sections open.
@@ -807,6 +864,7 @@ function showSessions() {
     // typing settles, then the current history entry is replaced (Back steps through filter
     // changes, not keystrokes); Esc and a cleared box do not wait
     onRange: pickTodayRange,
+    onToggleHarness: setShowHarness,
     onQuery: (text, now) => {
       cancelTyping();
       const go = () => {
@@ -853,7 +911,8 @@ function showSessions() {
       todayLoading: s.todayLoading,
       ungrouped: s.ungroupedHead,
       unassigned: s.unassigned,
-      unassignedItems: s.unassignedItems,
+      unassignedGroups: s.unassignedGroups,
+      showHarness: s.showHarness,
     });
     shell.setKeyBar(r, page.position());
   };
@@ -925,6 +984,8 @@ function route() {
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
   if (shell.modalOpen()) return; // the Settings, shortcuts and Legend dialogs take no page keys
+  // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
+  if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
     key: e.key,
     ctrlKey: e.ctrlKey,
@@ -943,6 +1004,9 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     shell.setKeyBar(parseRoute(location.hash), page.select(act.delta));
   } else if (act.type === "open" && page) {
+    // Enter on a focused button or box (Export…, a row's checkbox) is theirs, not "open the row"
+    const ae = document.activeElement;
+    if (ae && ["BUTTON", "INPUT"].includes(String(ae.tagName || "").toUpperCase())) return;
     if (page.selectedId()) location.hash = `#/sessions/${encodeURIComponent(page.selectedId())}`;
   } else if (tpage && act.type === "turn") {
     // j/k step through turns; a dialog takes no turn keys (AC13)

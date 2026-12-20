@@ -971,7 +971,7 @@ test("focusMovesToNextWhenPreviousBecomesDisabledOnPageOne", async (t) => {
 
 test("aPageChangeDoesNotReadTheUnassignedSectionAgainWhenItsCountIsUnchanged", async (t) => {
   const reads = [];
-  replies["/api/effects/unassigned"] = { effects: [] };
+  replies["/api/effects/unassigned/groups"] = { connections: 3, harness: 0, files: 0, groups: [] };
   const base = (p) => ({ ...twoPages(p), unassigned_connections: 3 });
   await fresh(t, "#/", base);
   const count = () => reads.length;
@@ -993,7 +993,7 @@ test("aPageChangeDoesNotReadTheUnassignedSectionAgainWhenItsCountIsUnchanged", a
     assert.equal(count(), 2, "a changed count reads it on any page");
   } finally {
     globalThis.fetch = orig;
-    delete replies["/api/effects/unassigned"];
+    delete replies["/api/effects/unassigned/groups"];
   }
 });
 
