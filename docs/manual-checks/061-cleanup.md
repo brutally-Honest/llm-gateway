@@ -1,0 +1,107 @@
+# 061: cleanup of old data
+
+Checks the cleanup by age (the Storage area, the `gateway prune` command) against a temp gateway
+with made-up data. It never touches your real gateway: no real ports, store, config or service.
+Run the commands from the repo root, in zsh or bash. Use one terminal for the whole check, since
+the commands use the `$T` it sets.
+
+## Start a temp gateway
+
+```sh
+git switch feat/061-cleanup
+T=$(mktemp -d)
+go build -o "$T/gateway" ./cmd/gateway
+LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1
+read API UI < <(python3 -c 'import socket
+s=[socket.socket() for _ in range(2)]
+[x.bind(("127.0.0.1",0)) for x in s]
+print(*[x.getsockname()[1] for x in s])')
+cat > "$T/config.yaml" <<EOF
+listen_addr: 127.0.0.1:$API
+capture:
+  dir: $T/store
+ui:
+  listen_addr: 127.0.0.1:$UI
+effects:
+  enabled: false
+EOF
+(cd "$T" && env -i PATH="$PATH" HOME="$T" ./gateway -config "$T/config.yaml" >"$T/gateway.log" 2>&1 &)
+sleep 1; echo "open http://127.0.0.1:$UI"
+```
+
+What each part does:
+
+- `git switch` puts the branch's code in your working tree. Build and seed run from it.
+- `env -i` starts the temp gateway with an empty environment, so your shell's `GATEWAY_*`
+  settings do not reach it. Only `PATH` and `HOME` are kept, and `HOME` is the temp folder.
+- `effects: enabled: false` means the temp gateway opens no proxy listeners, so no traffic
+  from your machine goes through it.
+- The store is made-up data in `$T/store`, written by the seed test. Its sessions are dated
+  by age from the moment you run the seed:
+
+| Session | Last activity | What it is for |
+|---|---|---|
+| `today-1`, `today-2` | within the last hour | must stay |
+| `ten-days-1`, `ten-days-2` | 10 days ago | must stay. `ten-days-1` shares its long system prompt with the 40- and 90-day sessions |
+| `forty-days-1` (3 calls, 1 hook event), `forty-days-2` (2 calls) | 40 days ago | must go |
+| `ninety-days-1`, `ninety-days-2` | 90 days ago | must go |
+| `old-but-active` | 2 days ago (it started 90 days ago) | must stay whole |
+
+Also 3 calls with no session: from today, 40 days ago and 90 days ago. The 40- and 90-day
+ones must go; today's stays.
+
+## What to look at
+
+Open the URL that `sleep 1` printed. Each item is a step to do, then what you should see.
+
+1. **Storage line.** Go to the bottom of the sessions page. A **Storage** area shows the
+   database, its WAL, the blob files and the free space inside the database. Note where the
+   list and its header sit. Reload the page: the Storage line loads and nothing above it moves.
+2. **Preview with 30 days.** In **Delete data older than [N] days**, type `30`. Click
+   **Preview**. It should show **4 sessions** and **11 calls** (9 in the four old sessions and
+   2 with no session), with a rough size that comes back to the disk. If the page counts the
+   loose calls differently, write down what it says. Today's and the 10-day sessions must not be
+   in the count.
+3. **Confirm dialog, by keyboard.** Click **Delete…**. A dialog titled "Delete data older than
+   30 days?" opens, and **Cancel** has the focus. Press Esc. The dialog closes, and nothing is
+   deleted (preview again later, or check step 5). Click **Delete…** once more. Press Tab until
+   **Delete** has the focus, then press Enter.
+4. **After Delete.** The dialog says it is deleting, then closes, and the list reloads by
+   itself. No reload by hand. The page says what was deleted. Only these sessions remain:
+   `today-1`, `today-2`, `ten-days-1`, `ten-days-2` and `old-but-active`. (Use **Filter
+   sessions** to find each one. The 7- and 30-day ranges may hide a session that is older than
+   the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
+   its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
+   sessions is still there.
+5. **Second preview.** Type `30` again and click **Preview**. It says "Nothing is older than
+   30 days." and **Delete…** is hidden.
+6. **Command line dry run.** In the same terminal, run:
+
+   ```sh
+   env -i PATH="$PATH" HOME="$T" "$T/gateway" prune --older-than 5d --dry-run -config "$T/config.yaml"
+   ```
+
+   It prints the cutoff and what would go: **2 sessions** (the two from 10 days ago), their
+   **4 calls** and **1 hook event**, and asks nothing. Nothing is deleted: the sessions page still
+   lists the same five sessions.
+7. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
+   Storage area and its dialog in both. Then make the browser window about 1400 px, 760 px and
+   420 px wide (or use the browser's device mode). At each width the Storage line and its
+   controls wrap, nothing is cut off, nothing overlaps, and the list above does not move.
+
+Keyboard: Tab and Shift+Tab reach the input, **Preview**, **Delete…** and, in the dialog,
+**Cancel** and **Delete**. Enter or Space activates them. Esc closes the dialog.
+
+## If something looks wrong
+
+Note the step number and what you saw, then stop there. Do not try to fix the temp gateway.
+
+## Cleanup
+
+```sh
+pkill -f "$T/config.yaml" ; rm -rf "$T"
+```
+
+The temp gateway runs as `./gateway -config $T/config.yaml` (it is started from inside `$T`),
+so `pkill -f` matches the full path of its config file, which only this temp gateway has on
+its command line. A pattern of `$T/gateway` would match nothing.
