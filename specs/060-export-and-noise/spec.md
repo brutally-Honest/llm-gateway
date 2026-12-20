@@ -72,10 +72,12 @@ click away.
   "limit" status; the file says when the limit was hit and what it is.
 - **AC10** — When a copy cannot be read, the export shall carry the incomplete note (and
   `incomplete: true` in JSON), as it does today for other unreadable content.
-- **AC19** — When the user presses a session row's Export button on the sessions list, the
-  UI shall open the same export dialog for that session, without opening the session.
+- **AC19** — Removed (2026-12-20) at the owner's request: the per-row Export button is gone,
+  as the selection bar covers it (one ticked row exports the single-session file). The
+  session page keeps its Export… button. See research D25.
 - **AC20** — When the user ticks rows on the sessions list (or the page's select-all), the
-  UI shall show how many are selected with "Export selected…" and "Clear"; the selection
+  UI shall show how many are selected with "Export selected…" and "Clear" (the bar is always
+  shown, disabled at 0, and nothing moves as the count changes, D24); the selection
   survives paging, filtering and live updates; more than 20 selected disables the export
   and says why.
 - **AC21** — `GET /api/sessions/export?id=<id>&id=<id>…&format=…&diffs=…` shall return one

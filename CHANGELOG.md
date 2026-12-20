@@ -11,8 +11,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Export a session from its page. **Export…** opens a dialog to choose Markdown or JSON, and
   to include the full file diffs (off by default). The file holds prompts, replies and tool
   output as sent, secrets included.
-- Export from the sessions list: each row has an **Export…** button, and ticked rows (up to
-  20) export together as one file with **Export selected…**. The JSON for several sessions is
+- Export from the sessions list: ticked rows (up to 20) export together as one file with
+  **Export selected…**; one ticked row gives the single-session file. The JSON for several sessions is
   `llm-gateway.sessions-export`, version 1.
 - `gateway export` takes `-format markdown|json`, `-diffs` and up to 20 session ids. With one
   id and neither flag, the output is unchanged.

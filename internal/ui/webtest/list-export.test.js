@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
-// spec 060: export from the sessions list: a row's Export button, row checkboxes, select-all
+// spec 060: export from the sessions list: row checkboxes, select-all
 // on the page, the selection bar and the several-sessions dialog.
 
 installDom();
@@ -149,24 +149,24 @@ test("Export selected opens the dialog with the ids in list order", () => {
   assert.match(p.page.exporter.download.href, /^\/api\/sessions\/export\?id=s1&id=s3&/);
 });
 
-test("a row's Export button opens the dialog for that row only and is not in the link", () => {
+test("rows have no Export button; one ticked row exports the single-session file", () => {
   const p = mount(many(3));
   const tr = p.row("s1");
-  const b = withClass(tr, "rowexport")[0];
-  assert.ok(byTag(tr, "a").every((a) => !all(a).includes(b) && !all(a).includes(p.pick("s1"))), "no control inside the row link");
-  assert.equal(b.attrs.type === undefined ? b.type : b.attrs.type, "button");
-  b.fire("click");
+  assert.equal(withClass(p.page.el, "rowexport").length, 0, "no per-row Export button");
+  assert.ok(byTag(tr, "td").every((c) => c.className !== "act"), "no Export column");
+  assert.ok(byTag(byTag(p.page.el, "thead")[0], "th").every((c) => c.className !== "act"), "no Export header");
+  assert.ok(byTag(tr, "a").every((a) => !all(a).includes(p.pick("s1"))), "the checkbox is not inside the row link");
+  p.toggle("s1");
+  p.sel().fire("click");
   assert.equal(p.page.dialogOpen(), true);
   assert.deepEqual(p.page.exporter.sessions(), ["s1"]);
   assert.equal(p.page.exporter.download.href, "/api/sessions/s1/export?format=markdown&diffs=0");
   assert.match(textOf(p.page.exporter.el), /Export this session/);
-  assert.deepEqual(p.page.selected(), [], "exporting one row does not select it");
 });
 
 test("hostile titles are plain text in the control names", () => {
   const p = mount([s("h1", { title: hostile }), s("h2", { title: "", session_key: hostile })]);
   assert.equal(p.pick("h1").attrs["aria-label"], `Select session ${hostile}`);
-  assert.equal(withClass(p.row("h1"), "rowexport")[0].attrs["aria-label"], `Export session ${hostile}`);
   assert.equal(p.pick("h2").attrs["aria-label"], `Select session ${hostile}`, "no title: the key names it");
   assert.ok(all(p.page.el).every((e) => e.tagName !== "img"), "no element came from the text");
 });

@@ -995,15 +995,12 @@ dialog.export-dialog a.btn { text-decoration: none;
 
 /* spec 060: export from the sessions list */
 .sessions-page > .sp-list th.sel { width: 34px; }
-.sessions-page > .sp-list th.act { width: 92px; }
 .sp-list th.sel, .sp-list td.sel { padding-right: 0; text-align: center; }
-.sp-list th.act, .sp-list td.act { text-align: right; white-space: nowrap; }
-/* the row's whole-row link covers it (a.stitle::after); the controls sit above that cover */
-.sp-list td.sel .rowpick, .sp-list th.sel .rowpick, .sp-list td.act .rowexport { position: relative; z-index: 3; }
+/* the row's whole-row link covers it (a.stitle::after); the checkbox sits above that cover */
+.sp-list td.sel .rowpick, .sp-list th.sel .rowpick { position: relative; z-index: 3; }
 .rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--accent-strong);
   cursor: pointer; }
 .rowpick:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-.sp-list td.act .rowexport { font-size: 12px; }
 .sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-bg); color: var(--hi); font-size: 13px; }
 /* always shown; nothing in it changes size between 0, 1, 20 and 21 selected: the count has a
    reserved width and the message keeps its place, hidden until the cap is passed */
@@ -1014,5 +1011,4 @@ dialog.export-dialog a.btn { text-decoration: none;
   cursor: not-allowed; }
 @media (max-width: 760px) {
   .sel-bar { margin-left: 0; width: 100%; }
-  .sessions-page > .sp-list th.act { width: 84px; }
 }

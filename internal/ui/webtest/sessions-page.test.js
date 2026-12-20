@@ -6,7 +6,7 @@ import { upsertSession } from "../web/entries.js";
 import { handleKey, keyBar } from "../web/keys.js";
 
 // dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
-const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel" && c.className !== "act");
+const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel");
 const counter = (v) => ({ value: v, unreported: 0 });
 const session = (o = {}) => ({
   id: "s1", session_key: "k-123", first_at: "2026-01-01T00:00:00Z", last_at: "2026-01-01T00:05:00Z", title: "Fix it",
@@ -540,7 +540,9 @@ test("listFormatsForReading", () => {
   assert.equal(icon.attrs["aria-label"], "failed");
   assert.equal(icon.attrs.role, "img");
   const ths = byTag(p.page.el, "th").map((x) => x.textContent);
-  assert.deepEqual(ths.slice(0, 9), ["", "", "Last active", "Session", "Work", "Changes", "Time", "Tokens", ""], "no Sources, Status or Tools header; a select column first and an Export column last (spec 060)");
+  const headRow = byTag(byTag(p.page.el, "thead")[0], "th").map((x) => x.textContent);
+  assert.deepEqual(headRow, ["", "", "Last active", "Session", "Work", "Changes", "Time", "Tokens"], "no Sources, Status or Tools header; a select column first and no Export column (spec 060)");
+  assert.deepEqual(ths.slice(0, 8), headRow);
   assert.equal(byTag(p.page.el, "th")[0].attrs["aria-label"], byTag(p.page.el, "th")[0].title, "the icon column is named");
 });
 

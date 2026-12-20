@@ -336,21 +336,14 @@ function rowNode(id) {
   const parts = { tr, cells: [], a: document.createElement("a"), place: span("splace"), look: span("slook"), key: {} };
   parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
   parts.a.className = "stitle";
-  // the select box and the Export button sit in their own cells, never inside the title
-  // link, so clicking them cannot open the session (spec 060)
+  // the select box sits in its own cell, never inside the title link, so clicking it
+  // cannot open the session (spec 060)
   parts.selCell = td(tr, null, "sel");
   parts.pick = document.createElement("input");
   parts.pick.type = "checkbox";
   parts.pick.className = "rowpick";
   parts.selCell.append(parts.pick);
   for (const cls of COLUMNS.map((c) => c[1])) parts.cells.push(td(tr, null, cls));
-  parts.actCell = td(tr, null, "act");
-  const exp = document.createElement("button");
-  parts.exp = exp;
-  parts.exp.type = "button";
-  parts.exp.className = "btn sm rowexport";
-  parts.exp.textContent = "Export…";
-  parts.actCell.append(parts.exp);
   parts.cells[2].append(parts.a, parts.place, parts.look);
   // each count an unbreakable part, " · " between them as text, so the cell wraps only at
   // the dots, as Work and Changes do (setSegments); the cost is a line of its own
@@ -462,7 +455,6 @@ function fillRow(parts, s, selected) {
   // the controls are named by the session's title, else its key, else its id; plain text
   const who = s.title || s.session_key || s.id;
   setAttr(parts.pick, "aria-label", `Select session ${who}`);
-  setAttr(parts.exp, "aria-label", `Export session ${who}`);
   // the selection marks are written only when the row's selected state changed
   if (parts.marked !== selected) {
     parts.marked = selected;
@@ -541,10 +533,10 @@ const COLUMNS_BASE = [
   ["Changes", "changes"], ["Time", "dur"], ["Tokens", "tokens", `Second line: ${explain("")}`],
 ];
 
-// The table has a select column before the data columns and an Export column after them
-// (spec 060); both are empty-labelled, so their header cells are named by their titles.
+// The table has a select column before the data columns (spec 060); it is empty-labelled,
+// so its header cell is named by its title. Exporting is done from the selection bar.
 const COLUMNS = [...COLUMNS_BASE];
-const HEAD_COLUMNS = [["", "sel", "Select sessions"], ...COLUMNS_BASE, ["", "act", "Export a session"]];
+const HEAD_COLUMNS = [["", "sel", "Select sessions"], ...COLUMNS_BASE];
 
 // unassignedShown is how many unassigned groups the list's section lists; the rest are
 // on the unassigned connections page.
@@ -869,7 +861,6 @@ export function createSessionsPage(handlers) {
           else picked.delete(id);
           drawSelection();
         });
-        parts.exp.addEventListener("click", () => exporter.open(parts.exp, [id]));
       }
       fillRow(parts, s, s.id === selected);
       want.push(parts.tr);
