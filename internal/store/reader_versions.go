@@ -14,13 +14,17 @@ type SessionIdent struct {
 // Version summarises what a session holds in aggregates that move on every write that
 // can change its digest: an exchange insert (ExCount, ExMaxRow), a parse landing
 // (Parsed) and a hook insert (HookCount, HookMaxID). A half the session lacks reads
-// as zero. Comparable.
+// as zero. Gen is the store's prune generation (spec 061): every cleanup transaction
+// raises it, so a version read before a cleanup never equals one read after, even when
+// a deleted session's key comes back with the same counts and a reused exchange rowid.
+// Comparable.
 type Version struct {
 	ExCount   int
 	ExMaxRow  int64
 	Parsed    int
 	HookCount int
 	HookMaxID int64
+	Gen       int64
 }
 
 // The version queries, shared with the query-plan test. Each is versionPrefix,
@@ -64,13 +68,21 @@ func (c *CtxReader) SessionVersions(ids []SessionIdent) (map[SessionIdent]Versio
 		tx = own
 	}
 
+	var gen int64
+	if err := tx.QueryRowContext(c.ctx, pruneGenerationSQL).Scan(&gen); err != nil {
+		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
+	}
+	for _, id := range ids {
+		out[id] = Version{Gen: gen}
+	}
+
 	rows, err := tx.QueryContext(c.ctx, versionSQL(exchangeVersionTail, len(ids)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
 	}
 	for rows.Next() {
 		var id SessionIdent
-		var v Version
+		v := Version{Gen: gen}
 		if err := rows.Scan(&id.Principal, &id.Client, &id.Key, &v.ExCount, &v.ExMaxRow, &v.Parsed); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)

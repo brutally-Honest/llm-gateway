@@ -46,6 +46,11 @@ type Store struct {
 	// beforeRows, when set (tests only), runs after a write's blobs are on disk and
 	// before its transaction; an error from it fails the write there.
 	beforeRows func() error
+	// pruneStep, when set (tests only), runs at each named step of a cleanup; an error
+	// stops the run there, as a crash would.
+	pruneStep func(step string) error
+	// pruneMu lets one cleanup run at a time in this process (ErrPruneRunning).
+	pruneMu sync.Mutex
 
 	blobWriteFailures atomic.Int64 // blobs left unwritten in committed writes
 	writeFailures     atomic.Int64 // failed data writes (not maintenance deletes)
@@ -144,7 +149,18 @@ func (s *Store) init(ctx context.Context) error {
 		return errors.New("cannot read the file's device and inode")
 	}
 	s.id = id
-	return migrate(ctx, s.db)
+	if err := migrate(ctx, s.db); err != nil {
+		return err
+	}
+	// A cleanup stopped by a crash may have left a blob under its trash name; put it right
+	// (spec 061 AC22). Best effort: it must never keep the gateway from starting (a cleanup
+	// in another process may hold the write lock), and nothing depends on it meanwhile: the
+	// hashes concerned are referenced by no row, a writer that stores one again rewrites
+	// its blob under the write lock (ensureBlobs), and every cleanup run repairs first.
+	if err := s.repairPrune(ctx, nil); err != nil && s.log != nil {
+		s.log.Warn("store: could not finish an interrupted cleanup's file moves; the next cleanup will", zap.Error(err))
+	}
+	return nil
 }
 
 // writerDSN is the writer connection's DSN. The path goes through url.URL so a
