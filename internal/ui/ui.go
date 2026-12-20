@@ -58,6 +58,8 @@ type Deps struct {
 	Calls *CallMemo
 	// unassigned memoises the unassigned groups answer (spec 060); newRouter sets it.
 	unassigned *unassignedMemo
+	// prune holds the cleanup routes' tokens and memo (spec 061); newRouter sets it.
+	prune *pruneState
 	// AttributionSkew widens each tool call's span when effects are labelled
 	// (effects.attribution.skew, spec 015).
 	AttributionSkew time.Duration
@@ -74,6 +76,9 @@ type Deps struct {
 	// the gateway (spec 051 #24), from the -uncaptured-runs flag; "" means not known, and
 	// /api/uncaptured says so.
 	UncapturedRuns string
+	// Pruner runs cleanups by age (spec 061, ADR 0028); nil leaves the cleanup routes
+	// unmounted. The server passes the one it also gives the schedule.
+	Pruner *Pruner
 }
 
 // ClientRules is the client-specific knowledge the UI needs, implemented by a client
@@ -129,6 +134,9 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 	if d.unassigned == nil {
 		d.unassigned = &unassignedMemo{}
 	}
+	if d.prune == nil {
+		d.prune = newPruneState()
+	}
 	log := d.Log
 	if log == nil {
 		log = zap.NewNop()
@@ -163,6 +171,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountView(api, d)
 			mountExport(api, d)
 		}
+		mountPrune(api, d)
 		if d.Hub != nil {
 			mountStreams(api, d)
 		}

@@ -1,4 +1,5 @@
-import { getJSON, openStream } from "./api.js";
+import { getJSON, openStream, postJSON } from "./api.js";
+import { createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
 import { addUnique, upsertSession } from "./entries.js";
@@ -56,6 +57,8 @@ let followTimer = null; // the next follow-up fetch of the page on screen (spec 
 let followWaited = 0; // ms of follow-up delays spent since the list was last loaded
 let followDelay = 1000; // the delay before the next follow-up fetch; grows while answers bring nothing
 let unassignedSeen = null; // the unassigned count the list's section was last read for
+let forceReload = false; // the next route() builds the page from scratch, whatever it holds: a cleanup deleted data (spec 061)
+let forceList = false; // the sessions list is read again from the first page, keeping none of the rows it holds
 let queryTimer = null; // typing in the search box settles after this
 let headTimer = null; // a live session the filtered list does not hold refetches page 1 after this
 let headCool = null; // after a refetch, the next one waits for this (HEAD_EVERY_MS)
@@ -581,6 +584,10 @@ function startStream() {
   stopStream();
   closeStream = openStream(
     (name, data) => {
+      if (name === "pruned") {
+        reloadAll();
+        return;
+      }
       if (name === "session") {
         onSession(data);
         scheduleToday();
@@ -705,6 +712,10 @@ async function showSession(id) {
   closeStream = openStream(
     (name, data) => {
       if (mine !== seq) return;
+      if (name === "pruned") {
+        reloadAll();
+        return;
+      }
       if (name === "snapshot_error") {
         page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
         return;
@@ -780,6 +791,10 @@ async function showUnassigned() {
   let again = false;
   closeStream = openStream(
     async (name, data) => {
+      if (name === "pruned" && mine === seq) {
+        reloadAll();
+        return;
+      }
       if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
       if (reading) {
@@ -881,6 +896,13 @@ function showSessions() {
   });
   page = pg;
   app.replaceChildren(pg.el);
+  // the Storage area sits under the list, so what loads into it moves nothing above it
+  const storageArea = createStorage({ getJSON, postJSON, reload: reloadAll });
+  pg.el.append(storageArea.el);
+  storageArea.refresh();
+  // the confirm dialog is a dialog too: the list's keys are off while it is open
+  const listDialogOpen = pg.dialogOpen;
+  pg.dialogOpen = () => listDialogOpen() || storageArea.isDialogOpen();
   pg.setQuery(r.q);
   // Back, Forward or a link to another filter: the page stays, the box and picker follow the
   // URL and page 1 is read again; the stream is not restarted and the box keeps its focus
@@ -921,7 +943,9 @@ function showSessions() {
   // is read again
   const held = store.get();
   list = { kind: r.kind, q: r.q };
-  if (held.sessionsKind !== r.kind || held.sessionsQ !== r.q) {
+  const forced = forceList;
+  forceList = false;
+  if (forced || held.sessionsKind !== r.kind || held.sessionsQ !== r.q) {
     applyList(r.kind, r.q, r.page);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
@@ -933,7 +957,16 @@ function showSessions() {
 }
 
 function route() {
+  const forced = forceReload;
+  forceReload = false;
   const next = parseRoute(location.hash);
+  if (forced) {
+    // nothing the page holds may outlive the data it was built from
+    sessionSync = null;
+    listSync = null;
+    forceList = true;
+    store.set({ sessions: [], sessionsLoaded: false, ungrouped: [], ungroupedNext: null, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
+  }
   if (sessionSync && next.name === "session" && next.id === sessionSync.id) {
     sessionSync.apply(next.call);
     return;
@@ -1029,6 +1062,13 @@ window.addEventListener("keydown", (e) => {
     }
   }
 });
+
+// reloadAll runs the current route again from scratch: after a cleanup, from this page, the CLI or
+// the schedule, the server sends "pruned" on every stream and closes it.
+function reloadAll() {
+  forceReload = true;
+  route();
+}
 
 window.addEventListener("hashchange", route);
 route();
