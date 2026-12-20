@@ -782,19 +782,21 @@ func (c pruneConn) deleteMarked(ctx context.Context, id SessionIdent, n *pruneCo
 			return false, err
 		}
 	}
+	// Each table's rows go in the order of its session index (hook_events_session,
+	// effects_session), so a batch reads only its own rows instead of sorting the rest.
 	for _, t := range []struct {
-		table, at string
-		cols      []string
-		count     *int
+		table, at, order string
+		cols             []string
+		count            *int
 	}{
-		{"hook_events", hookAt("hook_events"), []string{"input_hash", "payload_hash"}, &n.hooks},
-		{"effects", effectAt("effects"), []string{"after_hash", "before_hash"}, &n.effects},
+		{"hook_events", hookAt("hook_events"), "received_at, seq", []string{"input_hash", "payload_hash"}, &n.hooks},
+		{"effects", effectAt("effects"), "id", []string{"after_hash", "before_hash"}, &n.effects},
 	} {
 		if time.Since(t0) >= pruneTxBudget && found > 0 {
 			return false, nil
 		}
 		var ids []int64
-		if err := scanRows(ctx, c, `SELECT id FROM `+t.table+` WHERE `+who+` AND `+t.at+` < ?4 ORDER BY id LIMIT ?5`, args, &ids); err != nil {
+		if err := scanRows(ctx, c, `SELECT id FROM `+t.table+` WHERE `+who+` AND `+t.at+` < ?4 ORDER BY `+t.order+` LIMIT ?5`, args, &ids); err != nil {
 			return false, err
 		}
 		found += len(ids)
