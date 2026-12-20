@@ -51,10 +51,10 @@ func dedup(items []content) []content {
 // missing (an earlier write could not store it) it is written again, which heals it.
 // A blob that cannot be written is logged (hash only, never the data) and the write
 // goes on: the content row is still inserted (the foreign keys need it), and reads the
-// missing file as content unavailable (spec 045 D5). It returns how many blobs failed;
-// the caller counts them only if the write commits, since a failed write is counted
-// once as a whole. A cancelled context or a failed lookup still fails the whole write.
-func (s *Store) writeBlobs(ctx context.Context, items []content) (failed int, err error) {
+// missing file as content unavailable (spec 045 D5). It returns the hashes whose blob
+// failed; the caller counts them only if the write commits, since a failed write is
+// counted once as a whole. A cancelled context or a failed lookup still fails the whole write.
+func (s *Store) writeBlobs(ctx context.Context, items []content) (failed map[string]bool, err error) {
 	for _, c := range items {
 		if len(c.data) <= InlineMax {
 			continue
@@ -72,11 +72,42 @@ func (s *Store) writeBlobs(ctx context.Context, items []content) (failed int, er
 			return failed, fmt.Errorf("look up content %s: %w", c.hash, qerr)
 		}
 		if werr := s.writeBlob(c); werr != nil {
-			failed++
+			if failed == nil {
+				failed = map[string]bool{}
+			}
+			failed[c.hash] = true
 			s.log.Warn("blob not stored", zap.String("hash", c.hash), zap.Error(werr))
 		}
 	}
 	return failed, nil
+}
+
+// ensureBlobs runs inside the write's transaction, after the content rows are inserted, so
+// it holds SQLite's write lock: no cleanup, in this process or another, can commit while it
+// runs. A cleanup moves a blob file away only inside its own write transaction, after
+// checking that nothing refers to the hash (spec 061, trap 1). So a blob that writeBlobs
+// skipped because its row and file were there, and that a cleanup removed since, is
+// missing here, and is written again before this write commits. Items whose write already
+// failed in writeBlobs are not tried twice. It returns how many blobs are missing at the
+// end, failed ones included.
+func (s *Store) ensureBlobs(ctx context.Context, items []content, failed map[string]bool) (int, error) {
+	n := len(failed)
+	for _, c := range items {
+		if len(c.data) <= InlineMax || failed[c.hash] {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		if _, serr := os.Stat(s.blobPath(c.hash)); !errors.Is(serr, os.ErrNotExist) {
+			continue
+		}
+		if werr := s.writeBlob(c); werr != nil {
+			n++
+			s.log.Warn("blob not stored", zap.String("hash", c.hash), zap.Error(werr))
+		}
+	}
+	return n, nil
 }
 
 // writeBlob writes c zstd-compressed to <dir>/blobs/<hash[0:2]>/<hash[2:]>: a temp
