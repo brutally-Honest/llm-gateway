@@ -166,8 +166,9 @@ func giantSession(t *testing.T, dir string) {
 	_ = db.Close()
 }
 
-// D21: after a cleanup stopped after its session phase, the queue holds every hash the
-// deleted sessions named. The repair at Open and at the next run walks it in short
+// D21: after a cleanup stopped in its content phase, the queue holds many rows: some marked
+// trashed, the rest unchecked. The repair (since D34 it reads only the trashed rows and the
+// trash files) and then the content phase (the unchecked rows) walk them in short
 // transactions, counted in LongestLock, so a writer in another process never waits long.
 func TestPrune_RepairInShortTransactions(t *testing.T) {
 	dir := t.TempDir()
@@ -178,7 +179,7 @@ func TestPrune_RepairInShortTransactions(t *testing.T) {
 	for _, q := range []string{
 		`PRAGMA journal_mode=WAL`,
 		fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < %d)
-		 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), 0 FROM n`, pending-1),
+		 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), i %% 2 FROM n`, pending-1),
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%.60s: %v", q, err)
@@ -206,6 +207,9 @@ func TestPrune_RepairInShortTransactions(t *testing.T) {
 	if res.Batches < 2 || res.LongestLock > 250*time.Millisecond {
 		t.Errorf("repair of %d queued rows ran in %d transactions, longest lock %v (%s): want it split",
 			pending, res.Batches, res.LongestLock, res.LongestStep)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM prune_pending`); n != 0 {
+		t.Errorf("%d queued rows left after the run", n)
 	}
 }
 
