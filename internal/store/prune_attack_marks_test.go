@@ -51,7 +51,9 @@ func TestPruneAttack_MarkRaisedMidRunByOtherProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Either only the reuse rows (1 call, 1 hook) or nothing at all.
-		if !(len(exs) == 1 && len(hs) == 1) && !(len(exs) == 0 && len(hs) == 0) {
+		onlyNew := len(exs) == 1 && len(hs) == 1
+		nothing := len(exs) == 0 && len(hs) == 0
+		if !onlyNew && !nothing {
 			t.Errorf("%s: a reader shows %d calls and %d hooks of the session", when, len(exs), len(hs))
 		}
 	}
