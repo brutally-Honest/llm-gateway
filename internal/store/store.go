@@ -171,7 +171,9 @@ func (s *Store) Close() error {
 // write stores items and runs fn in one transaction on the writer connection. It
 // first checks that the database file is still the one the store opened (research
 // Q10, Q11), then puts every blob on disk, and only then opens the transaction that
-// inserts the content rows and runs fn. A blob that could not be written is logged,
+// inserts the content rows, checks again under the write lock that every blob is on disk
+// (a cleanup may have removed one since: ensureBlobs) and runs fn. A blob that could not
+// be written is logged,
 // not fatal: its content row is still inserted, so the row points at a missing blob
 // and reads as content unavailable (spec 045 D5). Such blobs are counted only once
 // the transaction commits; if the write fails, only the write failure counts (the
@@ -182,7 +184,7 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 		return err
 	}
 	items = dedup(items)
-	blobsFailed, err := s.writeBlobs(ctx, items)
+	failed, err := s.writeBlobs(ctx, items)
 	if err != nil {
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
@@ -196,6 +198,11 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 		return fmt.Errorf("store %s: begin: %w", s.path, err)
 	}
 	if err := insertContent(ctx, tx, items); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store %s: %w", s.path, err)
+	}
+	blobsFailed, err := s.ensureBlobs(ctx, items, failed)
+	if err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
