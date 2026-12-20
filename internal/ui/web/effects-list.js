@@ -1,7 +1,8 @@
 import { timeElement } from "./entries.js";
-import { COVERAGE, attributionText, changeGlyph, formatBytes, outcomeGlyph } from "./effects.js";
+import { COVERAGE, attributionText, changeGlyph, formatBytes, lastID, outcomeGlyph } from "./effects.js";
 import { formatDuration, skeleton } from "./fmt.js";
 import { termHelp } from "./terms.js";
+import { groupBytes, groupHost, groupKey, groupLabel, hiddenCount, hiddenNote, visibleGroups } from "./unassigned-groups.js";
 import { card, note, pageBox, pageHead, startText, tableWithHead, unassignedRow } from "./sessions-page.js";
 
 // The unassigned connections page (spec 014 AC15, restyled by spec 017 AC12): the coverage
@@ -88,11 +89,21 @@ export function connectionRow(e) {
   };
 }
 
-// unassignedStats are the page's labelled counts: connections, and files when any.
-export function unassignedStats(items) {
-  const conns = items.filter((e) => e.kind === "net_conn").length;
-  const files = items.length - conns;
-  return [[conns, conns === 1 ? "connection" : "connections"], [files ? files : null, files === 1 ? "file" : "files"]];
+// GROUP_ROWS is how many connections a group's expansion reads at a time.
+export const GROUP_ROWS = 200;
+
+// unassignedStats are the page's labelled counts: connections, how many are hidden, groups,
+// and files when any (spec 060).
+export function unassignedStats(data, files, showHarness) {
+  const groups = (data && data.groups) || [];
+  const hidden = hiddenCount(data, showHarness);
+  const nf = files.length;
+  return [
+    [data ? data.connections : 0, data && data.connections === 1 ? "connection" : "connections"],
+    [hidden || null, "hidden"],
+    [groups.length, groups.length === 1 ? "group" : "groups"],
+    [nf || null, nf === 1 ? "file" : "files"],
+  ];
 }
 
 function td(tr, text, cls) {
@@ -102,40 +113,141 @@ function td(tr, text, cls) {
   return c;
 }
 
-// createUnassignedPage returns { el, render(data) }; data = { items, loading, error } and
-// ctx = { isOpen, setOpen, getJSON, redraw } for the file rows' sections.
+// connectionTable is the table of unassigned connections: one row each with its label,
+// client, host, outcome, bytes, duration and request.
+function connectionTable(conns) {
+  const { table, body } = tableWithHead([["Time", "time"], ["Label", "label"], ["Client", "src"], ["Host", "host"], ["Outcome", "status"], ["Bytes", "bytes"], ["Duration", "dur"], ["Request", "request"]]);
+  for (const e of conns) {
+    const r = connectionRow(e);
+    const tr = document.createElement("tr");
+    const t = timeElement(r.at);
+    t.textContent = startText(r.at);
+    td(tr, null, "time").append(t);
+    td(tr, r.label, "label");
+    td(tr, r.client, "src");
+    td(tr, r.host, "host");
+    td(tr, null, "status").append(el("span", r.outcomeKey ? `st st-${r.outcomeKey}` : "st", r.outcome));
+    td(tr, r.bytes, "bytes");
+    td(tr, r.dur, "dur");
+    td(tr, r.request, "request");
+    body.append(tr);
+  }
+  return table;
+}
+
+// createUnassignedPage returns { el, render(data) }; data = { groups, files, loading, error,
+// showHarness, onToggleHarness } and ctx = { isOpen, setOpen, getJSON, redraw } for the file
+// rows' sections. groups is the server's grouping (spec 060): a table of groups, the client's
+// own traffic hidden unless showHarness, each group a button that reads its connections when
+// opened. A new groups object closes every group.
 export function createUnassignedPage(ctx) {
   const box = pageBox("unassigned-page");
+  const expanded = new Map(); // groupKey -> { items, loading, error, more }
+  let seenGroups = null;
+
+  // paintDetail fills a group's detail cell from its entry.
+  function paintDetail(cell, g, entry) {
+    cell.replaceChildren();
+    if (entry.items.length) cell.append(connectionTable(entry.items));
+    if (entry.loading) cell.append(note("muted", "Loading…"));
+    if (entry.error) cell.append(note("error", entry.error));
+    if (entry.more && !entry.loading) {
+      const b = el("button", "link-button group-more", "Show more");
+      b.type = "button";
+      b.addEventListener("click", () => fetchRows(cell, g, entry));
+      cell.append(b);
+    }
+  }
+
+  async function fetchRows(cell, g, entry) {
+    entry.loading = true;
+    entry.error = "";
+    paintDetail(cell, g, entry);
+    try {
+      const p = await ctx.getJSON("effects/unassigned", { host: g.host, port: g.port, limit: GROUP_ROWS, after: lastID(entry.items) || undefined });
+      const rows = (p && p.effects) || [];
+      entry.items = entry.items.concat(rows);
+      entry.more = rows.length >= GROUP_ROWS;
+    } catch (e) {
+      entry.error = `not available: ${e.message}`;
+    }
+    entry.loading = false;
+    if (expanded.get(groupKey(g)) === entry) paintDetail(cell, g, entry);
+  }
+
+  function groupRows(groups, body, cols) {
+    for (const g of groups) {
+      const key = groupKey(g);
+      const tr = el("tr", "group-row");
+      const detailTr = el("tr", "group-detail");
+      const cell = el("td", "group-cell");
+      cell.colSpan = cols;
+      detailTr.append(cell);
+      const b = el("button", "link-button group-toggle");
+      b.type = "button";
+      const glyph = el("span", "group-glyph", "▸");
+      glyph.setAttribute("aria-hidden", "true");
+      const name = el("span", "group-name", groupHost(g));
+      b.append(glyph, el("span", "", " "), name);
+      const sync = () => {
+        const open = expanded.has(key);
+        b.setAttribute("aria-expanded", String(open));
+        glyph.textContent = open ? "▾" : "▸";
+        detailTr.hidden = !open;
+        if (!open) cell.replaceChildren();
+      };
+      b.addEventListener("click", () => {
+        if (expanded.has(key)) {
+          expanded.delete(key);
+          sync();
+          return;
+        }
+        const entry = { items: [], loading: false, error: "", more: false };
+        expanded.set(key, entry);
+        sync();
+        fetchRows(cell, g, entry);
+      });
+      const t = timeElement(g.last);
+      t.textContent = startText(g.last);
+      td(tr, null, "host").append(b);
+      if (cols === 5) td(tr, groupLabel(g), "label");
+      td(tr, String(g.count), "count");
+      td(tr, groupBytes(g), "bytes");
+      td(tr, null, "time").append(t);
+      body.append(tr, detailTr);
+      sync();
+      const open = expanded.get(key);
+      if (open) paintDetail(cell, g, open);
+    }
+  }
+
   return {
     el: box,
-    render({ items = [], loading = false, error = "" }) {
-      const head = pageHead("Unassigned connections", loading || error ? [] : unassignedStats(items));
+    render({ groups = null, files = [], loading = false, error = "", showHarness = false, onToggleHarness }) {
+      if (groups !== seenGroups) {
+        seenGroups = groups;
+        expanded.clear();
+      }
+      const head = pageHead("Unassigned connections", loading || error ? [] : unassignedStats(groups, files, showHarness));
       head.children[0].title = termHelp("unassigned");
       box.replaceChildren(head);
       box.append(note("muted", "Connections made while no session, or more than one, was active."), note("muted effects-coverage", COVERAGE));
       if (error) return box.append(card(note("error", error)));
       if (loading) return box.append(card(skeleton("Loading…", 4, "rows")));
-      const conns = items.filter((e) => e.kind === "net_conn");
-      const files = items.filter((e) => e.kind === "file_change" || e.kind === "file_read");
-      if (!conns.length && !files.length) return box.append(card(note("empty", "No unassigned connections.")));
-      if (conns.length) {
-        const { table, body } = tableWithHead([["Time", "time"], ["Label", "label"], ["Client", "src"], ["Host", "host"], ["Outcome", "status"], ["Bytes", "bytes"], ["Duration", "dur"], ["Request", "request"]]);
-        for (const e of conns) {
-          const r = connectionRow(e);
-          const tr = document.createElement("tr");
-          const t = timeElement(r.at);
-          t.textContent = startText(r.at);
-          td(tr, null, "time").append(t);
-          td(tr, r.label, "label");
-          td(tr, r.client, "src");
-          td(tr, r.host, "host");
-          td(tr, null, "status").append(el("span", r.outcomeKey ? `st st-${r.outcomeKey}` : "st", r.outcome));
-          td(tr, r.bytes, "bytes");
-          td(tr, r.dur, "dur");
-          td(tr, r.request, "request");
-          body.append(tr);
+      const total = groups ? groups.connections : 0;
+      if (!total && !files.length) return box.append(card(note("empty", "No unassigned connections.")));
+      if (total) {
+        const visible = visibleGroups(groups, showHarness);
+        const hidden = hiddenNote(groups, showHarness, onToggleHarness, box);
+        if (hidden) box.append(hidden);
+        if (visible.length) {
+          const cols = visible.some((g) => g.harness) ? 5 : 4;
+          const { table, body } = tableWithHead([
+            ["Host", "host"], ...(cols === 5 ? [["Label", "label"]] : []), ["Connections", "count"], ["Bytes", "bytes"], ["Last seen", "time"],
+          ]);
+          groupRows(visible, body, cols);
+          box.append(card(table));
         }
-        box.append(card(table));
       }
       if (files.length) {
         const h = el("h2", "page-sub", "Files");

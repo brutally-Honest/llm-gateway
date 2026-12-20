@@ -140,6 +140,7 @@ type effectsPage struct {
 func mountEffects(api chi.Router, d Deps) {
 	api.Get("/sessions/{id}/effects", d.listEffects)
 	api.Get("/effects/unassigned", d.listUnassigned)
+	api.Get("/effects/unassigned/groups", d.listUnassignedGroups)
 	api.Get("/effects/{eid}/content", d.effectContent)
 	api.Get("/effects/{eid}/diff", d.effectDiff)
 }
@@ -244,10 +245,24 @@ func (d Deps) listUnassigned(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "after and limit must be integers")
 		return
 	}
+	filter, bad := parseUnassignedFilter(r)
+	if bad != "" {
+		writeErr(w, http.StatusBadRequest, "bad_request", bad)
+		return
+	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
 	c := d.Reader.WithContext(ctx)
-	rows, err := c.ListUnassigned(after, limit)
+	var rows []store.EffectRow
+	var err error
+	switch {
+	case filter.group:
+		rows, err = c.ListUnassignedConns(filter.host, filter.port, after, limit)
+	case filter.files:
+		rows, err = c.ListUnassignedFiles(after, limit)
+	default:
+		rows, err = c.ListUnassigned(after, limit)
+	}
 	if err != nil {
 		writeStoreErr(w, err)
 		return

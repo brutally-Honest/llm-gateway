@@ -120,9 +120,37 @@ shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both
 - **Ungrouped.** A link, such as "3 ungrouped exchanges", opens calls that carry no session
   id. See [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded).
 - **Unassigned connections (N).** Network connections through the gateway's proxy that could
-  not be linked to one session. The section lists the first 10 with label, client, host,
-  bytes each way and time. A link, "All N unassigned connections", opens the full page. The
-  linking rule is in [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
+  not be linked to one session. N counts every one of them, the client's own traffic
+  included. The rule for linking is in
+  [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
+
+  The connections are grouped by host and port. Each group shows its connection count,
+  bytes up and down, and last seen. Groups are sorted with the most useful first: a group
+  with a connection that is not the client's own traffic comes before groups with only that
+  kind of traffic, then the newest last seen, then the most connections, then host and port.
+  When harness groups are shown, all groups are sorted by last seen, then by count, so each
+  shown harness group takes its place among the others. The section lists the first 10
+  visible groups. A link, "All N unassigned connections", opens the full page.
+
+- **Harness traffic.** "Harness" marks the client's own traffic, labelled when the page is
+  read, from the client profile's attribution rules. The label is never stored (see
+  [capture.md](capture.md#unassigned-connections)). Harness connections are hidden by default,
+  on the sessions page and on the full page. A line says "9000 connections from claude-code's
+  own traffic hidden", with **Show them**; the line then reads **Hide them**. The choice is
+  shared by both pages and kept in memory only, so a reload hides them again. When nothing is
+  hidden, the line is not shown.
+
+- **Full page.** On the unassigned page (`#/effects/unassigned`), each group is a button that
+  opens its own connections, 200 at a time, with **Show more**. Keyboard use works the same
+  way. The unassigned file effects are still listed below the groups, as before.
+
+- **Unassigned API.** `GET /api/effects/unassigned/groups` returns `connections`, `harness`,
+  `files` and `groups`. Each group has `host`, `port`, `count`, `up`, `down`, `last`,
+  `harness` and, for harness groups, `client`. `GET /api/effects/unassigned?host=H&port=P`
+  returns one group's connections, paged with `after` and `limit`; `port` is 0 to 65535.
+  `?kind=file` returns only the file effects. A bad mix of these parameters gets 400. With no
+  new parameter, the answer is as before. The groups answer is kept until a new unassigned
+  effect is stored.
 
 ## Session page
 
@@ -205,6 +233,95 @@ The URL changes, so you can share the link.
 If a stored body is missing or cannot be read, that one block shows `[content unavailable]`.
 The call is kept, and the rest of the page works. The cause and the fix are in
 [observability.md](observability.md#capture-health).
+
+### Session export
+
+The **Export…** button under the session title opens a dialog. Choose the format:
+
+- **Markdown** (the default): the session as a Markdown document.
+- **JSON**: the same session as structured data, in the format described below.
+
+**Include full file diffs** is off by default. Turn it on to add the file diffs. Before the
+download, the dialog shows this warning: "The file holds prompts, replies and tool output as
+sent, secrets included. Nothing is redacted." Read it first. The same is in
+[capture.md](capture.md#3-what-is-redacted-and-what-isnt). **Download** is a plain download
+link. **Cancel** closes the dialog. Esc closes it too, and focus goes back to the button.
+
+The download comes from `GET /api/sessions/{id}/export?format=markdown|json&diffs=0|1`. Both
+parameters are optional; the defaults are `markdown` and `0`. The answer is an attachment:
+`Content-Disposition: attachment; filename="session-<client>-<key>-<8 hex>.md"` (or `.json`).
+The name holds only letters, digits, `_` and `-`, and is at most 100 bytes. The type is
+`text/markdown; charset=utf-8` or `application/json; charset=utf-8`. The answer also sends
+`X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. A bad `format` or `diffs`
+gets 400, even for an unknown session. An unknown session gets 404. Like the rest of the UI
+API, the route accepts GET only.
+
+The command line gives the same bytes for the same session and options (see
+[capture.md](capture.md#gateway-export-to-share-one-session)). The page and the command share
+one rendering path.
+
+**From the sessions list.** A checkbox at the start of each row, and one in the header for
+every row on the page, picks sessions. A bar above the list says how many are picked, with
+**Export selected…** and **Clear**. While nothing is picked the bar is invisible but keeps its
+space, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
+picked session gives that session's own file, several give one combined file. The pick stays
+while you page, filter, or the list updates live, until you clear it. One file holds at most
+20 sessions: past 20 the export is off and the bar says so.
+
+Several sessions come from `GET /api/sessions/export?id=<id>&id=<id>…&format=…&diffs=…`, one
+`id` per session, in the order given; a repeated id counts once. The answer is one file named
+`sessions-<count>-<8 hex>.md` (or `.json`), with the same headers as above. No `id`, more than
+20, or a bad option gets 400; an unknown session gets 404 that says which one by place
+("session 2 of the export not found"). In Markdown the warning comes once, then each session
+as its own export would read after the warning, under a rule and a "Session N of M" line. The
+sessions share one diff limit, so a session late in the file may list its changes with the
+`limit` status. An export runs for at most 30 seconds.
+
+The JSON for several sessions is `llm-gateway.sessions-export`, version `1`: `format`,
+`version`, `warning`, `incomplete` (true when any session is), and `sessions`, a list of
+objects with `session_id`, `incomplete`, `session` and `diffs` as described below.
+
+#### JSON format, version 1
+
+The format name is `llm-gateway.session-export`, and `version` is `1`. The file is indented
+with two spaces and ends with a newline. Its top-level fields, in order:
+
+- `format`: the format name above.
+- `version`: `1`. It changes only when a field is removed or changes its meaning. Adding a
+  field does not change it.
+- `warning`: the warning above, as plain text.
+- `incomplete`: `true` when some stored content could not be read.
+- `session_id`: the session's id.
+- `session`: the session view, exactly as `GET /api/sessions/{id}/view` serves it, except
+  `files.unwatched`. That list comes from the running gateway, so the export leaves it empty.
+- `diffs`: `null` when diffs were not asked for. Otherwise an object with `limit_bytes`
+  (4194304, which is 4 MiB), `limit_hit` and `items`.
+
+Each entry in `items` has `effect_id`, `path`, `change`, `at`, `status`, `note`, `diff` and
+`truncated`. Every file change has an entry. None is skipped.
+
+#### Diffs
+
+The diffs use the stored copies from before and after each change, with the gateway's existing
+diff code. A created file diffs from empty, and a deleted file diffs to empty. A diff is cut
+at 2,000 lines, and then `truncated` is `true`. The export's total diff text is capped at
+4 MiB, so a very large session cannot run out of memory. A copy over 1 MiB is not read; its
+entry says `too_big`.
+
+| `status` | Meaning |
+|---|---|
+| `ok` | The diff is in `diff`. |
+| `no_before` | A modified file with no earlier copy stored, so there is nothing to diff from. |
+| `no_copy` | No copy after the change was stored: the file was binary, or over `effects.files.max_copy_bytes` when it was captured. |
+| `unreadable` | A stored copy could not be read. The export is marked `incomplete`. |
+| `binary` | A copy has a NUL byte or is not valid UTF-8. |
+| `too_big` | A copy is over 1 MiB. |
+| `limit` | The 4 MiB of diff text is used up. This change and every later one carry this status, and the file says the limit was hit. |
+
+In Markdown, the diffs are in a `## File diffs` section after Sites. Each diff is a fenced
+block, with a fence longer than any run of backticks inside it, and line endings are
+normalised. Paths are in code spans. Captured text cannot change the structure of the
+document.
 
 ## Live updates
 

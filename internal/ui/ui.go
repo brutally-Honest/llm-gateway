@@ -56,6 +56,8 @@ type Deps struct {
 	// Calls memoises what each parsed call adds to the day's totals; nil gets a fresh memo
 	// from Handler.
 	Calls *CallMemo
+	// unassigned memoises the unassigned groups answer (spec 060); newRouter sets it.
+	unassigned *unassignedMemo
 	// AttributionSkew widens each tool call's span when effects are labelled
 	// (effects.attribution.skew, spec 015).
 	AttributionSkew time.Duration
@@ -124,6 +126,9 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 	if d.Calls == nil {
 		d.Calls = NewCallMemo()
 	}
+	if d.unassigned == nil {
+		d.unassigned = &unassignedMemo{}
+	}
 	log := d.Log
 	if log == nil {
 		log = zap.NewNop()
@@ -156,6 +161,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountExchanges(api, d)
 			mountEffects(api, d)
 			mountView(api, d)
+			mountExport(api, d)
 		}
 		if d.Hub != nil {
 			mountStreams(api, d)

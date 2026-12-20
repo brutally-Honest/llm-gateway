@@ -1,6 +1,7 @@
 import { button, clock, dur, el, num, plural, reconcile, skeleton } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
+import { createExportDialog } from "./export-dialog.js";
 import { termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
 import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, updateTurn } from "./story.js";
@@ -131,6 +132,10 @@ export function createSessionPage(ctx = {}) {
   storyBar.append(el("span", "muted-note", "Prompts and answers as"), modes);
   storyCard.append(heroSlot, side.el);
   root.append(dialog.el);
+  // Export (spec 060): a button in the overview opens the export dialog; without a session
+  // id there is nothing to export and no button.
+  const exporter = ctx.sessionId ? createExportDialog({ sessionId: ctx.sessionId }) : null;
+  if (exporter) root.append(exporter.el);
 
   // open handles a target from the overview, the story or a list: a tool, file or site
   // opens the dialog; a call opens the call details dialog; a turn, between block or several group
@@ -303,6 +308,13 @@ export function createSessionPage(ctx = {}) {
     // the story during a live turn; it changes once no turn runs (051 #31, D33)
     let shownLook = null;
 
+    let exportBar = null;
+    if (exporter) {
+      exportBar = el("div", "export-bar");
+      const b = button("btn sm", "Export…", () => exporter.open(b));
+      b.setAttribute("aria-haspopup", "dialog");
+      exportBar.append(b);
+    }
     const foot = el("div", "foot");
     const costLine = el("span", "cost");
     const sideBox = el("details", "side");
@@ -434,7 +446,9 @@ export function createSessionPage(ctx = {}) {
       // the badge is for a session still running; an ended one says nothing
       const want = [];
       if (active) want.push(pill);
-      want.push(h1, meta, kpis);
+      want.push(h1, meta);
+      if (exportBar) want.push(exportBar);
+      want.push(kpis);
       if (items.length || active) want.push(attn);
       if (footKids.length) want.push(foot);
       if (o.empty) want.push(note);
@@ -588,7 +602,8 @@ export function createSessionPage(ctx = {}) {
     }
   };
   page.moveTurn = (delta) => select(current + delta);
-  page.dialogOpen = () => dialog.isOpen();
+  page.dialogOpen = () => dialog.isOpen() || (exporter ? exporter.isOpen() : false);
+  page.exporter = exporter;
   page.turnHeading = () => {
     const e = entries[current];
     const node = e && globalThis.document.getElementById ? globalThis.document.getElementById(e.id) : null;
