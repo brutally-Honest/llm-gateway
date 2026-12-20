@@ -247,6 +247,7 @@ func (s *Store) pruneTx(ctx context.Context, name string, fn func(c pruneConn) e
 		return 0, fmt.Errorf("store %s: cleanup: commit: %w", s.path, err)
 	}
 	committed = true
+	s.wrote()
 	return 0, nil
 }
 
