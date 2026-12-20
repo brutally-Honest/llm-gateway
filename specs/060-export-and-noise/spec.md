@@ -76,8 +76,8 @@ click away.
   as the selection bar covers it (one ticked row exports the single-session file). The
   session page keeps its Export… button. See research D25.
 - **AC20** — When the user ticks rows on the sessions list (or the page's select-all), the
-  UI shall show how many are selected with "Export selected…" and "Clear" (the bar is always
-  shown, disabled at 0, and nothing moves as the count changes, D24); the selection
+  UI shall show how many are selected with "Export selected…" and "Clear" (at 0 the bar is
+  invisible but keeps its space, and nothing moves as the count changes, D24, D26); the selection
   survives paging, filtering and live updates; more than 20 selected disables the export
   and says why.
 - **AC21** — `GET /api/sessions/export?id=<id>&id=<id>…&format=…&diffs=…` shall return one

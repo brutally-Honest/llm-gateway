@@ -18,8 +18,8 @@ rules at read time; no host name is in the UI code or the store.
   many connections are hidden, with Show them / Hide them. A group on the unassigned page
   opens to its rows, 200 at a time.
 - **Export from the sessions list**: ticked rows (up to 20) export together as one file with
-  "Export selected…"; one ticked row gives the single-session file. The selection bar is
-  always shown, so ticking never moves the list. `gateway export` takes several ids for the
+  "Export selected…"; one ticked row gives the single-session file. The selection bar keeps
+  its space (invisible at 0), so ticking never moves the list. `gateway export` takes several ids for the
   same file. (Added mid-build at the owner's request: AC19–AC23, D19–D23; the per-row
   Export… button was then removed at the owner's request, AC19, D25.)
 
@@ -58,7 +58,7 @@ the answer is then memoised on the largest effect id (D16).
 | AC17 — file effects as before | "unassignedPageStillListsFileEffectsWithNoConnections"; browser: 3 files listed |
 | AC18 — list not slower, timings recorded | table above; research.md Notes |
 | AC19 — removed at the owner's request (D25) | `list-export.test.js` "rows have no Export button; one ticked row exports the single-session file" |
-| AC20 — selection bar, survives paging and updates, cap 20 | `list-export.test.js` (bar count, select-all, kept across a live update and a page change, more than 20 disables the export, always shown and disabled at 0, Clear moves focus to select-all); browser: 2 selected, select-all, Clear; layout check: first row top and filter bar height identical at 0/1/20/21/50 selected at 1400, 760 and 420 px (research, 2026-12-20) |
+| AC20 — selection bar, survives paging and updates, cap 20 | `list-export.test.js` (bar count, select-all, kept across a live update and a page change, more than 20 disables the export, invisible and disabled at 0, Clear moves focus to select-all); browser: 2 selected, select-all, Clear; layout check: first row top and filter bar height identical at 0/1/20/21/50 selected and after Clear at 1400, 760 and 420 px, bar not clickable or Tab-reachable at 0, dark and light themes (research, 2026-12-20, D26) |
 | AC21 — several sessions in one file | `TestExportMany_OrderRepeatsAndBodies`, `TestExportMany_Errors`, `TestExportManyRoute_HeadersErrorsAndSameBytes`, `TestRenderMany_HostileIDAndSafeName`; browser: a 200 file with "Session 1 of 2" and "Session 2 of 2" |
 | AC22 — shared diff budget | `TestExportMany_SharedDiffBudget` |
 | AC23 — CLI with several ids | `TestExport_SeveralSessions` (order, a repeat counts once, 21 ids is a usage error, an unknown one is named) |
@@ -75,9 +75,6 @@ the answer is then memoised on the largest effect id (D16).
 ## Not tested
 - The unassigned page's own live reload (D17) on a real new connection: covered by code
   review only, not by a test or the browser check.
-- The look of the sessions-list checkbox column and selection bar in the light theme: the
-  layout check (research, 2026-12-20) ran headless Chrome in the dark theme at 1400, 760 and
-  420 px. The rest of the UI was seen in both themes.
 - The Download click itself in a browser (it would write to the Downloads folder); the
   same URL was fetched and its headers and bytes checked.
 
