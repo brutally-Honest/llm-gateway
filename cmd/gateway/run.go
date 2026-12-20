@@ -669,6 +669,46 @@ type captureRun struct {
 	// is off. close stops the schedule before the store closes under it.
 	pruneStop context.CancelFunc
 	pruneDone <-chan error
+	// indexStop and indexDone are the cancel and the end of the background indexing of
+	// calls stored before the upgrade (spec 061 D27); nil when there is no pruner.
+	indexStop context.CancelFunc
+	indexDone <-chan error
+}
+
+// indexDelay is how long after start the gateway begins indexing the calls it stored
+// before the upgrade to spec 061: after its start and its health check, so neither waits
+// on it. A variable so a test can shorten it.
+var indexDelay = 10 * time.Second
+
+// startIndex indexes, in the background and in short transactions, the calls stored before
+// the upgrade, so the first cleanup's estimate is right and it need not do it itself. It
+// stops with ctx; whatever is left, the next start or cleanup does.
+func (c *captureRun) startIndex(ctx context.Context, log *zap.Logger) {
+	if c == nil || c.pruner == nil {
+		return
+	}
+	ctx, c.indexStop = context.WithCancel(ctx)
+	c.indexDone = logging.Go(log, "store_index", func() error {
+		timer := time.NewTimer(indexDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		start := time.Now()
+		n, err := c.pruner.Store.IndexLegacy(ctx)
+		switch {
+		case errors.Is(err, context.Canceled):
+			log.Info("store indexing stopped at shutdown; the next start finishes it", zap.Int("calls", n))
+		case err != nil:
+			log.Warn("store indexing failed; the next start or cleanup finishes it", zap.Int("calls", n), zap.Error(err))
+		case n > 0:
+			log.Info("store indexed the calls stored before the upgrade", zap.Int("calls", n),
+				zap.Duration("duration", time.Since(start)))
+		}
+		return nil
+	})
 }
 
 // The schedule of capture.keep_days (spec 061 AC17): the first cleanup one minute after
@@ -893,6 +933,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
 	run.startPrune(ctx, c.KeepDays, log)
+	run.startIndex(ctx, log)
 	return run, exitOK
 }
 
@@ -1220,6 +1261,9 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	if c.pruneStop != nil {
 		c.pruneStop() // a cleanup holds the one writer: it stops between batches, before the drain needs it
 	}
+	if c.indexStop != nil {
+		c.indexStop() // the same for the indexing
+	}
 	if c.hub != nil {
 		c.hub.Close()
 	}
@@ -1236,6 +1280,12 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	undrained = c.sink.Close(ctx)
 	c.waitUIWork()
 	c.waitPrune() // before the store closes under a cleanup in hand
+	if c.indexDone != nil {
+		select { // indexStop cancelled it; it stops between transactions
+		case <-c.indexDone:
+		case <-time.After(uiWorkTimeout):
+		}
+	}
 	err = c.store.Close()
 	if c.reader != nil {
 		_ = c.reader.Close()

@@ -3,6 +3,9 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/store"
+	"go.uber.org/zap"
 )
 
 // AC17: with capture.keep_days set, the gateway cleans up by itself after the first delay.
@@ -57,5 +60,32 @@ func TestRun_KeepDaysStopsAtShutdown(t *testing.T) {
 	}
 	if n := countExchanges(t, dir); n != 5 {
 		t.Errorf("exchanges = %d, want 5 (nothing ran yet)", n)
+	}
+}
+
+// D27: calls parsed before the upgrade are indexed in the background after start, not in
+// the migration: the gateway starts and serves first, then logs the indexing.
+func TestRun_IndexesLegacyCallsAfterStart(t *testing.T) {
+	old := indexDelay
+	indexDelay = 20 * time.Millisecond
+	t.Cleanup(func() { indexDelay = old })
+
+	dir := t.TempDir()
+	seedLegacy(t, dir)
+	g, _ := startCapturing(t, captureEnv(dir, jsonUpstream(t), nil), nil)
+	line := g.waitLine("store indexed the calls stored before the upgrade")
+	if got, _ := line["calls"].(float64); got != 2 {
+		t.Errorf("logged calls = %v, want 2", line["calls"])
+	}
+	if code := g.stop(); code != exitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	s, err := store.Open(dir, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if n, err := s.Unindexed(t.Context()); err != nil || n != 0 {
+		t.Errorf("Unindexed = %d, %v; want 0", n, err)
 	}
 }
