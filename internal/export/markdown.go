@@ -32,33 +32,40 @@ func Markdown(v timeline.View) string { return MarkdownWith(v, false) }
 func MarkdownWith(v timeline.View, incomplete bool) string {
 	var b strings.Builder
 	b.WriteString(Warning + "\n\n")
+	session(&b, v, incomplete)
+	return b.String()
+}
+
+// session writes one session's document after the warning: the incomplete note when
+// incomplete, then the overview, turns and lists. A several-session export writes it once
+// per session under one warning.
+func session(b *strings.Builder, v timeline.View, incomplete bool) {
 	if incomplete {
 		b.WriteString(IncompleteNote + "\n\n")
 	}
-	overview(&b, v.Overview)
+	overview(b, v.Overview)
 	for _, t := range v.Turns {
-		turn(&b, t)
+		turn(b, t)
 	}
 	for _, bt := range v.Between {
-		fmt.Fprintf(&b, "## Between turns (after turn %d)\n\n", bt.After)
+		fmt.Fprintf(b, "## Between turns (after turn %d)\n\n", bt.After)
 		if s := join(esc(bt.Title), bt.At); s != "" {
 			b.WriteString(s + "\n\n")
 		}
-		quote(&b, bt.Text)
-		effects(&b, bt.Effects, "")
+		quote(b, bt.Text)
+		effects(b, bt.Effects, "")
 		b.WriteString("\n")
 	}
 	if len(v.SideCalls) > 0 {
 		b.WriteString("## Side calls\n\n")
 		for _, s := range v.SideCalls {
-			fmt.Fprintf(&b, "- %s: %s (%s)\n", s.At, code(s.Name), esc(s.Status))
+			fmt.Fprintf(b, "- %s: %s (%s)\n", s.At, code(s.Name), esc(s.Status))
 		}
 		b.WriteString("\n")
 	}
-	files(&b, v.Files)
-	commands(&b, v.Commands)
-	sites(&b, v.Sites)
-	return b.String()
+	files(b, v.Files)
+	commands(b, v.Commands)
+	sites(b, v.Sites)
 }
 
 func overview(b *strings.Builder, o timeline.Overview) {

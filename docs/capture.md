@@ -71,6 +71,15 @@ Two kinds of content share that table:
 Raw bodies are stored whole, so raw request storage grows with each turn of a session.
 Nothing is pruned yet.
 
+### Unassigned connections
+
+A network connection that no session claims is kept with no session. The web UI groups
+these by host and port. The UI's **harness** label (the client's own traffic) is worked out
+when a page is read, from the client profile's attribution rules. It is never stored, so
+changing a rule changes the label on rows already captured. How the page shows them is in
+[ui.md](ui.md#below-the-list). The rule that links a connection to a session is in
+[what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
+
 ## 3. What is redacted, and what isn't
 
 Redacted in the stored copy (the value becomes `[REDACTED]`, the header name is kept):
@@ -128,7 +137,27 @@ it opens the store read-only and works while the gateway is running.
 bin/gateway export <session-id>                  # Markdown to stdout
 bin/gateway export -o session.md <session-id>    # to a file
 bin/gateway export -config ./config.yaml -o session.md <session-id>
+bin/gateway export -format json -o session.json <session-id>
+bin/gateway export -diffs -o session.md <session-id>
+bin/gateway export -o three.md <id-1> <id-2> <id-3>   # several sessions in one file
 ```
+
+Several ids (up to 20; a repeated id counts once) give one file with every session, in the
+order given: the same file the sessions list's **Export selected…** downloads. With one id
+the output is the single-session export, unchanged. More than 20 ids is a usage error.
+
+`-format` is `markdown` (the default) or `json`; any other value is a usage error. `-diffs`
+adds the file diffs, and is off by default. With neither flag the output is byte-identical
+to the Markdown the command wrote before these flags existed. The page's **Export…**
+button and the command share one rendering path, so the same session and options give the
+same bytes.
+
+With `-diffs`, the export reads the stored copies from before and after each file change
+and writes a diff for each. A copy that is missing, binary or too big is written into the
+file with the reason, so no change is skipped silently. The diff text is capped at 4 MiB per
+export, and the file says when the cap was hit. The statuses, the JSON layout (format
+`llm-gateway.session-export`, version 1) and the limits are in
+[ui.md](ui.md#session-export).
 
 The session id is the one in the page's address, `#/sessions/<id>`. Flags may come
 before or after it. With `-o` the file is created with mode `0600` and the command

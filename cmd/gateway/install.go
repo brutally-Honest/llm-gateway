@@ -26,7 +26,7 @@ Usage:
   gateway hooks print          print the Claude Code settings document
   gateway probe                check that the real gateway answers (the claude function runs it)
   gateway dump                 read the capture store
-  gateway export <session-id>  write one session as Markdown (-o <file>, mode 0600)
+  gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway help                 this text (also -h, --help)
   gateway --version            print the version
 

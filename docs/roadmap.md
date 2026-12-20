@@ -7,15 +7,14 @@ v1 is complete (PLAN §7: every phase in the v1 order is done) apart from the La
 below and AC44, the API-key smoke test of Phase 1.
 
 ## Next
-- **v1.0.0, the first release** (`specs/055-release-prep/`): the release docs are ready
-  (LICENSE, CHANGELOG.md, README screenshots, known limitations). What is left is
-  [release-checklist.md](release-checklist.md): the smoke test on main, then tag, build,
-  sign and publish.
-- **056 auto-mode turns** (`specs/056-auto-mode-turns/`): auto-mode classifier calls are
-  side calls, the typed prompt is shown whole, `claude-sonnet-5` is priced, macOS doctor's
-  start fix and the stop/start docs. Built; the Mac check
-  ([manual-checks/056-auto-mode-turns.md](manual-checks/056-auto-mode-turns.md), Part B)
-  comes before the release smoke test.
+- **060 export and noise** (`specs/060-export-and-noise/`): export a session from its page as
+  Markdown or JSON, with optional file diffs; unassigned connections grouped by host and
+  port, with the client's own traffic hidden by default.
+- **Cleanup by age**: remove stored sessions, captures and blobs older than a set age.
+- **Secret alerts, account labels and per-session network**: flag secrets seen in captured
+  traffic, label which account a session used, and show each session's network use.
+- **File history and tool stats**: a file's changes across sessions, and per-tool counts
+  and failures.
 
 ## Done
 What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
