@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -182,6 +184,8 @@ func TestStore_Pragmas(t *testing.T) {
 		"busy_timeout": "5000",
 		"synchronous":  "1", // NORMAL
 		"foreign_keys": "1",
+		// ADR 0029: the background checkpointer does the work; this is the backstop.
+		"wal_autocheckpoint": "16384",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -438,4 +442,38 @@ func TestStore_WriteHonoursContext(t *testing.T) {
 	if n := len(withMsg(buf.lines(t), deletedMsg)); n != 0 {
 		t.Errorf("%d %q lines, want none", n, deletedMsg)
 	}
+}
+
+// ADR 0029: the background checkpointer keeps the WAL from growing to the backstop while
+// calls are written, and Close stops it (a second Close does not hang).
+func TestStore_CheckpointsInTheBackground(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(dir, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	big := []byte(strings.Repeat("x", 3000))
+	wal := filepath.Join(dir, dbName+"-wal")
+	var largest int64
+	// 1500 calls at about 500 a second, past SQLite's default 1000-page checkpoint many times
+	// over, so several of the checkpointer's ticks fall between them.
+	for i := range 1500 {
+		body := append([]byte(fmt.Sprintf("%d ", i)), big...)
+		if err := s.SaveExchange(t.Context(), exchange(fmt.Sprintf("w%04d", i), body, nil)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+		if fi, err := os.Stat(wal); err == nil {
+			largest = max(largest, fi.Size())
+		}
+	}
+	// Without the checkpointer the WAL fills up to the 64 MiB backstop; with it, it holds
+	// what is written between ticks (a few MiB here, a peak now and then).
+	if largest > 40<<20 {
+		t.Errorf("WAL grew to %d bytes: the background checkpoints did not run", largest)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
 }

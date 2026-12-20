@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 	"go.uber.org/zap"
@@ -58,6 +59,41 @@ type Store struct {
 	mu     sync.Mutex
 	failed bool // sticky: the file was deleted or replaced
 	warned bool // the "unreadable" warning has been logged
+
+	// ckptStop and ckptDone end the background checkpointer (ADR 0029).
+	ckptStop chan struct{}
+	ckptDone chan struct{}
+	ckptOnce sync.Once
+}
+
+// Checkpoints (ADR 0029). SQLite's automatic checkpoint runs inside the commit that pushes
+// the WAL past its limit, on the one writer connection, so that write (a capture, or a
+// cleanup transaction capture then waits behind) paid the whole checkpoint: 150 ms and
+// more on a store of gigabytes. A separate connection now checkpoints every
+// checkpointEvery, PASSIVE, which takes SQLite's checkpointer lock and not the writer's,
+// so writes go on meanwhile. The automatic checkpoint stays as a backstop at
+// walBackstopPages, so the WAL stays bounded if this loop ever stalls.
+const (
+	checkpointEvery  = 250 * time.Millisecond
+	walBackstopPages = 16384 // 64 MiB at 4 KiB pages
+)
+
+// checkpoint runs PASSIVE checkpoints on its own connection until Close.
+func (s *Store) checkpoint(db *sql.DB) {
+	defer close(s.ckptDone)
+	defer func() { _ = db.Close() }()
+	t := time.NewTicker(checkpointEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ckptStop:
+			return
+		case <-t.C:
+		}
+		// A failure (the file gone, a busy checkpointer in another process) is left to
+		// the next tick or to the backstop.
+		_, _ = db.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
+	}
 }
 
 // Failures counts what went wrong in writes since the store opened.
@@ -132,6 +168,15 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
+	ckpt, err := sql.Open("sqlite", writerDSN(path))
+	if err != nil {
+		_ = enc.Close()
+		_ = db.Close()
+		return nil, fmt.Errorf("open store %s: %w", path, err)
+	}
+	ckpt.SetMaxOpenConns(1)
+	s.ckptStop, s.ckptDone = make(chan struct{}), make(chan struct{})
+	go s.checkpoint(ckpt)
 	return s, nil
 }
 
@@ -171,12 +216,17 @@ func writerDSN(path string) string {
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS))
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "foreign_keys(ON)")
+	q.Add("_pragma", fmt.Sprintf("wal_autocheckpoint(%d)", walBackstopPages))
 	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: q.Encode()}
 	return u.String()
 }
 
-// Close closes the writer connection.
+// Close stops the checkpointer and closes the writer connection.
 func (s *Store) Close() error {
+	if s.ckptStop != nil {
+		s.ckptOnce.Do(func() { close(s.ckptStop) })
+		<-s.ckptDone
+	}
 	_ = s.enc.Close()
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close store %s: %w", s.path, err)
