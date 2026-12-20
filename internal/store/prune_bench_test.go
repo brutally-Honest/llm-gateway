@@ -126,7 +126,8 @@ func TestPrune_LargeStoreTimings(t *testing.T) {
 	for _, q := range []string{"DROP INDEX exchanges_request_body", "DROP INDEX exchanges_response_body",
 		"DROP INDEX hook_events_input", "DROP INDEX hook_events_payload", "DROP INDEX effects_after",
 		"DROP INDEX effects_before", "DROP INDEX effect_snapshots_copy", "DROP TABLE prune_state",
-		"DROP TABLE prune_pending", "DROP TABLE event_content", "VACUUM"} {
+		"DROP TABLE prune_pending", "DROP TABLE prune_marks", "DROP TABLE event_content",
+		"DROP TABLE content_links", "VACUUM"} {
 		mustExec(q)
 	}
 	pc0, ps := pages()
@@ -136,9 +137,7 @@ func TestPrune_LargeStoreTimings(t *testing.T) {
 	pc1, _ := pages()
 	t.Logf("step 7 on %d calls: %s, adds %.1f MiB to a %.1f MiB database", sessions*calls,
 		m7.Round(time.Millisecond), float64((pc1-pc0)*ps)/(1<<20), float64(pc0*ps)/(1<<20))
-	var ec int
-	_ = db.QueryRow(`SELECT COUNT(*) FROM event_content`).Scan(&ec)
-	t.Logf("event_content rows backfilled: %d", ec)
+	// Step 7 only builds the schema (D27): the calls are indexed after start, below.
 
 	// A content delete's foreign-key check, with and without the step-7 indexes: 50 hashes
 	// nothing refers to, deleted in a transaction that is rolled back.
@@ -179,6 +178,15 @@ func TestPrune_LargeStoreTimings(t *testing.T) {
 	_ = db.Close()
 
 	s, _ = open(t, dir)
+	i0 := time.Now()
+	indexed, err := s.IndexLegacy(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ec, links int
+	_ = rawDB(t, dir).QueryRow(`SELECT (SELECT COUNT(*) FROM event_content), (SELECT COUNT(*) FROM content_links)`).Scan(&ec, &links)
+	t.Logf("indexing %d calls stored before the upgrade: %s, %d event_content rows, %d links",
+		indexed, time.Since(i0).Round(time.Millisecond), ec, links)
 	r := openReader(t, dir)
 	before, err := r.WithContext(t.Context()).DiskUsage()
 	if err != nil {
