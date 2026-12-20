@@ -14,14 +14,17 @@ import (
 	"go.uber.org/zap"
 )
 
-// Cleanup by age (spec 061). A session goes whole, by its last activity, in one
-// transaction; calls, hook events and effects with no session go by their own time. The
-// hashes the deleted rows referred to are queued in prune_pending in that same transaction,
-// and a later transaction removes each content row (and moves its blob file to a trash
-// name) only if nothing still refers to it. Work is planned on a read-only connection and
-// done in short write transactions, so capture keeps its writer connection; every check
-// that decides a deletion is made again inside the deleting transaction, under the write
-// lock.
+// Cleanup by age (spec 061). A session goes whole, by its last activity: one short
+// transaction marks it, so every reader hides it from then on (hidden.go), and later
+// transactions delete its rows a batch at a time (D24). Calls, hook events and effects with
+// no session go by their own time, each with its own rows in one transaction. The hashes
+// the deleted rows referred to are queued in prune_pending in the transaction that deletes
+// them, and a later transaction removes each content row (and moves its blob file to a
+// trash name) only if nothing still refers to it: no column, no event_content row and no
+// link from an existing parent (refs.go); a removed parent's children are queued in turn.
+// Work is planned on a read-only connection and done in short write transactions, so
+// capture keeps its writer connection; every check that decides a deletion is made again
+// inside the deleting transaction, under the write lock.
 
 // MaxPruneDays is the largest age a cleanup accepts, in days.
 const MaxPruneDays = 36500
@@ -29,77 +32,11 @@ const MaxPruneDays = 36500
 // ErrPruneRunning is returned when this store already runs a cleanup.
 var ErrPruneRunning = errors.New("a cleanup is already running")
 
-// ErrOlderWriter: a parse was stored without the rows that list the content it names, so a
-// gateway older than this store's schema still writes to it. A cleanup then could delete
-// content that gateway's new calls name, so it refuses until that gateway is restarted.
-var ErrOlderWriter = errors.New("an older gateway is still writing to this store: restart the gateway with this version, then run the cleanup again")
-
-// olderWriterSQL finds parsed calls with no event_content row at all, not even the empty
-// marker every parse by this version writes.
-const olderWriterSQL = `SELECT DISTINCT ev.request_id FROM events ev
-	WHERE NOT EXISTS (SELECT 1 FROM event_content ec WHERE ec.request_id = ev.request_id) LIMIT 500`
-
-// backfillEventContentSQL lists the hashes call ?1's payloads name, as step 7 does.
-const backfillEventContentSQL = `INSERT OR IGNORE INTO event_content (hash, request_id)
-	SELECT j.value, e.request_id FROM (SELECT request_id, payload FROM events WHERE request_id = ?1 AND json_valid(payload)) e,
-		json_tree(e.payload) j
-	WHERE j.type = 'text' AND length(j.value) = 64 AND j.value NOT GLOB '*[^0-9a-f]*'
-	UNION SELECT content_hash, request_id FROM events WHERE request_id = ?1 AND content_hash IS NOT NULL
-	UNION SELECT '', ?1`
-
-// checkOlderWriter refuses the run when an older binary has written parses since step 7.
-// It lists what those parses name first, so once that gateway is restarted the next run
-// goes ahead.
-func (s *Store) checkOlderWriter(ctx context.Context, res *PruneResult) error {
-	db, err := s.openRead()
-	if err != nil {
-		return err
-	}
-	var ids []string
-	rows, err := db.QueryContext(ctx, olderWriterSQL)
-	if err == nil {
-		for rows.Next() {
-			var id string
-			if err = rows.Scan(&id); err != nil {
-				break
-			}
-			ids = append(ids, id)
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		_ = rows.Close()
-	}
-	_ = db.Close()
-	if err != nil {
-		return fmt.Errorf("store %s: cleanup: %w", s.path, err)
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	held, err := s.pruneTx(ctx, "backfill", func(c pruneConn) error {
-		for _, id := range ids {
-			if _, err := c.ExecContext(ctx, backfillEventContentSQL, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	res.Batches++
-	if held > res.LongestLock {
-		res.LongestLock, res.LongestStep = held, "backfill"
-	}
-	return ErrOlderWriter
-}
-
 // The batch sizes and the pause between transactions; vars so tests can change them.
 var (
-	// pruneSessionRows is the most exchange, hook event and effect rows one session
-	// transaction deletes after its first session; a session larger than it goes alone.
-	pruneSessionRows = 2000
+	// pruneSessionRows is the most exchange, hook event and effect rows of a marked session
+	// one transaction lists for deletion.
+	pruneSessionRows = 200
 	// pruneLooseBatch is the most calls, hook events or effects with no session one
 	// transaction deletes.
 	pruneLooseBatch = 200
@@ -111,81 +48,21 @@ var (
 	// in another process, sleeping in SQLite's busy handler, finds it free.
 	pruneMinYield = 5 * time.Millisecond
 	pruneMaxYield = 250 * time.Millisecond
-	// pruneTxBudget is how long one session or content transaction keeps adding work: it
-	// stops at the first session or hash past it (at least one always runs), so the batch
-	// sizes above are upper bounds and a slow disk gets smaller transactions, not longer
-	// pauses for capture.
+	// pruneTxBudget is how long one transaction keeps adding work: it stops at the first
+	// session, call, row or hash past it (at least one always runs), so the batch sizes
+	// above are upper bounds and a slow disk gets smaller transactions, not longer pauses
+	// for capture.
 	pruneTxBudget = 20 * time.Millisecond
-	// pruneSessionMaxWeight is the most rows (events, their event_content rows, calls,
-	// hook events, effects) one session may have and still be deleted while capture runs.
-	// A session is deleted in one transaction, never in part, at about 4 µs a row; past
-	// this the lock would be held for about a second, a large share of the 5-second wait
-	// a writer gets. Such a session stays and is reported (D19).
-	pruneSessionMaxWeight = 250_000
 )
-
-// sessionWeightSQL counts the rows one session's delete would remove; each part runs on
-// an index.
-const sessionWeightSQL = `SELECT
-	(SELECT COUNT(*) FROM events ev JOIN exchanges e ON ev.request_id = e.request_id
-		WHERE e.principal_id = ?1 AND e.client = ?2 AND e.session_key = ?3) +
-	(SELECT COUNT(*) FROM event_content ec JOIN exchanges e ON ec.request_id = e.request_id
-		WHERE e.principal_id = ?1 AND e.client = ?2 AND e.session_key = ?3) +
-	(SELECT COUNT(*) FROM exchanges WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3) +
-	(SELECT COUNT(*) FROM hook_events WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3) +
-	(SELECT COUNT(*) FROM effects WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3)`
 
 type querier interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
 }
 
-// heavySessions lists the sessions q selects (principal, client, key) that are over
-// pruneSessionMaxWeight.
-func heavySessions(ctx context.Context, c *sql.Conn, q string) ([]SessionIdent, error) {
-	rows, err := c.QueryContext(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	var ids []SessionIdent
-	for rows.Next() {
-		var id SessionIdent
-		if err := rows.Scan(&id.Principal, &id.Client, &id.Key); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	_ = rows.Close()
-	if err != nil {
-		return nil, err
-	}
-	var big []SessionIdent
-	for _, id := range ids {
-		heavy, err := tooLarge(ctx, c, id)
-		if err != nil {
-			return nil, err
-		}
-		if heavy {
-			big = append(big, id)
-		}
-	}
-	return big, nil
-}
-
-// tooLarge reports whether session id is over pruneSessionMaxWeight.
-func tooLarge(ctx context.Context, q querier, id SessionIdent) (bool, error) {
-	var n int
-	if err := q.QueryRowContext(ctx, sessionWeightSQL, id.Principal, id.Client, id.Key).Scan(&n); err != nil {
-		return false, err
-	}
-	return n > pruneSessionMaxWeight, nil
-}
-
 const pruneGenerationSQL = `SELECT generation FROM prune_state WHERE id = 1`
 
 // PruneGeneration reads the store's prune generation: it moves on every cleanup
-// transaction that deleted something.
+// transaction that changed what readers see.
 func (c *CtxReader) PruneGeneration() (int64, error) {
 	var g int64
 	if err := c.q().QueryRowContext(c.ctx, pruneGenerationSQL).Scan(&g); err != nil {
@@ -204,9 +81,9 @@ func PruneCutoff(now time.Time, days int) (time.Time, error) {
 }
 
 // PrunePlan is what a cleanup at Cutoff would delete, read without the write lock. The
-// byte counts are estimates: the content that only the deleted rows refer to, blob files
-// by their size on disk and inline content by its length. The rows' own bytes are not
-// counted.
+// byte counts are estimates: the content that only the deleted rows refer to, directly or
+// through other such content, blob files by their size on disk and inline content by its
+// length. The rows' own bytes are not counted.
 type PrunePlan struct {
 	Cutoff      time.Time
 	Sessions    int
@@ -217,7 +94,10 @@ type PrunePlan struct {
 	BlobBytes   int64 // given back to the disk
 	InlineBytes int64 // freed inside the database, for reuse
 	Pending     int   // content an interrupted cleanup left to remove
-	TooLarge    int   // old sessions too large to delete while capture runs: they stay
+	// Unindexed counts calls whose content references are not written yet (parsed before
+	// the upgrade, and the gateway has not indexed them so far): the byte estimate leaves
+	// out what they hold. A cleanup indexes them first.
+	Unindexed int
 }
 
 // PruneResult is what a cleanup deleted.
@@ -235,39 +115,35 @@ type PruneResult struct {
 	FreeBytes   int64 // free space inside the database after the run, reused by new captures
 	Batches     int   // write transactions
 	LongestLock time.Duration
-	LongestStep string // the kind of transaction that held it: repair, session, loose or content
-	TooLarge    int    // old sessions left because deleting one would hold the lock too long
+	LongestStep string // the kind of transaction that held it: repair, index, mark, session, loose, content or orphans
 	Duration    time.Duration
 }
 
 // PruneOptions are a cleanup's callbacks.
 type PruneOptions struct {
-	// Deleted, when set, is called after each committed transaction with the sessions it
-	// deleted, so the caller can remove what it keeps about them (the view cache).
+	// Deleted, when set, is called after each committed mark transaction with the sessions
+	// it hid, so the caller can remove what it keeps about them (the view cache).
 	Deleted func([]SessionIdent)
 }
 
-// pruneSession is a session the plan found older than the cutoff, with its row counts.
-type pruneSession struct {
-	id   SessionIdent
-	rows int
-}
-
-// planSessionsSQL lists every session whose last activity is before ?1, with how many
-// exchanges, hook events and effects it holds. A session known only from snapshot rows
-// has no activity and is listed.
-const planSessionsSQL = `SELECT principal_id, client, session_key, SUM(ex), SUM(hk), SUM(ef) FROM (
-	SELECT principal_id, client, session_key, COUNT(*) AS ex, 0 AS hk, 0 AS ef,
-		MAX(MAX(started_at, ended_at)) AS last
-	FROM exchanges WHERE session_key IS NOT NULL GROUP BY principal_id, client, session_key
+// planSessionsSQL lists every session whose last activity, over the rows no mark hides, is
+// before ?1. A session known only from snapshot rows has no activity and is listed: a
+// checkpoint is saved only after a hook event of its session is stored (D28), so such rows
+// are left behind by a session whose rows are gone.
+var planSessionsSQL = `SELECT principal_id, client, session_key FROM (
+	SELECT principal_id, client, session_key, MAX(` + exchangeAt("exchanges") + `) AS last
+	FROM exchanges WHERE session_key IS NOT NULL AND ` + liveExchange("exchanges") + `
+	GROUP BY principal_id, client, session_key
 	UNION ALL
-	SELECT principal_id, client, session_key, 0, COUNT(*), 0, MAX(received_at)
-	FROM hook_events WHERE session_key IS NOT NULL GROUP BY principal_id, client, session_key
+	SELECT principal_id, client, session_key, MAX(` + hookAt("hook_events") + `)
+	FROM hook_events WHERE session_key IS NOT NULL AND ` + liveHook("hook_events") + `
+	GROUP BY principal_id, client, session_key
 	UNION ALL
-	SELECT principal_id, client, session_key, 0, 0, COUNT(*), MAX(MAX(at, COALESCE(ended_at, at)))
-	FROM effects WHERE session_key IS NOT NULL GROUP BY principal_id, client, session_key
+	SELECT principal_id, client, session_key, MAX(` + effectAt("effects") + `)
+	FROM effects WHERE session_key IS NOT NULL AND ` + liveEffect("effects") + `
+	GROUP BY principal_id, client, session_key
 	UNION ALL
-	SELECT principal_id, client, session_key, 0, 0, 0, NULL
+	SELECT principal_id, client, session_key, NULL
 	FROM effect_snapshots GROUP BY principal_id, client, session_key
 ) GROUP BY principal_id, client, session_key
 HAVING COALESCE(MAX(last), 0) < ?1
@@ -280,36 +156,26 @@ const (
 	looseEffectsWhere   = `session_key IS NULL AND at < ?1 AND COALESCE(ended_at, at) < ?1`
 )
 
-// sessionLastSQL is one session's last activity, NULL when it has no exchange, hook event
-// or effect. Each part runs on the table's session index.
+// sessionLastSQL is one session's last activity over all its rows, NULL when it has no
+// exchange, hook event or effect. Each part runs on the table's session index.
 const sessionLastSQL = `SELECT MAX(x) FROM (
 	SELECT MAX(MAX(started_at, ended_at)) AS x FROM exchanges WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
 	UNION ALL SELECT MAX(received_at) FROM hook_events WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
 	UNION ALL SELECT MAX(MAX(at, COALESCE(ended_at, at))) FROM effects WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3)`
 
-// queueSessionSQL queues every hash one session's rows refer to. A hash already queued
-// and marked trashed was stored again since (its row was gone, so a writer re-inserted it)
-// and now has a reference again: it goes back to unchecked.
-const queueSessionSQL = `INSERT INTO prune_pending (hash) SELECT h FROM (
-	SELECT request_body AS h FROM exchanges WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT response_body FROM exchanges WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT ev.content_hash FROM events ev JOIN exchanges e ON ev.request_id = e.request_id
-		WHERE e.principal_id = ?1 AND e.client = ?2 AND e.session_key = ?3
-	UNION SELECT ec.hash FROM event_content ec JOIN exchanges e ON ec.request_id = e.request_id
-		WHERE e.principal_id = ?1 AND e.client = ?2 AND e.session_key = ?3
-	UNION SELECT input_hash FROM hook_events WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT payload_hash FROM hook_events WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT after_hash FROM effects WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT before_hash FROM effects WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-	UNION SELECT copy_hash FROM effect_snapshots WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
-) WHERE h IS NOT NULL AND h <> '' ON CONFLICT (hash) DO UPDATE SET trashed = 0`
+// queueTail ends every statement that queues hashes: a hash already queued and marked
+// trashed was stored again since (its row was gone, so a writer re-inserted it) and now
+// has a reference again, so it goes back to unchecked; an unchecked one is left as it is.
+const queueTail = ` WHERE h IS NOT NULL AND h <> '' ON CONFLICT (hash) DO UPDATE SET trashed = 0 WHERE trashed = 1`
 
 // referencedSQL reports whether any row still refers to hash ?1. Every part is an index
-// lookup (events_content and the step-7 indexes).
+// lookup (events_content, content_links_child and the step-7 indexes). A link counts only
+// while its parent exists: a parent's links go in the transaction that removes it.
 const referencedSQL = `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_body = ?1)
 	OR EXISTS (SELECT 1 FROM exchanges WHERE response_body = ?1)
 	OR EXISTS (SELECT 1 FROM events WHERE content_hash = ?1)
 	OR EXISTS (SELECT 1 FROM event_content WHERE hash = ?1)
+	OR EXISTS (SELECT 1 FROM content_links WHERE child = ?1)
 	OR EXISTS (SELECT 1 FROM hook_events WHERE input_hash = ?1)
 	OR EXISTS (SELECT 1 FROM hook_events WHERE payload_hash = ?1)
 	OR EXISTS (SELECT 1 FROM effects WHERE after_hash = ?1)
@@ -414,9 +280,12 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 	// Temp tables live in the connection's own temp database, so a read-only main
 	// database is fine. One read transaction gives one state of the store.
 	for _, q := range []string{
-		`CREATE TEMP TABLE IF NOT EXISTS plan_cand (p TEXT, c TEXT, k TEXT, PRIMARY KEY (p, c, k)) WITHOUT ROWID`,
-		`CREATE TEMP TABLE IF NOT EXISTS plan_refs (h TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID`,
-		`DELETE FROM temp.plan_cand`, `DELETE FROM temp.plan_refs`,
+		`CREATE TEMP TABLE plan_cand (p TEXT, c TEXT, k TEXT, PRIMARY KEY (p, c, k)) WITHOUT ROWID`,
+		`CREATE TEMP TABLE plan_calls (id TEXT PRIMARY KEY) WITHOUT ROWID`,
+		`CREATE TEMP TABLE plan_hooks (id INTEGER PRIMARY KEY)`,
+		`CREATE TEMP TABLE plan_effects (id INTEGER PRIMARY KEY)`,
+		`CREATE TEMP TABLE plan_refs (h TEXT PRIMARY KEY, done INTEGER NOT NULL DEFAULT 0, kept INTEGER) WITHOUT ROWID`,
+		`CREATE TEMP TABLE plan_free (h TEXT PRIMARY KEY) WITHOUT ROWID`,
 		`BEGIN`,
 	} {
 		if _, err := conn.ExecContext(ctx, q); err != nil {
@@ -425,73 +294,102 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "ROLLBACK") }()
 	at := cutoff.UnixNano()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO temp.plan_cand (p, c, k)
-		SELECT principal_id, client, session_key FROM (`+planSessionsSQL+`)`, at); err != nil {
+	if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+unindexedSQL+`)`, 0, int64(1)<<62, -1).Scan(&p.Unindexed); err != nil {
 		return fail(err)
 	}
-	big, err := heavySessions(ctx, conn, `SELECT p, c, k FROM temp.plan_cand`)
-	if err != nil {
-		return fail(err)
-	}
-	for _, id := range big {
-		if _, err := conn.ExecContext(ctx, `DELETE FROM temp.plan_cand WHERE p = ? AND c = ? AND k = ?`,
-			id.Principal, id.Client, id.Key); err != nil {
+	const inCand = `(SELECT 1 FROM temp.plan_cand pc WHERE pc.p = t.principal_id AND pc.c = t.client AND pc.k = t.session_key)`
+	// The rows that go: the visible rows of the sessions found old, the rows with no session
+	// that are old, and the rows an earlier run marked and has not deleted yet.
+	for _, q := range []string{
+		`INSERT INTO temp.plan_cand (p, c, k) SELECT principal_id, client, session_key FROM (` + planSessionsSQL + `)`,
+		`INSERT OR IGNORE INTO temp.plan_calls SELECT t.request_id FROM exchanges t WHERE EXISTS (SELECT 1 FROM temp.plan_cand pc
+			WHERE pc.p = t.principal_id AND pc.c = t.client AND pc.k = t.session_key)
+			UNION ALL SELECT request_id FROM exchanges WHERE ` + looseExchangesWhere + `
+			UNION ALL SELECT t.request_id FROM exchanges t WHERE ` + markedRow("t", exchangeAt("t")),
+		`INSERT OR IGNORE INTO temp.plan_hooks SELECT t.id FROM hook_events t WHERE EXISTS ` + inCand + `
+			UNION ALL SELECT id FROM hook_events WHERE ` + looseHooksWhere + `
+			UNION ALL SELECT t.id FROM hook_events t WHERE ` + markedRow("t", hookAt("t")),
+		`INSERT OR IGNORE INTO temp.plan_effects SELECT t.id FROM effects t WHERE EXISTS ` + inCand + `
+			UNION ALL SELECT id FROM effects WHERE ` + looseEffectsWhere + `
+			UNION ALL SELECT t.id FROM effects t WHERE ` + markedRow("t", effectAt("t")),
+	} {
+		if _, err := conn.ExecContext(ctx, q, at); err != nil {
 			return fail(err)
 		}
 	}
-	p.TooLarge = len(big)
-	const join = `JOIN temp.plan_cand pc ON t.principal_id = pc.p AND t.client = pc.c AND t.session_key = pc.k`
+	// The counts are of what readers see now: marked rows are already gone to them.
 	counts := []struct {
 		q  string
 		to *int
 	}{
 		{`SELECT COUNT(*) FROM temp.plan_cand`, &p.Sessions},
-		{`SELECT (SELECT COUNT(*) FROM exchanges t ` + join + `) + (SELECT COUNT(*) FROM exchanges WHERE ` + looseExchangesWhere + `)`, &p.Exchanges},
-		{`SELECT (SELECT COUNT(*) FROM hook_events t ` + join + `) + (SELECT COUNT(*) FROM hook_events WHERE ` + looseHooksWhere + `)`, &p.HookEvents},
-		{`SELECT (SELECT COUNT(*) FROM effects t ` + join + `) + (SELECT COUNT(*) FROM effects WHERE ` + looseEffectsWhere + `)`, &p.Effects},
+		{`SELECT COUNT(*) FROM temp.plan_calls pc JOIN exchanges e ON e.request_id = pc.id WHERE ` + liveExchange("e"), &p.Exchanges},
+		{`SELECT COUNT(*) FROM temp.plan_hooks ph JOIN hook_events h ON h.id = ph.id WHERE ` + liveHook("h"), &p.HookEvents},
+		{`SELECT COUNT(*) FROM temp.plan_effects pf JOIN effects f ON f.id = pf.id WHERE ` + liveEffect("f"), &p.Effects},
 		{`SELECT COUNT(*) FROM prune_pending`, &p.Pending},
 	}
 	for _, c := range counts {
-		if err := conn.QueryRowContext(ctx, c.q, at).Scan(c.to); err != nil {
+		if err := conn.QueryRowContext(ctx, c.q).Scan(c.to); err != nil {
 			return fail(err)
 		}
 	}
-	// Every reference the deleted rows hold, counted per hash; a hash whose count equals
-	// its count over the whole store is referred to by nothing that stays.
-	if _, err := conn.ExecContext(ctx, `INSERT INTO temp.plan_refs (h, n) SELECT h, COUNT(*) FROM (
-		SELECT t.request_body AS h FROM exchanges t `+join+`
-		UNION ALL SELECT t.response_body FROM exchanges t `+join+`
-		UNION ALL SELECT ev.content_hash FROM events ev JOIN exchanges t ON ev.request_id = t.request_id `+join+`
-		UNION ALL SELECT ec.hash FROM event_content ec JOIN exchanges t ON ec.request_id = t.request_id `+join+`
-		UNION ALL SELECT t.input_hash FROM hook_events t `+join+`
-		UNION ALL SELECT t.payload_hash FROM hook_events t `+join+`
-		UNION ALL SELECT t.after_hash FROM effects t `+join+`
-		UNION ALL SELECT t.before_hash FROM effects t `+join+`
-		UNION ALL SELECT t.copy_hash FROM effect_snapshots t `+join+`
-		UNION ALL SELECT request_body FROM exchanges WHERE `+looseExchangesWhere+`
-		UNION ALL SELECT response_body FROM exchanges WHERE `+looseExchangesWhere+`
-		UNION ALL SELECT ev.content_hash FROM events ev JOIN exchanges t ON ev.request_id = t.request_id
-			WHERE t.started_at < ?1 AND t.session_key IS NULL AND t.ended_at < ?1
-		UNION ALL SELECT ec.hash FROM event_content ec JOIN exchanges t ON ec.request_id = t.request_id
-			WHERE t.started_at < ?1 AND t.session_key IS NULL AND t.ended_at < ?1
-		UNION ALL SELECT input_hash FROM hook_events WHERE `+looseHooksWhere+`
-		UNION ALL SELECT payload_hash FROM hook_events WHERE `+looseHooksWhere+`
-		UNION ALL SELECT after_hash FROM effects WHERE `+looseEffectsWhere+`
-		UNION ALL SELECT before_hash FROM effects WHERE `+looseEffectsWhere+`
-	) WHERE h IS NOT NULL GROUP BY h`, at); err != nil {
+	// Every hash the going rows refer to. Snapshot rows go with a session that has no rows
+	// left, which every listed session is.
+	if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_refs (h) SELECT h FROM (
+		SELECT e.request_body AS h FROM temp.plan_calls pc JOIN exchanges e ON e.request_id = pc.id
+		UNION ALL SELECT e.response_body FROM temp.plan_calls pc JOIN exchanges e ON e.request_id = pc.id
+		UNION ALL SELECT ev.content_hash FROM temp.plan_calls pc JOIN events ev ON ev.request_id = pc.id
+		UNION ALL SELECT ec.hash FROM temp.plan_calls pc JOIN event_content ec ON ec.request_id = pc.id
+		UNION ALL SELECT h.input_hash FROM temp.plan_hooks ph JOIN hook_events h ON h.id = ph.id
+		UNION ALL SELECT h.payload_hash FROM temp.plan_hooks ph JOIN hook_events h ON h.id = ph.id
+		UNION ALL SELECT f.after_hash FROM temp.plan_effects pf JOIN effects f ON f.id = pf.id
+		UNION ALL SELECT f.before_hash FROM temp.plan_effects pf JOIN effects f ON f.id = pf.id
+		UNION ALL SELECT t.copy_hash FROM effect_snapshots t WHERE EXISTS `+inCand+`
+	) WHERE h IS NOT NULL AND h <> ''`); err != nil {
 		return fail(err)
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT c.hash, c.location, c.size FROM temp.plan_refs r
-		JOIN content c ON c.hash = r.h WHERE r.n =
-			(SELECT COUNT(*) FROM exchanges WHERE request_body = r.h) +
-			(SELECT COUNT(*) FROM exchanges WHERE response_body = r.h) +
-			(SELECT COUNT(*) FROM events WHERE content_hash = r.h) +
-			(SELECT COUNT(*) FROM event_content WHERE hash = r.h) +
-			(SELECT COUNT(*) FROM hook_events WHERE input_hash = r.h) +
-			(SELECT COUNT(*) FROM hook_events WHERE payload_hash = r.h) +
-			(SELECT COUNT(*) FROM effects WHERE after_hash = r.h) +
-			(SELECT COUNT(*) FROM effects WHERE before_hash = r.h) +
-			(SELECT COUNT(*) FROM effect_snapshots WHERE copy_hash = r.h)`)
+	// A hash is freed when no staying row refers to it and every parent that links to it is
+	// freed too. Parents come first, so this reaches a fixed point in as many rounds as
+	// links are deep (a message, its tool reference, that reference's values: three).
+	keptSQL := `UPDATE temp.plan_refs SET done = 1, kept = (
+		EXISTS (SELECT 1 FROM exchanges e WHERE e.request_body = plan_refs.h AND e.request_id NOT IN (SELECT id FROM temp.plan_calls))
+		OR EXISTS (SELECT 1 FROM exchanges e WHERE e.response_body = plan_refs.h AND e.request_id NOT IN (SELECT id FROM temp.plan_calls))
+		OR EXISTS (SELECT 1 FROM events ev WHERE ev.content_hash = plan_refs.h AND ev.request_id NOT IN (SELECT id FROM temp.plan_calls))
+		OR EXISTS (SELECT 1 FROM event_content ec WHERE ec.hash = plan_refs.h AND ec.request_id NOT IN (SELECT id FROM temp.plan_calls))
+		OR EXISTS (SELECT 1 FROM hook_events t WHERE t.input_hash = plan_refs.h AND t.id NOT IN (SELECT id FROM temp.plan_hooks))
+		OR EXISTS (SELECT 1 FROM hook_events t WHERE t.payload_hash = plan_refs.h AND t.id NOT IN (SELECT id FROM temp.plan_hooks))
+		OR EXISTS (SELECT 1 FROM effects t WHERE t.after_hash = plan_refs.h AND t.id NOT IN (SELECT id FROM temp.plan_effects))
+		OR EXISTS (SELECT 1 FROM effects t WHERE t.before_hash = plan_refs.h AND t.id NOT IN (SELECT id FROM temp.plan_effects))
+		OR EXISTS (SELECT 1 FROM effect_snapshots t WHERE t.copy_hash = plan_refs.h AND NOT EXISTS ` + inCand + `)
+	) WHERE done = 0`
+	for round := 0; ; round++ {
+		if _, err := conn.ExecContext(ctx, keptSQL); err != nil {
+			return fail(err)
+		}
+		r, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_free (h) SELECT r.h FROM temp.plan_refs r
+			WHERE r.kept = 0 AND r.h NOT IN (SELECT h FROM temp.plan_free) AND NOT EXISTS (
+				SELECT 1 FROM content_links l WHERE l.child = r.h AND l.parent NOT IN (SELECT h FROM temp.plan_free))`)
+		if err != nil {
+			return fail(err)
+		}
+		added, err := r.RowsAffected()
+		if err != nil {
+			return fail(err)
+		}
+		// The children of what is freed may be freed too: they are checked next round.
+		if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_refs (h)
+			SELECT l.child FROM temp.plan_free f JOIN content_links l ON l.parent = f.h`); err != nil {
+			return fail(err)
+		}
+		var open bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM temp.plan_refs WHERE done = 0)`).Scan(&open); err != nil {
+			return fail(err)
+		}
+		if (added == 0 && !open) || round > 16 {
+			break
+		}
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT c.hash, c.location, c.size FROM temp.plan_free f JOIN content c ON c.hash = f.h`)
 	if err != nil {
 		return fail(err)
 	}
@@ -522,8 +420,7 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 
 // prunePlan is the work a run found: sessions in last-activity order, then the loose rows.
 type prunePlan struct {
-	tooLarge     int
-	sessions     []pruneSession
+	sessions     []SessionIdent
 	looseEx      []string
 	looseHooks   []int64
 	looseEffects []int64
@@ -546,33 +443,18 @@ func (s *Store) planWork(ctx context.Context, cutoff int64) (prunePlan, error) {
 		return w, fmt.Errorf("store %s: plan: %w", s.path, err)
 	}
 	for rows.Next() {
-		var ps pruneSession
-		var ex, hk, ef int
-		if err := rows.Scan(&ps.id.Principal, &ps.id.Client, &ps.id.Key, &ex, &hk, &ef); err != nil {
+		var id SessionIdent
+		if err := rows.Scan(&id.Principal, &id.Client, &id.Key); err != nil {
 			_ = rows.Close()
 			return w, fmt.Errorf("store %s: plan: %w", s.path, err)
 		}
-		ps.rows = ex + hk + ef
-		w.sessions = append(w.sessions, ps)
+		w.sessions = append(w.sessions, id)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
 		return w, fmt.Errorf("store %s: plan: %w", s.path, err)
 	}
 	_ = rows.Close()
-	kept := w.sessions[:0]
-	for _, ps := range w.sessions {
-		big, err := tooLarge(ctx, tx, ps.id)
-		if err != nil {
-			return w, fmt.Errorf("store %s: plan: %w", s.path, err)
-		}
-		if big {
-			w.tooLarge++
-			continue
-		}
-		kept = append(kept, ps)
-	}
-	w.sessions = kept
 	if err := scanAll(ctx, tx, `SELECT request_id FROM exchanges WHERE `+looseExchangesWhere+` ORDER BY started_at`, cutoff, &w.looseEx); err != nil {
 		return w, fmt.Errorf("store %s: plan: %w", s.path, err)
 	}
@@ -604,9 +486,10 @@ func scanAll[T any](ctx context.Context, tx *sql.Tx, q string, arg any, out *[]T
 // Prune deletes everything older than cutoff (spec 061): whole sessions by their last
 // activity, then calls, hook events and effects with no session by their own time, then
 // every content row and blob file nothing refers to any more. It first finishes what an
-// interrupted run left. A cancelled ctx stops it between transactions; what was committed
-// stays committed and the next run finishes the rest. One cleanup runs per store at a
-// time (ErrPruneRunning); cleanups in other processes are safe beside it.
+// interrupted run left and indexes the calls stored before the upgrade. A cancelled ctx
+// stops it between transactions; what was committed stays committed, marked sessions stay
+// hidden, and the next run finishes the rest. One cleanup runs per store at a time
+// (ErrPruneRunning); cleanups in other processes are safe beside it.
 func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) (res PruneResult, err error) {
 	res = PruneResult{Cutoff: cutoff}
 	if !s.pruneMu.TryLock() {
@@ -627,11 +510,6 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 	if err != nil {
 		return res, err
 	}
-	res.TooLarge = w.tooLarge
-	if w.tooLarge > 0 && s.log != nil {
-		s.log.Warn("store: cleanup leaves old sessions too large to delete while capture runs",
-			zap.Int("sessions", w.tooLarge), zap.Int("max_rows", pruneSessionMaxWeight))
-	}
 	run := func(name string, fn func(c pruneConn) error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -650,58 +528,65 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		return s.yield(ctx, held)
 	}
 
-	// Sessions, a few at a time.
+	// Mark the sessions, many to a transaction: from each commit on, readers no longer
+	// see them.
 	for i := 0; i < len(w.sessions); {
-		j, rows := i, 0
-		for j < len(w.sessions) && (j == i || rows+w.sessions[j].rows <= pruneSessionRows) {
-			rows += w.sessions[j].rows
-			j++
-		}
-		batch := w.sessions[i:j]
-		var deleted []SessionIdent
+		var marked []SessionIdent
 		taken := 0
-		err := run("session", func(c pruneConn) error {
-			deleted, taken = deleted[:0], 0
-			var n pruneCounts
+		err := run("mark", func(c pruneConn) error {
+			marked, taken = marked[:0], 0
 			t0 := time.Now()
-			for k, ps := range batch {
-				if k > 0 && time.Since(t0) >= pruneTxBudget {
-					break // the rest goes in the next transaction
+			for k := i; k < len(w.sessions); k++ {
+				if k > i && time.Since(t0) >= pruneTxBudget {
+					break
 				}
-				taken = k + 1
-				ok, err := c.deleteSession(ctx, ps.id, at, &n)
+				taken++
+				ok, err := c.markSession(ctx, w.sessions[k], at)
 				if err != nil {
 					return err
 				}
 				if ok {
-					deleted = append(deleted, ps.id)
+					marked = append(marked, w.sessions[k])
 				}
 			}
-			if n.any() {
-				if err := c.bumpGeneration(ctx); err != nil {
-					return err
-				}
+			if len(marked) > 0 {
+				return c.bumpGeneration(ctx)
 			}
-			res.add(n)
 			return nil
 		})
 		if err != nil {
 			return res, err
 		}
-		res.Sessions += len(deleted)
-		if opts.Deleted != nil && len(deleted) > 0 {
-			opts.Deleted(append([]SessionIdent(nil), deleted...))
+		res.Sessions += len(marked)
+		if opts.Deleted != nil && len(marked) > 0 {
+			opts.Deleted(append([]SessionIdent(nil), marked...))
 		}
 		i += taken
 	}
 
+	// Delete what is marked: this run's sessions and any an interrupted run left.
+	if err := s.finishMarks(ctx, run, &res); err != nil {
+		return res, err
+	}
+
 	// Loose rows, by their own time.
-	for i := 0; i < len(w.looseEx); i += pruneLooseBatch {
+	for i := 0; i < len(w.looseEx); {
 		ids := w.looseEx[i:min(i+pruneLooseBatch, len(w.looseEx))]
+		taken := 0
 		if err := run("loose", func(c pruneConn) error {
 			var n pruneCounts
-			if err := c.deleteLooseExchanges(ctx, ids, at, &n); err != nil {
-				return err
+			taken = 0
+			t0 := time.Now()
+			// One call at a time, each with its events, within the time budget: a call's
+			// rows go together, so it is never seen half deleted.
+			for k, id := range ids {
+				if k > 0 && time.Since(t0) >= pruneTxBudget {
+					break
+				}
+				taken++
+				if err := c.deleteLooseExchanges(ctx, []string{id}, at, &n); err != nil {
+					return err
+				}
 			}
 			if n.any() {
 				if err := c.bumpGeneration(ctx); err != nil {
@@ -713,6 +598,7 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		}); err != nil {
 			return res, err
 		}
+		i += taken
 	}
 	for _, kind := range []struct {
 		ids   []int64
@@ -790,6 +676,218 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		res.FreeBytes = fb
 	}
 	return res, nil
+}
+
+// markSession marks one session if its last activity, read now under the write lock, is
+// still before cutoff. A mark already there keeps the later of the two cutoffs.
+func (c pruneConn) markSession(ctx context.Context, id SessionIdent, cutoff int64) (bool, error) {
+	var last sql.NullInt64
+	if err := c.QueryRowContext(ctx, sessionLastSQL, id.Principal, id.Client, id.Key).Scan(&last); err != nil {
+		return false, fmt.Errorf("session last activity: %w", err)
+	}
+	if last.Valid && last.Int64 >= cutoff {
+		return false, nil // active again since the plan: it stays whole
+	}
+	if _, err := c.ExecContext(ctx, `INSERT INTO prune_marks (principal_id, client, session_key, cutoff)
+		VALUES (?, ?, ?, ?) ON CONFLICT (principal_id, client, session_key) DO UPDATE SET cutoff = MAX(cutoff, excluded.cutoff)`,
+		id.Principal, id.Client, id.Key, cutoff); err != nil {
+		return false, fmt.Errorf("mark session: %w", err)
+	}
+	return true, nil
+}
+
+// mark is one prune_marks row.
+type mark struct {
+	id     SessionIdent
+	cutoff int64
+}
+
+// finishMarks deletes the rows of every marked session, a batch per transaction, and then
+// the mark. Readers already hide those rows, so these transactions change nothing they
+// see and raise no generation.
+func (s *Store) finishMarks(ctx context.Context, run func(string, func(pruneConn) error) error, res *PruneResult) error {
+	db, err := s.openRead()
+	if err != nil {
+		return err
+	}
+	var marks []mark
+	rows, err := db.QueryContext(ctx, `SELECT principal_id, client, session_key, cutoff FROM prune_marks
+		ORDER BY principal_id, client, session_key`)
+	if err == nil {
+		for rows.Next() {
+			var m mark
+			if err = rows.Scan(&m.id.Principal, &m.id.Client, &m.id.Key, &m.cutoff); err != nil {
+				break
+			}
+			marks = append(marks, m)
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		_ = rows.Close()
+	}
+	_ = db.Close()
+	if err != nil {
+		return fmt.Errorf("store %s: cleanup: read marks: %w", s.path, err)
+	}
+	for _, m := range marks {
+		for done := false; !done; {
+			err := run("session", func(c pruneConn) error {
+				var n pruneCounts
+				var err error
+				done, err = c.deleteMarked(ctx, m.id, &n)
+				res.add(n)
+				return err
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// deleteMarked deletes, inside one transaction bounded by pruneTxBudget, the next rows of a
+// marked session that its mark covers, with their events, queueing every hash they refer
+// to. When none are left it deletes the session's snapshot rows, unless the session has
+// rows again (used since it was marked: the snapshot is its current checkpoint), and the
+// mark. The cutoff is read here, under the write lock, so a mark another process raised
+// meanwhile is honoured. It reports whether the session is done.
+func (c pruneConn) deleteMarked(ctx context.Context, id SessionIdent, n *pruneCounts) (bool, error) {
+	var cutoff int64
+	err := c.QueryRowContext(ctx, `SELECT cutoff FROM prune_marks WHERE principal_id = ? AND client = ? AND session_key = ?`,
+		id.Principal, id.Client, id.Key).Scan(&cutoff)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil // finished by another cleanup
+	}
+	if err != nil {
+		return false, fmt.Errorf("read mark: %w", err)
+	}
+	args := []any{id.Principal, id.Client, id.Key, cutoff, pruneSessionRows}
+	const who = `principal_id = ?1 AND client = ?2 AND session_key = ?3`
+	t0 := time.Now()
+	found := 0
+
+	var calls []string
+	if err := scanRows(ctx, c, `SELECT request_id FROM exchanges WHERE `+who+` AND `+exchangeAt("exchanges")+` < ?4
+		ORDER BY started_at LIMIT ?5`, args, &calls); err != nil {
+		return false, err
+	}
+	found += len(calls)
+	for k, rid := range calls {
+		if k > 0 && time.Since(t0) >= pruneTxBudget {
+			return false, nil
+		}
+		if err := c.deleteCall(ctx, rid, n); err != nil {
+			return false, err
+		}
+	}
+	for _, t := range []struct {
+		table, at string
+		cols      []string
+		count     *int
+	}{
+		{"hook_events", hookAt("hook_events"), []string{"input_hash", "payload_hash"}, &n.hooks},
+		{"effects", effectAt("effects"), []string{"after_hash", "before_hash"}, &n.effects},
+	} {
+		if time.Since(t0) >= pruneTxBudget && found > 0 {
+			return false, nil
+		}
+		var ids []int64
+		if err := scanRows(ctx, c, `SELECT id FROM `+t.table+` WHERE `+who+` AND `+t.at+` < ?4 ORDER BY id LIMIT ?5`, args, &ids); err != nil {
+			return false, err
+		}
+		found += len(ids)
+		if len(ids) == 0 {
+			continue
+		}
+		list := `id IN (` + placeholders(len(ids)) + `)`
+		idArgs := make([]any, 0, len(ids)+1)
+		idArgs = append(idArgs, nil)
+		for _, v := range ids {
+			idArgs = append(idArgs, v)
+		}
+		parts := make([]string, len(t.cols))
+		for i, col := range t.cols {
+			parts[i] = `SELECT ` + col + ` AS h FROM ` + t.table + ` WHERE ` + list
+		}
+		if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (`+strings.Join(parts, " UNION ")+`)`+queueTail, idArgs...); err != nil {
+			return false, fmt.Errorf("queue %s content: %w", t.table, err)
+		}
+		k, err := c.exec(ctx, `DELETE FROM `+t.table+` WHERE `+list, idArgs...)
+		if err != nil {
+			return false, fmt.Errorf("delete %s: %w", t.table, err)
+		}
+		*t.count += k
+	}
+	if found > 0 {
+		return false, nil
+	}
+	// Nothing the mark covers is left.
+	key := []any{id.Principal, id.Client, id.Key}
+	var last sql.NullInt64
+	if err := c.QueryRowContext(ctx, sessionLastSQL, key...).Scan(&last); err != nil {
+		return false, fmt.Errorf("session last activity: %w", err)
+	}
+	if !last.Valid {
+		if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+			SELECT copy_hash AS h FROM effect_snapshots WHERE `+who+`)`+queueTail, key...); err != nil {
+			return false, fmt.Errorf("queue snapshot content: %w", err)
+		}
+		k, err := c.exec(ctx, `DELETE FROM effect_snapshots WHERE `+who, key...)
+		if err != nil {
+			return false, fmt.Errorf("delete snapshots: %w", err)
+		}
+		n.snapshots += k
+	}
+	if _, err := c.ExecContext(ctx, `DELETE FROM prune_marks WHERE `+who+` AND cutoff = ?4`, append(key, cutoff)...); err != nil {
+		return false, fmt.Errorf("delete mark: %w", err)
+	}
+	return true, nil
+}
+
+// scanRows runs q on c and appends its one column to out.
+func scanRows[T any](ctx context.Context, c pruneConn, q string, args []any, out *[]T) error {
+	rows, err := c.QueryContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v T
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		*out = append(*out, v)
+	}
+	return rows.Err()
+}
+
+// deleteCall deletes one call with its events and references, queueing every hash they
+// name first.
+func (c pruneConn) deleteCall(ctx context.Context, id string, n *pruneCounts) error {
+	if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+		SELECT request_body AS h FROM exchanges WHERE request_id = ?1
+		UNION SELECT response_body FROM exchanges WHERE request_id = ?1
+		UNION SELECT content_hash FROM events WHERE request_id = ?1
+		UNION SELECT hash FROM event_content WHERE request_id = ?1
+	)`+queueTail, id); err != nil {
+		return fmt.Errorf("queue call content: %w", err)
+	}
+	for _, q := range []string{
+		`DELETE FROM events WHERE request_id = ?`,
+		`DELETE FROM event_content WHERE request_id = ?`,
+	} {
+		if _, err := c.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("delete call rows: %w", err)
+		}
+	}
+	k, err := c.exec(ctx, `DELETE FROM exchanges WHERE request_id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete call: %w", err)
+	}
+	n.exchanges += k
+	return nil
 }
 
 // orphanMinAge is how old a blob file with no content row must be before a cleanup removes
@@ -906,42 +1004,6 @@ func (c pruneConn) exec(ctx context.Context, q string, args ...any) (int, error)
 	return int(n), err
 }
 
-// deleteSession deletes one session whole if its last activity, read now under the write
-// lock, is still before cutoff. It queues every hash the session's rows refer to first.
-func (c pruneConn) deleteSession(ctx context.Context, id SessionIdent, cutoff int64, n *pruneCounts) (bool, error) {
-	var last sql.NullInt64
-	if err := c.QueryRowContext(ctx, sessionLastSQL, id.Principal, id.Client, id.Key).Scan(&last); err != nil {
-		return false, fmt.Errorf("session last activity: %w", err)
-	}
-	if last.Valid && last.Int64 >= cutoff {
-		return false, nil // active again since the plan: it stays whole
-	}
-	args := []any{id.Principal, id.Client, id.Key}
-	if _, err := c.ExecContext(ctx, queueSessionSQL, args...); err != nil {
-		return false, fmt.Errorf("queue session content: %w", err)
-	}
-	const who = `principal_id = ?1 AND client = ?2 AND session_key = ?3`
-	if _, err := c.ExecContext(ctx, `DELETE FROM events WHERE request_id IN (SELECT request_id FROM exchanges WHERE `+who+`)`, args...); err != nil {
-		return false, fmt.Errorf("delete session events: %w", err)
-	}
-	if _, err := c.ExecContext(ctx, `DELETE FROM event_content WHERE request_id IN (SELECT request_id FROM exchanges WHERE `+who+`)`, args...); err != nil {
-		return false, fmt.Errorf("delete session event content: %w", err)
-	}
-	for _, d := range []struct {
-		table string
-		to    *int
-	}{
-		{"exchanges", &n.exchanges}, {"hook_events", &n.hooks}, {"effects", &n.effects}, {"effect_snapshots", &n.snapshots},
-	} {
-		k, err := c.exec(ctx, `DELETE FROM `+d.table+` WHERE `+who, args...)
-		if err != nil {
-			return false, fmt.Errorf("delete session %s: %w", d.table, err)
-		}
-		*d.to += k
-	}
-	return true, nil
-}
-
 // placeholders is "?2, ?3, ..." for n values after the first parameter.
 func placeholders(n int) string {
 	var b strings.Builder
@@ -973,7 +1035,7 @@ func (c pruneConn) deleteLooseExchanges(ctx context.Context, ids []string, cutof
 		UNION SELECT response_body FROM exchanges WHERE request_id IN (`+sel+`)
 		UNION SELECT content_hash FROM events WHERE request_id IN (`+sel+`)
 		UNION SELECT hash FROM event_content WHERE request_id IN (`+sel+`)
-	) WHERE h IS NOT NULL AND h <> '' ON CONFLICT (hash) DO UPDATE SET trashed = 0`, args...); err != nil {
+	)`+queueTail, args...); err != nil {
 		return fmt.Errorf("queue call content: %w", err)
 	}
 	if _, err := c.ExecContext(ctx, `DELETE FROM events WHERE request_id IN (`+sel+`)`, args...); err != nil {
@@ -999,8 +1061,7 @@ func (c pruneConn) deleteLooseByID(ctx context.Context, table, where string, col
 	for i, col := range cols {
 		parts[i] = `SELECT ` + col + ` AS h FROM ` + table + ` WHERE ` + cond
 	}
-	if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (`+strings.Join(parts, " UNION ")+
-		`) WHERE h IS NOT NULL AND h <> '' ON CONFLICT (hash) DO UPDATE SET trashed = 0`, args...); err != nil {
+	if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (`+strings.Join(parts, " UNION ")+`)`+queueTail, args...); err != nil {
 		return 0, fmt.Errorf("queue %s content: %w", table, err)
 	}
 	k, err := c.exec(ctx, `DELETE FROM `+table+` WHERE `+cond, args...)
@@ -1018,9 +1079,10 @@ type contentCounts struct {
 
 // removeContent checks up to pruneContentBatch unchecked hashes, under the write lock.
 // A hash something still refers to, or with no content row, leaves the queue. Otherwise
-// its content row is deleted; a blob file is renamed to its trash name in this same
-// transaction and its queue row marked trashed, so a rollback finds it (repairPrune). It
-// returns the trashed hashes, to unlink after the commit, and whether the queue is empty.
+// its content row is deleted with its links, and the hashes it linked to are queued; a
+// blob file is renamed to its trash name in this same transaction and its queue row marked
+// trashed, so a rollback finds it (repairPrune). It returns the trashed hashes, to unlink
+// after the commit, and whether no unchecked hash is left.
 func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts) (trashed []string, done bool, err error) {
 	rows, err := c.QueryContext(ctx, `SELECT p.hash, c.location, c.size FROM prune_pending p
 		LEFT JOIN content c ON c.hash = p.hash WHERE p.trashed = 0 LIMIT ?`, pruneContentBatch)
@@ -1102,12 +1164,24 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 				return nil, false, fmt.Errorf("dequeue: %w", err)
 			}
 		}
+		// The children go to the queue before the links that kept them are deleted, in the
+		// same transaction: each is checked in turn and goes only if nothing else needs it.
+		if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+			SELECT child AS h FROM content_links WHERE parent = ?)`+queueTail, it.hash); err != nil {
+			return nil, false, fmt.Errorf("queue linked content: %w", err)
+		}
+		if _, err := c.ExecContext(ctx, `DELETE FROM content_links WHERE parent = ?`, it.hash); err != nil {
+			return nil, false, fmt.Errorf("delete links: %w", err)
+		}
 		if _, err := c.ExecContext(ctx, `DELETE FROM content WHERE hash = ?`, it.hash); err != nil {
 			return nil, false, fmt.Errorf("delete content: %w", err)
 		}
 		n.rows++
 	}
-	return trashed, len(items) < pruneContentBatch, nil
+	if err := c.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM prune_pending WHERE trashed = 0)`).Scan(&done); err != nil {
+		return nil, false, fmt.Errorf("read queue: %w", err)
+	}
+	return trashed, done, nil
 }
 
 // unlinkTrash removes the trash files of hashes a committed transaction marked trashed,
@@ -1316,13 +1390,18 @@ func (c *CtxReader) DiskUsage() (DiskUsage, error) {
 	return u, nil
 }
 
-// SessionIdents lists every session the store holds anything of: exchanges, hook events,
-// effects or snapshot rows.
+// SessionIdents lists every session the store holds anything of that readers see:
+// exchanges, hook events, effects or snapshot rows.
 func (c *CtxReader) SessionIdents() ([]SessionIdent, error) {
-	rows, err := c.r.db.QueryContext(c.ctx, `SELECT principal_id, client, session_key FROM exchanges WHERE session_key IS NOT NULL
-		UNION SELECT principal_id, client, session_key FROM hook_events WHERE session_key IS NOT NULL
-		UNION SELECT principal_id, client, session_key FROM effects WHERE session_key IS NOT NULL
-		UNION SELECT principal_id, client, session_key FROM effect_snapshots`)
+	rows, err := c.r.db.QueryContext(c.ctx, `SELECT principal_id, client, session_key FROM exchanges
+			WHERE session_key IS NOT NULL AND `+liveExchange("exchanges")+`
+		UNION SELECT principal_id, client, session_key FROM hook_events
+			WHERE session_key IS NOT NULL AND `+liveHook("hook_events")+`
+		UNION SELECT principal_id, client, session_key FROM effects
+			WHERE session_key IS NOT NULL AND `+liveEffect("effects")+`
+		UNION SELECT principal_id, client, session_key FROM effect_snapshots es WHERE NOT EXISTS (
+			SELECT 1 FROM prune_marks pm WHERE pm.principal_id = es.principal_id AND pm.client = es.client
+				AND pm.session_key = es.session_key)`)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: session idents: %w", c.r.path, err)
 	}

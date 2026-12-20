@@ -153,6 +153,39 @@ func sessionKeys(t *testing.T, db *sql.DB) []string {
 	return out
 }
 
+// shown counts what a reader shows of session key (client-a): calls, hook events, effects.
+func shown(t *testing.T, r *store.Reader, key string) (calls, hooks, effects int) {
+	t.Helper()
+	id := store.SessionIdent{Principal: core.PrincipalLocal, Client: "client-a", Key: key}
+	ex, err := r.SessionExchanges(id.Principal, id.Client, id.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hk, err := r.HookEvents(id.Principal, id.Client, id.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ef, err := r.WithContext(t.Context()).SessionEffects(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(ex), len(hk), len(ef)
+}
+
+// assertPartOnlyIfMarked checks that session key's rows are all there (calls, hooks,
+// effects), all gone, or in part only while the session is marked: a cleanup finishing it.
+func assertPartOnlyIfMarked(t *testing.T, db *sql.DB, key string, calls, hooks, effects int) {
+	t.Helper()
+	ex := count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = ?`, key)
+	hk := count(t, db, `SELECT COUNT(*) FROM hook_events WHERE session_key = ?`, key)
+	ef := count(t, db, `SELECT COUNT(*) FROM effects WHERE session_key = ?`, key)
+	whole := ex == calls && hk == hooks && ef == effects
+	gone := ex == 0 && hk == 0 && ef == 0
+	if !whole && !gone && count(t, db, `SELECT COUNT(*) FROM prune_marks WHERE session_key = ?`, key) == 0 {
+		t.Errorf("session %s half deleted and not marked: %d calls, %d hooks, %d effects", key, ex, hk, ef)
+	}
+}
+
 // assertConsistent checks what must hold after any cleanup, finished or not: every hash a
 // row refers to has its content row (the foreign keys), every blob row has its file, no
 // trash file outlives a finished run, and every stored content reads back.
@@ -177,6 +210,15 @@ func assertConsistent(t *testing.T, dir string, db *sql.DB) {
 		WHERE NOT EXISTS (SELECT 1 FROM exchanges e WHERE e.request_id = ec.request_id)`); n != 0 {
 		t.Errorf("%d event_content rows of calls that are gone", n)
 	}
+	// A link stands only while its parent's row does, and keeps its child's row.
+	if n := count(t, db, `SELECT COUNT(*) FROM content_links l
+		WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.hash = l.parent)`); n != 0 {
+		t.Errorf("%d links outlive their parent's content row", n)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM content_links l
+		WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.hash = l.child)`); n != 0 {
+		t.Errorf("%d links name a child whose content is gone", n)
+	}
 	r := openReader(t, dir)
 	for h := range contentRows(t, db) {
 		if _, err := r.Content(h); err != nil {
@@ -185,9 +227,13 @@ func assertConsistent(t *testing.T, dir string, db *sql.DB) {
 	}
 }
 
-// assertNoTrash checks that no blob is left under its trash name or as an orphan file.
+// assertNoTrash checks what a finished run leaves: no blob under its trash name or as an
+// orphan file, and no session still marked.
 func assertNoTrash(t *testing.T, dir string, db *sql.DB) {
 	t.Helper()
+	if n := count(t, db, `SELECT COUNT(*) FROM prune_marks`); n != 0 {
+		t.Errorf("%d sessions still marked", n)
+	}
 	rows := contentRows(t, db)
 	for _, p := range blobFiles(t, dir) {
 		if strings.HasSuffix(p, ".del") {
@@ -703,16 +749,16 @@ func TestPrune_CrashAtEachStep(t *testing.T) {
 				defer func() { _ = s2.Close() }()
 				db := rawDB(t, dir)
 				assertConsistent(t, dir, db)
+				r := openReader(t, dir)
 				for i := range 6 {
 					key := fmt.Sprintf("old%d", i)
-					ex := count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = ?`, key)
-					hk := count(t, db, `SELECT COUNT(*) FROM hook_events WHERE session_key = ?`, key)
-					ef := count(t, db, `SELECT COUNT(*) FROM effects WHERE session_key = ?`, key)
+					ex, hk, ef := shown(t, r, key)
 					whole := ex == 2 && hk == 1 && ef == 1
 					gone := ex == 0 && hk == 0 && ef == 0
 					if !whole && !gone {
-						t.Errorf("session %s half deleted: %d calls, %d hooks, %d effects", key, ex, hk, ef)
+						t.Errorf("session %s seen half deleted: %d calls, %d hooks, %d effects", key, ex, hk, ef)
 					}
+					assertPartOnlyIfMarked(t, db, key, 2, 1, 1)
 				}
 				if _, err := s2.Prune(t.Context(), cutoff(t, 30), store.PruneOptions{}); err != nil {
 					t.Fatalf("next run: %v", err)
@@ -743,10 +789,13 @@ func TestPrune_OneAtATime(t *testing.T) {
 	newFx(t, s).call("old", daysAgo(40), big(1), nil)
 	inside := make(chan struct{})
 	release := make(chan struct{})
+	var once sync.Once
 	s.SetPruneStepForTest(func(st string) error {
 		if st == "session-tx" {
-			close(inside)
-			<-release
+			once.Do(func() {
+				close(inside)
+				<-release
+			})
 		}
 		return nil
 	})
@@ -882,34 +931,161 @@ func TestDiskUsage(t *testing.T) {
 	}
 }
 
-// D19: an old session over the size limit stays whole and is reported, by the plan and by
-// the run; a smaller old session in the same run still goes.
-func TestPrune_TooLargeSessionStaysWhole(t *testing.T) {
-	defer store.SetPruneSessionMaxWeightForTest(12)()
+// D24: a session too large for one short transaction is marked first, then deleted a few
+// rows per transaction. After every committed transaction a reader sees it whole (before
+// the mark) or not at all (after): never part of it.
+func TestPrune_LargeSessionNeverSeenHalfGone(t *testing.T) {
+	defer store.SetPruneBatchesForTest(3, 5, 4)()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	f := newFx(t, s)
-	for i := range 5 {
-		f.call("big", daysAgo(40+float64(i)/100), big(uint64(500+i)), []byte(fmt.Sprintf(`{"m":%d}`, i)))
+	const calls = 20
+	for i := range calls {
+		f.call("big", daysAgo(40+float64(i)/1000), big(uint64(500+i)), []byte(fmt.Sprintf(`{"m":%d}`, i)))
+		f.hook("big", daysAgo(40), fmt.Sprintf("h%d", i))
 	}
-	f.call("small", daysAgo(40), big(600), nil)
-	plan, err := s.PlanPrune(t.Context(), cutoff(t, 30))
-	if err != nil {
-		t.Fatal(err)
+	f.fileChange("big", daysAgo(40), big(700))
+	f.call("keep", daysAgo(1), big(800), []byte(`{"m":"keep"}`))
+	r := openReader(t, dir)
+	big := store.SessionIdent{Principal: core.PrincipalLocal, Client: "client-a", Key: "big"}
+	state := func() string {
+		t.Helper()
+		rows, err := r.SessionsByKey("big")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ex, err := r.SessionExchanges(big.Principal, big.Client, big.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooks, err := r.HookEvents(big.Principal, big.Client, big.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		effs, err := r.WithContext(t.Context()).SessionEffects(big)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case len(rows) == 1 && rows[0].Count == calls && len(ex) == calls && len(hooks) == calls && len(effs) == 1:
+			return "whole"
+		case len(rows) == 0 && len(ex) == 0 && len(hooks) == 0 && len(effs) == 0:
+			return "gone"
+		}
+		return fmt.Sprintf("half: %d session rows, %d calls, %d hook events, %d effects", len(rows), len(ex), len(hooks), len(effs))
 	}
-	if plan.TooLarge != 1 || plan.Sessions != 1 || plan.Exchanges != 1 {
-		t.Errorf("plan = %+v, want 1 session (1 call) and 1 too large", plan)
+	if got := state(); got != "whole" {
+		t.Fatalf("before the run: %s", got)
 	}
+	var seen []string
+	s.SetPruneStepForTest(func(step string) error {
+		if strings.HasSuffix(step, "-commit") {
+			seen = append(seen, step+" "+state())
+		}
+		return nil
+	})
 	res := prune(t, s, 30)
-	if res.TooLarge != 1 || res.Sessions != 1 {
-		t.Errorf("result = %+v, want 1 deleted and 1 too large", res)
+	s.SetPruneStepForTest(nil)
+	sessionTx := 0
+	for _, st := range seen {
+		if strings.HasPrefix(st, "session-commit") {
+			sessionTx++
+		}
+		if !strings.HasSuffix(st, " gone") {
+			t.Errorf("after %s", st)
+		}
+	}
+	if len(seen) == 0 || !strings.HasPrefix(seen[0], "mark-commit") {
+		t.Errorf("first transaction = %v, want the mark", seen[:min(1, len(seen))])
+	}
+	if sessionTx < 5 {
+		t.Errorf("the session went in %d transactions, want many with batches of 3 rows", sessionTx)
+	}
+	if res.Sessions != 1 || res.Exchanges != calls || res.HookEvents != calls || res.Effects != 1 || res.Snapshots != 1 {
+		t.Errorf("result = %+v", res)
 	}
 	db := rawDB(t, dir)
-	if got := sessionKeys(t, db); !slices.Equal(got, []string{"big"}) {
-		t.Errorf("sessions left = %v, want [big]", got)
+	if got := sessionKeys(t, db); !slices.Equal(got, []string{"keep"}) {
+		t.Errorf("sessions left = %v, want [keep]", got)
 	}
-	if n := count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = 'big'`); n != 5 {
-		t.Errorf("the large session has %d calls, want all 5", n)
+	assertConsistent(t, dir, db)
+}
+
+// D24, crash: a run stopped right after it marked a session leaves the session hidden.
+// The next run finishes it, whatever its own cutoff.
+func TestPrune_MarkedSessionStaysHiddenAfterCrash(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	f := newFx(t, s)
+	f.call("old", daysAgo(40), big(10), []byte(`{"m":"old"}`))
+	f.hook("old", daysAgo(40), "h")
+	s.SetPruneStepForTest(func(step string) error {
+		if step == "mark-commit" {
+			return errors.New("crash after the mark")
+		}
+		return nil
+	})
+	if _, err := s.Prune(t.Context(), cutoff(t, 30), store.PruneOptions{}); err == nil {
+		t.Fatal("the run did not stop")
+	}
+	_ = s.Close()
+	s, _ = open(t, dir)
+	r := openReader(t, dir)
+	if rows, err := r.SessionRows(0); err != nil || len(rows) != 0 {
+		t.Errorf("after the crash: sessions = %v, %v; want the marked one hidden", rows, err)
+	}
+	// 60 days: the session is not old enough for this run's own plan; the mark is still
+	// finished.
+	prune(t, s, 60)
+	db := rawDB(t, dir)
+	if got := sessionKeys(t, db); len(got) != 0 {
+		t.Errorf("sessions left = %v", got)
+	}
+	assertConsistent(t, dir, db)
+}
+
+// D24: a session used again after it was marked shows only its new rows, and keeps them:
+// the run deletes the old rows only, and the snapshot (the session's current checkpoint).
+func TestPrune_SessionUsedAgainAfterMark(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	f := newFx(t, s)
+	f.call("s", daysAgo(40), big(20), []byte(`{"m":"old"}`))
+	f.hook("s", daysAgo(40), "old hook")
+	f.fileChange("s", daysAgo(40), big(21))
+	var newID string
+	s.SetPruneStepForTest(func(step string) error {
+		if step == "mark-commit" && newID == "" {
+			// The session comes back between the mark and the deletion of its rows.
+			newID = f.call("s", pruneNow, big(22), []byte(`{"m":"new"}`))
+			f.hook("s", pruneNow, "new hook")
+			f.fileChange("s", pruneNow, big(23))
+		}
+		return nil
+	})
+	prune(t, s, 30)
+	s.SetPruneStepForTest(nil)
+	r := openReader(t, dir)
+	id := store.SessionIdent{Principal: core.PrincipalLocal, Client: "client-a", Key: "s"}
+	ex, err := r.SessionExchanges(id.Principal, id.Client, id.Key)
+	if err != nil || len(ex) != 1 || ex[0].RequestID != newID {
+		t.Fatalf("calls = %v, %v; want only the new one", ex, err)
+	}
+	hooks, _ := r.HookEvents(id.Principal, id.Client, id.Key)
+	effs, _ := r.WithContext(t.Context()).SessionEffects(id)
+	if len(hooks) != 1 || len(effs) != 1 {
+		t.Errorf("hook events %d, effects %d; want the new one of each", len(hooks), len(effs))
+	}
+	snap, err := s.LoadSnapshot(t.Context(), id)
+	if err != nil || len(snap) != 1 || snap[0].CopyHash != sum(big(23)) {
+		t.Errorf("snapshot = %v, %v; want the new checkpoint kept", snap, err)
+	}
+	if _, err := r.Content(sum(big(22))); err != nil {
+		t.Errorf("the new call's body: %v", err)
+	}
+	db := rawDB(t, dir)
+	if n := count(t, db, `SELECT COUNT(*) FROM content WHERE hash IN (?, ?)`, sum(big(20)), sum(big(21))); n != 0 {
+		t.Errorf("%d old content rows left", n)
 	}
 	assertConsistent(t, dir, db)
 }

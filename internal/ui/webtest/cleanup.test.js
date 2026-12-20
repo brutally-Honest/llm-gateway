@@ -195,12 +195,11 @@ test("the result survives a redraw of the page", async () => {
   assert.match(withClass(again.el, "sp-storage-msg")[0].textContent, /^Deleted 3 sessions/);
 });
 
-test("old sessions too large to delete are named, and an older gateway is said in words", () => {
-  const p = { days: 30, sessions: 2, calls: 5, hook_events: 0, effects: 0, pending: 0, blob_bytes: 0, inline_bytes: 0, too_large: 1 };
-  assert.match(c.previewText(p), /1 old session is too large to delete while the gateway captures: it stays\.$/);
-  assert.match(c.previewText({ ...p, sessions: 0, calls: 0, too_large: 3 }), /^Nothing is older than 30 days\. 3 old sessions are too large/);
-  assert.match(c.resultText({ sessions: 1, calls: 1, blob_bytes: 0, free_bytes: 0, too_large: 2 }), /2 old sessions are too large/);
-  assert.equal(c.previewText({ ...p, too_large: 0 }).includes("too large"), false);
+test("calls not indexed yet are named in the estimate, and an older gateway is said in words", () => {
+  const p = { days: 30, sessions: 2, calls: 5, hook_events: 0, effects: 0, pending: 0, blob_bytes: 0, inline_bytes: 0, unindexed: 3 };
+  assert.match(c.previewText(p), /The space estimate leaves out 3 calls stored before the upgrade and not indexed yet\.$/);
+  assert.match(c.previewText({ ...p, unindexed: 1 }), /leaves out 1 call stored/);
+  assert.equal(c.previewText({ ...p, unindexed: 0 }).includes("indexed"), false);
   assert.match(c.errorText({ status: 409, code: "older_writer" }), /older gateway/);
   assert.equal(c.errorText({ status: 409, code: "prune_running" }), "A cleanup is already running.");
 });

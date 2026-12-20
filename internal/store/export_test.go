@@ -78,14 +78,6 @@ func (s *Store) TrashPathForTest(hash string) string { return s.trashPath(hash) 
 // BlobPathForTest is a blob's path.
 func (s *Store) BlobPathForTest(hash string) string { return s.blobPath(hash) }
 
-// SetPruneSessionMaxWeightForTest sets the largest session a cleanup deletes and returns a
-// func that restores it.
-func SetPruneSessionMaxWeightForTest(n int) (restore func()) {
-	old := pruneSessionMaxWeight
-	pruneSessionMaxWeight = n
-	return func() { pruneSessionMaxWeight = old }
-}
-
 // SetOrphanMinAgeForTest sets how old an orphan blob file must be before a cleanup removes
 // it, and returns a func that restores it.
 func SetOrphanMinAgeForTest(d time.Duration) (restore func()) {

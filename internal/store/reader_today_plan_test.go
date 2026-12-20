@@ -22,7 +22,7 @@ func TestTodayQueries_UseIndexes(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close() })
 	for _, c := range []struct{ name, sql, want string }{
 		{"stubs", exchangeStubsSinceSQL, "SEARCH exchanges USING INDEX exchanges_started_at"},
-		{"call events", callEventsSQL, "SEARCH events USING PRIMARY KEY"},
+		{"call events", callEventsSQL, "SEARCH ev USING PRIMARY KEY (request_id=?)"},
 	} {
 		rows, err := r.db.Query("EXPLAIN QUERY PLAN "+c.sql, 0)
 		if err != nil {

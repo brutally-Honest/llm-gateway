@@ -46,22 +46,20 @@ export function nothingToDelete(p) {
   return !(p.sessions || p.calls || p.hook_events || p.effects || p.pending);
 }
 
-// tooLargeText names the old sessions a cleanup leaves because deleting one would pause
-// capture too long; "" when there are none.
-export function tooLargeText(n) {
+// unindexedText says the space estimate leaves out calls stored before the upgrade that
+// the gateway has not indexed yet; "" when there are none.
+export function unindexedText(n) {
   if (!n) return "";
-  return n === 1
-    ? " 1 old session is too large to delete while the gateway captures: it stays."
-    : ` ${n} old sessions are too large to delete while the gateway captures: they stay.`;
+  return ` The space estimate leaves out ${count(n, "call")} stored before the upgrade and not indexed yet.`;
 }
 
 // previewText says what a cleanup at the preview's cutoff would delete.
 export function previewText(p) {
-  if (nothingToDelete(p)) return `Nothing is older than ${count(p.days, "day")}.${tooLargeText(p.too_large)}`;
+  if (nothingToDelete(p)) return `Nothing is older than ${count(p.days, "day")}.`;
   const what = `${count(p.sessions, "session")} and ${count(p.calls, "call")} would go`;
   const back = `about ${formatBytes(p.blob_bytes)} back to the disk`;
   const inline = p.inline_bytes > 0 ? `, and about ${formatBytes(p.inline_bytes)} freed inside the database for reuse` : "";
-  return `${what}, ${back}${inline}.${tooLargeText(p.too_large)}`;
+  return `${what}, ${back}${inline}.${unindexedText(p.unindexed)}`;
 }
 
 // cutoffText is the cutoff as a local date and time, for the confirm dialog.
@@ -77,7 +75,7 @@ export function resultText(r) {
   if (r.hook_events) parts.push(count(r.hook_events, "hook event"));
   if (r.effects) parts.push(count(r.effects, "effect"));
   const head = `Deleted ${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  return `${head}. ${formatBytes(r.blob_bytes)} given back to the disk, ${formatBytes(r.free_bytes)} free inside the database for reuse.${tooLargeText(r.too_large)}`;
+  return `${head}. ${formatBytes(r.blob_bytes)} given back to the disk, ${formatBytes(r.free_bytes)} free inside the database for reuse.`;
 }
 
 // errorText is the page's words for a refused or failed cleanup request.

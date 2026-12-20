@@ -106,7 +106,7 @@ func runPrune(ctx context.Context, d deps) int {
 		log.Error("prune failed", zap.String("path", dir), zap.String("reason", "cannot plan"), zap.Error(err))
 		return exitRuntime
 	}
-	if plan.Sessions+plan.Exchanges+plan.HookEvents+plan.Effects == 0 && plan.Pending == 0 && plan.TooLarge == 0 {
+	if plan.Sessions+plan.Exchanges+plan.HookEvents+plan.Effects == 0 && plan.Pending == 0 {
 		_, _ = fmt.Fprintf(d.stdout, "nothing older than %d days (before %s)\n", days, cutoff.Local().Format(time.RFC3339))
 		return exitOK
 	}
@@ -186,9 +186,9 @@ func printPrunePlan(w io.Writer, days int, cutoff time.Time, p store.PrunePlan, 
 		lead, p.Sessions, p.Exchanges, p.HookEvents, p.Effects)
 	_, _ = fmt.Fprintf(w, "About %s back to the disk (%d blob %s), about %s freed inside the database for reuse.\n",
 		humanBytes(p.BlobBytes), p.BlobFiles, plural(p.BlobFiles, "file", "files"), humanBytes(p.InlineBytes))
-	if p.TooLarge > 0 {
-		_, _ = fmt.Fprintf(w, "%d old %s too large to delete while the gateway captures: %s.\n",
-			p.TooLarge, plural(p.TooLarge, "session is", "sessions are"), plural(p.TooLarge, "it stays", "they stay"))
+	if p.Unindexed > 0 {
+		_, _ = fmt.Fprintf(w, "The space estimate leaves out %d %s stored before the upgrade and not indexed yet; the cleanup indexes them first.\n",
+			p.Unindexed, plural(p.Unindexed, "call", "calls"))
 	}
 	if p.Pending > 0 {
 		_, _ = fmt.Fprintf(w, "Content left by an interrupted cleanup (%d %s) will be finished too.\n",
@@ -204,10 +204,6 @@ func printPruneResult(w io.Writer, r store.PruneResult) {
 		r.Sessions, r.Exchanges, r.HookEvents, r.Effects, r.Contents, r.BlobFiles)
 	_, _ = fmt.Fprintf(w, "Given back to the disk: %s\n", humanBytes(r.BlobBytes))
 	_, _ = fmt.Fprintf(w, "Free inside the database for reuse: %s (not given back to the disk; new captures reuse it)\n", humanBytes(r.FreeBytes))
-	if r.TooLarge > 0 {
-		_, _ = fmt.Fprintf(w, "Left: %d old %s too large to delete while the gateway captures\n",
-			r.TooLarge, plural(r.TooLarge, "session", "sessions"))
-	}
 	_, _ = fmt.Fprintf(w, "Took %s\n", r.Duration.Round(time.Millisecond))
 }
 

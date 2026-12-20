@@ -147,7 +147,7 @@ func (r *Reader) Exchange(id string) (ExchangeRow, error) {
 }
 
 func (r *Reader) exchangeCtx(ctx context.Context, id string) (ExchangeRow, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT `+exchangeColumns+` FROM exchanges WHERE request_id = ?`, id)
+	row := r.db.QueryRowContext(ctx, `SELECT `+exchangeColumns+` FROM exchanges WHERE request_id = ? AND `+liveExchange("exchanges"), id)
 	ex, err := scanExchange(row)
 	if err != nil {
 		return ExchangeRow{}, fmt.Errorf("store %s: exchange %s: %w", r.path, id, err)
@@ -159,7 +159,7 @@ func (r *Reader) exchangeCtx(ctx context.Context, id string) (ExchangeRow, error
 // go to the one stored last.
 func (r *Reader) Last() (ExchangeRow, error) {
 	row := r.db.QueryRowContext(context.Background(), `SELECT `+exchangeColumns+
-		` FROM exchanges ORDER BY started_at DESC, rowid DESC LIMIT 1`)
+		` FROM exchanges WHERE `+liveExchange("exchanges")+` ORDER BY started_at DESC, rowid DESC LIMIT 1`)
 	ex, err := scanExchange(row)
 	if err != nil {
 		return ExchangeRow{}, fmt.Errorf("store %s: last exchange: %w", r.path, err)
@@ -288,7 +288,7 @@ func (r *Reader) eventsCtx(ctx context.Context, id string) ([]EventRow, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var one int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM exchanges WHERE request_id = ?`, id).Scan(&one)
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM exchanges WHERE request_id = ? AND `+liveExchange("exchanges"), id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("store %s: exchange %s: %w", r.path, id, ErrNotFound)
 	}

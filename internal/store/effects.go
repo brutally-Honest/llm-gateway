@@ -182,7 +182,7 @@ func (s *Store) SweepSnapshots(ctx context.Context, cutoff time.Time) (int64, er
 func (s *Store) LastHookBefore(ctx context.Context, session SessionIdent, beforeID int64) (time.Time, error) {
 	var at sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(received_at) FROM hook_events
-		WHERE principal_id = ? AND client = ? AND session_key = ? AND id < ?`,
+		WHERE principal_id = ? AND client = ? AND session_key = ? AND id < ? AND `+liveHook("hook_events"),
 		session.Principal, session.Client, session.Key, beforeID).Scan(&at)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("store %s: last hook before: %w", s.path, err)
@@ -203,7 +203,7 @@ type ActiveSession struct {
 // session-end event at or after it.
 func (s *Store) ActiveSessions(ctx context.Context, since time.Time) ([]ActiveSession, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT principal_id, client, session_key, MAX(received_at)
-		FROM hook_events WHERE session_key IS NOT NULL AND received_at >= ?
+		FROM hook_events WHERE session_key IS NOT NULL AND received_at >= ? AND `+liveHook("hook_events")+`
 		GROUP BY principal_id, client, session_key
 		HAVING SUM(phase = ?) = 0`, since.UnixNano(), string(core.PhaseSessionEnd))
 	if err != nil {
@@ -256,14 +256,14 @@ type EffectRow struct {
 	WindowTo    int64
 }
 
-const effectSelect = `SELECT e.id, e.principal_id, e.client, COALESCE(e.session_key, ''), e.kind, e.at,
+var effectSelect = `SELECT e.id, e.principal_id, e.client, COALESCE(e.session_key, ''), e.kind, e.at,
 	COALESCE(e.root, ''), COALESCE(e.path, ''), COALESCE(e.change, ''), COALESCE(e.size, 0),
 	COALESCE(e.mode, ''), COALESCE(e.after_hash, ''), COALESCE(e.before_hash, ''),
 	COALESCE(e.hook_id, 0), COALESCE(h.payload_hash, ''), COALESCE(e.detail, ''),
 	COALESCE(e.host, ''), COALESCE(e.port, 0), COALESCE(e.via, ''), COALESCE(e.bytes_up, 0),
 	COALESCE(e.bytes_down, 0), COALESCE(e.ended_at, 0), COALESCE(e.outcome, ''),
 	COALESCE(e.window_from, 0), COALESCE(e.window_to, 0)
-FROM effects e LEFT JOIN hook_events h ON h.id = e.hook_id`
+FROM effects e LEFT JOIN hook_events h ON h.id = e.hook_id AND ` + liveHookH
 
 func (r *Reader) effects(ctx context.Context, q string, args ...any) ([]EffectRow, error) {
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -292,7 +292,7 @@ func (r *Reader) effects(ctx context.Context, q string, args ...any) ([]EffectRo
 // order.
 func (c *CtxReader) ListEffects(session SessionIdent, afterID int64, limit int) ([]EffectRow, error) {
 	return c.r.effects(c.ctx, effectSelect+` WHERE e.principal_id = ? AND e.client = ? AND e.session_key = ?
-		AND e.id > ? ORDER BY e.id LIMIT ?`, session.Principal, session.Client, session.Key, afterID, limit)
+		AND e.id > ? AND `+liveEffectE+` ORDER BY e.id LIMIT ?`, session.Principal, session.Client, session.Key, afterID, limit)
 }
 
 // ListUnassigned lists up to limit effects with no session, id above afterID, in id
@@ -329,7 +329,7 @@ func (c *CtxReader) SessionEffects(session SessionIdent) ([]EffectRow, error) {
 
 // Effect reads one effect by id; a missing one is ErrNotFound.
 func (c *CtxReader) Effect(id int64) (EffectRow, error) {
-	rows, err := c.r.effects(c.ctx, effectSelect+` WHERE e.id = ?`, id)
+	rows, err := c.r.effects(c.ctx, effectSelect+` WHERE e.id = ? AND `+liveEffectE, id)
 	if err != nil {
 		return EffectRow{}, err
 	}
@@ -346,7 +346,7 @@ func (c *CtxReader) EffectTotalsSince(since int64) (changed, sites int, err erro
 	err = c.r.db.QueryRowContext(c.ctx, `SELECT
 		COUNT(DISTINCT CASE WHEN kind = 'file_change' THEN principal_id || char(31) || client || char(31) || session_key || char(31) || path END),
 		COUNT(DISTINCT CASE WHEN kind = 'net_conn' THEN host END)
-		FROM effects WHERE session_key IS NOT NULL AND at >= ?`, since).Scan(&changed, &sites)
+		FROM effects WHERE session_key IS NOT NULL AND at >= ? AND `+liveEffect("effects"), since).Scan(&changed, &sites)
 	if err != nil {
 		return 0, 0, fmt.Errorf("store %s: effect totals: %w", c.r.path, err)
 	}
@@ -357,7 +357,8 @@ func (c *CtxReader) EffectTotalsSince(since int64) (changed, sites int, err erro
 // each once. Hooks with no session are left out.
 func (c *CtxReader) HookSessionsSince(since int64) ([]SessionIdent, error) {
 	rows, err := c.r.db.QueryContext(c.ctx, `SELECT DISTINCT principal_id, client, session_key
-		FROM hook_events WHERE session_key IS NOT NULL AND session_key != '' AND received_at >= ?`, since)
+		FROM hook_events WHERE session_key IS NOT NULL AND session_key != '' AND received_at >= ?
+		AND `+liveHook("hook_events"), since)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: hook sessions since: %w", c.r.path, err)
 	}
@@ -389,7 +390,7 @@ func (c *CtxReader) HookSessionsByHour(since int64, buckets int) ([]HookBucket, 
 	const hourNS = int64(time.Hour)
 	rows, err := c.r.db.QueryContext(c.ctx, `SELECT DISTINCT principal_id, client, session_key, (received_at - ?) / ?
 		FROM hook_events WHERE session_key IS NOT NULL AND session_key != ''
-		AND received_at >= ? AND received_at < ? + ? * ?`, since, hourNS, since, since, int64(buckets), hourNS)
+		AND received_at >= ? AND received_at < ? + ? * ? AND `+liveHook("hook_events"), since, hourNS, since, since, int64(buckets), hourNS)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: hook sessions by hour: %w", c.r.path, err)
 	}
@@ -487,8 +488,9 @@ type EffectVersion struct {
 	MaxID int64
 }
 
-const effectVersionTail = `) SELECT e.principal_id, e.client, e.session_key, COUNT(*), MAX(e.id)
+var effectVersionTail = `) SELECT e.principal_id, e.client, e.session_key, COUNT(*), MAX(e.id)
 FROM l JOIN effects e ON e.principal_id = l.p AND e.client = l.c AND e.session_key = l.k
+WHERE ` + liveEffectE + `
 GROUP BY e.principal_id, e.client, e.session_key`
 
 // EffectCount is a session's effect counts for a list page: distinct changed files,
@@ -497,12 +499,16 @@ type EffectCount struct {
 	Changed, Read, Sites int
 }
 
-const effectCountsTail = `) SELECT e.principal_id, e.client, e.session_key,
+var effectCountsTail = `) SELECT e.principal_id, e.client, e.session_key,
 	COUNT(DISTINCT CASE WHEN e.kind = 'file_change' THEN e.path END),
 	COUNT(DISTINCT CASE WHEN e.kind = 'file_read' THEN e.path END),
 	COUNT(DISTINCT CASE WHEN e.kind = 'net_conn' THEN e.host END)
 FROM l JOIN effects e ON e.principal_id = l.p AND e.client = l.c AND e.session_key = l.k
+WHERE ` + liveEffectE + `
 GROUP BY e.principal_id, e.client, e.session_key`
+
+// liveEffectE is liveEffect of the alias e the queries above use.
+var liveEffectE = liveEffect("e")
 
 // sessionArgs is the bound values of a version query's session list.
 func sessionArgs(ids []SessionIdent) []any {

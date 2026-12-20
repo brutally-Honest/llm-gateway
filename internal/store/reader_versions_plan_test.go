@@ -34,6 +34,13 @@ func planRows(t *testing.T, r *Reader, q string, n int) []string {
 	return out
 }
 
+// markLine is a plan line of the hidden-row condition (hidden.go): the once-per-statement
+// check that prune_marks has a row, and the primary-key lookup of a row's mark.
+func markLine(line string) bool {
+	return line == "SCAN prune_marks" || strings.Contains(line, "SCALAR SUBQUERY") ||
+		strings.HasPrefix(line, "SEARCH pm USING PRIMARY KEY (principal_id=? AND client=? AND session_key=?)")
+}
+
 func TestSessionVersions_QueryPlansUseSessionIndex(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(dir, zap.NewNop())
@@ -56,7 +63,8 @@ func TestSessionVersions_QueryPlansUseSessionIndex(t *testing.T) {
 			t.Logf("%s n=%d: %q", c.name, n, plan)
 			found := false
 			for _, line := range plan {
-				if strings.Contains(line, "SCAN l") || strings.Contains(line, "CONSTANT ROW") || strings.Contains(line, "SCAN CONSTANT") {
+				if strings.Contains(line, "SCAN l") || strings.Contains(line, "CONSTANT ROW") || strings.Contains(line, "SCAN CONSTANT") ||
+					markLine(line) {
 					continue
 				}
 				if strings.Contains(line, "exchanges_principal") {

@@ -68,13 +68,13 @@ func otherWriter(t *testing.T, dir string, stop <-chan struct{}) (wait func() (t
 	}
 }
 
-// D19: one long-lived session (many calls, each parse naming every message of the
-// conversation so far) can only be deleted in one transaction (AC3), which would hold the
-// lock for seconds and make a writer in another process fail on its 5-second busy timeout.
-// Such a session stays and is reported; capture goes on.
-func TestPrune_GiantSessionKeptCaptureGoesOn(t *testing.T) {
+// D24 (was D19): one long-lived session (many calls, each parse naming every message of
+// the conversation so far) is marked in one short transaction and deleted a batch at a
+// time, so no transaction holds the lock long and a writer in another process never
+// fails on its 5-second busy timeout. The session goes whole; capture goes on.
+func TestPrune_GiantSessionDeletedCaptureGoesOn(t *testing.T) {
 	if os.Getenv("LLMGW_PRUNE_BENCH") == "" {
-		t.Skip("large fixture: set LLMGW_PRUNE_BENCH=1 to run (TestPrune_TooLargeSessionStaysWhole covers the rule)")
+		t.Skip("large fixture: set LLMGW_PRUNE_BENCH=1 to run (TestPrune_LargeSessionNeverSeenHalfGone covers the rule)")
 	}
 	dir := t.TempDir()
 	s, _ := open(t, dir)
@@ -93,20 +93,21 @@ func TestPrune_GiantSessionKeptCaptureGoesOn(t *testing.T) {
 	if len(errs) > 0 {
 		t.Errorf("capture lost in the other process: %v", errs[0])
 	}
-	if res.LongestLock > time.Second {
-		t.Errorf("one session transaction held the write lock %v (spec trap 2: a pause stays far below 5 s)", res.LongestLock)
+	if res.LongestLock > 250*time.Millisecond || longest > time.Second {
+		t.Errorf("longest lock %v (%s), longest write in the other process %v: want short pauses (spec trap 2)",
+			res.LongestLock, res.LongestStep, longest)
 	}
-	if res.TooLarge != 1 || res.Sessions != 0 {
-		t.Errorf("result = %d sessions deleted, %d too large; want the giant session kept and reported", res.Sessions, res.TooLarge)
+	if res.Sessions != 1 || count(t, rawDB(t, dir), `SELECT COUNT(*) FROM exchanges WHERE session_key = 'giant'`) != 0 {
+		t.Errorf("result = %d sessions deleted; want the giant session gone whole", res.Sessions)
 	}
 }
 
-// D19, in the gateway's own process (UI button or keep_days): the read-effect writer
+// D24, in the gateway's own process (UI button or keep_days): the read-effect writer
 // (internal/effects/reads.go) saves with a 5-second context on the store's one pooled
 // connection; it must not time out behind the cleanup.
 func TestPrune_GiantSessionInProcessEffectWriteKept(t *testing.T) {
 	if os.Getenv("LLMGW_PRUNE_BENCH") == "" {
-		t.Skip("large fixture: set LLMGW_PRUNE_BENCH=1 to run (TestPrune_TooLargeSessionStaysWhole covers the rule)")
+		t.Skip("large fixture: set LLMGW_PRUNE_BENCH=1 to run (TestPrune_LargeSessionNeverSeenHalfGone covers the rule)")
 	}
 	dir := t.TempDir()
 	s, _ := open(t, dir)

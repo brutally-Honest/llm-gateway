@@ -83,45 +83,37 @@ func (s *Store) SaveParse(ctx context.Context, requestID, principalID string,
 		if n == 0 {
 			return fmt.Errorf("exchange %s: %w", requestID, ErrNotFound)
 		}
+		if len(events) == 0 {
+			return nil
+		}
+		st, err := tx.PrepareContext(ctx, `INSERT INTO events (
+			request_id, seq, kind, schema_version, principal_id, source, partial,
+			content_hash, tool_call_id, payload
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return fmt.Errorf("insert events %s: %w", requestID, err)
+		}
+		defer func() { _ = st.Close() }()
+		refs := make([]eventRef, 0, len(events))
 		for _, e := range events {
-			_, err := tx.ExecContext(ctx, `INSERT INTO events (
-				request_id, seq, kind, schema_version, principal_id, source, partial,
-				content_hash, tool_call_id, payload
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				requestID, e.Seq, string(e.Kind), core.SchemaVersion, principalID,
+			_, err := st.ExecContext(ctx, requestID, e.Seq, string(e.Kind), core.SchemaVersion, principalID,
 				nullString(string(e.Source)), e.Partial, nullString(e.ContentHash),
 				nullString(e.ToolCallID), string(e.Payload))
 			if err != nil {
 				return fmt.Errorf("insert event %s/%d: %w", requestID, e.Seq, err)
 			}
+			refs = append(refs, eventRef{kind: string(e.Kind), hash: e.ContentHash, toolCallID: e.ToolCallID, payload: e.Payload})
 		}
-		// Every hash the parse refers to, the ones only its payloads name included, so a
-		// cleanup knows this call still uses them (spec 061). contents holds each of them:
-		// the canonical form stores every value it names.
+		// Every hash the parse names, so a cleanup knows this call still uses it (spec 061
+		// D25): contents holds each of them, since the canonical form stores every value it
+		// names. Most are reached from the events' own columns through content_links; the
+		// rest is listed for this call, with the empty-hash row that marks it indexed (D20).
+		named := make([]string, 0, len(items))
 		for _, it := range items {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES (?, ?)`,
-				it.hash, requestID); err != nil {
-				return fmt.Errorf("insert event content %s: %w", requestID, err)
-			}
+			named = append(named, it.hash)
 		}
-		// The empty hash marks the call as parsed by a binary that writes these rows, so a
-		// cleanup can tell an older gateway still writes to the store (spec 061 D20).
-		if len(events) > 0 {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES ('', ?)`,
-				requestID); err != nil {
-				return fmt.Errorf("insert event content %s: %w", requestID, err)
-			}
-		}
-		for _, e := range events {
-			if e.ContentHash == "" {
-				continue
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO event_content (hash, request_id) VALUES (?, ?)`,
-				e.ContentHash, requestID); err != nil {
-				return fmt.Errorf("insert event content %s: %w", requestID, err)
-			}
-		}
-		return nil
+		links, rest := callRefs(refs, named)
+		return writeRefs(ctx, tx, requestID, links, rest)
 	}))
 }
 

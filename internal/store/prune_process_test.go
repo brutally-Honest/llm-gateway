@@ -187,13 +187,14 @@ func TestPrune_KilledProcess(t *testing.T) {
 		}
 		db := rawDB(t, dir)
 		assertConsistent(t, dir, db)
+		r := openReader(t, dir)
 		for i := range 80 {
 			key := fmt.Sprintf("old%d", i)
-			ex := count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = ?`, key)
-			ef := count(t, db, `SELECT COUNT(*) FROM effects WHERE session_key = ?`, key)
+			ex, _, ef := shown(t, r, key)
 			if ex != ef {
-				t.Errorf("after a kill at %v: session %s half deleted (%d calls, %d effects)", after, key, ex, ef)
+				t.Errorf("after a kill at %v: session %s seen half deleted (%d calls, %d effects)", after, key, ex, ef)
 			}
+			assertPartOnlyIfMarked(t, db, key, 1, 0, 1)
 		}
 		_ = s.Close()
 	}
