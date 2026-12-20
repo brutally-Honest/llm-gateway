@@ -795,10 +795,12 @@ export function createSessionsPage(handlers) {
   selBar.className = "sel-bar";
   selBar.setAttribute("role", "group");
   selBar.setAttribute("aria-label", "Selected sessions");
-  selBar.hidden = true;
+  // The bar is always shown, its controls disabled at 0, so ticking a row never moves the
+  // list: the count has a reserved width and the "at most" message always holds its text and
+  // its place, made visible only past the cap (the stylesheet's .sel-msg.on).
   const selCount = span("sel-count");
   selCount.setAttribute("aria-live", "polite");
-  const selMsg = span("sel-msg muted");
+  const selMsg = span("sel-msg muted", `Select at most ${EXPORT_MAX} to export`);
   const selExport = document.createElement("button");
   selExport.type = "button";
   selExport.className = "btn sm primary";
@@ -821,13 +823,17 @@ export function createSessionsPage(handlers) {
     const onPage = shown.filter((s) => picked.has(s.id)).length;
     headPick.checked = shown.length > 0 && onPage === shown.length;
     headPick.indeterminate = onPage > 0 && onPage < shown.length;
-    selBar.hidden = n === 0;
-    setText(selCount, n ? `${n} selected` : "");
+    setText(selCount, `${n} selected`);
     const over = n > EXPORT_MAX;
-    setText(selMsg, over ? `Select at most ${EXPORT_MAX} to export` : "");
-    selExport.disabled = over;
-    if (over) selExport.setAttribute("aria-disabled", "true");
+    const msgCls = over ? "sel-msg muted on" : "sel-msg muted";
+    if (selMsg.className !== msgCls) selMsg.className = msgCls;
+    const off = n === 0 || over;
+    if (selExport.disabled !== off) selExport.disabled = off;
+    if (off) selExport.setAttribute("aria-disabled", "true");
     else selExport.removeAttribute("aria-disabled");
+    // Clear disables itself at 0; if it held the focus, the focus goes to select-all
+    if (n === 0 && document.activeElement === selClear) headPick.focus({ preventScroll: true });
+    if (selClear.disabled !== (n === 0)) selClear.disabled = n === 0;
   }
   headPick.addEventListener("change", () => {
     const all = shown.length > 0 && shown.every((s) => picked.has(s.id));
@@ -844,8 +850,8 @@ export function createSessionsPage(handlers) {
   selClear.addEventListener("click", () => {
     picked.clear();
     drawSelection();
-    headPick.focus({ preventScroll: true });
   });
+  drawSelection();
 
   function drawRows() {
     if (list.children.length !== 1 || list.children[0] !== table) list.replaceChildren(table);

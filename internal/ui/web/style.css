@@ -1005,10 +1005,11 @@ dialog.export-dialog a.btn { text-decoration: none;
 .rowpick:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .sp-list td.act .rowexport { font-size: 12px; }
 .sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-bg); color: var(--hi); font-size: 13px; }
-.sel-bar[hidden] { display: none; }
-.sel-bar .sel-count { font-weight: 600; }
-.sel-bar .sel-msg { margin: 0; font-size: 12.5px; }
-.sel-bar .sel-msg:empty { display: none; }
+/* always shown; nothing in it changes size between 0, 1, 20 and 21 selected: the count has a
+   reserved width and the message keeps its place, hidden until the cap is passed */
+.sel-bar .sel-count { display: inline-block; min-width: 7.5em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sel-bar .sel-msg { margin: 0; font-size: 12.5px; white-space: nowrap; visibility: hidden; }
+.sel-bar .sel-msg.on { visibility: visible; }
 .sel-bar button[disabled] { opacity: .55;
   cursor: not-allowed; }
 @media (max-width: 760px) {
