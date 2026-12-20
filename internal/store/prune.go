@@ -93,7 +93,10 @@ type PrunePlan struct {
 	BlobFiles   int
 	BlobBytes   int64 // given back to the disk
 	InlineBytes int64 // freed inside the database, for reuse
-	Pending     int   // content an interrupted cleanup left to remove
+	Pending     int   // content queued for its check: by normal use or by a stopped cleanup
+	// Interrupted is true when a cleanup stopped before its end (a session still marked, or
+	// files in their trash state); only then may the plan be described as finishing one.
+	Interrupted bool
 	// Unindexed counts calls whose content references are not written yet (parsed before
 	// the upgrade, and the gateway has not indexed them so far): the byte estimate leaves
 	// out what they hold. A cleanup indexes them first.
@@ -182,8 +185,33 @@ const referencedSQL = `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_body
 	OR EXISTS (SELECT 1 FROM effects WHERE before_hash = ?1)
 	OR EXISTS (SELECT 1 FROM effect_snapshots WHERE copy_hash = ?1)`
 
-// trashPath is where a blob waits between its content transaction and its unlink.
-func (s *Store) trashPath(hash string) string { return s.blobPath(hash) + ".del" }
+// trashDirName is the folder under blobs/ where a blob waits between its content transaction
+// and its unlink. One folder, so whether a cleanup stopped with files in that state is one
+// directory read, however many hashes are queued (review 2, item 2; D34).
+const trashDirName = "trash"
+
+func (s *Store) trashDir() string { return filepath.Join(s.dir, blobDirName, trashDirName) }
+
+// trashPath is hash's name in the trash folder.
+func (s *Store) trashPath(hash string) string { return filepath.Join(s.trashDir(), hash+".del") }
+
+// trashHashes lists the hashes whose blob is in the trash folder; none when it is missing.
+func (s *Store) trashHashes() ([]string, error) {
+	ents, err := os.ReadDir(s.trashDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range ents {
+		if h, ok := strings.CutSuffix(e.Name(), ".del"); ok && !e.IsDir() && validHash(h) {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
 
 // pruneConn is one held writer connection, inside BEGIN IMMEDIATE.
 type pruneConn struct {
@@ -333,6 +361,9 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 		if err := conn.QueryRowContext(ctx, c.q).Scan(c.to); err != nil {
 			return fail(err)
 		}
+	}
+	if p.Interrupted, err = s.interrupted(ctx, conn); err != nil {
+		return fail(err)
 	}
 	// Every hash the going rows refer to. Snapshot rows go with a session that has no rows
 	// left, which every listed session is.
@@ -870,7 +901,9 @@ func (c pruneConn) deleteMarked(ctx context.Context, id SessionIdent, n *pruneCo
 }
 
 // scanRows runs q on c and appends its one column to out.
-func scanRows[T any](ctx context.Context, c pruneConn, q string, args []any, out *[]T) error {
+func scanRows[T any](ctx context.Context, c interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, q string, args []any, out *[]T) error {
 	rows, err := c.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -1184,6 +1217,9 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 			path := s.blobPath(it.hash)
 			fi, serr := os.Stat(path)
 			if serr == nil {
+				if err := mkdir0700(s.trashDir()); err != nil {
+					return nil, false, fmt.Errorf("trash folder: %w", err)
+				}
 				if err := os.Rename(path, s.trashPath(it.hash)); err != nil {
 					return nil, false, fmt.Errorf("move blob %s: %w", path, err)
 				}
@@ -1255,65 +1291,61 @@ func (s *Store) unlinkTrash(ctx context.Context, c pruneConn, hashes []string) e
 }
 
 // repairPrune puts right what a stopped cleanup left on disk, in short write transactions
-// bounded by pruneTxBudget: a trashed queue row (its content transaction committed) has its
-// trash file unlinked and leaves the queue; an unchecked row whose trash file exists was
-// rolled back, so the file is renamed back when its content row is there and the real file
-// is not, and deleted otherwise. Unchecked rows stay queued for the content phase. Open
-// calls it, and every run; res, when not nil, records the lock it held.
+// bounded by pruneTxBudget. It looks only at what a stopped cleanup can leave: the files in
+// the trash folder and the queue rows marked trashed (an index finds those), never at the
+// rest of the queue, which normal use fills too (a snapshot row replaced queues its copy).
+// So its work at start does not grow with the queue (review 2, item 2; D34). A trashed row
+// (its content transaction committed) has its trash file unlinked and leaves the queue; a
+// trash file whose row is not trashed was moved by a transaction that rolled back, so it
+// is renamed back when its content row is there and the real file is not, and deleted
+// otherwise. Unchecked rows stay queued for the content phase. Open calls it, and every
+// run; res, when not nil, records the lock it held.
 func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM prune_pending`).Scan(&n); err != nil {
+	files, err := s.trashHashes()
+	if err != nil {
 		return fmt.Errorf("store %s: repair cleanup: %w", s.path, err)
 	}
-	if n == 0 {
+	var rows []string
+	if err := scanRows(ctx, s.db, `SELECT hash FROM prune_pending WHERE trashed = 1`, nil, &rows); err != nil {
+		return fmt.Errorf("store %s: repair cleanup: %w", s.path, err)
+	}
+	if len(files)+len(rows) == 0 {
 		return nil
 	}
+	seen := make(map[string]bool, len(files)+len(rows))
+	var todo []string
+	for _, h := range append(files, rows...) {
+		if !seen[h] {
+			seen[h] = true
+			todo = append(todo, h)
+		}
+	}
 	var fixed, dropped int
-	after := ""
-	for {
-		more := false
+	for len(todo) > 0 {
+		taken := 0
 		held, err := s.pruneTx(ctx, "repair", func(c pruneConn) error {
-			more = false
-			rows, err := c.QueryContext(ctx, `SELECT p.hash, p.trashed, c.hash IS NOT NULL FROM prune_pending p
-				LEFT JOIN content c ON c.hash = p.hash WHERE p.hash > ? ORDER BY p.hash LIMIT ?`, after, pruneContentBatch)
-			if err != nil {
-				return err
-			}
-			type item struct {
-				hash         string
-				trashed, row bool
-			}
-			var items []item
-			for rows.Next() {
-				var it item
-				if err := rows.Scan(&it.hash, &it.trashed, &it.row); err != nil {
-					_ = rows.Close()
-					return err
-				}
-				items = append(items, it)
-			}
-			if err := rows.Err(); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			_ = rows.Close()
-			more = len(items) == pruneContentBatch
+			taken = 0
 			t0 := time.Now()
-			for k, it := range items {
+			for k, h := range todo[:min(len(todo), pruneContentBatch)] {
 				if k > 0 && time.Since(t0) >= pruneTxBudget {
-					more = true
 					return nil // the rest in the next transaction
 				}
-				after = it.hash
-				if !validHash(it.hash) {
+				taken = k + 1
+				if !validHash(h) {
 					continue
 				}
-				trash := s.trashPath(it.hash)
-				if it.trashed {
+				var trashed, row bool
+				if err := c.QueryRowContext(ctx, `SELECT
+					COALESCE((SELECT trashed FROM prune_pending WHERE hash = ?1), 0),
+					EXISTS (SELECT 1 FROM content WHERE hash = ?1)`, h).Scan(&trashed, &row); err != nil {
+					return err
+				}
+				trash := s.trashPath(h)
+				if trashed {
 					if err := os.Remove(trash); err != nil && !errors.Is(err, fs.ErrNotExist) {
 						return err
 					}
-					if _, err := c.ExecContext(ctx, `DELETE FROM prune_pending WHERE hash = ?`, it.hash); err != nil {
+					if _, err := c.ExecContext(ctx, `DELETE FROM prune_pending WHERE hash = ?`, h); err != nil {
 						return err
 					}
 					dropped++
@@ -1322,9 +1354,12 @@ func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
 				if _, err := os.Stat(trash); err != nil {
 					continue
 				}
-				_, rerr := os.Stat(s.blobPath(it.hash))
-				if it.row && errors.Is(rerr, fs.ErrNotExist) {
-					if err := os.Rename(trash, s.blobPath(it.hash)); err != nil {
+				_, rerr := os.Stat(s.blobPath(h))
+				if row && errors.Is(rerr, fs.ErrNotExist) {
+					if err := mkdir0700(filepath.Dir(s.blobPath(h))); err != nil {
+						return err
+					}
+					if err := os.Rename(trash, s.blobPath(h)); err != nil {
 						return err
 					}
 					fixed++
@@ -1339,13 +1374,14 @@ func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
 		if err != nil {
 			return err
 		}
+		todo = todo[taken:]
 		if res != nil {
 			res.Batches++
 			if held > res.LongestLock {
 				res.LongestLock, res.LongestStep = held, "repair"
 			}
 		}
-		if !more {
+		if len(todo) == 0 {
 			break
 		}
 		if err := s.yield(ctx, held); err != nil {
@@ -1357,6 +1393,21 @@ func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
 			zap.Int("blobs_restored", fixed), zap.Int("trash_removed", dropped))
 	}
 	return nil
+}
+
+// interrupted reports whether a cleanup stopped before its end: a session still marked, a
+// queue row marked trashed, or a file in the trash folder. Content queued by normal use is
+// not a sign of one.
+func (s *Store) interrupted(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (bool, error) {
+	var yes bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM prune_marks)
+		OR EXISTS (SELECT 1 FROM prune_pending WHERE trashed = 1)`).Scan(&yes); err != nil || yes {
+		return yes, err
+	}
+	files, err := s.trashHashes()
+	return len(files) > 0, err
 }
 
 // yield leaves the write lock free after a transaction that held it for held: at least as

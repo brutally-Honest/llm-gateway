@@ -106,7 +106,9 @@ func runPrune(ctx context.Context, d deps) int {
 		log.Error("prune failed", zap.String("path", dir), zap.String("reason", "cannot plan"), zap.Error(err))
 		return exitRuntime
 	}
-	if plan.Sessions+plan.Exchanges+plan.HookEvents+plan.Effects == 0 && plan.Pending == 0 {
+	// Content normal use queued is not work to offer: the next real cleanup checks it. Only
+	// a cleanup that stopped before its end is (review 2, item 2).
+	if plan.Sessions+plan.Exchanges+plan.HookEvents+plan.Effects == 0 && !plan.Interrupted {
 		_, _ = fmt.Fprintf(d.stdout, "nothing older than %d days (before %s)\n", days, cutoff.Local().Format(time.RFC3339))
 		return exitOK
 	}
@@ -190,9 +192,8 @@ func printPrunePlan(w io.Writer, days int, cutoff time.Time, p store.PrunePlan, 
 		_, _ = fmt.Fprintf(w, "The space estimate leaves out %d %s stored before the upgrade and not indexed yet; the cleanup indexes them first.\n",
 			p.Unindexed, plural(p.Unindexed, "call", "calls"))
 	}
-	if p.Pending > 0 {
-		_, _ = fmt.Fprintf(w, "Content left by an interrupted cleanup (%d %s) will be finished too.\n",
-			p.Pending, plural(p.Pending, "item", "items"))
+	if p.Interrupted {
+		_, _ = fmt.Fprintln(w, "An earlier cleanup stopped before its end; this one finishes it too.")
 	}
 }
 

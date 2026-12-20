@@ -165,6 +165,7 @@ type previewJSON struct {
 	BlobBytes   int64  `json:"blob_bytes"`
 	InlineBytes int64  `json:"inline_bytes"`
 	Pending     int    `json:"pending"`
+	Interrupted bool   `json:"interrupted"` // an earlier cleanup stopped before its end
 	Unindexed   int    `json:"unindexed"`
 	Token       string `json:"token"`
 	ExpiresAt   string `json:"expires_at"`
@@ -200,7 +201,7 @@ func (d Deps) getPrunePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, previewJSON{
 		Days: days, Cutoff: strconv.FormatInt(cutoff.UnixNano(), 10), CutoffTime: cutoff.UTC().Format(time.RFC3339),
 		Sessions: plan.Sessions, Calls: plan.Exchanges, HookEvents: plan.HookEvents, Effects: plan.Effects,
-		BlobFiles: plan.BlobFiles, BlobBytes: plan.BlobBytes, InlineBytes: plan.InlineBytes, Pending: plan.Pending, Unindexed: plan.Unindexed,
+		BlobFiles: plan.BlobFiles, BlobBytes: plan.BlobBytes, InlineBytes: plan.InlineBytes, Pending: plan.Pending, Interrupted: plan.Interrupted, Unindexed: plan.Unindexed,
 		Token: tok, ExpiresAt: exp.UTC().Format(time.RFC3339),
 	})
 }
