@@ -69,7 +69,8 @@ Two kinds of content share that table:
   turn, or an unchanged system prompt, is stored once.
 
 Raw bodies are stored whole, so raw request storage grows with each turn of a session.
-Nothing is pruned yet.
+Nothing is deleted on its own unless you set `capture.keep_days`. You can also delete old
+data by hand; see [section 6](#6-cleanup).
 
 ### Unassigned connections
 
@@ -238,3 +239,59 @@ in-flight copies hit `capture.memory_limit`) or `off`. On shutdown the queue is 
 on a budget of its own (another `shutdown_timeout`) once in-flight calls have finished
 or been cut, and one `capture stopped` line reports what was left undrained, every drop
 and failure count, and `memory_peak_bytes`.
+
+## 6. Cleanup
+
+The store keeps everything until you delete it. Cleanup deletes everything older than N
+whole days. It is safe to run while the gateway runs, and capture keeps working during it.
+There are three ways to run it:
+
+- **Command line.** `gateway prune --older-than 30d` prints the cutoff and what would go,
+  then asks `Delete? [y/N]`. Add `--dry-run` to see the plan and change nothing, or `--yes`
+  to skip the question. Without a terminal it refuses unless you give `--yes` or
+  `--dry-run`. After a cleanup it prints what was deleted, the space given back to the disk,
+  the space free inside the database, and the time taken.
+- **Web UI.** The Storage area at the bottom of the sessions page previews and deletes the
+  same way. See [ui.md](ui.md#storage-and-cleanup).
+- **On a schedule.** Set `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) to a number
+  from 1 to 36500. The gateway runs the same cleanup one minute after it starts, then every
+  24 hours, and logs what it deleted. It is off when the setting is absent, which is the
+  default. Any other value is a config error.
+
+**What goes.** The rules are the same in all three ways.
+
+- A session goes whole or not at all. Its last activity decides: its latest call, hook
+  event, or file or network change. A session that started long ago but was active after
+  the cutoff stays whole, with its old calls.
+- Activity exactly at the cutoff stays.
+- A call, hook event, or file or network change with no session goes by its own time.
+- Shared text (prompts, replies, file copies) is deleted only when nothing left refers to
+  it. A prompt that a kept session still uses stays.
+- You choose only the age. There is no way to delete one session by name.
+
+**Space.**
+
+- Blob files (large bodies and file copies) are deleted at once, so their space goes back
+  to the disk right away.
+- The database file does not shrink. Freed pages stay inside it, and new captures reuse
+  them. The command and the UI report this as "free inside the database".
+- Deleted text is overwritten with zeros in the database pages the cleanup writes. Older
+  copies can remain in the WAL file until SQLite overwrites that part of it. Blob file
+  blocks stay on the disk until the file system reuses them.
+- The WAL file may stay large until SQLite checkpoints it.
+- To shrink the database file, stop the gateway and run
+  `sqlite3 <capture.dir>/gateway.db VACUUM`. This is optional. The cleanup never does it,
+  because it would lock the store for a long time.
+
+**A stop in the middle is safe.** A crash or Ctrl-C halfway leaves no session half deleted.
+The store opens as before, and the next cleanup, with any N, finishes the job.
+
+**Very large sessions stay.** A session is deleted in one step or not at all. A session so
+large that deleting it would pause capture for about a second or more is left whole, and the
+cleanup says how many it left.
+
+**Upgrading.** This release changes the store (migration step 7: indexes, and small tables
+for the cleanup). On a store of 45,000 calls it took about 1.2 s and added about 33 MiB to a
+142 MiB database. Once this version has opened a store, an older gateway refuses to open it,
+with `schema newer than gateway`. Restart the gateway after upgrading, before you clean up:
+while an older gateway from before the upgrade still runs, the cleanup refuses and says so.

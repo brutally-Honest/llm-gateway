@@ -1,7 +1,9 @@
 # The web UI
 
 The UI shows what the gateway has captured: your sessions, their turns, tool calls, file
-and network effects, tokens and cost. It is read-only. This page describes it as it is on
+and network effects, tokens and cost. It is read-only, with one exception: the Storage area
+can delete old data (`POST /api/prune`, see [Storage and cleanup](#storage-and-cleanup) and
+[ADR 0028](decisions/0028-one-write-route-for-cleanup.md)). This page describes it as it is on
 this branch. For how it is built, see [architecture.md](architecture.md).
 
 <!-- screenshots: added in the release PR from seeded fictional data -->
@@ -11,8 +13,9 @@ this branch. For how it is built, see [architecture.md](architecture.md).
 Open <http://127.0.0.1:7199> in a browser on the same machine. That is the default
 `ui.listen_addr`. The address is loopback only, and the gateway refuses to start if you set
 it to anything else (when the UI runs: with capture off the UI doesn't start, and the address
-isn't checked). The UI accepts only GET requests, so it cannot change what was
-captured. It needs capture on (`capture.enabled`) and `ui.enabled` (on by default).
+isn't checked). The UI accepts only GET requests, except `POST /api/prune` for cleanup by
+age (ADR 0028). So the only thing it can change in what was captured is old data you delete
+on purpose. It needs capture on (`capture.enabled`) and `ui.enabled` (on by default).
 
 It serves as soon as the gateway starts. Right after an install or an upgrade the view
 cache is empty, so details fill in over a few seconds
@@ -151,6 +154,33 @@ shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both
   `?kind=file` returns only the file effects. A bad mix of these parameters gets 400. With no
   new parameter, the answer is as before. The groups answer is kept until a new unassigned
   effect is stored.
+
+## Storage and cleanup
+
+At the bottom of the sessions page, the **Storage** area shows how much disk the capture
+uses: the database, its WAL file, the blob files, and the free space inside the database.
+Its space is reserved from the start, so the page does not move when it loads.
+
+To delete old data:
+
+1. Type a number of days in **Delete data older than [N] days**.
+2. Click **Preview**. The page shows how many sessions and calls would go, and roughly how
+   much space comes back to the disk.
+3. Click **Delete…**. A dialog asks you to confirm. **Cancel** has the focus, so Enter does
+   nothing at first. Press Escape to cancel. To delete, press Tab to **Delete**, then Enter.
+
+When a cleanup finishes, every open page reloads its data. The gateway tells the pages with
+a `pruned` event on the live stream, so nothing you have open keeps showing deleted sessions.
+
+The rules are the same as on the command line: a session goes whole or not at all, by its
+last activity, and the space in the database is reused rather than given back. See
+[capture.md](capture.md#6-cleanup). There is no way to delete one session here.
+
+The button sends one request, `POST /api/prune`. It is the only route in the UI that changes
+data. It works only from the UI's own address, with a JSON body and a one-time token from
+the preview. The token expires after 10 minutes. Every other route stays GET-only.
+Any program on this machine can call this route too, as it can read the rest of the UI.
+The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
 
 ## Session page
 

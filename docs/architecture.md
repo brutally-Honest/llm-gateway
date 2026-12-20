@@ -50,7 +50,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 | Effects | `internal/effects`, `internal/netproxy` | File changes at checkpoints, files Claude's tools read, and network connections made through the gateway's own HTTP and SOCKS proxies. |
 | Hooks endpoint | `internal/hooks` | Takes Claude Code's hook events and hands them to their own queue and sink. |
 | Rate limiter | `internal/ratelimit` | Per gateway key, fixed window, counts in memory. It is mounted only when `ratelimit.enabled` is true. |
-| UI | `internal/ui` (`web/` is the page) | Read-only JSON API, live streams, the view cache, and the static page. |
+| UI | `internal/ui` (`web/` is the page) | JSON API (GET only, except the cleanup route `POST /api/prune`, ADR 0028), live streams, the view cache, and the static page. |
 | Observability | `internal/observability`, `internal/logging` | Prometheus metrics, capture health, traces, shutdown record, logs. |
 | Install and doctor | `internal/install`, `internal/startup` | The installer, service files, `gateway doctor`, the start-up error file. |
 
@@ -107,7 +107,8 @@ is stored once. Where the store lives, its tables and what is redacted are in
 [what-gets-recorded.md](what-gets-recorded.md).
 
 The capture side writes through one writer connection. The UI reads through a read-only
-reader opened on the same folder, so a UI request cannot change the store.
+reader opened on the same folder, so a UI read cannot change the store. The one exception
+is `POST /api/prune`, which runs the store's cleanup of old data (ADR 0028).
 
 ## The view cache
 
