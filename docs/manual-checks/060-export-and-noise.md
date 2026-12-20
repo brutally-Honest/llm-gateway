@@ -99,8 +99,11 @@ Note the step number and what you saw, then stop there. Do not try to fix the te
 ## Cleanup
 
 ```sh
-pkill -f "$T/gateway" ; rm -rf "$T"
+pkill -f "$T/config.yaml" ; rm -rf "$T"
 ```
 
-The `pkill -f` pattern is the full temp path, so it only matches this temp gateway. The files
-you downloaded to `~/Downloads` hold only made-up data. You can delete them.
+The temp gateway runs as `./gateway -config $T/config.yaml` (it is started from inside `$T`),
+so `pkill -f` matches the full path of its config file, which only this temp gateway has on
+its command line. A pattern of `$T/gateway` would match nothing.
+
+The files you downloaded to `~/Downloads` hold only made-up data. You can delete them.
