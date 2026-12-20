@@ -54,12 +54,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schema, so start-up stays fast. The calls stored before the upgrade are indexed in the
   background after start (about 3 minutes for 3,500 long calls, under 1% more disk). After
   this version opens a store, an older gateway refuses to open it (`schema newer than
-  gateway`).
+  gateway`). Restart the gateway after upgrading: a cleanup refuses while a gateway from
+  before the upgrade still writes to the store.
 - The store checkpoints its WAL on a separate connection every 250 ms instead of inside a
-  write, so a write no longer waits for a checkpoint (ADR 0029). The WAL file can hold a few
-  MiB more under heavy writing, at most 64 MiB. Restart
-  the gateway after upgrading: a cleanup refuses while a gateway from before the upgrade still
-  writes to the store.
+  write, so a write no longer waits for a checkpoint (ADR 0029). Under heavy writing the WAL
+  file can grow to 64 MiB instead of about 4 MiB.
 
 ### Security
 - The exporter update includes the upstream fix for
