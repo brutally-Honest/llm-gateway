@@ -596,7 +596,7 @@ func TestPrune_BlobRemovedBetweenBlobsAndRows(t *testing.T) {
 			return err
 		}
 		if _, err := os.Stat(blobPath(dir, sum(body))); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("fixture: blob still on disk after the cleanup (%v)", err)
+			return fmt.Errorf("fixture: blob still on disk after the cleanup (%w)", err)
 		}
 		return nil
 	})
@@ -708,7 +708,9 @@ func TestPrune_CrashAtEachStep(t *testing.T) {
 					ex := count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = ?`, key)
 					hk := count(t, db, `SELECT COUNT(*) FROM hook_events WHERE session_key = ?`, key)
 					ef := count(t, db, `SELECT COUNT(*) FROM effects WHERE session_key = ?`, key)
-					if !(ex == 2 && hk == 1 && ef == 1) && !(ex == 0 && hk == 0 && ef == 0) {
+					whole := ex == 2 && hk == 1 && ef == 1
+					gone := ex == 0 && hk == 0 && ef == 0
+					if !whole && !gone {
 						t.Errorf("session %s half deleted: %d calls, %d hooks, %d effects", key, ex, hk, ef)
 					}
 				}
