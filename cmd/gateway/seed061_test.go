@@ -129,14 +129,14 @@ func (sd *seed061) session(key, sys, label string, starts ...time.Time) {
 	}
 }
 
-// hook stores one tool event (PostToolUse) of session key, received at at.
+// hook stores one post-tool hook event of session key, received at at.
 func (sd *seed061) hook(key string, at time.Time, toolID string) {
 	sd.t.Helper()
 	sd.hooks++
 	ev := core.HarnessEvent{Phase: core.PhasePostTool, SessionKey: key, ToolCallID: toolID,
 		ToolName: "Bash", WorkDir: "/work/seed061", ToolInput: []byte(`{"command":"ls"}`)}
 	rec := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "claude-code", Seq: sd.hooks,
-		ReceivedAt: at, Payload: []byte(fmt.Sprintf(`{"hook_event_name":"PostToolUse","seq":%d}`, sd.hooks)),
+		ReceivedAt: at, Payload: []byte(fmt.Sprintf(`{"hook_event_name":%q,"seq":%d}`, string(core.PhasePostTool), sd.hooks)),
 		Event: ev}
 	if err := sd.s.SaveHook(sd.t.Context(), rec); err != nil {
 		sd.t.Fatal(err)
