@@ -21,7 +21,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
-// The realistic benchmark: Claude Code resends the whole conversation on every call, so a
+// The realistic benchmark: a coding agent resends the whole conversation on every call, so a
 // call's events and content hashes grow with the session. TestPrune_RealisticTimings builds
 // sessions that do the same, through the real write path (core.Canonicalize, SaveExchange,
 // SaveParse, SaveHook, SaveEffects), and measures step 7, the preview and the cleanup from
@@ -175,14 +175,14 @@ func (g *session) events(m gmsg) []core.Event {
 	}
 	maxTok := int64(32000)
 	in, out, cr, cw := int64(len(g.hist)*400), int64(300), int64(len(g.hist)*350), int64(50)
-	ev := []core.Event{{Kind: core.KindRequest, Request: &core.RequestEvent{Model: "claude-opus-5-5", Stream: true,
+	ev := []core.Event{{Kind: core.KindRequest, Request: &core.RequestEvent{Model: "model-large", Stream: true,
 		MaxTokens: &maxTok, System: shared.systems[g.sys], Tools: shared.tools[g.tools], HasSystem: true, HasTools: true,
 		CacheHints: true, ReasoningRequested: true, ToolNames: []string{"Bash", "Read", "Edit"}}}}
 	for _, h := range g.histEvents {
 		ev = append(ev, h...)
 	}
 	ev = append(ev, core.Event{Kind: core.KindMessage, Message: &core.MessageEvent{Index: -1, Role: m.role,
-		Source: core.SourceResponse, StopReason: "tool_use", ResponseID: "msg_" + g.key, Model: "claude-opus-5-5", Blocks: m.blocks}})
+		Source: core.SourceResponse, StopReason: "tool_use", ResponseID: "msg_" + g.key, Model: "model-large", Blocks: m.blocks}})
 	for _, e := range m.tools {
 		c := *e.ToolCall
 		c.Source = core.SourceResponse
