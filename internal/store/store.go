@@ -66,39 +66,76 @@ type Store struct {
 	ckptStop chan struct{}
 	ckptDone chan struct{}
 	ckptOnce sync.Once
-	// ckptCopied counts the WAL frames the checkpointer has copied into the database.
+	// ckptCopied counts the WAL frames the checkpointer has copied into the database, and
+	// ckptPasses its passes.
 	ckptCopied atomic.Int64
+	ckptPasses atomic.Int64
+	// ckptDirty is set by every commit on the writer connection, and ckptWake wakes the
+	// checkpointer from its sleep (buffered, one).
+	ckptDirty atomic.Bool
+	ckptWake  chan struct{}
 }
 
 // Checkpoints (ADR 0029). SQLite's automatic checkpoint runs inside the commit that pushes
 // the WAL past its limit, on the one writer connection, so that write (a capture, or a
 // cleanup transaction capture then waits behind) paid the whole checkpoint: 150 ms and
 // more on a store of gigabytes. A separate connection now checkpoints every
-// checkpointEvery, PASSIVE, which takes SQLite's checkpointer lock and not the writer's,
-// so writes go on meanwhile. The automatic checkpoint stays as a backstop at
+// checkpointEvery while writes go on, PASSIVE, which takes SQLite's checkpointer lock and
+// not the writer's, so writes go on meanwhile. With no write since its last pass it sleeps
+// until the next commit wakes it. The automatic checkpoint stays as a backstop at
 // walBackstopPages, so the WAL stays bounded if this loop ever stalls.
 const (
 	checkpointEvery  = 250 * time.Millisecond
 	walBackstopPages = 16384 // 64 MiB at 4 KiB pages
 )
 
-// checkpoint runs PASSIVE checkpoints on its own connection until Close.
+// wrote tells the checkpointer that a transaction committed on the writer connection.
+func (s *Store) wrote() {
+	s.ckptDirty.Store(true)
+	select {
+	case s.ckptWake <- struct{}{}:
+	default:
+	}
+}
+
+// checkpoint runs PASSIVE checkpoints on its own connection until Close: one every
+// checkpointEvery for as long as each interval saw a write, then none until the next.
 func (s *Store) checkpoint(db *sql.DB) error {
 	defer close(s.ckptDone)
 	defer func() { _ = db.Close() }()
-	t := time.NewTicker(checkpointEvery)
-	defer t.Stop()
+	t := time.NewTimer(checkpointEvery)
+	t.Stop()
 	for {
 		select {
 		case <-s.ckptStop:
 			return nil
-		case <-t.C:
+		case <-s.ckptWake:
 		}
-		// A failure (the file gone, a busy checkpointer in another process) is left to
-		// the next tick or to the backstop.
-		var busy, log, copied int64
-		if err := db.QueryRow(`PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &log, &copied); err == nil && copied > 0 {
-			s.ckptCopied.Add(copied)
+		for {
+			t.Reset(checkpointEvery)
+			select {
+			case <-s.ckptStop:
+				t.Stop()
+				return nil
+			case <-t.C:
+			}
+			// A wake already queued is for writes this pass covers; a write from here on
+			// sets ckptDirty again and queues a new one.
+			select {
+			case <-s.ckptWake:
+			default:
+			}
+			s.ckptDirty.Store(false)
+			s.ckptPasses.Add(1)
+			// A failure (the file gone, a busy checkpointer in another process) is left
+			// to the next pass or to the backstop.
+			var busy, log, copied int64
+			if err := db.QueryRow(`PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &log, &copied); err == nil && copied > 0 {
+				s.ckptCopied.Add(copied)
+			}
+			if !s.ckptDirty.Load() {
+				break // no write during the pass: sleep until one
+			}
 		}
 	}
 }
@@ -169,7 +206,7 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
-	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc}
+	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, ckptWake: make(chan struct{}, 1)}
 	if err := s.init(context.Background()); err != nil {
 		_ = enc.Close()
 		_ = db.Close()
@@ -286,6 +323,7 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store %s: commit: %w", s.path, err)
 	}
+	s.wrote()
 	s.blobWriteFailures.Add(int64(blobsFailed))
 	return nil
 }

@@ -472,3 +472,26 @@ func TestStore_CheckpointsInTheBackground(t *testing.T) {
 	}
 	_ = s.Close()
 }
+
+// ADR 0029: the checkpointer runs only while there are writes. Idle, it makes no pass; the
+// first write wakes it.
+func TestStore_CheckpointerSleepsWhenIdle(t *testing.T) {
+	s, _ := open(t, t.TempDir())
+	settle := func() int64 {
+		time.Sleep(4 * time.Second / 5) // a pass, and the one after it that finds no write
+		return s.CheckpointPassesForTest()
+	}
+	if n := settle(); n != 0 {
+		t.Fatalf("%d passes with no write since open, want 0", n)
+	}
+	if err := s.SaveExchange(t.Context(), exchange("idle-1", []byte("x"), nil)); err != nil {
+		t.Fatal(err)
+	}
+	after := settle()
+	if after == 0 {
+		t.Fatal("no pass after a write")
+	}
+	if idle := settle(); idle != after {
+		t.Errorf("%d passes while idle, want none", idle-after)
+	}
+}
