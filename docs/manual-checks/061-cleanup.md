@@ -119,6 +119,17 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    It prints the cutoff and what would go: **2 sessions** (the two from 10 days ago), their
    **4 calls** and **1 hook event**, and asks nothing. Nothing is deleted: the sessions page still
    lists the same five sessions.
+
+   Then the same for an agent, with no terminal (`</dev/null`):
+
+   ```sh
+   env -i PATH="$PATH" HOME="$T" "$T/gateway" prune --older-than 5d --dry-run --json -config "$T/config.yaml" </dev/null; echo "exit $?"
+   env -i PATH="$PATH" HOME="$T" "$T/gateway" prune --older-than 5d -config "$T/config.yaml" </dev/null; echo "exit $?"
+   ```
+
+   The first prints one line of JSON (`"dry_run":true`, a `plan` with 2 sessions and 4
+   calls, `"error":null`) and `exit 0`. The second returns at once, without waiting, saying
+   to pass `--yes` or `--dry-run`, with `exit 2`. Nothing is deleted.
 8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
    Storage section, the header's ring and the cleanup step in both. Then make the browser
    window about 1400 px, 760 px and 420 px wide (or use the browser's device mode). At each
