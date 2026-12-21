@@ -81,25 +81,44 @@ anywhere afterwards.
   prints the plan and changes nothing. `-config` is read as by every other command.
 - **AC9** — When `--older-than` is missing or is not a whole number of days from 1 to
   36500 followed by `d`, or when stdin is not a terminal and neither `--yes` nor
-  `--dry-run` is given, the command shall change nothing and exit with the usage exit code.
+  `--dry-run` is given, the command shall change nothing and exit with the usage exit code,
+  at once, without reading stdin (round 5).
 - **AC10** — When the capture folder holds no store, the command shall say there is nothing
   to clean up, create nothing and exit 0.
 - **AC11** — After a cleanup, the command shall print what was deleted, the space given
   back to the disk, the space now free inside the database for reuse, and the time taken.
+- **AC31** — When `gateway prune` runs with `--json`, it shall write exactly one JSON
+  document on stdout for every outcome: the plan of a dry run, the plan and result of a real
+  run, and every error with a stable `error.code`, with the exit codes of the text mode. It
+  shall never ask: a real run without `--yes` is refused at once (`confirmation_required`).
+  The schema and the exit codes are documented in `docs/capture.md` (round 5).
+- **AC32** — When `gateway export` runs with `--json` and fails, it shall write one JSON
+  error document on stdout with a stable `error.code`; a success writes the export as
+  without it. It shall never read stdin (round 5).
+- **AC33** — Every change the UI can make shall also be possible from the command line, with
+  the same checks, by an agent with no terminal; `AGENTS.md` and ADR 0028 state the rule, and
+  `docs/ui.md` lists each UI write with its command (round 5).
 
 ### Web UI
 - **AC12** — The Settings dialog (the header's gear) shall have a Storage section with a
   disk-usage line (database, its WAL, blob files, and free space inside the database) and a
   "Delete data older than [N] days" control, with their space reserved so nothing shifts
   when they load or change. The sessions page has no Storage area (round 4).
-- **AC13** — When the user asks for a preview, the UI shall open one dialog with the answer
-  of `GET /api/prune/preview?days=N`, always: how many sessions and calls would go and about
-  how much space comes back, with Cancel and Delete; or "Nothing is older than N days" with
-  only Close; or the error (a bad number, a failed preview) with only Close. It works as the
-  export dialog does: the focus is on Cancel or Close, Escape closes it, Tab stays inside,
-  Enter on Delete deletes. When Delete is refused, the error shows in the same dialog and
-  nothing in it moves; when it is accepted, the dialog closes and the progress shows in
-  Settings and the header (round 4).
+- **AC13** — When the user asks for a preview, the Settings dialog shall swap its content to
+  a step view with the answer of `GET /api/prune/preview?days=N`, always, and open no second
+  dialog: "Delete data older than N days?", how many sessions and calls would go, about how
+  much space comes back, the cutoff and the warning, with Back, Cancel and Delete; or
+  "Nothing is older than N days" with only Back; or the error (a bad number, a failed
+  preview) with only Back. The dialog keeps its size when the views swap. Back has the focus
+  and returns to the main view with the days kept; Cancel, Escape and a click outside close
+  Settings; Tab stays inside; Enter on Delete deletes. When Delete is refused, the error
+  shows in the same step and nothing in it moves; when it is accepted, Settings returns to
+  its main view, which shows the progress (round 5, item 1). A preview that answers after
+  Settings closed shows nothing.
+- **AC34** — A click outside Settings (main view or the cleanup step) or the export dialog
+  shall close it, as Cancel and Escape do; a click on the dialog's own blank space shall not.
+  While a Delete request is on its way, nothing shall close Settings: not Back, Cancel,
+  Escape (even a second Escape) nor a click outside (round 5, item 2).
 - **AC14** — `POST /api/prune` shall delete only when the request has a loopback Host, an
   `Origin` header equal to the UI's own origin, `Content-Type: application/json`, and a
   token from a preview that is unused, at most 10 minutes old and issued for exactly the
@@ -167,10 +186,12 @@ anywhere afterwards.
   (the checkpointer's last pass before it sleeps truncates it), and that truncation shall
   never wait for a writer or a reader: refused, it is tried again later.
 - **AC30** — While a cleanup runs (from the page, another tab or `capture.keep_days`), the
-  header shall show a small indicator of its progress on every page, named by its tooltip and
-  accessible name; a click opens Settings at Storage. Its space in the header is kept while
-  none runs, so the header never moves when it appears or goes. A run that starts while a page
-  is open shows within about 5 seconds.
+  header shall show a small ring of its progress in place of the live dot, on every page,
+  named by its tooltip and accessible name; a click opens Settings at Storage. With no
+  cleanup the dot is back. No space is reserved for the ring: the header has the spacing it
+  had before spec 061, and never moves when the ring and the dot swap. The live dot has a
+  tooltip and an accessible name saying what it means (live updates connected or not). A run
+  that starts while a page is open shows within about 5 seconds (round 5, item 3).
 
 ## Edge cases
 - **E1** — Activity exactly at the cutoff → kept (AC1).

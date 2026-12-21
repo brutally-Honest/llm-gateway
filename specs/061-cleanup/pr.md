@@ -2,8 +2,9 @@
 
 Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR [0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
 
-- `gateway prune --older-than 30d` (`--dry-run`, `--yes`): shows what would go, asks, then deletes. It is safe to run while the gateway runs.
-- UI: a Storage section in Settings (the gear), with disk usage and "Delete data older than N days"; Preview opens a dialog with the counts and space, and Delete there starts the cleanup. While one runs, a small ring in the header shows its progress.
+- `gateway prune --older-than 30d` (`--dry-run`, `--yes`, `--json`): shows what would go, asks, then deletes. It is safe to run while the gateway runs. With no terminal it refuses at once unless `--yes` or `--dry-run`; `--json` writes one documented JSON document (plan, result or error code) for agents.
+- UI: a Storage section in Settings (the gear), with disk usage and "Delete data older than N days"; Preview swaps Settings to a confirm step with the counts and space, and Delete there starts the cleanup. While one runs, a small ring takes the live dot's place in the header and shows its progress.
+- Rule: every change the UI can make can also be made from the command line, with the same checks, by an agent with no terminal (AGENTS.md, ADR 0028; `docs/ui.md` lists each UI write and its command).
 - `capture.keep_days: N`: cleans up automatically 1 minute after start, then every 24 hours. It is off by default.
 - A session goes whole or not at all, judged by its **last** activity, whatever its size: it is hidden from every reader in one short transaction, then deleted in short batches while capture runs. Calls with no session and unassigned effects go by their own time. Content shared by hash goes only when nothing left refers to it, including references held only inside event payloads (system prompt, message blocks). View-cache entries of deleted sessions are removed too.
 
@@ -29,7 +30,7 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 | AC6 view cache | `TestPrune_ViewCacheEntriesRemoved`, `TestPrune_DiskEntryWrittenDuringCleanupRemoved` |
 | AC7 nothing to do / second run | `TestPrune_ActiveEmptyAndSecondRun` |
 | AC8–AC11 CLI | `TestPrune_Asks`, `TestPrune_DryRunChangesNothing`, `TestPrune_NoTerminalWithoutYesRefuses`, `TestPrune_YesWithoutTerminal`, `TestPrune_BadValueChangesNothing`, `TestPrune_NoStoreCreatesNothing`, `TestPrune_FlagForms` |
-| AC12–AC13 UI | `TestStorageShape`, `TestPrunePreviewShape`, `webtest/cleanup.test.js`, `webtest/shell.test.js`, browser check below (round 4) |
+| AC12–AC13 UI | `TestStorageShape`, `TestPrunePreviewShape`, `webtest/cleanup.test.js` (every step state, Back keeps the days, a late preview after close), `webtest/shell.test.js` (`settingsTakesSectionsAndStepsAndOpensAtOne`), browser check below (round 5) |
 | AC14 POST rules | `TestPruneRefusalsDeleteNothing`, `TestPruneTwoOriginsRefused`, `TestPruneBadHostRefused`, `TestPruneTokenRefusals`, `TestPruneTokenExactExpiry`, `TestPruneMalformedBody`, `TestPrunePostDeletesOldKeepsRecent` (reused token) |
 | AC15 every other route GET-only | `TestMethodGateEveryRoute` |
 | AC16 one at a time | `TestPrune_OneAtATime`, `TestPruneSecondPostWhileRunning409` |
@@ -41,7 +42,12 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 | AC23 step 7, background indexing | `TestPrune_LegacyCallsIndexedFirst`, `TestRun_IndexesLegacyCallsAfterStart`, `TestPrune_RealisticTimings` |
 | AC24 preview limit | `TestPrune_RealisticTimings` (preview times), `webtest/cleanup.test.js`, browser check below ("Looking…", Preview disabled) |
 | AC25 new session's snapshots | `TestSnapshotsFollowTheFirstHookRow` |
-| AC30 header indicator | `webtest/cleanup.test.js` (indicator tests), browser check below (round 4) |
+| AC30 header indicator | `webtest/cleanup.test.js` (indicator tests, `showStandIn`), `webtest/declutter.test.js` (`theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn`, `liveIndicatorIsADotWithItsWordAsNameAndTitle`), `webtest/app.test.js` (dot words), browser check below (round 5) |
+| AC31 `prune --json` | `TestPruneJSON_DryRunWritesThePlanAndChangesNothing`, `TestPruneJSON_RealRunWritesTheResult`, `TestPruneJSON_ErrorsAndEmptyAnswers`, `TestJSONFlagIn` |
+| AC9 refuses at once with nobody to ask | `TestPrune_RefusesAtOnceWithNobodyToAsk` (stdin fails the test if read; 10 s guard) |
+| AC32 `export --json` | `TestExportJSON_ErrorsAreOneDocumentAndNothingIsAsked`, `TestExportJSON_NoStore` |
+| AC33 the rule | `AGENTS.md` (hard rules), ADR 0028 (amended), `docs/ui.md` ("Every UI write and its command") |
+| AC34 click outside, nothing closes while sending | `webtest/shell.test.js` (scrim, `closeSettings`, cancel and Escape keydown while busy), `webtest/export.test.js` (`a click outside closes it…`), browser check below (round 5) |
 | AC29 WAL shrinks when idle | `TestStore_WALShrinksWhenWritesStop`, `TestStore_WALShrinkWaitsForNoReader`; seeded store: 79.5 MB idle before, 0 B after (round 4) |
 
 Timings are in `specs/061-cleanup/research.md` (Notes). The browser check (dark and light themes, 1400/760/420 px, keyboard dialog) is in `docs/manual-checks/061-cleanup.md`.
@@ -84,6 +90,17 @@ UI changes from the browser check, and the WAL size. The cleanup itself was appr
 3. **Button labels.** "Delete…", "Export…" and "Export selected…" lose their "…". The header's "Legend" button is a "?" icon button named "Help" by its `aria-label` and tooltip, opening the same Legend. Tests: `webtest/legend.test.js` (icon, label, tooltip), `webtest/list-export.test.js`, `webtest/cleanup.test.js`.
 4. **WAL size** (AC29, D36, ADR 0029 amended). When the checkpointer goes to sleep it runs one `wal_checkpoint(TRUNCATE)` on its own connection, which has no busy timeout: a write holding the lock or a reader on the WAL makes it answer busy at once, and it is retried every 5 s, at most 12 times. Measured on the seeded 061 store, a 30-day cleanup from the page (6 sessions, 1,011 calls): **before (HEAD e99bd1f) the WAL stayed at 79.5 MB for the whole 60 s idle window; after, it peaked at 78 MB during the cleanup and was 0 B 1 s after it ended.** The longest TRUNCATE in the tests took 3 ms. Tests: `TestStore_WALShrinksWhenWritesStop`, `TestStore_WALShrinkWaitsForNoReader` (both fail with the shrink turned off).
 
+## Review of this PR (round 5)
+
+From the browser check. What gets deleted and how is unchanged. One commit per item, and two fixes the round's own browser check found.
+
+1. **No dialog on top of Settings** (`dab95e0`, AC13, D41). Preview swaps Settings' content to a step view: "Delete data older than N days?", what would go, the cutoff, the warning, with Back, Cancel and Delete; "Nothing is older than N days" and errors in the same step with only Back. Back returns to the main view with the days kept; Delete returns to it and it shows the progress. Both views share one grid cell, so the dialog keeps its size: measured equal in every view at every width.
+2. **Click outside closes** (`a3ca357`, AC34, D42). Settings (either view) already closed on the scrim; the export dialog now does too. While Delete's request is on its way, nothing closes Settings.
+3. **Top bar gap** (`0348af4`, AC30, D43). No reserved slot: the ring is drawn over the live dot's own 9 px slot while a cleanup runs, and the dot is back after. Help is 16 px from the dot, as before spec 061, with the ring or the dot. The dot's tooltip and `aria-label` say "Live updates connected" or "Live updates not connected, retrying".
+4. **Command line for agents** (`2fcb9b9`, AC9, AC31–AC33, D44, ADR 0028 amended). `gateway prune --json` (schema and exit codes in `docs/capture.md`), refusal at once with no terminal and no `--yes` (and always with `--json`), `gateway export --json` errors; the rule is in AGENTS.md and ADR 0028, and `docs/ui.md` lists the cleanup as today's one UI write.
+- **Fix: a late preview** (`b8a3945`). A preview still counting when Settings closed swapped its step in on arrival, so Settings reopened on a stale offer. Found by the browser check; test `a preview that answers after Settings closed shows nothing`.
+- **Fix: Escape while sending** (`9f081db`). Chrome refuses a cancelled `cancel` event without a user gesture and closes on a second Escape whatever the page says; Settings now stops the Escape key itself while busy. Found by the browser check (two Escapes after a real click on Delete); test in `webtest/shell.test.js`.
+
 ## First adversarial review
 
 A fresh reviewer tried to make the deletion code lose recent data or keep old data. It found no way to do either with this binary alone. Each finding below has a test in `internal/store/prune_review_test.go` that failed before its fix:
@@ -96,6 +113,13 @@ A fresh reviewer tried to make the deletion code lose recent data or keep old da
 Earlier, my own tests found two more problems, both fixed: content named only inside payloads was ignored by the GC (D11), and a recreated session could show its deleted text while its new build ran (D5).
 
 ## Browser check
+
+Round 5, headless Google Chrome over DevTools with a throwaway profile, against a temp gateway on the 061 seed, at 1400, 760 and 420 px in dark and light (theme checked applied after each reload):
+- **Step view.** Offer (6 sessions, 1,011 calls), nothing older (36,500 days) and a bad number: Settings shows the step, the main view is inert, Back has the focus, the dialog rectangle is equal to the main view's (420×452 at 1400 and 760 px, 356×452 at 420 px), nothing overflows the dialog or the page. Back returns to the main view with the days kept and the focus on Preview.
+- **Closing.** Escape and Cancel close Settings from the step; it reopens on the main view. A click on the dimmed page closes it from either view; a click on the dialog's own blank corner does not. The export dialog closes on a click outside and gives the focus back to Export.
+- **Sending** (the POST held by a patched `fetch`, nothing sent): after a real mouse click on Delete, two Escapes, a click outside, Back and Cancel leave Settings open on the step, with the same rectangle, at all six combinations. Before the Escape fix two Escapes closed it.
+- **Ring** (one real 30-day cleanup on the seed): Help and the gear have the same rectangles idle, while the ring shows and after the run; the ring (30 px, centred on the dot's 9 px slot) is visible and the dot hidden while it runs, the dot is back after; its tooltip is the progress; a click opens Settings with the focus on the Storage heading.
+- Not checked: the 15 px `scrollbar-gutter` strips at the window's left and right edges are outside the scrim, so a click there does not close a dialog (all dialogs, as before this round).
 
 Round 4, headless Google Chrome over DevTools with a throwaway profile, against a temp gateway on a copy of the 061 seed, statuses and preview answers faked by request interception, at 1400, 760 and 420 px in dark and light:
 - **Settings and the header.** The header's rectangles (Help, gear, ring, page) are equal before a run, while it runs and after it, and the ring is invisible and out of the Tab order while none runs. A run that starts with the page open shows within the 5 s idle read; clicking the ring opens Settings with the focus on the Storage heading and the section in view. The Storage section is 290 px in all six statuses (idle, running from the page or the schedule, done from each, failed), its lines never overflow their reserved height, and nothing overflows the dialog or the page.

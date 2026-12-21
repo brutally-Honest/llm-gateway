@@ -163,7 +163,7 @@ half hour can land in the next day's sparkline. The totals are exact.
 The store grows without limit. For heavy use, expect very roughly hundreds of MB a day.
 It varies a lot with how you work. Nothing deletes old sessions on its own, unless you set
 `capture.keep_days`. To delete data older than a number of days, run `gateway prune
---older-than <N>d`, or use the Storage area on the sessions page; see
+--older-than <N>d`, or use the Storage section of Settings (the gear) in the web UI; see
 [capture.md](capture.md#6-cleanup). (Only the saved file baselines used for change detection
 are cleaned up, at session end or after 7 days.)
 
