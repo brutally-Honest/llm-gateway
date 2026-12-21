@@ -41,8 +41,8 @@ Seen: not run.
 Seed a session known only from hooks plus one with an unmatched and a no-hooks tool chip
 (`seed-session.mjs`, or a copy of a real store). Hover "hooks only" on the list and on a turn
 in the session page's turn list, "Seen by hooks only" in a story, the `? unmatched` and
-`– no hooks` chips, and the "Unassigned connections" heading. Then click **Legend** in the
-header, on the sessions page and on a session page.
+`– no hooks` chips, and the "Unassigned connections" heading. Then click the **?** button (named
+**Help**) in the header, on the sessions page and on a session page.
 
 Expected: each hover shows a one-line plain explanation. The Legend lists each label with the
 same words, is identical on both pages, and closes with Esc and with its Close button.

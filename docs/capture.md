@@ -144,12 +144,12 @@ bin/gateway export -o three.md <id-1> <id-2> <id-3>   # several sessions in one 
 ```
 
 Several ids (up to 20; a repeated id counts once) give one file with every session, in the
-order given: the same file the sessions list's **Export selected…** downloads. With one id
+order given: the same file the sessions list's **Export selected** downloads. With one id
 the output is the single-session export, unchanged. More than 20 ids is a usage error.
 
 `-format` is `markdown` (the default) or `json`; any other value is a usage error. `-diffs`
 adds the file diffs, and is off by default. With neither flag the output is byte-identical
-to the Markdown the command wrote before these flags existed. The page's **Export…**
+to the Markdown the command wrote before these flags existed. The page's **Export**
 button and the command share one rendering path, so the same session and options give the
 same bytes.
 

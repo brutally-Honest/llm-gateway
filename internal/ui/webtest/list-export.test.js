@@ -31,7 +31,7 @@ function mount(items, handlers = {}) {
   };
   const bar = () => withClass(page.el, "sel-bar")[0];
   const head = () => byTag(byTag(page.el, "thead")[0], "input")[0];
-  const sel = () => withClass(page.el, "btn").find((b) => b.textContent === "Export selected…");
+  const sel = () => withClass(page.el, "btn").find((b) => b.textContent === "Export selected");
   return { page, row, pick, toggle, bar, head, sel };
 }
 

@@ -8,11 +8,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- Export a session from its page. **Export…** opens a dialog to choose Markdown or JSON, and
+- Export a session from its page. **Export** opens a dialog to choose Markdown or JSON, and
   to include the full file diffs (off by default). The file holds prompts, replies and tool
   output as sent, secrets included.
 - Export from the sessions list: ticked rows (up to 20) export together as one file with
-  **Export selected…**; one ticked row gives the single-session file. The JSON for several sessions is
+  **Export selected**; one ticked row gives the single-session file. The JSON for several sessions is
   `llm-gateway.sessions-export`, version 1.
 - `gateway export` takes `-format markdown|json`, `-diffs` and up to 20 session ids. With one
   id and neither flag, the output is unchanged.
@@ -39,6 +39,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the gateway starts and every 24 hours after. It is off by default.
 
 ### Changed
+- The header's **Legend** button is now a **?** icon named **Help** (label and tooltip),
+  opening the same dialog. **Export** and **Export selected** lost their "…".
 - Unassigned connections are grouped by host and port, showing the count, bytes up and down,
   and last seen. A group opens to its own connections.
 - The client's own traffic, labelled "harness", is hidden by default on the sessions page and

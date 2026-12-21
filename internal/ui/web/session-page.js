@@ -311,7 +311,7 @@ export function createSessionPage(ctx = {}) {
     let exportBar = null;
     if (exporter) {
       exportBar = el("div", "export-bar");
-      const b = button("btn sm", "Export…", () => exporter.open(b));
+      const b = button("btn sm", "Export", () => exporter.open(b));
       b.setAttribute("aria-haspopup", "dialog");
       exportBar.append(b);
     }

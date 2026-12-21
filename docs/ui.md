@@ -114,8 +114,8 @@ its Clear button.
 
 Hover **hooks only** (the list's status mark and filter, and a turn's label in the session
 page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
-**Unassigned connections** for a one-line explanation. The **Legend** button in the header
-opens a dialog that lists the same labels with the same words, on every page; Esc or Close
+**Unassigned connections** for a one-line explanation. The **?** button in the header (named
+**Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the same words, on every page; Esc or Close
 shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
@@ -166,20 +166,20 @@ To delete old data:
 1. Type a number of days in **Delete data older than [N] days**.
 2. Click **Preview**. The page shows how many sessions and calls would go, and roughly how
    much space comes back to the disk.
-3. Click **Delete…**. A dialog asks you to confirm. **Cancel** has the focus, so Enter does
+3. Click **Delete**. A dialog asks you to confirm. **Cancel** has the focus, so Enter does
    nothing at first. Press Escape to cancel. To delete, press Tab to **Delete**, then Enter.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
 several minutes. The dialog closes at once, and the Storage area shows how far it has got
 ("deleting sessions, 3 of 33 sessions done") until it ends, then what it deleted. While it
-runs, **Preview** and **Delete…** wait. Closing the tab does not stop it. A reload, or the
+runs, **Preview** and **Delete** wait. Closing the tab does not stop it. A reload, or the
 same page in another tab, shows the running cleanup too, and so does a cleanup that
 `capture.keep_days` started. The result stays until the next preview.
 
 With nothing old, the preview says **Nothing is older than N days** and offers no
-**Delete…**. Content that normal use leaves for the cleanup to check (file tracking
+**Delete**. Content that normal use leaves for the cleanup to check (file tracking
 replacing its copies) is not offered on its own; the next cleanup checks it. Only a cleanup
-that stopped before its end is named, and **Delete…** finishes it.
+that stopped before its end is named, and **Delete** finishes it.
 
 When a cleanup finishes, every open page reloads its data. The gateway tells the pages with
 a `pruned` event on the live stream, so nothing you have open keeps showing deleted sessions.
@@ -283,7 +283,7 @@ The call is kept, and the rest of the page works. The cause and the fix are in
 
 ### Session export
 
-The **Export…** button under the session title opens a dialog. Choose the format:
+The **Export** button under the session title opens a dialog. Choose the format:
 
 - **Markdown** (the default): the session as a Markdown document.
 - **JSON**: the same session as structured data, in the format described below.
@@ -309,8 +309,8 @@ one rendering path.
 
 **From the sessions list.** A checkbox at the start of each row, and one in the header for
 every row on the page, picks sessions. A bar above the list says how many are picked, with
-**Export selected…** and **Clear**. While nothing is picked the bar is invisible but keeps its
-space, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
+**Export selected** and **Clear**. While nothing is picked the bar is invisible but keeps its
+space, so ticking a row never moves the list. **Export selected** opens the same dialog: one
 picked session gives that session's own file, several give one combined file. The pick stays
 while you page, filter, or the list updates live, until you clear it. One file holds at most
 20 sessions: past 20 the export is off and the bar says so.

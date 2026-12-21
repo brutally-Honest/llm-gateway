@@ -78,6 +78,7 @@ The deletion code, links, marks and checkpointer were approved, and the missed 1
 
 UI changes from the browser check, and the WAL size. The cleanup itself was approved and is unchanged. One commit per item.
 
+3. **Button labels.** "Delete…", "Export…" and "Export selected…" lose their "…". The header's "Legend" button is a "?" icon button named "Help" by its `aria-label` and tooltip, opening the same Legend. Tests: `webtest/legend.test.js` (icon, label, tooltip), `webtest/list-export.test.js`, `webtest/cleanup.test.js`.
 4. **WAL size** (AC29, D36, ADR 0029 amended). When the checkpointer goes to sleep it runs one `wal_checkpoint(TRUNCATE)` on its own connection, which has no busy timeout: a write holding the lock or a reader on the WAL makes it answer busy at once, and it is retried every 5 s, at most 12 times. Measured on the seeded 061 store, a 30-day cleanup from the page (6 sessions, 1,011 calls): **before (HEAD e99bd1f) the WAL stayed at 79.5 MB for the whole 60 s idle window; after, it peaked at 78 MB during the cleanup and was 0 B 1 s after it ended.** The longest TRUNCATE in the tests took 3 ms. Tests: `TestStore_WALShrinksWhenWritesStop`, `TestStore_WALShrinkWaitsForNoReader` (both fail with the shrink turned off).
 
 ## First adversarial review

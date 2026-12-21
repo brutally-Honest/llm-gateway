@@ -798,7 +798,7 @@ export function createSessionsPage(handlers) {
   const selExport = document.createElement("button");
   selExport.type = "button";
   selExport.className = "btn sm primary";
-  selExport.textContent = "Export selected…";
+  selExport.textContent = "Export selected";
   const selClear = document.createElement("button");
   selClear.type = "button";
   selClear.className = "btn sm";
