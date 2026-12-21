@@ -43,6 +43,27 @@ GET-only (405 for any other method, HEAD included), as ADR 0009 says. The route 
   stop it, and the server's shutdown stops it between transactions. The status is a read,
   GET like every other route.
 
+**Every UI write has a command** (amended 2026-12-21, round 5 of PR #103). Every change the
+UI can make must also be possible from the command line, with the same checks, and usable by
+an agent that has no terminal:
+
+- **Same checks.** The command calls the same code the route does (`ui.Pruner`: the same
+  cutoff rule, the same plan, the same one-cleanup-at-a-time lock and older-writer check). The
+  route's token and Origin checks exist only to stop a browser page; a command run on this
+  machine does not need them, as it can already open the store.
+- **No prompt it cannot answer.** With no terminal on stdin, a command that would ask is
+  refused at once with a clear error (exit 2) naming the flag that confirms (`--yes`); it
+  never waits for input. `--json` never asks, terminal or not.
+- **Machine-readable.** `--json` writes one JSON document on stdout for every outcome, the
+  plan of a dry run, the result of a real run, and every error with a stable `code`. The
+  schema and the exit codes are documented (`docs/capture.md`, section 6).
+- **Listed.** `docs/ui.md` lists each UI write and its command. A new UI write ships with its
+  command, or it does not ship.
+
+Today the one write is the cleanup: `POST /api/prune` and `gateway prune`. `gateway export`
+writes no data, but it is what the page's Export does, so it follows the same rule for its
+errors (`--json`) and never reads stdin.
+
 **Plainly: any local program can call this route.** Anything running on this machine that
 can reach the loopback port can GET a preview, read its token and POST it, under any user
 account. The checks above stop browsers and remote callers, not local programs. That is the
