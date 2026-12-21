@@ -34,6 +34,8 @@ const storageArea = createStorage({
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
   openSettings: (at) => shell.openSettings(at),
+  showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
+  closeSettings: () => shell.closeSettings(),
 });
 const shell = mountShell({
   head: document.getElementById("shell-head"),
@@ -42,12 +44,14 @@ const shell = mountShell({
   theme: initTheme(storage, root),
   look: initStyle(storage, root),
   settingsSections: [storageArea.el],
+  settingsSteps: [storageArea.step],
   headItems: [storageArea.indicator],
   onSettingsOpen: () => {
     storageArea.refresh();
     storageArea.status();
   },
-  extraModalOpen: () => storageArea.isDialogOpen(),
+  onSettingsClose: () => storageArea.reset(),
+  canCloseSettings: () => !storageArea.busy(),
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });

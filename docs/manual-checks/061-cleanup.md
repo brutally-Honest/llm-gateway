@@ -60,20 +60,24 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    the database, its WAL, the blob files and the free space inside the database. The header
    has an empty space to the left of the **?** button: the cleanup indicator's place, invisible
    while no cleanup runs. Tab from **?** goes straight to the gear.
-2. **Errors in the dialog.** In **Delete data older than [N] days**, type `0` and press Enter.
-   A dialog titled "Check the number of days" opens with only **Close**, which has the focus.
-   Press Enter: it closes, and the focus is back on **Preview**.
+2. **Errors in the step.** In **Delete data older than [N] days**, type `0` and press Enter.
+   No second dialog opens: Settings swaps its content to a step titled "Check the number of
+   days", with only **Back**, which has the focus. The dialog keeps its size. Press Enter:
+   the main Settings view is back, still showing `0`, and the focus is on **Preview**.
 3. **Preview with 30 days, by keyboard.** Type `30`. Click **Preview**. While it counts, the
-   Storage line says "Looking…" and **Preview** is disabled; no dialog is open yet. A dialog
-   titled "Delete data older than 30 days?" then opens, and **Cancel** has the focus. It
+   Storage line says "Looking…" and **Preview** is disabled. Settings then swaps to a step
+   titled "Delete data older than 30 days?", in the same box (no jump, no second dialog), and
+   **Back** has the focus. It
    should say **6 sessions** and **1,011 calls** (1,009 in the six old sessions and 2 with
    no session), with a rough size that comes back to the disk and the cutoff. If it counts the
    loose calls differently, write down what it says. Today's and the 10-day sessions must not be
-   in the count. Press Tab several times: the focus goes round **Cancel** and **Delete** and
-   never leaves the dialog. Press Esc. The dialog closes, nothing is deleted, and the focus is
-   back on **Preview**. Click **Preview** again. Press Tab until **Delete** has the focus,
+   in the count. Press Tab several times: the focus goes round **Back**, **Cancel** and
+   **Delete** and never leaves the dialog or goes into the hidden main view. Press Enter on
+   **Back**: the main view is back with `30` kept, nothing is deleted, and the focus is on
+   **Preview**. Click **Preview** again and press Esc: Settings closes. Open it again: it
+   shows the main view. Click **Preview** again. Press Tab until **Delete** has the focus,
    then press Enter.
-4. **While it runs.** The dialog closes at once. The Storage section says "A cleanup is running
+4. **While it runs.** Settings returns to its main view at once. The Storage section says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
    sessions, N of 6 sessions done", then freeing space. Nothing in Settings moves as the line
    changes. **Preview** is disabled, and **Delete** is gone. A small ring shows in the header
@@ -93,9 +97,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
    its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
    sessions is still there.
-6. **Second preview.** Type `30` again and click **Preview**. A dialog titled "Nothing to
-   delete" says "Nothing is older than 30 days." with only **Close**, which has the focus.
-   Close it. The last result is gone from the Storage line, in the other tab too after a
+6. **Second preview.** Type `30` again and click **Preview**. The step titled "Nothing to
+   delete" says "Nothing is older than 30 days." with only **Back**, which has the focus.
+   Press Enter: the main view is back. The last result is gone from the Storage line, in the other tab too after a
    reload.
 7. **Command line dry run.** In the same terminal, run:
 
@@ -107,14 +111,14 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    **4 calls** and **1 hook event**, and asks nothing. Nothing is deleted: the sessions page still
    lists the same five sessions.
 8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
-   Storage section, the header's ring and the cleanup dialog in both. Then make the browser
+   Storage section, the header's ring and the cleanup step in both. Then make the browser
    window about 1400 px, 760 px and 420 px wide (or use the browser's device mode). At each
    width the Storage line and its controls wrap inside Settings, nothing is cut off, nothing
    overlaps, and the header keeps its layout with the ring shown or not.
 
-Keyboard: in Settings, Tab and Shift+Tab reach the input and **Preview**; in the dialog they go
-round **Cancel** (or **Close**) and **Delete** and never leave it. Enter or Space activates
-them. Esc closes the dialog, but not while Delete is being sent.
+Keyboard: in Settings, Tab and Shift+Tab reach the input and **Preview**; in the step they go
+round **Back**, **Cancel** and **Delete** and never leave the dialog. Enter or Space activates
+them. Esc closes Settings, but not while Delete is being sent.
 
 ## If something looks wrong
 
