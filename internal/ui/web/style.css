@@ -1006,6 +1006,9 @@ pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b
 /* spec 060: export dialog */
 .export-bar { display: flex; }
 dialog.export-dialog { width: min(30rem, 94vw); }
+/* the click-outside scrim sits in the dialog's layer (z-index -1): the dialog repaints its
+   background above it, within its own box, so a click on its blank space does not close it */
+dialog.export-dialog::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
 .export-body { gap: 12px; padding-top: 14px; }
 .export-formats { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .export-formats legend { padding: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }

@@ -75,8 +75,12 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    **Delete** and never leaves the dialog or goes into the hidden main view. Press Enter on
    **Back**: the main view is back with `30` kept, nothing is deleted, and the focus is on
    **Preview**. Click **Preview** again and press Esc: Settings closes. Open it again: it
-   shows the main view. Click **Preview** again. Press Tab until **Delete** has the focus,
-   then press Enter.
+   shows the main view. Click **Preview** again and click the dimmed page outside the
+   dialog: Settings closes, as with Esc. Open it again and click outside it from the main
+   view: it closes too. A click on the dialog's own blank space closes nothing. Click
+   **Preview** again. Press Tab until **Delete** has the focus, then press Enter. While
+   "Starting the cleanup…" shows (it is short), a click outside, Esc, **Back** and
+   **Cancel** do nothing.
 4. **While it runs.** Settings returns to its main view at once. The Storage section says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
    sessions, N of 6 sessions done", then freeing space. Nothing in Settings moves as the line
@@ -96,7 +100,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    sessions** to find each one. The 7- and 30-day ranges may hide a session that is older than
    the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
    its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
-   sessions is still there.
+   sessions is still there. On that page click **Export**, then click the dimmed page outside
+   the export dialog: it closes, as with **Cancel** or Esc, and the focus is back on
+   **Export**.
 6. **Second preview.** Type `30` again and click **Preview**. The step titled "Nothing to
    delete" says "Nothing is older than 30 days." with only **Back**, which has the focus.
    Press Enter: the main view is back. The last result is gone from the Storage line, in the other tab too after a

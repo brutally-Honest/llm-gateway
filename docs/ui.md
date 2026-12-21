@@ -314,7 +314,8 @@ The **Export** button under the session title opens a dialog. Choose the format:
 download, the dialog shows this warning: "The file holds prompts, replies and tool output as
 sent, secrets included. Nothing is redacted." Read it first. The same is in
 [capture.md](capture.md#3-what-is-redacted-and-what-isnt). **Download** is a plain download
-link. **Cancel** closes the dialog. Esc closes it too, and focus goes back to the button.
+link. **Cancel** closes the dialog. Esc or a click outside it closes it too, and focus goes back
+to the button.
 
 The download comes from `GET /api/sessions/{id}/export?format=markdown|json&diffs=0|1`. Both
 parameters are optional; the defaults are `markdown` and `0`. The answer is an attachment:
@@ -440,6 +441,9 @@ That gives four looks: Lean dark, Lean light, Stark dark and Stark light. A choi
 once. It is saved in the browser's local storage, under the keys `theme` and `style`, and
 applied before the page first paints. It is per browser and per address. If storage is
 blocked, the choice still works until you reload.
+
+**Close**, Esc or a click outside the dialog closes Settings, from its main view or from the
+cleanup's step, except while a Delete request is on its way.
 
 ## Keyboard shortcuts
 
