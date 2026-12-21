@@ -18,8 +18,8 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
   Markdown or JSON, with optional file diffs; unassigned connections grouped by host and
   port, with the client's own traffic hidden by default — merged in #102.
 - [x] 061 cleanup of old data (`specs/061-cleanup/`): delete sessions, calls and blobs older
-  than N days from `gateway prune`, the web UI's Storage area, or `capture.keep_days` on a
-  schedule — see [ADR 0028](decisions/0028-one-write-route-for-cleanup.md) and
+  than N days from `gateway prune`, the Storage section of the web UI's Settings, or
+  `capture.keep_days` on a schedule — see [ADR 0028](decisions/0028-one-write-route-for-cleanup.md) and
   [capture.md](capture.md#6-cleanup).
 
 ## Later

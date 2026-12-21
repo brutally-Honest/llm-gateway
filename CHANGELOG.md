@@ -7,6 +7,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
+**Before you upgrade, back up your `capture.dir` folder** (stop the gateway first, so the copy
+is whole). This version changes the store,
+and once 1.1.0 has opened it, 1.0.x cannot open it (`schema newer than gateway`). The backup
+is the only way back to 1.0.x with your data. Restart the gateway after upgrading.
+
 ### Added
 - Export a session from its page. **Export** opens a dialog to choose Markdown or JSON, and
   to include the full file diffs (off by default). The file holds prompts, replies and tool
@@ -15,7 +22,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Export selected**; one ticked row gives the single-session file. The JSON for several sessions is
   `llm-gateway.sessions-export`, version 1.
 - `gateway export` takes `-format markdown|json`, `-diffs` and up to 20 session ids. With one
-  id and neither flag, the output is unchanged.
+  id and neither flag, the output is unchanged. It never reads stdin, so it never waits for
+  input. With `--json` a failure is one JSON document on stdout (`llm-gateway.export-error`,
+  version 1); a success writes the export as without it. See
+  [capture.md](docs/capture.md#gateway-export-to-share-one-session).
 - Session JSON export, format `llm-gateway.session-export`, version 1. See
   [docs/ui.md](docs/ui.md#session-export).
 - File diffs in an export come from the stored copies before and after each change. A copy
@@ -25,24 +35,38 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `port` or `kind`.
 - `gateway prune --older-than <N>d` deletes whole sessions, calls, hook events and effects
   older than N whole days. A session of any size goes: it is hidden first, so no page or
-  export ever shows part of it, then deleted in small steps while capture goes on. It prints the plan and asks before it deletes; `--dry-run` only
-  prints the plan, and `--yes` skips the question. Blob files are removed at once; the
-  database file does not shrink, and its freed pages are reused. See
-  [capture.md](docs/capture.md#6-cleanup).
-- A Storage section in Settings (the gear) shows disk use and deletes data older
-  than N days; while a cleanup runs, a small ring in the header shows its progress and
-  opens it. Preview opens one dialog with the answer: what would go with Cancel and Delete,
-  or that nothing is older, or the error, with Close. It works by keyboard. The cleanup
-  runs in the background: Settings shows its progress, on every open page and after a
-  reload, then what it deleted; open pages reload when it ends. The route is
-  `POST /api/prune`, followed by `GET /api/prune/status`
-  ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
+  export ever shows part of it, then deleted in small steps while capture goes on. It prints
+  the plan and asks before it deletes; `--dry-run` only prints the plan, and `--yes` skips
+  the question. Without a terminal it refuses at once, and never waits for input, unless
+  you give `--yes` or `--dry-run`. Blob files are removed at once; the database file does
+  not shrink, and its freed pages are reused. See [capture.md](docs/capture.md#6-cleanup).
+- `gateway prune --json` writes exactly one JSON document on stdout, whatever happens: the
+  plan of a dry run, the result, or the error with a `code` to match on
+  (`llm-gateway.prune`, version 1). It never asks: a real run needs `--yes`, and without it
+  the command refuses at once with `confirmation_required`. See
+  [capture.md](docs/capture.md#gateway-prune---json).
+- Every change the UI can make can also be made from the command line, with the same
+  checks, by an agent with no terminal. [ui.md](docs/ui.md#every-ui-write-and-its-command)
+  lists each UI write and its command.
+- A Storage section in Settings (the gear) shows disk use and deletes data older than N
+  days. **Preview** turns Settings into a step with the answer, inside the same dialog:
+  what would go, with **Back**, **Cancel** and **Delete**; or that nothing is older, or the
+  error, with **Back**. **Back** keeps the days you typed. It works by keyboard, and nothing
+  closes Settings while the Delete request is on its way. The cleanup runs in the
+  background: Settings shows its progress, on every open page and after a reload, then
+  what it deleted; open pages reload when it ends. The route is `POST /api/prune`, followed
+  by `GET /api/prune/status` ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
+- While a cleanup runs, a small ring takes the live dot's place in the header, on every
+  page, so the header never moves. Hovering it shows the progress, and screen readers hear
+  it. It is a status, not a button: a click does nothing and keyboard focus skips it.
 - `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) runs the same cleanup one minute after
   the gateway starts and every 24 hours after. It is off by default.
 
 ### Changed
 - The header's **Legend** button is now a **?** icon named **Help** (label and tooltip),
-  opening the same dialog. **Export** and **Export selected** lost their "…".
+  opening the same Legend dialog. **Export** and **Export selected** lost their "…".
+- Every dialog (Help, Settings, Export, a call's details) closes the same ways: its Cancel
+  or Close button, Escape, or a click outside it.
 - Unassigned connections are grouped by host and port, showing the count, bytes up and down,
   and last seen. A group opens to its own connections.
 - The client's own traffic, labelled "harness", is hidden by default on the sessions page and
@@ -182,6 +206,7 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
-[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.1.0
 [1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0

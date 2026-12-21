@@ -38,7 +38,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 
 | Part | Package | What it does |
 |---|---|---|
-| Startup, wiring, shutdown | `cmd/gateway` (`run.go`) | Reads the config, opens the store, builds every part below, binds the listeners, and stops them in order. Other commands (`install`, `doctor`, `dump`, `hooks`) are in the same folder. |
+| Startup, wiring, shutdown | `cmd/gateway` (`run.go`) | Reads the config, opens the store, builds every part below, binds the listeners, and stops them in order. Other commands (`install`, `uninstall`, `doctor`, `dump`, `export`, `prune`, `hooks`) are in the same folder. |
 | Config | `internal/config` | Defaults, file and environment values, and the loopback-only check on every listener (`listen.go`). |
 | Core proxy | `internal/core` | One `httputil.ReverseProxy` per protocol adapter. `Rewrite` builds the upstream request, and tees copy the request body and the response as they pass. It knows no provider and no client. |
 | Protocol adapter | `internal/protocols/anthropic` | Provider-specific parts: the URL prefix (`/anthropic`), the parser from raw bodies to canonical events, usage and cost rules. |
