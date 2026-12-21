@@ -222,6 +222,22 @@ GET-only.
 Any program on this machine can call this route too, as it can read the rest of the UI.
 The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
 
+### Every UI write and its command
+
+Every change the UI can make can also be made from the command line, with the same checks,
+by a script or an agent with no terminal ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)).
+The commands never wait for input: without a terminal they refuse at once unless told to go
+ahead, and `--json` gives one JSON document on stdout. A new UI write is added here with its
+command.
+
+| What the UI changes | Where in the UI | Command |
+|---|---|---|
+| Delete data older than N days | Settings → Storage → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
+
+The page's **Export** changes nothing, but its command follows the same rule:
+`gateway export --json …` reports a failure as JSON and never reads stdin
+([capture.md](capture.md#gateway-export-to-share-one-session)).
+
 ## Session page
 
 A session page has three parts: the turns on the left, an overview on top, and tabs below.

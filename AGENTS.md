@@ -34,6 +34,9 @@ A checklist. The rules and their reasons are PLAN §5, which owns them.
 - Credentials — auth headers (`Proxy-Authorization` included) and keys — never land
   in storage.
 - No route reachable from outside localhost without a gateway token.
+- Every change the UI can make can also be made from the command line, with the same checks,
+  by an agent with no terminal: `--json` output, and never a prompt it cannot answer. ADR 0028
+  owns this rule; `docs/ui.md` lists each UI write and its command.
 - Stateless process is the target; v1 keeps its state on local disk (SQLite store and
   blob files under `capture.dir`), plus the rate limiter's counts in memory (PLAN §5).
 
