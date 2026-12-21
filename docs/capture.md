@@ -251,8 +251,8 @@ There are three ways to run it:
   to skip the question. Without a terminal it refuses unless you give `--yes` or
   `--dry-run`. After a cleanup it prints what was deleted, the space given back to the disk,
   the space free inside the database, and the time taken.
-- **Web UI.** The Storage area at the bottom of the sessions page previews and deletes the
-  same way. See [ui.md](ui.md#storage-and-cleanup).
+- **Web UI.** The Storage section of Settings (the gear in the header) previews and deletes
+  the same way. See [ui.md](ui.md#storage-and-cleanup).
 - **On a schedule.** Set `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) to a number
   from 1 to 36500. The gateway runs the same cleanup one minute after it starts, then every
   24 hours, and logs what it deleted. It is off when the setting is absent, which is the

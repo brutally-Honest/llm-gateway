@@ -1,8 +1,8 @@
 # The web UI
 
 The UI shows what the gateway has captured: your sessions, their turns, tool calls, file
-and network effects, tokens and cost. It is read-only, with one exception: the Storage area
-can delete old data (`POST /api/prune`, see [Storage and cleanup](#storage-and-cleanup) and
+and network effects, tokens and cost. It is read-only, with one exception: the Storage section
+of Settings can delete old data (`POST /api/prune`, see [Storage and cleanup](#storage-and-cleanup) and
 [ADR 0028](decisions/0028-one-write-route-for-cleanup.md)). This page describes it as it is on
 this branch. For how it is built, see [architecture.md](architecture.md).
 

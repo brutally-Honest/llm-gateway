@@ -1,6 +1,6 @@
 # 061: cleanup of old data
 
-Checks the cleanup by age (the Storage area, the `gateway prune` command) against a temp gateway
+Checks the cleanup by age (the Storage section of Settings, the `gateway prune` command) against a temp gateway
 with made-up data. It never touches your real gateway: no real ports, store, config or service.
 Run the commands from the repo root, in zsh or bash. Use one terminal for the whole check, since
 the commands use the `$T` it sets.
