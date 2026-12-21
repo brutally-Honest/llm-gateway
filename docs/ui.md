@@ -166,23 +166,27 @@ To delete old data:
 
 1. Type a number of days in **Delete data older than [N] days**.
 2. Click **Preview** (or press Enter in the box). While the gateway counts, the Storage line
-   says "Looking…" and **Preview** waits. Then a dialog opens with the answer:
-   - what would go (sessions, calls, roughly how much space comes back to the disk, and the
-     cutoff), with **Cancel** and **Delete**;
-   - or **Nothing is older than N days**, with only **Close**;
+   says "Looking…" and **Preview** waits. Then the Settings dialog swaps its content to a
+   step with the answer. No second dialog opens, and the dialog keeps its size:
+   - **Delete data older than N days?**: what would go (sessions, calls, roughly how much
+     space comes back to the disk), the cutoff and the warning, with **Back**, **Cancel**
+     and **Delete**;
+   - or **Nothing is older than N days**, with only **Back**;
    - or what went wrong (a number that is not 1 to 36,500, a preview that failed), with only
-     **Close**.
-3. **Cancel** or **Close** has the focus, so Enter does nothing harmful at first. Escape
-   closes the dialog, and Tab and Shift+Tab stay inside it. To delete, press Tab to
-   **Delete**, then Enter.
+     **Back**.
+3. **Back** has the focus, so Enter does nothing harmful at first. **Back** returns to the
+   main Settings view with your number of days kept. **Cancel**, Escape or a click outside
+   the dialog closes Settings. To delete, press Tab to **Delete**, then Enter.
 
 If the gateway refuses the deletion (the preview expired or was used, a cleanup is already
-running), the dialog stays open and says why in the warning's place; **Delete** stays
-disabled and **Cancel** becomes **Close**. Nothing in the dialog moves.
+running), the step stays and says why in the warning's place; **Delete** stays disabled.
+Nothing in the step moves. While the Delete request is on its way, nothing closes the
+dialog: **Back**, **Cancel**, Escape and a click outside all wait.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
-several minutes. The dialog closes at once, and the Storage section shows how far it has got
-("deleting sessions, 3 of 33 sessions done") until it ends, then what it deleted. While it
+several minutes. Settings returns to its main view at once, and the Storage section shows how
+far it has got ("deleting sessions, 3 of 33 sessions done") until it ends, then what it
+deleted. While it
 runs, **Preview** and **Delete** wait. Closing the tab does not stop it. A reload, or the
 same page in another tab, shows the running cleanup too, and so does a cleanup that
 `capture.keep_days` started. The result stays until the next preview.
@@ -194,7 +198,7 @@ Its place in the header is kept while no cleanup runs, so nothing moves when it 
 goes. The page reads the cleanup's status every 5 seconds while none runs (every second
 while one does), so a scheduled run shows within about 5 seconds.
 
-With nothing old, the dialog says **Nothing is older than N days** and offers no
+With nothing old, the step says **Nothing is older than N days** and offers no
 **Delete**. Content that normal use leaves for the cleanup to check (file tracking
 replacing its copies) is not offered on its own; the next cleanup checks it. Only a cleanup
 that stopped before its end is named, and **Delete** finishes it.

@@ -215,6 +215,12 @@ dialog.settings h2 { margin: 0 0 14px; font-size: 15px; color: var(--hi); }
 .settings-foot { display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
 /* Settings holds the Storage section too (spec 061 round 4), so it is wider than Help */
 dialog.settings-main { width: min(30rem, 94vw); }
+/* its views (the main one, the cleanup's confirm step) share one grid cell: the dialog is as
+   big as the biggest, so it keeps its size when they swap; the others are invisible and inert */
+.settings-views { display: grid; }
+.settings-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; }
+.settings-view.off { visibility: hidden; }
+.settings-view > .settings-foot { margin-top: auto; }
 /* spec 061 round 4: while a cleanup runs, a ring in the header shows how far it is and opens
    Settings at Storage. The button is always there with the same size, invisible and out of the
    Tab order while none runs, so the header never moves when one starts or ends. */
@@ -1055,8 +1061,8 @@ dialog.export-dialog a.btn { text-decoration: none;
   cursor: not-allowed; }
 .btn.danger { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
 .btn.danger:hover:not(:disabled) { background: var(--bad-bg); filter: brightness(1.12); }
-dialog.cleanup-dialog { width: min(30rem, 94vw); }
-.cleanup-body { gap: 12px; padding-top: 14px; }
+/* the confirm step (round 5, item 1) is a view of Settings, not a dialog of its own */
+.cleanup-body { display: flex; flex-direction: column; gap: 12px; padding-bottom: 14px; font-size: 13px; line-height: 1.5; }
 .cleanup-body p { margin: 0; overflow-wrap: anywhere; }
 /* the warning's place: a failed Delete puts its error there in the same box, which fills a
    slot tall enough for three lines of either, so the dialog keeps its height */
@@ -1064,8 +1070,10 @@ dialog.cleanup-dialog { width: min(30rem, 94vw); }
 .cleanup-slot > p { flex: 1; }
 .cleanup-err { color: var(--bad); }
 .cleanup-slot .cleanup-err { border-left-color: var(--bad); }
-.cleanup-dialog .mf { flex-wrap: wrap; }
-/* Cancel and Close, Delete and its waiting state: one width, so no label moves a button */
-.cleanup-dialog .mf .btn { min-width: 5.5rem; justify-content: center; }
+.cleanup-foot { flex-wrap: wrap; align-items: center; gap: 8px; }
+.cleanup-foot .grow { flex: 1; }
+/* Back, Cancel, Delete and its waiting state: one width, so no label moves a button */
+.cleanup-foot .btn { min-width: 5.5rem; justify-content: center; }
+.cleanup-step h2:focus { outline: none; }
 .btn[aria-disabled="true"] { opacity: .55;
   cursor: progress; }
