@@ -204,7 +204,7 @@ func (d Deps) cachedView(ctx context.Context, who sessIdent, fresh bool) (timeli
 // buildKey is the part of a view's key that names its timeline build version, up to and
 // including the "/" before the effect version.
 func buildKey(b store.Version) string {
-	return fmt.Sprintf("%d.%d.%d.%d.%d/", b.ExCount, b.ExMaxRow, b.Parsed, b.HookCount, b.HookMaxID)
+	return fmt.Sprintf("%d.%d.%d.%d.%d.g%d/", b.ExCount, b.ExMaxRow, b.Parsed, b.HookCount, b.HookMaxID, b.Gen)
 }
 
 // viewHit looks for a view at exactly key: first in memory, then (when disk is true) on disk. Either way no
@@ -619,3 +619,11 @@ func asBackground(ctx context.Context) context.Context {
 }
 
 func isBackground(ctx context.Context) bool { return ctx.Value(backgroundKey{}) != nil }
+
+// purge drops every memoised view.
+func (c *ViewCache) purge() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	c.items = map[store.SessionIdent]*list.Element{}
+}

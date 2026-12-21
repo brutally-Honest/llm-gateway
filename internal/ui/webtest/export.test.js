@@ -87,3 +87,16 @@ test("it names itself and its buttons, and holds no markup from data", () => {
   assert.equal(byTag(d.el, "button").find((b) => b.attrs["aria-label"] === "Close") !== undefined, true);
   assert.ok(!textOf(d.el).includes("script"), "the id never reaches the text");
 });
+
+// spec 061 round 5, item 2: a click outside closes it, as Cancel and Escape do
+test("a click outside closes it and returns focus to the opener", () => {
+  const d = createExportDialog({ sessionId: "abc" });
+  const opener = globalThis.document.createElement("button");
+  d.open(opener);
+  const scrim = withClass(d.el, "call-scrim")[0];
+  assert.ok(scrim, "the dialog has a scrim to take the click outside");
+  assert.equal(scrim.attrs.tabindex, "-1", "the scrim is not a Tab stop");
+  scrim.fire("click");
+  assert.equal(d.isOpen(), false);
+  assert.equal(globalThis.document.activeElement, opener);
+});

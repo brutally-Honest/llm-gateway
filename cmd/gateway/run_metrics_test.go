@@ -231,7 +231,12 @@ func TestRun_MetricsAfterRequest(t *testing.T) {
 		_ = r.Body.Close()
 	}
 
-	fams := waitSeries(t, url+"/metrics", "gateway_store_write_seconds", map[string]string{"op": "parse", "outcome": "ok"})
+	waitSeries(t, url+"/metrics", "gateway_store_write_seconds", map[string]string{"op": "parse", "outcome": "ok"})
+	// A scrape reads a vector's series one after another, in map order, not as one
+	// snapshot: the exchange series can be read at 0 just before the worker records the
+	// exchange and then the parse, and the parse series read after. The parse sample is
+	// recorded after the exchange's, so a scrape taken now sees both.
+	fams := scrape(t, url+"/metrics")
 	for _, w := range []struct {
 		name   string
 		labels map[string]string

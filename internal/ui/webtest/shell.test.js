@@ -61,3 +61,61 @@ test("settingsDialogPicksThemeAndStyle", async () => {
   assert.equal(shell.settingsOpen(), false);
   assert.ok(!all(head).some((e) => e.attrs && e.attrs["aria-label"] === "Theme" && e.parentNode === head), "no theme picker left in the header itself");
 });
+
+// spec 061 round 4, item 1: a page adds sections to Settings, and Settings can open at a
+// section. Round 5, item 1: a section's step takes the main view's
+// place in the same dialog, and canCloseSettings keeps it open while a request is on its way
+test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
+  const { StubElement, all, installDom } = await import("./dom-stub.js");
+  installDom();
+  const { mountShell } = await import("../web/shell.js");
+  const head = new StubElement("header");
+  const section = new StubElement("section");
+  const target = new StubElement("h3");
+  section.append(target);
+  const step = new StubElement("div");
+  let opened = 0;
+  let closed = 0;
+  let busy = false;
+  const shell = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", settingsSections: [section], settingsSteps: [step], onSettingsOpen: () => opened++, onSettingsClose: () => closed++, canCloseSettings: () => !busy });
+  const dlg = all(head).find((e) => e.tagName === "dialog");
+  dlg.showModal = () => { dlg.open = true; };
+  dlg.close = () => { dlg.open = false; dlg.fire("close"); };
+  const home = all(dlg).find((e) => e.className.includes("settings-home"));
+  assert.equal(section.parentNode, home, "the section is in Settings' main view");
+  assert.equal(step.parentNode, home.parentNode, "the step sits beside the main view, in the same box");
+  assert.ok(step.classes.has("off") && step.attrs.inert === "", "the step starts invisible and inert");
+  assert.equal(all(dlg).filter((e) => e.tagName === "dialog").length, 1, "no dialog inside Settings");
+  let scrolled = null;
+  target.scrollIntoView = (o) => { scrolled = o; };
+  shell.openSettings(target);
+  assert.equal(dlg.open, true);
+  assert.equal(opened, 1);
+  assert.deepEqual(scrolled, { block: "nearest" });
+  assert.equal(globalThis.document.activeElement, target);
+  all(head).find((e) => e.className === "settings-open").fire("click");
+  assert.equal(opened, 2, "the gear runs the hook too");
+
+  shell.showSettingsStep(step, "step-title");
+  assert.ok(!step.classes.has("off") && step.attrs.inert === undefined, "the step is shown");
+  assert.ok(home.classes.has("off") && home.attrs.inert === "", "the main view is invisible and inert");
+  assert.equal(dlg.attrs["aria-labelledby"], "step-title");
+  busy = true;
+  const scrim = all(dlg).find((e) => e.className === "call-scrim");
+  scrim.fire("click");
+  shell.closeSettings();
+  let prevented = false;
+  dlg.fire("cancel", { preventDefault: () => { prevented = true; } });
+  assert.equal(dlg.open, true, "neither a click outside nor closeSettings closes it while busy");
+  assert.ok(prevented, "Escape waits too");
+  let keyStopped = false;
+  dlg.fire("keydown", { key: "Escape", preventDefault: () => { keyStopped = true; } });
+  assert.ok(keyStopped, "the key itself is stopped, so a second Escape cannot close it either");
+  busy = false;
+  scrim.fire("click");
+  assert.equal(dlg.open, false, "a click outside closes it");
+  assert.equal(closed, 1, "the close hook runs");
+  assert.ok(!home.classes.has("off") && step.classes.has("off"), "a closed Settings opens again on its main view");
+  assert.equal(dlg.attrs["aria-labelledby"], "settings-title");
+  assert.equal(shell.modalOpen(), false);
+});

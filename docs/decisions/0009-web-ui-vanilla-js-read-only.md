@@ -24,7 +24,7 @@ only, default `127.0.0.1:7199`). It is built from:
   stays one static file.
 - **Back end: a GET-only JSON API under `/api` and an SSE stream for live updates.** Both read
   the capture store and the timeline package, and both answer only from canonical events and
-  stored exchange columns. Nothing writes, deletes or edits captured data.
+  stored exchange columns. Nothing writes, deletes or edits captured data. (2026-12-20: spec 061 adds cleanup by age; see ADR 0028.)
 - **Access rules.** No login. The listener answers only loopback hosts and origins (Host and
   Origin checks, no CORS header). Captured content is rendered as text, and the page sets a
   strict Content-Security-Policy.

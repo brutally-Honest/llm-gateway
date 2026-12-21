@@ -14,27 +14,33 @@ type SessionIdent struct {
 // Version summarises what a session holds in aggregates that move on every write that
 // can change its digest: an exchange insert (ExCount, ExMaxRow), a parse landing
 // (Parsed) and a hook insert (HookCount, HookMaxID). A half the session lacks reads
-// as zero. Comparable.
+// as zero. Gen is the store's prune generation (spec 061): every cleanup transaction
+// raises it, so a version read before a cleanup never equals one read after, even when
+// a deleted session's key comes back with the same counts and a reused exchange rowid.
+// Comparable.
 type Version struct {
 	ExCount   int
 	ExMaxRow  int64
 	Parsed    int
 	HookCount int
 	HookMaxID int64
+	Gen       int64
 }
 
 // The version queries, shared with the query-plan test. Each is versionPrefix,
 // one "(?,?,?)" per requested session, then its tail. They join on the full identity
 // and group on it, never on the key alone.
-const (
-	versionPrefix = `WITH l(p,c,k) AS (VALUES `
+const versionPrefix = `WITH l(p,c,k) AS (VALUES `
 
+var (
 	exchangeVersionTail = `) SELECT e.principal_id, e.client, e.session_key, COUNT(*), MAX(e.rowid), COUNT(e.parse)
 FROM l JOIN exchanges e ON e.principal_id = l.p AND e.client = l.c AND e.session_key = l.k
+WHERE ` + liveExchangeE + `
 GROUP BY e.principal_id, e.client, e.session_key`
 
 	hookVersionTail = `) SELECT h.principal_id, h.client, h.session_key, COUNT(*), MAX(h.id)
 FROM l JOIN hook_events h ON h.principal_id = l.p AND h.client = l.c AND h.session_key = l.k
+WHERE ` + liveHookH + `
 GROUP BY h.principal_id, h.client, h.session_key`
 )
 
@@ -64,13 +70,21 @@ func (c *CtxReader) SessionVersions(ids []SessionIdent) (map[SessionIdent]Versio
 		tx = own
 	}
 
+	var gen int64
+	if err := tx.QueryRowContext(c.ctx, pruneGenerationSQL).Scan(&gen); err != nil {
+		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
+	}
+	for _, id := range ids {
+		out[id] = Version{Gen: gen}
+	}
+
 	rows, err := tx.QueryContext(c.ctx, versionSQL(exchangeVersionTail, len(ids)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
 	}
 	for rows.Next() {
 		var id SessionIdent
-		var v Version
+		v := Version{Gen: gen}
 		if err := rows.Scan(&id.Principal, &id.Client, &id.Key, &v.ExCount, &v.ExMaxRow, &v.Parsed); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
@@ -108,10 +122,10 @@ func (c *CtxReader) SessionVersions(ids []SessionIdent) (map[SessionIdent]Versio
 // folderSQL reads, for each requested session, the work_dir of its first hook event that
 // names one: the order of HookEvents (received_at, seq, id) and the folder rule of the
 // timeline view. The correlated subquery runs on hook_events_session.
-const folderSQL = versionPrefix + `%s) SELECT l.p, l.c, l.k, (
+var folderSQL = versionPrefix + `%s) SELECT l.p, l.c, l.k, (
 	SELECT h.work_dir FROM hook_events h
 	WHERE h.principal_id = l.p AND h.client = l.c AND h.session_key = l.k
-		AND h.work_dir IS NOT NULL AND h.work_dir <> ''
+		AND h.work_dir IS NOT NULL AND h.work_dir <> '' AND ` + liveHookH + `
 	ORDER BY h.received_at, h.seq, h.id LIMIT 1)
 FROM l`
 

@@ -13,7 +13,14 @@ type Capture struct {
 	Workers      int
 	MaxBodyBytes int64
 	MemoryLimit  int64
+	// KeepDays, when above 0, makes the gateway delete whole sessions whose last activity
+	// is older than that many days (spec 061). 0 is off, the default.
+	KeepDays int
 }
+
+// MaxKeepDays is the largest capture.keep_days: 100 years, the same bound as
+// `gateway prune --older-than`, so no value can push a cutoff before the year 1900.
+const MaxKeepDays = 36500
 
 // The fields under capture, in the order they are applied.
 const (
@@ -23,6 +30,7 @@ const (
 	fieldWorkers      = "workers"
 	fieldMaxBodyBytes = "max_body_bytes"
 	fieldMemoryLimit  = "memory_limit"
+	fieldKeepDays     = "keep_days"
 )
 
 // defaultCapture is capture with no file and no env. Dir is left empty: its default
@@ -115,5 +123,15 @@ func captureSettings() []setting {
 		count(fieldWorkers, func(c *Capture, n int) { c.Workers = n }),
 		size(fieldMaxBodyBytes, func(c *Capture, n int64) { c.MaxBodyBytes = n }),
 		size(fieldMemoryLimit, func(c *Capture, n int64) { c.MemoryLimit = n }),
+		// Absent means off, so 0 is not a value a person can write: it would read as "keep
+		// nothing" to some and "off" to others.
+		{captureKey(fieldKeepDays), func(c *Config, v string) string {
+			n, ok := parsePositive(v, strconv.IntSize)
+			if !ok || n > MaxKeepDays {
+				return reasonInvalidValue
+			}
+			c.Capture.KeepDays = int(n)
+			return ""
+		}},
 	}
 }

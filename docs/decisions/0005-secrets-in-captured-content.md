@@ -51,5 +51,5 @@ a query string.
   a remote database or a hosted deployment.
 - **Reversing.** Adding masking or encryption later is additive, an opt-in step
   before storage. It can't reach back: content captured before it is enabled stays as
-  stored until it is pruned or rewritten.
+  stored until it is pruned or rewritten. (2026-12-20: spec 061 adds cleanup by age; see ADR 0028.)
 - PLAN.md §9 marks OQ-5 resolved, linking this ADR.

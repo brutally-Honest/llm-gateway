@@ -15,9 +15,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 	"go.uber.org/zap"
+
+	"github.com/brutally-honest/llm-gateway/internal/logging"
 
 	// The pure-Go SQLite driver, registered as "sqlite" (ADR 0004).
 	_ "modernc.org/sqlite"
@@ -46,6 +49,11 @@ type Store struct {
 	// beforeRows, when set (tests only), runs after a write's blobs are on disk and
 	// before its transaction; an error from it fails the write there.
 	beforeRows func() error
+	// pruneStep, when set (tests only), runs at each named step of a cleanup; an error
+	// stops the run there, as a crash would.
+	pruneStep func(step string) error
+	// pruneMu lets one cleanup run at a time in this process (ErrPruneRunning).
+	pruneMu sync.Mutex
 
 	blobWriteFailures atomic.Int64 // blobs left unwritten in committed writes
 	writeFailures     atomic.Int64 // failed data writes (not maintenance deletes)
@@ -53,6 +61,145 @@ type Store struct {
 	mu     sync.Mutex
 	failed bool // sticky: the file was deleted or replaced
 	warned bool // the "unreadable" warning has been logged
+
+	// ckptStop and ckptDone end the background checkpointer (ADR 0029).
+	ckptStop chan struct{}
+	ckptDone chan struct{}
+	ckptOnce sync.Once
+	// ckptCopied counts the WAL frames the checkpointer has copied into the database, and
+	// ckptPasses its passes.
+	ckptCopied atomic.Int64
+	ckptPasses atomic.Int64
+	// ckptDirty is set by every commit on the writer connection, and ckptWake wakes the
+	// checkpointer from its sleep (buffered, one).
+	ckptDirty atomic.Bool
+	ckptWake  chan struct{}
+	// ckptShrinks counts the times the checkpointer truncated the WAL to zero bytes, and
+	// ckptShrinkMax is the longest of those TRUNCATE checkpoints, in nanoseconds.
+	ckptShrinks   atomic.Int64
+	ckptShrinkMax atomic.Int64
+}
+
+// Checkpoints (ADR 0029). SQLite's automatic checkpoint runs inside the commit that pushes
+// the WAL past its limit, on the one writer connection, so that write (a capture, or a
+// cleanup transaction capture then waits behind) paid the whole checkpoint: 150 ms and
+// more on a store of gigabytes. A separate connection now checkpoints every
+// checkpointEvery while writes go on, PASSIVE, which takes SQLite's checkpointer lock and
+// not the writer's, so writes go on meanwhile. With no write since its last pass it sleeps
+// until the next commit wakes it. The automatic checkpoint stays as a backstop at
+// walBackstopPages, so the WAL stays bounded if this loop ever stalls.
+//
+// A PASSIVE checkpoint never makes the WAL file smaller: SQLite reuses the file from its
+// start, so after a burst (a cleanup, a long session) it stayed at its largest, up to the
+// backstop's 64 MiB, for as long as the gateway ran. So when the checkpointer goes to sleep it
+// runs one TRUNCATE checkpoint, which empties the file once every frame is copied. It runs on
+// a connection with no busy timeout: if a write holds the lock or a reader still uses the WAL
+// it gives up at once instead of waiting, and holding the lock it has only the frames written
+// since the last pass to copy (none, as a rule) and a truncate to do. Given up, it is tried
+// again every shrinkRetry, at most shrinkTries times, until the next write.
+const (
+	checkpointEvery  = 250 * time.Millisecond
+	walBackstopPages = 16384 // 64 MiB at 4 KiB pages
+	shrinkTries      = 12
+)
+
+// shrinkRetry is the wait between two tries to empty the WAL; a var so tests can shorten it.
+var shrinkRetry = 5 * time.Second
+
+// wrote tells the checkpointer that a transaction committed on the writer connection.
+func (s *Store) wrote() {
+	s.ckptDirty.Store(true)
+	select {
+	case s.ckptWake <- struct{}{}:
+	default:
+	}
+}
+
+// checkpoint runs PASSIVE checkpoints on its own connection until Close: one every
+// checkpointEvery for as long as each interval saw a write, then none until the next. Each
+// time it goes to sleep it empties the WAL file (shrink), retrying a few times if refused.
+func (s *Store) checkpoint(db *sql.DB) error {
+	defer close(s.ckptDone)
+	defer func() { _ = db.Close() }()
+	t := time.NewTimer(checkpointEvery)
+	t.Stop()
+	retry := time.NewTimer(shrinkRetry)
+	retry.Stop()
+	left := 0 // shrink attempts still to make while asleep
+	for {
+		var again <-chan time.Time
+		if left > 0 {
+			retry.Reset(shrinkRetry)
+			again = retry.C
+		}
+		select {
+		case <-s.ckptStop:
+			retry.Stop()
+			return nil
+		case <-again:
+			left--
+			if s.shrink(db) {
+				left = 0
+			}
+			continue
+		case <-s.ckptWake:
+			retry.Stop()
+		}
+		for {
+			t.Reset(checkpointEvery)
+			select {
+			case <-s.ckptStop:
+				t.Stop()
+				return nil
+			case <-t.C:
+			}
+			// A wake already queued is for writes this pass covers; a write from here on
+			// sets ckptDirty again and queues a new one.
+			select {
+			case <-s.ckptWake:
+			default:
+			}
+			s.ckptDirty.Store(false)
+			s.ckptPasses.Add(1)
+			// A failure (the file gone, a busy checkpointer in another process) is left
+			// to the next pass or to the backstop.
+			var busy, log, copied int64
+			if err := db.QueryRow(`PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &log, &copied); err == nil && copied > 0 {
+				s.ckptCopied.Add(copied)
+			}
+			if !s.ckptDirty.Load() {
+				break // no write during the pass: sleep until one
+			}
+		}
+		left = 0
+		if !s.shrink(db) {
+			left = shrinkTries
+		}
+	}
+}
+
+// shrink runs a TRUNCATE checkpoint and reports whether it emptied the WAL file. A write
+// since the last pass skips it (the checkpointer is about to wake again). With no busy
+// timeout on db it never waits: a write holding the lock or a reader still on the WAL makes it
+// answer busy at once, and the WAL keeps its size until a later try.
+func (s *Store) shrink(db *sql.DB) bool {
+	if s.ckptDirty.Load() {
+		return true
+	}
+	start := time.Now()
+	var busy, log, copied int64
+	if err := db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &copied); err != nil || busy != 0 {
+		return false
+	}
+	took := time.Since(start).Nanoseconds()
+	for {
+		m := s.ckptShrinkMax.Load()
+		if took <= m || s.ckptShrinkMax.CompareAndSwap(m, took) {
+			break
+		}
+	}
+	s.ckptShrinks.Add(1)
+	return true
 }
 
 // Failures counts what went wrong in writes since the store opened.
@@ -121,12 +268,21 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
-	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc}
+	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, ckptWake: make(chan struct{}, 1)}
 	if err := s.init(context.Background()); err != nil {
 		_ = enc.Close()
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
+	ckpt, err := sql.Open("sqlite", checkpointDSN(path))
+	if err != nil {
+		_ = enc.Close()
+		_ = db.Close()
+		return nil, fmt.Errorf("open store %s: %w", path, err)
+	}
+	ckpt.SetMaxOpenConns(1)
+	s.ckptStop, s.ckptDone = make(chan struct{}), make(chan struct{})
+	logging.Go(log, "store checkpoints", func() error { return s.checkpoint(ckpt) })
 	return s, nil
 }
 
@@ -144,23 +300,46 @@ func (s *Store) init(ctx context.Context) error {
 		return errors.New("cannot read the file's device and inode")
 	}
 	s.id = id
-	return migrate(ctx, s.db)
+	if err := migrate(ctx, s.db); err != nil {
+		return err
+	}
+	// A cleanup stopped by a crash may have left a blob under its trash name; put it right
+	// (spec 061 AC22). Best effort: it must never keep the gateway from starting (a cleanup
+	// in another process may hold the write lock), and nothing depends on it meanwhile: the
+	// hashes concerned are referenced by no row, a writer that stores one again rewrites
+	// its blob under the write lock (ensureBlobs), and every cleanup run repairs first.
+	if err := s.repairPrune(ctx, nil); err != nil && s.log != nil {
+		s.log.Warn("store: could not finish an interrupted cleanup's file moves; the next cleanup will", zap.Error(err))
+	}
+	return nil
 }
 
 // writerDSN is the writer connection's DSN. The path goes through url.URL so a
 // '?', '#' or '%' in it can't be read as part of the query.
-func writerDSN(path string) string {
+func writerDSN(path string) string { return dsn(path, busyTimeoutMS) }
+
+// checkpointDSN is the checkpointer's: no busy timeout, so a TRUNCATE checkpoint that would
+// have to wait for a writer or a reader gives up at once and never holds the write lock
+// while it waits (shrink).
+func checkpointDSN(path string) string { return dsn(path, 0) }
+
+func dsn(path string, busyMS int) string {
 	q := url.Values{}
 	q.Add("_pragma", "journal_mode(WAL)")
-	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS))
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyMS))
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "foreign_keys(ON)")
+	q.Add("_pragma", fmt.Sprintf("wal_autocheckpoint(%d)", walBackstopPages))
 	u := url.URL{Scheme: "file", OmitHost: true, Path: path, RawQuery: q.Encode()}
 	return u.String()
 }
 
-// Close closes the writer connection.
+// Close stops the checkpointer and closes the writer connection.
 func (s *Store) Close() error {
+	if s.ckptStop != nil {
+		s.ckptOnce.Do(func() { close(s.ckptStop) })
+		<-s.ckptDone
+	}
 	_ = s.enc.Close()
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close store %s: %w", s.path, err)
@@ -171,7 +350,9 @@ func (s *Store) Close() error {
 // write stores items and runs fn in one transaction on the writer connection. It
 // first checks that the database file is still the one the store opened (research
 // Q10, Q11), then puts every blob on disk, and only then opens the transaction that
-// inserts the content rows and runs fn. A blob that could not be written is logged,
+// inserts the content rows, checks again under the write lock that every blob is on disk
+// (a cleanup may have removed one since: ensureBlobs) and runs fn. A blob that could not
+// be written is logged,
 // not fatal: its content row is still inserted, so the row points at a missing blob
 // and reads as content unavailable (spec 045 D5). Such blobs are counted only once
 // the transaction commits; if the write fails, only the write failure counts (the
@@ -182,7 +363,7 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 		return err
 	}
 	items = dedup(items)
-	blobsFailed, err := s.writeBlobs(ctx, items)
+	failed, err := s.writeBlobs(ctx, items)
 	if err != nil {
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
@@ -199,6 +380,11 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 		_ = tx.Rollback()
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
+	blobsFailed, err := s.ensureBlobs(ctx, items, failed)
+	if err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store %s: %w", s.path, err)
+	}
 	if err := fn(tx); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store %s: %w", s.path, err)
@@ -206,6 +392,7 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store %s: commit: %w", s.path, err)
 	}
+	s.wrote()
 	s.blobWriteFailures.Add(int64(blobsFailed))
 	return nil
 }

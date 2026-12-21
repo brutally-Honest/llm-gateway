@@ -54,7 +54,7 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    connections: 200 rows, and a **Show more** button. A host written as `<b>evil</b>.example`
    shows as plain text, with the tags visible, not bold.
 4. **Export dialog.** Open the session whose title starts with three backticks (type `s060`
-   or the title in **Filter sessions**). Click **Export…** under the title. The dialog shows
+   or the title in **Filter sessions**). Click **Export** under the title. The dialog shows
    Markdown checked, JSON, **Include full file diffs** off, and the warning "The file holds
    prompts, replies and tool output as sent, secrets included. Nothing is redacted." above
    **Download**. Press Esc. The dialog closes and focus is back on the Export button.
@@ -79,10 +79,10 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 7. **Export from the list.** Go back to the sessions page. Rows have no Export button. Above
    the list, right of the filter (under it on a narrow window), there is an empty space and no
    bar; Tab from the filter buttons goes past it to the table. Tick one row's checkbox: a bar
-   appears in that space saying "1 selected", and nothing on the page moves. Click **Export selected…**: the dialog
+   appears in that space saying "1 selected", and nothing on the page moves. Click **Export selected**: the dialog
    says "Export this session", and the session does not open. Close it and untick the row.
-   Tick two rows' checkboxes. The bar says "2 selected" with **Export selected…** and
-   **Clear**. Click **Export selected…**: the dialog says "Export 2 sessions". Download it: the
+   Tick two rows' checkboxes. The bar says "2 selected" with **Export selected** and
+   **Clear**. Click **Export selected**: the dialog says "Export 2 sessions". Download it: the
    file is named `sessions-2-<8 hex>.md` and holds "Session 1 of 2" and "Session 2 of 2" in the
    list's order. Click **Clear**: no row stays ticked.
 8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the

@@ -99,46 +99,48 @@ func (d Deps) buildUnassignedGroups(rows []store.UnassignedGroup) ([]unassignedG
 	return out, total, harness
 }
 
-// unassignedMemo holds the last groups answer and the largest effect id it was read at.
-// Effects are only ever inserted, never updated or deleted, so while the largest id is the
-// same the answer is too; the id is one rowid lookup, the groups a scan of every effect.
+// unassignedMemo holds the last groups answer and the stamp it was read at: the largest
+// effect id and the prune generation. Effects are never updated; an insert raises the id
+// and a cleanup, the only delete, raises the generation (spec 061). So while the stamp is
+// the same the answer is too; the stamp is two lookups, the groups a scan of every effect.
 type unassignedMemo struct {
 	mu    sync.Mutex
-	maxID int64
+	stamp [2]int64
 	ok    bool
 	out   unassignedGroupsJSON
 }
 
-func (m *unassignedMemo) get(maxID int64) (unassignedGroupsJSON, bool) {
+func (m *unassignedMemo) get(stamp [2]int64) (unassignedGroupsJSON, bool) {
 	if m == nil {
 		return unassignedGroupsJSON{}, false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.out, m.ok && m.maxID == maxID
+	return m.out, m.ok && m.stamp == stamp
 }
 
-func (m *unassignedMemo) put(maxID int64, out unassignedGroupsJSON) {
+func (m *unassignedMemo) put(stamp [2]int64, out unassignedGroupsJSON) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.maxID, m.ok, m.out = maxID, true, out
+	m.stamp, m.ok, m.out = stamp, true, out
 }
 
 func (d Deps) listUnassignedGroups(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := storeCtx(r)
 	defer cancel()
 	c := d.Reader.WithContext(ctx)
-	// The id is read before the groups, so a row stored in between only makes the next
-	// request read again.
-	maxID, err := c.MaxEffectID()
+	// The stamp is read before the groups, so a row stored or deleted in between only makes
+	// the next request read again.
+	maxID, gen, err := c.EffectStamp()
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
-	if out, ok := d.unassigned.get(maxID); ok {
+	stamp := [2]int64{maxID, gen}
+	if out, ok := d.unassigned.get(stamp); ok {
 		writeJSON(w, out)
 		return
 	}
@@ -154,7 +156,7 @@ func (d Deps) listUnassignedGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	groups, total, harness := d.buildUnassignedGroups(rows)
 	out := unassignedGroupsJSON{Connections: total, Harness: harness, Files: files, Groups: groups}
-	d.unassigned.put(maxID, out)
+	d.unassigned.put(stamp, out)
 	writeJSON(w, out)
 }
 
