@@ -88,9 +88,10 @@ anywhere afterwards.
   back to the disk, the space now free inside the database for reuse, and the time taken.
 
 ### Web UI
-- **AC12** — The sessions page shall show a disk-usage line (database, its WAL, blob files,
-  and free space inside the database) and a "Delete data older than [N] days" control,
-  with their space reserved so nothing shifts when they load.
+- **AC12** — The Settings dialog (the header's gear) shall have a Storage section with a
+  disk-usage line (database, its WAL, blob files, and free space inside the database) and a
+  "Delete data older than [N] days" control, with their space reserved so nothing shifts
+  when they load or change. The sessions page has no Storage area (round 4).
 - **AC13** — When the user asks for a preview, the UI shall show how many sessions and calls
   would go and about how much space comes back, from `GET /api/prune/preview?days=N`, and
   then ask for confirmation in a dialog that works by keyboard (focus moves into it, Escape
@@ -148,7 +149,7 @@ anywhere afterwards.
 - **AC26** — When every check of `POST /api/prune` holds, the system shall start the cleanup
   in the background and answer 202 at once; `GET /api/prune/status` shall report it (idle,
   running with phase, sessions done and total and start time, done with the result, failed
-  with the same messages), a run `capture.keep_days` started included. The Storage area shall
+  with the same messages), a run `capture.keep_days` started included. The Storage section shall
   show the progress without moving, with Preview and Delete waiting, after a reload and in a
   second tab too, and keep the result until the next preview. One cleanup runs at a time;
   shutdown stops it between transactions.
@@ -161,6 +162,11 @@ anywhere afterwards.
 - **AC29** — When writes stop, the WAL file shall shrink to zero bytes within a few seconds
   (the checkpointer's last pass before it sleeps truncates it), and that truncation shall
   never wait for a writer or a reader: refused, it is tried again later.
+- **AC30** — While a cleanup runs (from the page, another tab or `capture.keep_days`), the
+  header shall show a small indicator of its progress on every page, named by its tooltip and
+  accessible name; a click opens Settings at Storage. Its space in the header is kept while
+  none runs, so the header never moves when it appears or goes. A run that starts while a page
+  is open shows within about 5 seconds.
 
 ## Edge cases
 - **E1** — Activity exactly at the cutoff → kept (AC1).

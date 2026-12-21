@@ -58,9 +58,10 @@ function picker(label, choices, current, pick) {
 }
 
 // settingsDialog is the header's Settings: the theme (dark or light) and the style (Lean or
-// Stark), each applied at once and remembered (spec 027 C2).
-function settingsDialog({ storage, root, theme, look }) {
-  const dlg = el("dialog", "", "settings");
+// Stark), each applied at once and remembered (spec 027 C2), then any sections the page adds
+// (Storage, spec 061 round 4).
+function settingsDialog({ storage, root, theme, look, sections = [] }) {
+  const dlg = el("dialog", "", "settings settings-main");
   dlg.setAttribute("aria-labelledby", "settings-title");
   // the dialog itself takes focus on open (focusDialog): a ring on the first option read as
   // a choice
@@ -85,6 +86,7 @@ function settingsDialog({ storage, root, theme, look }) {
     title,
     picker("Theme", themes, theme, (t) => pickTheme(storage, root, t)),
     picker("Style", styles, look, (s) => pickStyle(storage, root, s)),
+    ...sections,
     foot,
   );
   // Esc closes it too: a modal <dialog> does that by itself
@@ -151,8 +153,11 @@ function openDialog(dlg) {
   if (typeof dlg.focus === "function") dlg.focus();
 }
 
-// mountShell fills the header and returns the updaters the page uses.
-export function mountShell({ head, storage, root, theme, look = "lean" }) {
+// mountShell fills the header and returns the updaters the page uses. settingsSections go into
+// the Settings dialog after its pickers, headItems into the header before Help and the gear;
+// onSettingsOpen runs each time Settings opens, and extraModalOpen says whether a dialog of
+// those sections is up (the page then takes no keys).
+export function mountShell({ head, storage, root, theme, look = "lean", settingsSections = [], headItems = [], onSettingsOpen = null, extraModalOpen = null }) {
   const crumbs = el("nav", "", "crumbs");
   crumbs.setAttribute("aria-label", "Breadcrumb");
   // the stream's state is a dot; its word is the dot's accessible name and tooltip
@@ -166,13 +171,23 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
   const liveNote = el("span", "", "live-note");
   liveNote.setAttribute("aria-hidden", "true");
   liveNote.hidden = true;
-  const settings = settingsDialog({ storage, root, theme, look });
+  const settings = settingsDialog({ storage, root, theme, look, sections: settingsSections });
+  // openSettings opens Settings; with a target (a section's heading) it scrolls to it and puts
+  // the focus there instead of on the dialog
+  const openSettings = (target = null) => {
+    if (!settings.open) openDialog(settings);
+    if (onSettingsOpen) onSettingsOpen();
+    if (target) {
+      if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "nearest" });
+      if (typeof target.focus === "function") target.focus();
+    }
+  };
   const open = el("button", "⚙", "settings-open");
   open.type = "button";
   open.setAttribute("aria-label", "Settings");
   open.title = "Settings";
   open.setAttribute("aria-haspopup", "dialog");
-  open.addEventListener("click", () => openDialog(settings));
+  open.addEventListener("click", () => openSettings());
   // the Help button: a "?" icon, named "Help" by its label and its tooltip, opening the
   // Legend of the page's labels
   const legend = legendDialog();
@@ -229,7 +244,7 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  head.replaceChildren(brand, crumbs, live, liveNote, legendOpen, open, settings, help.dlg, legend, health);
+  head.replaceChildren(brand, crumbs, live, liveNote, ...headItems, legendOpen, open, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -242,8 +257,9 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     },
     // modalOpen is true while the Settings or the shortcuts dialog is up: the page takes no keys
     modalOpen() {
-      return Boolean(settings.open || help.dlg.open || legend.open);
+      return Boolean(settings.open || help.dlg.open || legend.open || (extraModalOpen && extraModalOpen()));
     },
+    openSettings,
     openHelp: showHelp,
     setRoute(route, title, trail = null) {
       const frag = document.createDocumentFragment();

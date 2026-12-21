@@ -61,3 +61,38 @@ test("settingsDialogPicksThemeAndStyle", async () => {
   assert.equal(shell.settingsOpen(), false);
   assert.ok(!all(head).some((e) => e.attrs && e.attrs["aria-label"] === "Theme" && e.parentNode === head), "no theme picker left in the header itself");
 });
+
+// spec 061 round 4, item 1: a page adds sections to Settings and items to the header; Settings
+// can open at a section, and a dialog of a section counts as a modal
+test("settingsTakesSectionsAndOpensAtOne", async () => {
+  const { StubElement, all, installDom } = await import("./dom-stub.js");
+  installDom();
+  const { mountShell } = await import("../web/shell.js");
+  const head = new StubElement("header");
+  const section = new StubElement("section");
+  const target = new StubElement("h3");
+  section.append(target);
+  const item = new StubElement("button");
+  let opened = 0;
+  let extra = false;
+  const shell = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", settingsSections: [section], headItems: [item], onSettingsOpen: () => opened++, extraModalOpen: () => extra });
+  const dlg = all(head).find((e) => e.tagName === "dialog");
+  dlg.showModal = () => { dlg.open = true; };
+  dlg.close = () => { dlg.open = false; };
+  assert.equal(section.parentNode, dlg, "the section is in Settings");
+  const kids = head.children;
+  assert.ok(kids.indexOf(item) >= 0 && kids.indexOf(item) < kids.findIndex((e) => e.className === "help-open"), "the item sits before Help and the gear");
+  let scrolled = null;
+  target.scrollIntoView = (o) => { scrolled = o; };
+  shell.openSettings(target);
+  assert.equal(dlg.open, true);
+  assert.equal(opened, 1);
+  assert.deepEqual(scrolled, { block: "nearest" });
+  assert.equal(globalThis.document.activeElement, target);
+  all(head).find((e) => e.className === "settings-open").fire("click");
+  assert.equal(opened, 2, "the gear runs the hook too");
+  dlg.close();
+  assert.equal(shell.modalOpen(), false);
+  extra = true;
+  assert.equal(shell.modalOpen(), true, "a section's dialog takes the page's keys too");
+});

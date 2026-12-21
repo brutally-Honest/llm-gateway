@@ -353,7 +353,7 @@ test("dialogsFocusThemselvesOnOpen", () => {
   const dialogs = byTag(head, "dialog");
   assert.equal(dialogs.length, 3, "settings, shortcuts and the legend (spec 051)");
   for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
-  const settings = dialogs.find((d) => d.className === "settings");
+  const settings = dialogs.find((d) => d.className.split(" ").includes("settings-main"));
   settings.showModal = () => { settings.open = true; };
   let focused = null;
   settings.focus = () => { focused = settings; };
@@ -366,7 +366,7 @@ test("dialogsFocusThemselvesOnOpen", () => {
 // dialog's own blank space does not (its ::after covers the scrim within its box)
 test("settingsClosesOnAClickOutside", () => {
   const { head } = shell();
-  const settings = byTag(head, "dialog").find((d) => d.className === "settings");
+  const settings = byTag(head, "dialog").find((d) => d.className.split(" ").includes("settings-main"));
   settings.showModal = () => { settings.open = true; };
   settings.close = () => { settings.open = false; };
   find(head, (e) => e.className === "settings-open").fire("click");
