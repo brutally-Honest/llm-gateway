@@ -171,7 +171,8 @@ export function createStorage(deps) {
   const out = el("div", "sp-storage-out");
   out.setAttribute("aria-live", "polite");
   const msg = el("span", "sp-storage-msg", "");
-  const deleteBtn = button("btn sm danger", "Delete…", () => openConfirm());
+  const deleteBtn = button("btn sm danger", "Delete", () => openConfirm());
+  deleteBtn.setAttribute("aria-haspopup", "dialog");
   deleteBtn.hidden = true;
   out.append(msg, deleteBtn);
   root.append(line, form, out);

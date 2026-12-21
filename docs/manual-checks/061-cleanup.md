@@ -64,14 +64,14 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    no session), with a rough size that comes back to the disk. If the page counts the
    loose calls differently, write down what it says. Today's and the 10-day sessions must not be
    in the count.
-3. **Confirm dialog, by keyboard.** Click **Delete…**. A dialog titled "Delete data older than
+3. **Confirm dialog, by keyboard.** Click **Delete**. A dialog titled "Delete data older than
    30 days?" opens, and **Cancel** has the focus. Press Esc. The dialog closes, and nothing is
-   deleted (preview again later, or check step 6). Click **Delete…** once more. Press Tab until
+   deleted (preview again later, or check step 6). Click **Delete** once more. Press Tab until
    **Delete** has the focus, then press Enter.
 4. **While it runs.** The dialog closes at once. The Storage area says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
    sessions, N of 6 sessions done", then freeing space. Nothing above it moves as the line
-   changes. **Preview** is disabled, and **Delete…** is gone. Open the same address in a
+   changes. **Preview** is disabled, and **Delete** is gone. Open the same address in a
    second tab: it shows the same running cleanup. Reload the first tab: it still does. The
    six old sessions leave the list as soon as they are hidden, before their rows are deleted.
 5. **After Delete.** After a minute or two the line says what was deleted, and the list reloads
@@ -84,7 +84,7 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
    sessions is still there.
 6. **Second preview.** Type `30` again and click **Preview**. It says "Nothing is older than
-   30 days." and **Delete…** is hidden. The last result is gone, in the other tab too after a
+   30 days." and **Delete** is hidden. The last result is gone, in the other tab too after a
    reload.
 7. **Command line dry run.** In the same terminal, run:
 
@@ -100,7 +100,7 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    420 px wide (or use the browser's device mode). At each width the Storage line and its
    controls wrap, nothing is cut off, nothing overlaps, and the list above does not move.
 
-Keyboard: Tab and Shift+Tab reach the input, **Preview**, **Delete…** and, in the dialog,
+Keyboard: Tab and Shift+Tab reach the input, **Preview**, **Delete** and, in the dialog,
 **Cancel** and **Delete**. Enter or Space activates them. Esc closes the dialog.
 
 ## If something looks wrong

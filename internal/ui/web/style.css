@@ -195,8 +195,9 @@ header#shell-head a, header#shell-head a:hover { text-decoration: none; }
 /* Settings (spec 027 C2): a header button opens a small dialog with the theme and style */
 .settings-open { font-size: 17px; line-height: 1; font-weight: 500; color: var(--muted); padding: 5px 8px; }
 .settings-open:hover { color: var(--hi); }
-.legend-open { font-size: 13px; color: var(--muted); padding: 5px 8px; }
-.legend-open:hover { color: var(--hi); }
+/* Help: a "?" icon button beside the gear, its name in aria-label and the tooltip */
+.help-open { font-size: 15px; line-height: 1; font-weight: 600; color: var(--muted); padding: 5px 8px; }
+.help-open:hover { color: var(--hi); }
 .legend-list { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 10px; font-size: 13px; }
 .legend-row { display: flex; flex-direction: column; gap: 2px; }
 .legend-row b { color: var(--hi); font-weight: 600; }

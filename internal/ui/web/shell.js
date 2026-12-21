@@ -115,7 +115,7 @@ function helpDialog() {
   return { dlg, list };
 }
 
-// legendDialog is the header's Legend: each on-screen term with its plain explanation, read
+// legendDialog is what the header's Help button opens: each on-screen term with its plain explanation, read
 // from the same map as the hover titles (spec 051 AC6). Esc closes it (a modal <dialog> does
 // that itself), and so do its Close button and a click outside.
 function legendDialog() {
@@ -173,10 +173,13 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
   open.title = "Settings";
   open.setAttribute("aria-haspopup", "dialog");
   open.addEventListener("click", () => openDialog(settings));
+  // the Help button: a "?" icon, named "Help" by its label and its tooltip, opening the
+  // Legend of the page's labels
   const legend = legendDialog();
-  const legendOpen = el("button", "Legend", "legend-open");
+  const legendOpen = el("button", "?", "help-open");
   legendOpen.type = "button";
-  legendOpen.title = "What the labels on this page mean";
+  legendOpen.setAttribute("aria-label", "Help");
+  legendOpen.title = "Help";
   legendOpen.setAttribute("aria-haspopup", "dialog");
   legendOpen.addEventListener("click", () => openDialog(legend));
   // the page's shortcuts open with the "?" key (no button in the header, 027 C7a)

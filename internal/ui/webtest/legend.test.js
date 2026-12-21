@@ -84,7 +84,7 @@ function shellWith() {
   const m = {};
   const storage = { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } };
   const shell = mountShell({ head, bar: new StubElement("footer"), storage, root, theme: "dark", look: "lean" });
-  const open = all(head).find((e) => e.className === "legend-open");
+  const open = all(head).find((e) => e.className === "help-open");
   const dlg = all(head).find((e) => e.tagName === "dialog" && /legend/.test(e.className));
   dlg.showModal = () => { dlg.open = true; };
   dlg.close = () => { dlg.open = false; };
@@ -93,7 +93,12 @@ function shellWith() {
 
 test("legendDialogListsEveryTermAndClosesWithItsButton", () => {
   const { open, dlg } = shellWith();
-  assert.ok(open && dlg, "a Legend button and its dialog");
+  assert.ok(open && dlg, "a Help button and its dialog");
+  // round 4, item 3: a "?" icon named Help by its label and its tooltip
+  assert.equal(open.textContent, "?");
+  assert.equal(open.attrs["aria-label"], "Help");
+  assert.equal(open.title, "Help");
+  assert.equal(open.attrs["aria-haspopup"], "dialog");
   open.fire("click");
   assert.equal(dlg.open, true);
   const text = textOf(dlg).replace(/\s+/g, " ");

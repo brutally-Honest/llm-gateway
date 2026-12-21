@@ -99,14 +99,22 @@ test("settingsButtonIsTheGearWithAnAccessibleName", () => {
   assert.equal(b.title, "Settings");
 });
 
-// item 6: no key bar and no header button; the "?" key opens the page's shortcuts
+// item 6: no key bar; the "?" key opens the page's shortcuts. The header's one "?" button is
+// Help (spec 061 round 4, item 3): it opens the Legend, never the shortcuts
 test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
   assert.doesNotMatch(html, /keybar/);
   assert.doesNotMatch(css, /keybar/);
   const { head, m } = shell();
-  assert.equal(withClass(head, "help-open").length, 0, "no ? button in the header");
-  assert.ok(!find(head, (e) => e.tagName === "button" && e.textContent === "?"));
-  const dlg = find(head, (e) => e.tagName === "dialog" && e.className.includes("help"));
+  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "?");
+  assert.equal(qs.length, 1, "one ? button in the header");
+  assert.equal(qs[0].attrs["aria-label"], "Help");
+  const dlg = find(head, (e) => e.tagName === "dialog" && e.className === "settings help");
+  const legend = find(head, (e) => e.tagName === "dialog" && e.className.includes("legend"));
+  legend.showModal = () => { legend.open = true; };
+  qs[0].fire("click");
+  assert.equal(legend.open, true, "the ? button opens the Legend");
+  assert.equal(dlg.open, false, "not the shortcuts");
+  legend.open = false;
   m.setKeyBar({ name: "sessions" }, { index: 2, total: 5 });
   dlg.showModal = () => { dlg.open = true; };
   dlg.close = () => { dlg.open = false; };
