@@ -62,8 +62,8 @@ test("settingsDialogPicksThemeAndStyle", async () => {
   assert.ok(!all(head).some((e) => e.attrs && e.attrs["aria-label"] === "Theme" && e.parentNode === head), "no theme picker left in the header itself");
 });
 
-// spec 061 round 4, item 1: a page adds sections to Settings and items to the header, and
-// Settings can open at a section. Round 5, item 1: a section's step takes the main view's
+// spec 061 round 4, item 1: a page adds sections to Settings, and Settings can open at a
+// section. Round 5, item 1: a section's step takes the main view's
 // place in the same dialog, and canCloseSettings keeps it open while a request is on its way
 test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   const { StubElement, all, installDom } = await import("./dom-stub.js");
@@ -74,11 +74,10 @@ test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   const target = new StubElement("h3");
   section.append(target);
   const step = new StubElement("div");
-  const item = new StubElement("button");
   let opened = 0;
   let closed = 0;
   let busy = false;
-  const shell = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", settingsSections: [section], settingsSteps: [step], headItems: [item], onSettingsOpen: () => opened++, onSettingsClose: () => closed++, canCloseSettings: () => !busy });
+  const shell = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", settingsSections: [section], settingsSteps: [step], onSettingsOpen: () => opened++, onSettingsClose: () => closed++, canCloseSettings: () => !busy });
   const dlg = all(head).find((e) => e.tagName === "dialog");
   dlg.showModal = () => { dlg.open = true; };
   dlg.close = () => { dlg.open = false; dlg.fire("close"); };
@@ -87,8 +86,6 @@ test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   assert.equal(step.parentNode, home.parentNode, "the step sits beside the main view, in the same box");
   assert.ok(step.classes.has("off") && step.attrs.inert === "", "the step starts invisible and inert");
   assert.equal(all(dlg).filter((e) => e.tagName === "dialog").length, 1, "no dialog inside Settings");
-  const kids = head.children;
-  assert.ok(kids.indexOf(item) >= 0 && kids.indexOf(item) < kids.findIndex((e) => e.className === "help-open"), "the item sits before Help and the gear");
   let scrolled = null;
   target.scrollIntoView = (o) => { scrolled = o; };
   shell.openSettings(target);

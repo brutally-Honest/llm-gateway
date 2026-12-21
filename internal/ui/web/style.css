@@ -221,12 +221,14 @@ dialog.settings-main { width: min(30rem, 94vw); }
 .settings-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; }
 .settings-view.off { visibility: hidden; }
 .settings-view > .settings-foot { margin-top: auto; }
-/* spec 061 round 4: while a cleanup runs, a ring in the header shows how far it is and opens
-   Settings at Storage. The button is always there with the same size, invisible and out of the
-   Tab order while none runs, so the header never moves when one starts or ends. */
-.cleanup-ind { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; padding: 0; background: none; border: 0; border-radius: var(--radius);
+/* spec 061 round 5, item 3: while a cleanup runs, a ring takes the live dot's place, shows
+   how far it is and opens Settings at Storage. The dot's slot keeps the dot's size whatever
+   it shows, and the ring's 30 px button is drawn over it, centred, so the header has the
+   spacing it had before spec 061 and never moves when one takes the other's place. While
+   none runs the button is invisible and out of the Tab order. */
+.cleanup-ind { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; background: none; border: 0; border-radius: var(--radius);
   cursor: pointer; }
-.cleanup-ind.off { visibility: hidden; }
+.cleanup-ind.off, .live-slot:not(.standin) > .cleanup-ind { visibility: hidden; }
 .cleanup-ind:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .cleanup-ring { display: block; width: 14px; height: 14px; border-radius: 50%;
   background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), var(--border) 0);
@@ -241,8 +243,12 @@ main#app { padding: 16px 24px 3rem; }
 /* the live indicator: a dot, its word kept as the accessible name and the tooltip */
 /* the stream's dot: green while connected, red otherwise, in both styles (Stark's --ok is
    ink, so the dot has its own pair), and always round, whatever the style's corners */
-.live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--live-on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live-on) 22%, transparent); flex: none; }
+.live-dot { display: inline-block; vertical-align: top; width: 9px; height: 9px; border-radius: 50%; background: var(--live-on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live-on) 22%, transparent); flex: none; }
 .live-dot.live-warn, .live-dot.live-bad { background: var(--live-off); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live-off) 22%, transparent); }
+/* the dot's slot (spec 061 round 5, item 3): the dot's size, whatever it shows; the cleanup's
+   ring is drawn over it while a cleanup runs, and the dot is hidden meanwhile */
+.live-slot { position: relative; display: inline-block; flex: none; width: 9px; height: 9px; }
+.live-slot.standin > .live-dot { visibility: hidden; }
 /* the note beside the dot while the stream is down; [hidden] above already hides it */
 .live-note { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

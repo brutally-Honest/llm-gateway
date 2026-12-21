@@ -191,11 +191,12 @@ function openDialog(dlg) {
 }
 
 // mountShell fills the header and returns the updaters the page uses. settingsSections go into
-// the Settings dialog after its pickers, headItems into the header before Help and the gear;
+// the Settings dialog after its pickers; liveStandIn (the cleanup's ring) shares the live
+// dot's slot and takes its place while showStandIn(true);
 // settingsSteps are views a section swaps in place of Settings' main view (showSettingsStep);
 // onSettingsOpen runs each time Settings opens and onSettingsClose each time it closes;
 // canCloseSettings() false keeps it open (a request of a section is on its way).
-export function mountShell({ head, storage, root, theme, look = "lean", settingsSections = [], settingsSteps = [], headItems = [], onSettingsOpen = null, onSettingsClose = null, canCloseSettings = null }) {
+export function mountShell({ head, storage, root, theme, look = "lean", settingsSections = [], settingsSteps = [], liveStandIn = null, onSettingsOpen = null, onSettingsClose = null, canCloseSettings = null }) {
   const crumbs = el("nav", "", "crumbs");
   crumbs.setAttribute("aria-label", "Breadcrumb");
   // the stream's state is a dot; its word is the dot's accessible name and tooltip
@@ -204,6 +205,12 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
   const liveWord = el("span", "", "sr-only");
   live.append(liveWord);
   live.hidden = true;
+  // the dot's slot keeps the dot's size and place whatever it shows (spec 061 round 5,
+  // item 3): the stand-in is drawn over it, centred, so the header never moves when one
+  // takes the other's place, and nothing is reserved beside the dot
+  const liveSlot = el("span", "", "live-slot");
+  liveSlot.append(live);
+  if (liveStandIn) liveSlot.append(liveStandIn);
   // the visible note beside the dot while the stream is down; aria-hidden because the dot's
   // word already speaks for it
   const liveNote = el("span", "", "live-note");
@@ -284,7 +291,7 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  head.replaceChildren(brand, crumbs, live, liveNote, ...headItems, legendOpen, open, settings, help.dlg, legend, health);
+  head.replaceChildren(brand, crumbs, liveSlot, liveNote, legendOpen, open, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -333,9 +340,15 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
       live.hidden = !text;
       liveWord.textContent = text;
       live.title = text;
+      if (text) live.setAttribute("aria-label", text);
+      else live.removeAttribute("aria-label");
       live.className = `live-dot live-${tone}`;
       liveNote.textContent = note;
       liveNote.hidden = !text || !note;
+    },
+    // showStandIn puts liveStandIn in the dot's place (true) or the dot back (false)
+    showStandIn(on) {
+      liveSlot.className = on ? "live-slot standin" : "live-slot";
     },
     // setHealth shows or hides the capture-health banner from a parsed /api/health answer.
     setHealth(h) {

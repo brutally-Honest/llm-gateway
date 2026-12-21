@@ -59,16 +59,18 @@ test("liveIndicatorIsADotWithItsWordAsNameAndTitle", () => {
   const { head, m } = shell();
   const dot = find(head, (e) => e.attrs.role === "status");
   assert.equal(dot.hidden, true, "no stream, nothing shown");
-  m.setLive("live", "ok");
+  m.setLive("Live updates connected", "ok");
   assert.equal(dot.hidden, false);
   assert.equal(dot.className, "live-dot live-ok");
-  assert.equal(dot.title, "live");
-  assert.equal(textOf(dot).trim(), "live", "the word stays as hidden text");
+  assert.equal(dot.title, "Live updates connected");
+  assert.equal(dot.attrs["aria-label"], "Live updates connected", "its name says what it means (spec 061 round 5, item 3)");
+  assert.equal(textOf(dot).trim(), "Live updates connected", "the word stays as hidden text");
   assert.ok(withClass(dot, "sr-only").length);
   m.setLive("live: disconnected, retrying", "warn");
   assert.equal(dot.className, "live-dot live-warn");
   m.setLive("");
   assert.equal(dot.hidden, true);
+  assert.equal(dot.attrs["aria-label"], undefined);
   // the colours are checked in liveDotIsGreenOrRedAndRoundInBothStyles
 });
 
@@ -378,4 +380,29 @@ test("settingsClosesOnAClickOutside", () => {
   assert.equal(settings.open, false);
   const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
+});
+
+// spec 061 round 5, item 3: the cleanup's ring shares the dot's slot, nothing is reserved beside
+// the dot, and the ring takes the dot's place only while a cleanup runs
+test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
+  const head = new StubElement("header");
+  const ring = new StubElement("button");
+  const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", liveStandIn: ring });
+  const dot = find(head, (e) => e.attrs.role === "status");
+  const slot = dot.parentNode;
+  assert.equal(slot.className, "live-slot");
+  assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
+  assert.equal(slot.parentNode, head);
+  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
+  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
+  m.setLive("Live updates connected", "ok");
+  m.showStandIn(true);
+  assert.equal(slot.className, "live-slot standin");
+  m.showStandIn(false);
+  assert.equal(slot.className, "live-slot", "the dot is back");
+  // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header
+  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.live-dot \{[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.cleanup-ind \{[^}]*position: absolute;/);
+  assert.match(css, /\.live-slot\.standin > \.live-dot \{ visibility: hidden; \}/);
 });

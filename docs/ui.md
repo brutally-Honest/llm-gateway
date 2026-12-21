@@ -191,11 +191,12 @@ runs, **Preview** and **Delete** wait. Closing the tab does not stop it. A reloa
 same page in another tab, shows the running cleanup too, and so does a cleanup that
 `capture.keep_days` started. The result stays until the next preview.
 
-While a cleanup runs, on every page, a small ring appears in the header to the left of the
-**?** button. It fills as sessions are deleted (before that, a quarter of it turns), and its
+While a cleanup runs, on every page, a small ring takes the place of the live dot in the
+header. It fills as sessions are deleted (before that, a quarter of it turns), and its
 tooltip and accessible name say where the cleanup is. Click it to open Settings at Storage.
-Its place in the header is kept while no cleanup runs, so nothing moves when it appears or
-goes. The page reads the cleanup's status every 5 seconds while none runs (every second
+When the cleanup ends, the dot is back. The ring is drawn over the dot's own place, so the
+header keeps the spacing it had before cleanup existed, and nothing moves when the ring
+appears or goes. The page reads the cleanup's status every 5 seconds while none runs (every second
 while one does), so a scheduled run shows within about 5 seconds.
 
 With nothing old, the step says **Nothing is older than N days** and offers no
@@ -403,7 +404,8 @@ way. A dot in the header is green while the connection is up. If it drops, the d
 red and the word **reconnecting…** shows beside it. The page then retries by itself, a bit
 more slowly each time, up to every 30 seconds. If the live snapshot fails, the dot turns
 red and the page shows "Live snapshot failed: …" with the reason. Hovering the dot, or a
-screen reader, gives "live: snapshot failed, retrying in 30 s". If the gateway cannot read or
+screen reader, says what it means: "Live updates connected", "Live updates not connected,
+retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s". If the gateway cannot read or
 rebuild the session for an update, it closes the page's live connection instead of leaving it
 stale, and the reconnect brings the current view. Ended sessions have no live connection.
 
