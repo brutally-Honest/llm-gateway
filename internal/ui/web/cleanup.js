@@ -276,6 +276,7 @@ export function createStorage(deps) {
   let sending = false; // the POST is on its way
   let running = false; // a cleanup runs, from this page, another tab or the schedule
   let shown = false; // the step is on screen
+  let closings = 0; // counts the times Settings closed: a preview that lands after one is dropped
   let timer = null;
   let timerMs = 0;
   let stopped = false;
@@ -388,6 +389,7 @@ export function createStorage(deps) {
     looking = true;
     sync();
     say("Looking…");
+    const at = closings;
     let got = null;
     let err = null;
     try {
@@ -399,6 +401,7 @@ export function createStorage(deps) {
     if (!running) say(""); // the preview replaces the last result (AC26)
     sync();
     if (running) return; // a run started meanwhile: the line says so, and nothing is offered
+    if (at !== closings) return; // Settings closed meanwhile: its next opening shows the main view
     if (err) openStep("error", { title: "Preview failed", text: errorText(err) });
     else if (nothingToDelete(got)) openStep("nothing", { title: "Nothing to delete", text: previewText(got) });
     else {
@@ -487,6 +490,7 @@ export function createStorage(deps) {
   // reset is what closing Settings does to the step: the next Settings opens on its main
   // view, and the offer is dropped (its token is never sent).
   function reset() {
+    closings++;
     if (!shown) return;
     shown = false;
     p = null;

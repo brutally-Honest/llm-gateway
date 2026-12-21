@@ -216,6 +216,22 @@ test("Cancel closes Settings and posts nothing; closing Settings drops the step"
   assert.equal(t.calls.post.length, 0, "the dropped offer's token is never sent");
 });
 
+test("a preview that answers after Settings closed shows nothing", async () => {
+  let answer;
+  const t = build({ getJSON: () => new Promise((r) => { answer = r; }) });
+  t.click(t.btn("Preview"));
+  t.s.reset(); // Escape or a click outside closed Settings while it counted
+  answer(preview());
+  await delay();
+  assert.equal(t.s.isStepOpen(), false);
+  assert.equal(t.calls.view, null, "Settings opens again on its main view");
+  assert.equal(t.btn("Preview").disabled, false);
+  t.click(t.btn("Preview"));
+  answer(preview());
+  await delay();
+  assert.ok(onStep(t), "the next preview shows as usual");
+});
+
 test("nothing closes the step while the request is on its way", async () => {
   let answer;
   const t = build({ postJSON: () => new Promise((r) => { answer = r; }) });
