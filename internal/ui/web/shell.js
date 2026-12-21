@@ -86,7 +86,12 @@ function settingsDialog({ storage, root, theme, look, sections = [], steps = [],
   scrim.setAttribute("aria-label", "Close");
   scrim.setAttribute("tabindex", "-1");
   scrim.addEventListener("click", close);
-  // Esc closes it too (a modal <dialog> does that by itself), unless canClose says wait
+  // Esc closes it too (a modal <dialog> does that by itself), unless canClose says wait. The
+  // key is stopped as well as the cancel event: Chrome lets a cancel event be refused only
+  // after a user gesture, and closes on a second Esc whatever the page says.
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !mayClose() && typeof e.preventDefault === "function") e.preventDefault();
+  });
   dlg.addEventListener("cancel", (e) => {
     if (!mayClose() && typeof e.preventDefault === "function") e.preventDefault();
   });

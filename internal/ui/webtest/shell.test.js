@@ -108,6 +108,9 @@ test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   dlg.fire("cancel", { preventDefault: () => { prevented = true; } });
   assert.equal(dlg.open, true, "neither a click outside nor closeSettings closes it while busy");
   assert.ok(prevented, "Escape waits too");
+  let keyStopped = false;
+  dlg.fire("keydown", { key: "Escape", preventDefault: () => { keyStopped = true; } });
+  assert.ok(keyStopped, "the key itself is stopped, so a second Escape cannot close it either");
   busy = false;
   scrim.fire("click");
   assert.equal(dlg.open, false, "a click outside closes it");
