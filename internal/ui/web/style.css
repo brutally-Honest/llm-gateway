@@ -222,14 +222,12 @@ dialog.settings-main { width: min(30rem, 94vw); }
 .settings-view.off { visibility: hidden; }
 .settings-view > .settings-foot { margin-top: auto; }
 /* spec 061 round 5, item 3: while a cleanup runs, a ring takes the live dot's place, shows
-   how far it is and opens Settings at Storage. The dot's slot keeps the dot's size whatever
-   it shows, and the ring's 30 px button is drawn over it, centred, so the header has the
-   spacing it had before spec 061 and never moves when one takes the other's place. While
-   none runs the button is invisible and out of the Tab order. */
-.cleanup-ind { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; background: none; border: 0; border-radius: var(--radius);
-  cursor: pointer; }
+   how far it is in its tooltip. It is a status, not a control: no click, no focus. The dot's
+   slot keeps the dot's size whatever it shows, and the ring's 30 px box is drawn over it,
+   centred, so the header has the spacing it had before spec 061 and never moves when one
+   takes the other's place. While none runs the box is invisible. */
+.cleanup-ind { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; }
 .cleanup-ind.off, .live-slot:not(.standin) > .cleanup-ind { visibility: hidden; }
-.cleanup-ind:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .cleanup-ring { display: block; width: 14px; height: 14px; border-radius: 50%;
   background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), var(--border) 0);
   -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); mask: radial-gradient(circle, transparent 4px, #000 4.5px); }

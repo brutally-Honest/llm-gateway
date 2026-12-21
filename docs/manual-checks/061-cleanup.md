@@ -89,8 +89,8 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    shows where the live dot was, and the dot is gone: a quarter of the ring turns until
    sessions are counted, then it fills as they go. Nothing in the header moves when it
    appears: **?** and the gear stay where they were. Hover it: the tooltip says the same as
-   the Storage line, plus "Open Storage in Settings." Close Settings and click the ring:
-   Settings opens with the Storage section in view. Open the same address in a second tab:
+   the Storage line. Close Settings and click the ring: nothing happens. Press Tab from the
+   page's start: the focus goes from the breadcrumbs to **?**, skipping the ring. Open the same address in a second tab:
    it shows the same ring and the same running cleanup in Settings. Reload the first tab: it
    still does. The six old sessions leave the list as soon as they are hidden, before their
    rows are deleted.

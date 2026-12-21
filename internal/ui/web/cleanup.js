@@ -165,8 +165,7 @@ export function errorText(err) {
 // createStorage builds the Storage section once for the page's lifetime: el goes into the
 // Settings dialog as a section of its main view, step beside that view as the confirm step,
 // indicator into the header. deps: getJSON(path, params), postJSON(path, body), reload() (the
-// page is read again after a cleanup), openSettings(at) (the indicator's click),
-// showStandIn(on) (the indicator takes the live dot's place, or gives it back),
+// page is read again after a cleanup), showStandIn(on) (the indicator takes the live dot's place, or gives it back),
 // showStep(view, titleId) (Settings shows view in place of its main view; null brings the
 // main view back), closeSettings() (the step's Cancel), pollMs and idlePollMs (tests;
 // idlePollMs 0 reads the status only while a run goes on).
@@ -177,7 +176,7 @@ export function createStorage(deps) {
   root.setAttribute("aria-labelledby", "storage-title");
   const heading = el("h3", "setting-name", "Storage");
   heading.id = "storage-title";
-  heading.tabIndex = -1; // the header's indicator lands here
+  heading.tabIndex = -1; // Back lands here when Preview cannot take the focus
   const line = el("p", "sp-storage-line muted", storageText(null));
   const form = el("div", "sp-storage-form");
   const label = el("label", "", "Delete data older than");
@@ -202,15 +201,16 @@ export function createStorage(deps) {
   // the header's indicator: it shares the live dot's slot (round 5, item 3) and takes the
   // dot's place while a run goes on, so it moves nothing when a run starts or ends; while
   // none runs it is invisible and out of the Tab order, and the dot is back
+  // It is a plain status, not a control: hovering shows the progress, a click does nothing,
+  // and keyboard focus skips it; screen readers hear the progress through its live text.
   let standIn = false;
-  const indicator = el("button", "cleanup-ind off");
-  indicator.type = "button";
+  const indicator = el("span", "cleanup-ind off");
+  indicator.setAttribute("role", "status");
+  indicator.setAttribute("aria-live", "polite");
   const ring = el("span", "cleanup-ring");
   ring.setAttribute("aria-hidden", "true");
-  indicator.append(ring);
-  indicator.addEventListener("click", () => {
-    if (deps.openSettings) deps.openSettings(heading);
-  });
+  const said = el("span", "sr-only", "");
+  indicator.append(ring, said);
   const setIndicator = (st) => {
     const on = !!st && st.state === "running";
     indicator.className = on ? "cleanup-ind" : "cleanup-ind off";
@@ -221,17 +221,15 @@ export function createStorage(deps) {
       if (deps.showStandIn) deps.showStandIn(on);
     }
     if (!on) {
-      indicator.tabIndex = -1;
       indicator.setAttribute("aria-hidden", "true");
-      indicator.removeAttribute("aria-label");
+      said.textContent = "";
       indicator.title = "";
       return;
     }
     const share = progressShare(st);
-    indicator.tabIndex = 0;
     indicator.removeAttribute("aria-hidden");
-    const words = `${progressText(st)} Open Storage in Settings.`;
-    indicator.setAttribute("aria-label", words);
+    const words = progressText(st);
+    if (said.textContent !== words) said.textContent = words;
     indicator.title = words;
     if (share === null) indicator.className = "cleanup-ind busy";
     else ring.style.setProperty("--p", String(share));

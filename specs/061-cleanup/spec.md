@@ -187,7 +187,8 @@ anywhere afterwards.
   never wait for a writer or a reader: refused, it is tried again later.
 - **AC30** — While a cleanup runs (from the page, another tab or `capture.keep_days`), the
   header shall show a small ring of its progress in place of the live dot, on every page,
-  named by its tooltip and accessible name; a click opens Settings at Storage. With no
+  named by its tooltip and an aria-live status; it is no control (a click does nothing and
+  keyboard focus skips it, round 6). With no
   cleanup the dot is back. No space is reserved for the ring: the header has the spacing it
   had before spec 061, and never moves when the ring and the dot swap. The live dot has a
   tooltip and an accessible name saying what it means (live updates connected or not). A run

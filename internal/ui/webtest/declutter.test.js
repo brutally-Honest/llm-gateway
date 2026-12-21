@@ -404,5 +404,6 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 9px; height: 9px;/);
   assert.match(css, /\.live-dot \{[^}]*width: 9px; height: 9px;/);
   assert.match(css, /\.cleanup-ind \{[^}]*position: absolute;/);
+  assert.doesNotMatch(css, /\.cleanup-ind[^{]*\{[^}]*: pointer/, "the ring is no control: no pointer hand");
   assert.match(css, /\.live-slot\.standin > \.live-dot \{ visibility: hidden; \}/);
 });
