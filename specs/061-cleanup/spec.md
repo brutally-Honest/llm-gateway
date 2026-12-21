@@ -92,10 +92,14 @@ anywhere afterwards.
   disk-usage line (database, its WAL, blob files, and free space inside the database) and a
   "Delete data older than [N] days" control, with their space reserved so nothing shifts
   when they load or change. The sessions page has no Storage area (round 4).
-- **AC13** — When the user asks for a preview, the UI shall show how many sessions and calls
-  would go and about how much space comes back, from `GET /api/prune/preview?days=N`, and
-  then ask for confirmation in a dialog that works by keyboard (focus moves into it, Escape
-  cancels, Enter on the confirm button deletes).
+- **AC13** — When the user asks for a preview, the UI shall open one dialog with the answer
+  of `GET /api/prune/preview?days=N`, always: how many sessions and calls would go and about
+  how much space comes back, with Cancel and Delete; or "Nothing is older than N days" with
+  only Close; or the error (a bad number, a failed preview) with only Close. It works as the
+  export dialog does: the focus is on Cancel or Close, Escape closes it, Tab stays inside,
+  Enter on Delete deletes. When Delete is refused, the error shows in the same dialog and
+  nothing in it moves; when it is accepted, the dialog closes and the progress shows in
+  Settings and the header (round 4).
 - **AC14** — `POST /api/prune` shall delete only when the request has a loopback Host, an
   `Origin` header equal to the UI's own origin, `Content-Type: application/json`, and a
   token from a preview that is unused, at most 10 minutes old and issued for exactly the

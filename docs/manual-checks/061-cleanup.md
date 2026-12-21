@@ -60,16 +60,19 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    the database, its WAL, the blob files and the free space inside the database. The header
    has an empty space to the left of the **?** button: the cleanup indicator's place, invisible
    while no cleanup runs. Tab from **?** goes straight to the gear.
-2. **Preview with 30 days.** In **Delete data older than [N] days**, type `30`. Click
-   **Preview**. While it counts, the page says "Looking…" and **Preview** is disabled. It
-   should then show **6 sessions** and **1,011 calls** (1,009 in the six old sessions and 2 with
-   no session), with a rough size that comes back to the disk. If the page counts the
+2. **Errors in the dialog.** In **Delete data older than [N] days**, type `0` and press Enter.
+   A dialog titled "Check the number of days" opens with only **Close**, which has the focus.
+   Press Enter: it closes, and the focus is back on **Preview**.
+3. **Preview with 30 days, by keyboard.** Type `30`. Click **Preview**. While it counts, the
+   Storage line says "Looking…" and **Preview** is disabled; no dialog is open yet. A dialog
+   titled "Delete data older than 30 days?" then opens, and **Cancel** has the focus. It
+   should say **6 sessions** and **1,011 calls** (1,009 in the six old sessions and 2 with
+   no session), with a rough size that comes back to the disk and the cutoff. If it counts the
    loose calls differently, write down what it says. Today's and the 10-day sessions must not be
-   in the count.
-3. **Confirm dialog, by keyboard.** Click **Delete**. A dialog titled "Delete data older than
-   30 days?" opens, and **Cancel** has the focus. Press Esc. The dialog closes, and nothing is
-   deleted (preview again later, or check step 6). Click **Delete** once more. Press Tab until
-   **Delete** has the focus, then press Enter.
+   in the count. Press Tab several times: the focus goes round **Cancel** and **Delete** and
+   never leaves the dialog. Press Esc. The dialog closes, nothing is deleted, and the focus is
+   back on **Preview**. Click **Preview** again. Press Tab until **Delete** has the focus,
+   then press Enter.
 4. **While it runs.** The dialog closes at once. The Storage section says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
    sessions, N of 6 sessions done", then freeing space. Nothing in Settings moves as the line
@@ -90,8 +93,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    the range.) Open `ten-days-1`: its first prompt reads "prompt from 10 days ago, call 1", and
    its second reads "call 2". Both are whole, so the system prompt it shares with the deleted
    sessions is still there.
-6. **Second preview.** Type `30` again and click **Preview**. It says "Nothing is older than
-   30 days." and **Delete** is hidden. The last result is gone, in the other tab too after a
+6. **Second preview.** Type `30` again and click **Preview**. A dialog titled "Nothing to
+   delete" says "Nothing is older than 30 days." with only **Close**, which has the focus.
+   Close it. The last result is gone from the Storage line, in the other tab too after a
    reload.
 7. **Command line dry run.** In the same terminal, run:
 
@@ -108,8 +112,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    width the Storage line and its controls wrap inside Settings, nothing is cut off, nothing
    overlaps, and the header keeps its layout with the ring shown or not.
 
-Keyboard: Tab and Shift+Tab reach the input, **Preview**, **Delete** and, in the dialog,
-**Cancel** and **Delete**. Enter or Space activates them. Esc closes the dialog.
+Keyboard: in Settings, Tab and Shift+Tab reach the input and **Preview**; in the dialog they go
+round **Cancel** (or **Close**) and **Delete** and never leave it. Enter or Space activates
+them. Esc closes the dialog, but not while Delete is being sent.
 
 ## If something looks wrong
 

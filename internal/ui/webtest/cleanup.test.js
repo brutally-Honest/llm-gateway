@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { all, byTag, installDom, withClass } from "./dom-stub.js";
+import { all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // Storage and cleanup by age (spec 061): the pure text, and the preview → confirm → post flow.
 
@@ -85,6 +85,7 @@ function build(over = {}) {
     getJSON: async (path, params) => {
       calls.get.push([path, params]);
       if (path === "storage") return { total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1 };
+      if (path === "prune/status" && over.status) return over.status();
       if (path === "prune/status") return statuses.length ? statuses.shift() : { state: "idle" };
       if (over.getJSON) return over.getJSON(path, params);
       return preview(params && { days: params.days });
@@ -108,148 +109,256 @@ function build(over = {}) {
   return { s, calls, pick, btn, dlgBtn, click };
 }
 
-test("the area starts with its lines in place and no Delete button", () => {
+// the dialog and what it shows
+const dialogOf = (t) => byTag(t.s.el, "dialog")[0];
+const shownButtons = (t) => byTag(dialogOf(t), "button").filter((b) => !b.hidden).map((b) => b.textContent);
+// the text a person sees: hidden elements and everything inside them are left out
+const visibleText = (e) => (e.hidden ? [] : [e.tagName === "button" ? "" : e.textContent, ...e.children.flatMap(visibleText)]);
+const dialogText = (t) => visibleText(dialogOf(t)).filter(Boolean).join(" | ");
+
+test("the section starts with its lines in place, no Delete of its own, and the dialog built once", () => {
   const { s, pick, btn } = build();
   assert.equal(pick("sp-storage-line").textContent, "Store: …");
-  assert.equal(btn("Delete").hidden, true);
-  assert.equal(pick("sp-days").value, "30");
-  assert.ok(all(s.el).some((e) => e.tagName === "dialog"), "the confirm dialog is built once, not on demand");
+  assert.equal(btn("Preview").attrs["aria-haspopup"], "dialog");
+  assert.equal(byTag(s.el, "button").filter((b) => b.textContent === "Delete").length, 1, "only the dialog has a Delete");
+  assert.equal(byTag(s.el, "dialog").length, 1, "the dialog is built once, not on demand");
+  assert.equal(dialogOf({ s }).open, false);
 });
 
-test("preview, then Delete… opens the dialog with Cancel focused, then Delete posts the cutoff and token", async () => {
-  const { s, calls, pick, btn, dlgBtn, click } = build();
+test("Preview opens the dialog with what would go, Cancel focused; Delete posts the cutoff and token, closes it and the section follows the run", async () => {
+  const t = build();
+  const { s, calls, pick, btn, dlgBtn, click } = t;
   await s.refresh();
   assert.match(pick("sp-storage-line").textContent, /^Store: 10 B — database 5 B/);
   click(btn("Preview"));
+  assert.equal(pick("sp-storage-msg").textContent, "Looking…", "the section says it is working");
+  assert.equal(btn("Preview").disabled, true);
+  assert.equal(dialogOf(t).open, false, "the dialog opens once, with its answer");
   await delay();
   assert.deepEqual(calls.get.at(-1), ["prune/preview", { days: 30 }]);
-  assert.match(pick("sp-storage-msg").textContent, /3 sessions and 12 calls would go/);
-  assert.equal(btn("Delete").hidden, false);
-  click(btn("Delete"));
-  const dlg = all(s.el).find((e) => e.tagName === "dialog");
-  assert.equal(dlg.open, true);
-  assert.equal(globalThis.document.activeElement, btn("Cancel"), "Cancel has the focus");
+  assert.equal(dialogOf(t).open, true);
+  assert.equal(pick("sp-storage-msg").textContent, "");
+  assert.match(dialogText(t), /Delete data older than 30 days\? \| 3 sessions and 12 calls would go/);
+  assert.match(dialogText(t), /Everything last active before/);
+  assert.match(dialogText(t), /This cannot be undone/);
+  assert.deepEqual(shownButtons(t), ["Cancel", "Delete"]);
+  assert.equal(globalThis.document.activeElement, dlgBtn("Cancel"), "Cancel has the focus");
   assert.ok(s.isDialogOpen());
   statusesFor(s).push(RUNNING, DONE);
   click(dlgBtn("Delete"));
+  assert.equal(dlgBtn("Delete").textContent, "Delete", "no label changes width while it sends");
+  assert.equal(dlgBtn("Delete").attrs["aria-disabled"], "true", "marked, not disabled, so the focus stays on it");
+  assert.equal(dlgBtn("Cancel").attrs["aria-disabled"], "true");
+  assert.match(textOf(dialogOf(t)), /Starting the cleanup…/);
   await delay();
   assert.deepEqual(calls.post, [["prune", { cutoff: "1700000000123456789", token: "tok" }]]);
-  // review 2, item 1: the 202 closes the dialog and the area follows the run
-  assert.equal(dlg.open, false);
+  assert.equal(dialogOf(t).open, false, "the 202 closes the dialog");
+  assert.equal(s.isDialogOpen(), false);
   assert.match(pick("sp-storage-msg").textContent, /^A cleanup is running since .*: getting ready…$/);
   assert.equal(btn("Preview").disabled, true);
+  assert.equal(globalThis.document.activeElement, pick("setting-name"), "Preview waits, so the focus goes to the Storage heading");
   assert.equal(calls.reload, 0);
   await settle();
-  assert.equal(calls.reload, 1, "the list is read again once the run ends");
+  assert.equal(calls.reload, 1, "the page is read again once the run ends");
   assert.match(pick("sp-storage-msg").textContent, /^Deleted 3 sessions and 12 calls\./);
   assert.equal(btn("Preview").disabled, false);
 });
 
-test("Cancel posts nothing", async () => {
-  const { s, calls, btn, dlgBtn, click } = build();
-  click(btn("Preview"));
+test("Cancel posts nothing and gives the focus back to Preview", async () => {
+  const t = build();
+  t.click(t.btn("Preview"));
   await delay();
-  click(btn("Delete"));
-  click(btn("Cancel"));
-  assert.equal(calls.post.length, 0);
-  assert.equal(s.isDialogOpen(), false);
+  t.click(t.dlgBtn("Cancel"));
+  assert.equal(t.calls.post.length, 0);
+  assert.equal(t.s.isDialogOpen(), false);
+  assert.equal(dialogOf(t).open, false);
+  assert.equal(globalThis.document.activeElement, t.btn("Preview"));
 });
 
-test("a bad number asks again and fetches nothing; changing the number drops the preview", async () => {
-  const { calls, pick, btn, click } = build();
-  pick("sp-days").value = "0";
-  click(btn("Preview"));
+test("Escape closes the dialog, but not while the request is on its way", async () => {
+  let answer;
+  const t = build({ postJSON: () => new Promise((r) => { answer = r; }) });
+  t.click(t.btn("Preview"));
   await delay();
-  assert.equal(calls.get.filter(([path]) => path === "prune/preview").length, 0);
-  assert.match(pick("sp-storage-msg").textContent, /whole number of days, 1 to 36,500/);
-  pick("sp-days").value = "30";
-  click(btn("Preview"));
-  await delay();
-  assert.equal(btn("Delete").hidden, false);
-  pick("sp-days").value = "31";
-  pick("sp-days").fire("input", {});
-  assert.equal(btn("Delete").hidden, true);
+  t.click(t.dlgBtn("Delete"));
+  let prevented = false;
+  dialogOf(t).fire("cancel", { preventDefault: () => { prevented = true; } });
+  assert.ok(prevented, "Esc waits while the POST is on its way");
+  answer({ ...RUNNING, phase: "prepare" });
+  await settle();
+  t.click(t.btn("Preview"));
+  prevented = false;
+  dialogOf(t).fire("cancel", { preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false, "otherwise Esc closes it, as a modal dialog does");
 });
 
-test("nothing older shows no Delete button", async () => {
-  const { pick, btn, click } = build({ getJSON: async (_p, q) => preview({ days: q.days, sessions: 0, calls: 0 }) });
-  click(btn("Preview"));
+test("a status read that started before Delete's answer cannot hide the run it started", async () => {
+  // every status read waits until the test answers it
+  const pending = [];
+  const t = build({ status: () => new Promise((r) => pending.push(r)) });
+  pending.shift()({ state: "idle" }); // the read the section makes when it is built
   await delay();
-  assert.equal(pick("sp-storage-msg").textContent, "Nothing is older than 30 days.");
-  assert.equal(btn("Delete").hidden, true);
+  // a read starts (the idle poll, or Settings opening) and is still on its way...
+  const reading = t.s.status();
+  assert.equal(pending.length, 1);
+  t.click(t.btn("Preview"));
+  await delay();
+  // ...when Delete is pressed and the 202 says the run started
+  t.click(t.dlgBtn("Delete"));
+  await delay();
+  assert.doesNotMatch(t.s.indicator.className, /\boff\b/);
+  // the read lands afterwards with the status from before the run
+  pending.shift()({ state: "idle" });
+  await reading;
+  await delay();
+  assert.doesNotMatch(t.s.indicator.className, /\boff\b/, "the stale idle answer is dropped");
+  assert.match(t.pick("sp-storage-msg").textContent, /^A cleanup is running/);
+  t.s.stop();
 });
 
-test("an expired token says to preview again, keeps the dialog's message and posts once", async () => {
-  const { s, calls, pick, btn, dlgBtn, click } = build({
+test("Tab and Shift+Tab stay inside the dialog", async () => {
+  const t = build();
+  t.click(t.btn("Preview"));
+  await delay();
+  const tab = (shiftKey = false) => {
+    let prevented = false;
+    dialogOf(t).fire("keydown", { key: "Tab", shiftKey, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Cancel"));
+  assert.equal(tab(true), true, "Shift+Tab on the first button wraps");
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Delete"));
+  assert.equal(tab(), true, "Tab on the last button wraps");
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Cancel"));
+  assert.equal(tab(), false, "in between, the browser moves the focus");
+});
+
+test("nothing older opens the dialog with only Close", async () => {
+  const t = build({ getJSON: async (_p, q) => preview({ days: q.days, sessions: 0, calls: 0 }) });
+  t.click(t.btn("Preview"));
+  await delay();
+  assert.equal(dialogOf(t).open, true, "always a dialog, whatever the answer");
+  assert.equal(dialogText(t), "Nothing to delete | Nothing is older than 30 days. | Esc closes");
+  assert.deepEqual(shownButtons(t), ["Close"]);
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Close"));
+  t.click(t.dlgBtn("Close"));
+  assert.equal(dialogOf(t).open, false);
+  assert.equal(t.calls.post.length, 0);
+});
+
+test("a stopped cleanup with nothing older is still offered", async () => {
+  const t = build({ getJSON: async (_p, q) => preview({ days: q.days, sessions: 0, calls: 0, interrupted: true }) });
+  t.click(t.btn("Preview"));
+  await delay();
+  assert.deepEqual(shownButtons(t), ["Cancel", "Delete"]);
+  assert.match(dialogText(t), /An earlier cleanup stopped before its end; Delete finishes it\./);
+});
+
+test("a bad number opens the dialog with the error and fetches nothing", async () => {
+  const t = build();
+  t.pick("sp-days").value = "0";
+  t.click(t.btn("Preview"));
+  await delay();
+  assert.equal(t.calls.get.filter(([path]) => path === "prune/preview").length, 0);
+  assert.equal(dialogOf(t).open, true);
+  assert.match(dialogText(t), /Check the number of days \| Enter a whole number of days, 1 to 36,500\./);
+  assert.deepEqual(shownButtons(t), ["Close"]);
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Close"));
+  t.click(t.dlgBtn("Close"));
+  t.pick("sp-days").value = "30";
+  t.pick("sp-days").fire("keydown", { key: "Enter", preventDefault() {} });
+  await delay();
+  assert.deepEqual(shownButtons(t), ["Cancel", "Delete"], "Enter in the box previews too");
+});
+
+test("a failed preview shows its error in the dialog", async () => {
+  const t = build({ getJSON: async () => { throw Object.assign(new Error("boom"), { status: 500, message: "store unavailable" }); } });
+  t.click(t.btn("Preview"));
+  await delay();
+  assert.match(dialogText(t), /^Preview failed \| store unavailable/);
+  assert.deepEqual(shownButtons(t), ["Close"]);
+  assert.equal(t.pick("sp-storage-msg").textContent, "", "the section's line is not where errors go");
+});
+
+test("an expired token shows in the dialog in the warning's place, posts once, and Close is left", async () => {
+  const t = build({
     postJSON: async () => {
       throw Object.assign(new Error("expired"), { status: 403, code: "bad_token" });
     },
   });
-  click(btn("Preview"));
+  t.click(t.btn("Preview"));
   await delay();
-  click(btn("Delete"));
-  click(dlgBtn("Delete"));
+  t.click(t.dlgBtn("Delete"));
   await delay();
   await delay();
-  assert.equal(calls.post.length, 1);
-  assert.match(pick("sp-storage-msg").textContent, /Preview again/);
-  assert.equal(calls.reload, 0);
-  assert.ok(s.isDialogOpen(), "the dialog stays until Cancel, so the message is read");
-  assert.equal(dlgBtn("Delete").disabled, true, "the used preview cannot be sent again");
-  click(btn("Cancel"));
-  assert.equal(s.isDialogOpen(), false);
+  assert.equal(t.calls.post.length, 1);
+  assert.ok(t.s.isDialogOpen(), "the dialog stays, so the message is read");
+  const slot = withClass(dialogOf(t), "cleanup-slot")[0];
+  const visible = slot.children.filter((e) => !e.hidden);
+  assert.equal(visible.length, 1);
+  assert.match(visible[0].textContent, /expired or was already used.*Preview again/);
+  assert.deepEqual(shownButtons(t), ["Close", "Delete"], "Delete stays in place, so nothing moves");
+  assert.equal(t.dlgBtn("Delete").disabled, true, "the used preview cannot be sent again");
+  assert.equal(t.dlgBtn("Delete").attrs["aria-disabled"], undefined);
+  assert.equal(globalThis.document.activeElement, t.dlgBtn("Close"));
+  assert.equal(t.calls.reload, 0);
+  t.click(t.dlgBtn("Close"));
+  assert.equal(t.s.isDialogOpen(), false);
 });
 
-test("a running cleanup is said in words", async () => {
-  const { pick, btn, dlgBtn, click } = build({
+test("a running cleanup is said in words in the dialog", async () => {
+  const t = build({
     postJSON: async () => {
       throw Object.assign(new Error("running"), { status: 409, code: "prune_running" });
     },
   });
-  click(btn("Preview"));
+  t.click(t.btn("Preview"));
   await delay();
-  click(btn("Delete"));
-  click(dlgBtn("Delete"));
+  t.click(t.dlgBtn("Delete"));
   await delay();
   await delay();
-  assert.equal(pick("sp-storage-msg").textContent, "A cleanup is already running.");
+  assert.match(dialogText(t), /A cleanup is already running\./);
 });
 
-test("the result survives a redraw of the page until the next preview", async () => {
-  // the page is built again (the reload after a cleanup, another tab): the server still has the result
+test("the result stays until the next preview", async () => {
   const again = build({ statuses: [DONE] });
   await settle();
   assert.match(again.pick("sp-storage-msg").textContent, /^Deleted 3 sessions/);
   assert.equal(again.calls.reload, 0, "a result found on arrival reloads nothing");
+  again.pick("sp-days").value = "31";
+  again.pick("sp-days").fire("input", {});
+  assert.match(again.pick("sp-storage-msg").textContent, /^Deleted 3 sessions/, "typing a number keeps it");
   again.click(again.btn("Preview"));
   await delay();
-  assert.match(again.pick("sp-storage-msg").textContent, /would go/);
+  assert.equal(again.pick("sp-storage-msg").textContent, "");
 });
 
 test("after a reload or in a second tab, a running cleanup is shown and Preview waits", async () => {
-  const { pick, btn, click, calls } = build({ statuses: [RUNNING, RUNNING] });
+  const { pick, btn, click, calls, s } = build({ statuses: [RUNNING, RUNNING] });
   await delay();
   assert.match(pick("sp-storage-msg").textContent, /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done…$/);
   assert.equal(btn("Preview").disabled, true);
-  assert.equal(btn("Delete").hidden, true);
   click(btn("Preview"));
   pick("sp-days").fire("keydown", { key: "Enter", preventDefault() {} });
   await settle();
   assert.equal(calls.get.filter(([path]) => path === "prune/preview").length, 0, "no preview while it runs");
-  assert.equal(calls.reload, 1, "the list is read again when the run it watched ends");
+  assert.equal(s.isDialogOpen(), false);
+  assert.equal(calls.reload, 1, "the page is read again when the run it watched ends");
   assert.equal(btn("Preview").disabled, false);
 });
 
-test("a preview on screen when a run starts elsewhere loses its Delete", async () => {
+test("an offer on screen when a run starts elsewhere loses its Delete and says why", async () => {
   const t = build();
   t.click(t.btn("Preview"));
   await delay();
-  assert.equal(t.btn("Delete").hidden, false);
+  assert.deepEqual(shownButtons(t), ["Cancel", "Delete"]);
   statusesFor(t.s).push(RUNNING);
   await t.s.status();
-  assert.equal(t.btn("Delete").hidden, true);
-  assert.equal(t.btn("Delete").disabled, true);
+  assert.deepEqual(shownButtons(t), ["Close", "Delete"]);
+  assert.equal(t.dlgBtn("Delete").disabled, true);
+  assert.match(dialogText(t), /A cleanup is already running\./);
   assert.equal(t.btn("Preview").disabled, true);
+  t.click(t.dlgBtn("Close"));
   await settle();
 });
 

@@ -186,13 +186,12 @@ export function createStorage(deps) {
   const unit = el("span", "", "days");
   const previewBtn = button("btn sm", "Preview", () => preview());
   form.append(label, input, unit, previewBtn);
+  previewBtn.setAttribute("aria-haspopup", "dialog");
+  // the section's status line: "Looking…", a running cleanup's progress, its result or failure
   const out = el("div", "sp-storage-out");
   out.setAttribute("aria-live", "polite");
   const msg = el("span", "sp-storage-msg", "");
-  const deleteBtn = button("btn sm danger", "Delete", () => openConfirm());
-  deleteBtn.setAttribute("aria-haspopup", "dialog");
-  deleteBtn.hidden = true;
-  out.append(msg, deleteBtn);
+  out.append(msg);
   root.append(heading, line, form, out);
 
   // the header's indicator: always in the header, so it moves nothing when a run starts or
@@ -226,27 +225,37 @@ export function createStorage(deps) {
   };
   setIndicator(null);
 
-  // the confirm dialog: Cancel has the focus, Escape cancels, Tab stays inside (showModal)
+  // The preview's dialog (round 4, item 2): every answer of Preview opens it, as the export
+  // dialog opens: what would go with Cancel and Delete, "Nothing is older than N days" with
+  // Close, or an error with Close. Cancel or Close has the focus, Escape closes it, Tab stays
+  // inside (showModal). Its content is set before it opens, so nothing in it moves; a failed
+  // Delete puts its error where the warning was, in a slot of the same height, and its Delete
+  // stays in place, disabled.
   const dlg = el("dialog", "details cleanup-dialog");
   dlg.setAttribute("aria-labelledby", "cleanup-title");
+  dlg.setAttribute("aria-describedby", "cleanup-msg");
   const head = el("header", "mh");
   const tx = el("div", "tx");
-  const title = el("h2", "", "Delete old data?");
+  const title = el("h2", "", "");
   title.id = "cleanup-title";
   tx.append(title);
   head.append(tx);
   const body = el("div", "mb cleanup-body");
   const dMsg = el("p", "");
+  dMsg.id = "cleanup-msg";
   const dCut = el("p", "");
+  const slot = el("div", "cleanup-slot");
   const dWarn = el("p", "export-warn", "This cannot be undone. A session goes whole or not at all, by its last activity.");
   dWarn.setAttribute("role", "note");
-  const dErr = el("p", "error");
-  dErr.hidden = true;
-  body.append(dMsg, dCut, dWarn, dErr);
+  const dErr = el("p", "export-warn cleanup-err");
+  dErr.setAttribute("role", "alert");
+  slot.append(dWarn, dErr);
+  body.append(dMsg, dCut, slot);
   const foot = el("footer", "mf");
+  const note = el("span", "muted-note grow", "");
   const cancel = button("btn", "Cancel", () => closeDialog());
   const confirm = button("btn danger", "Delete", () => send());
-  foot.append(el("span", "muted-note grow", "Esc cancels"), cancel, confirm);
+  foot.append(note, cancel, confirm);
   dlg.append(head, body, foot);
   root.append(dlg);
 
@@ -258,15 +267,17 @@ export function createStorage(deps) {
   let timer = null;
   let timerMs = 0;
   let stopped = false;
+  // seq counts the statuses the page has been given another way (the POST's answer): a status
+  // read that started before one is stale when it lands, and is dropped
+  let seq = 0;
 
   const say = (text, bad = false) => {
     msg.textContent = text;
     msg.className = bad ? "sp-storage-msg error" : "sp-storage-msg";
   };
-  // Preview and Delete wait while a preview is on its way, the POST is, or a cleanup runs.
+  // Preview waits while a preview is on its way, the POST is, or a cleanup runs.
   const sync = () => {
     previewBtn.disabled = looking || sending || running;
-    deleteBtn.disabled = sending || running;
   };
 
   async function refresh() {
@@ -285,8 +296,10 @@ export function createStorage(deps) {
     setIndicator(st);
     sync();
     if (running) {
-      p = null; // a preview made before the run no longer says what would go
-      deleteBtn.hidden = true;
+      // a preview made before the run no longer says what would go: an offer on screen
+      // (a run another tab or the schedule started) turns into the reason it cannot go ahead
+      if (p && shown && !sending) refuse(errorText({ status: 409 }));
+      p = null;
       say(progressText(st));
       poll();
       return;
@@ -312,6 +325,7 @@ export function createStorage(deps) {
     timerMs = ms;
     timer = setTimeout(async () => {
       timer = null;
+      const at = seq;
       let st;
       try {
         st = await deps.getJSON("prune/status");
@@ -319,6 +333,7 @@ export function createStorage(deps) {
         poll(); // the gateway did not answer: try again
         return;
       }
+      if (at !== seq) return poll();
       show(st);
     }, ms);
     // under node (the webtests) the timer is unref'd, as the health poll's, so a page that is
@@ -329,20 +344,17 @@ export function createStorage(deps) {
   // status reads the run in hand, or the last one: when the page loads (a reload, a second
   // tab) and each time Settings opens.
   async function status() {
+    const at = seq;
     try {
-      show(await deps.getJSON("prune/status"));
+      const st = await deps.getJSON("prune/status");
+      if (at !== seq) return poll();
+      show(st);
     } catch {
       // no status: the area works as before, and the next read tries again
       poll();
     }
   }
 
-  input.addEventListener("input", () => {
-    // another number is another cutoff: the old preview and its token no longer apply
-    p = null;
-    deleteBtn.hidden = true;
-    if (!running) say("");
-  });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -350,70 +362,126 @@ export function createStorage(deps) {
     }
   });
 
+  // preview asks the server what a cleanup would delete, then opens the dialog with the
+  // answer. While it counts, the status line says "Looking…" and Preview waits (AC24); the
+  // dialog opens once, with its final content.
   async function preview() {
     if (looking || sending || running) return;
+    p = null;
     const days = parseDays(input.value);
     if (!days) {
-      p = null;
-      deleteBtn.hidden = true;
-      say(`Enter a whole number of days, 1 to ${group(MAX_DAYS)}.`, true);
+      openDialog("error", { title: "Check the number of days", text: `Enter a whole number of days, 1 to ${group(MAX_DAYS)}.` });
       return;
     }
     looking = true;
     sync();
     say("Looking…");
+    let got = null;
+    let err = null;
     try {
-      const got = await deps.getJSON("prune/preview", { days });
-      p = got;
-      say(previewText(got));
-      deleteBtn.hidden = nothingToDelete(got);
+      got = await deps.getJSON("prune/preview", { days });
     } catch (e) {
-      p = null;
-      deleteBtn.hidden = true;
-      say(errorText(e), true);
-    } finally {
-      looking = false;
-      sync();
+      err = e;
+    }
+    looking = false;
+    if (!running) say(""); // the preview replaces the last result (AC26)
+    sync();
+    if (running) return; // a run started meanwhile: the line says so, and nothing is offered
+    if (err) openDialog("error", { title: "Preview failed", text: errorText(err) });
+    else if (nothingToDelete(got)) openDialog("nothing", { title: "Nothing to delete", text: previewText(got) });
+    else {
+      p = got;
+      openDialog("offer", { title: `Delete data older than ${count(got.days, "day")}?`, text: previewText(got) });
     }
   }
 
-  function setSending(on) {
-    sending = on;
-    confirm.disabled = on;
-    cancel.disabled = on;
-    confirm.textContent = on ? "Starting…" : "Delete";
-    sync();
-  }
-
   let opener = null;
-  function openConfirm() {
-    if (!p || sending || running) return;
-    dMsg.textContent = `${previewText(p)}`;
-    dCut.textContent = `Everything last active before ${cutoffText(p)} (${count(p.days, "day")} ago).`;
-    title.textContent = `Delete data older than ${count(p.days, "day")}?`;
+  // openDialog fills the dialog for one kind of answer and shows it, focus on Cancel or Close.
+  function openDialog(kind, { title: t, text }) {
+    const offer = kind === "offer";
+    title.textContent = t;
+    dMsg.textContent = text;
+    dMsg.className = kind === "error" ? "cleanup-err" : "";
+    dCut.hidden = !offer;
+    dCut.textContent = offer ? `Everything last active before ${cutoffText(p)} (${count(p.days, "day")} ago).` : "";
+    slot.hidden = !offer;
+    dWarn.hidden = false;
     dErr.hidden = true;
     dErr.textContent = "";
-    opener = deleteBtn;
-    shown = true;
-    if (typeof dlg.showModal === "function" && dlg.isConnected !== false) {
-      try {
-        dlg.showModal();
-      } catch {
+    confirm.hidden = !offer;
+    confirm.disabled = false;
+    confirm.removeAttribute("aria-disabled");
+    cancel.textContent = offer ? "Cancel" : "Close";
+    note.textContent = offer ? "Esc cancels" : "Esc closes";
+    dlg.className = `details cleanup-dialog cleanup-${kind}`;
+    opener = previewBtn;
+    if (!shown) {
+      shown = true;
+      if (typeof dlg.showModal === "function" && dlg.isConnected !== false) {
+        try {
+          dlg.showModal();
+        } catch {
+          dlg.open = true;
+        }
+      } else {
         dlg.open = true;
       }
-    } else {
-      dlg.open = true;
     }
     if (typeof cancel.focus === "function") cancel.focus();
   }
 
+  // refuse turns an offer into its error: the error takes the warning's place, Delete goes
+  // and Cancel becomes Close, with the focus.
+  function refuse(text) {
+    p = null;
+    dWarn.hidden = true;
+    dErr.textContent = text;
+    dErr.hidden = false;
+    cancel.textContent = "Close";
+    note.textContent = "Esc closes";
+    if (typeof cancel.focus === "function") cancel.focus();
+    confirm.disabled = true; // after the focus moved: its preview is used up
+    confirm.removeAttribute("aria-disabled");
+  }
+
+  // setSending keeps every label and the focus where they are: the buttons are marked
+  // aria-disabled (a disabled button would drop the focus) and do nothing meanwhile; the note
+  // says what is going on.
+  function setSending(on) {
+    sending = on;
+    for (const b of [cancel, confirm]) {
+      if (on) b.setAttribute("aria-disabled", "true");
+      else b.removeAttribute("aria-disabled");
+    }
+    if (on) confirm.setAttribute("aria-busy", "true");
+    else confirm.removeAttribute("aria-busy");
+    note.textContent = on ? "Starting the cleanup…" : "Esc cancels";
+    sync();
+  }
+
+  // Tab and Shift+Tab go round the dialog's buttons and never leave it
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const stops = [cancel, confirm].filter((b) => !b.hidden && !b.disabled);
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const at = globalThis.document.activeElement;
+    if (e.shiftKey ? at === first || !stops.includes(at) : at === last || !stops.includes(at)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  });
+
+  // finish gives the focus back once the dialog closed: to Preview, or while a cleanup runs
+  // (Preview waits) to the Storage heading.
   function finish() {
     if (!shown) return;
     shown = false;
     const o = opener;
     opener = null;
-    if (o && o.isConnected !== false && !o.hidden && typeof o.focus === "function") o.focus();
-    else if (typeof previewBtn.focus === "function") previewBtn.focus();
+    if (o && !o.disabled && o.isConnected !== false && typeof o.focus === "function") o.focus();
+    else if (typeof heading.focus === "function") heading.focus();
   }
   dlg.addEventListener("close", finish);
   // Esc while the request is on its way must not leave the dialog half-working: it waits
@@ -422,6 +490,7 @@ export function createStorage(deps) {
   });
   function closeDialog() {
     if (sending) return;
+    p = null;
     if (typeof dlg.close === "function" && dlg.open) dlg.close();
     else dlg.open = false;
     finish();
@@ -432,22 +501,18 @@ export function createStorage(deps) {
     const sent = p;
     p = null; // the token is single use whatever the answer
     setSending(true);
-    dErr.hidden = true;
     try {
       // 202: the cleanup runs in the background; the answer is its status
       const st = await deps.postJSON("prune", { cutoff: sent.cutoff, token: sent.token });
       setSending(false);
-      deleteBtn.hidden = true;
-      closeDialog();
+      seq++;
+      // the run shows first, so Preview already waits when the dialog gives the focus back
       show(st && st.state ? st : { state: "running", source: "page", phase: "prepare" });
+      closeDialog();
     } catch (e) {
       setSending(false);
-      confirm.disabled = true; // its preview is used up: preview again
-      deleteBtn.hidden = true;
-      dErr.textContent = errorText(e);
-      dErr.hidden = false;
-      say(errorText(e), true);
-      // the dialog stays so the message is read; Cancel closes it
+      // the dialog stays so the message is read; its preview is used up: Close, then preview again
+      refuse(errorText(e));
     }
   }
 

@@ -165,10 +165,20 @@ they load or change.
 To delete old data:
 
 1. Type a number of days in **Delete data older than [N] days**.
-2. Click **Preview**. The page shows how many sessions and calls would go, and roughly how
-   much space comes back to the disk.
-3. Click **Delete**. A dialog asks you to confirm. **Cancel** has the focus, so Enter does
-   nothing at first. Press Escape to cancel. To delete, press Tab to **Delete**, then Enter.
+2. Click **Preview** (or press Enter in the box). While the gateway counts, the Storage line
+   says "Looking…" and **Preview** waits. Then a dialog opens with the answer:
+   - what would go (sessions, calls, roughly how much space comes back to the disk, and the
+     cutoff), with **Cancel** and **Delete**;
+   - or **Nothing is older than N days**, with only **Close**;
+   - or what went wrong (a number that is not 1 to 36,500, a preview that failed), with only
+     **Close**.
+3. **Cancel** or **Close** has the focus, so Enter does nothing harmful at first. Escape
+   closes the dialog, and Tab and Shift+Tab stay inside it. To delete, press Tab to
+   **Delete**, then Enter.
+
+If the gateway refuses the deletion (the preview expired or was used, a cleanup is already
+running), the dialog stays open and says why in the warning's place; **Delete** stays
+disabled and **Cancel** becomes **Close**. Nothing in the dialog moves.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
 several minutes. The dialog closes at once, and the Storage section shows how far it has got
@@ -184,7 +194,7 @@ Its place in the header is kept while no cleanup runs, so nothing moves when it 
 goes. The page reads the cleanup's status every 5 seconds while none runs (every second
 while one does), so a scheduled run shows within about 5 seconds.
 
-With nothing old, the preview says **Nothing is older than N days** and offers no
+With nothing old, the dialog says **Nothing is older than N days** and offers no
 **Delete**. Content that normal use leaves for the cleanup to check (file tracking
 replacing its copies) is not offered on its own; the next cleanup checks it. Only a cleanup
 that stopped before its end is named, and **Delete** finishes it.
