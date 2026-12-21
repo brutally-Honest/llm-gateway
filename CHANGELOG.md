@@ -61,7 +61,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The store checkpoints its WAL on a separate connection every 250 ms instead of inside a
   write, so a write no longer waits for a checkpoint (ADR 0029). It runs only while writes
   go on, and sleeps when the gateway is idle. Under heavy writing the WAL file can grow to
-  64 MiB instead of about 4 MiB.
+  64 MiB instead of about 4 MiB; once writes stop, it is emptied to 0 bytes.
 
 ### Security
 - The exporter update includes the upstream fix for

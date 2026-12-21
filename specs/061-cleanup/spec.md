@@ -158,6 +158,9 @@ anywhere afterwards.
   gateway start shall not grow with the queue, and a stopped cleanup is still repaired.
 - **AC28** — The checkpointer shall run only while there have been writes since its last
   pass, and sleep otherwise; the 64 MiB backstop stays.
+- **AC29** — When writes stop, the WAL file shall shrink to zero bytes within a few seconds
+  (the checkpointer's last pass before it sleeps truncates it), and that truncation shall
+  never wait for a writer or a reader: refused, it is tried again later.
 
 ## Edge cases
 - **E1** — Activity exactly at the cutoff → kept (AC1).
@@ -231,8 +234,8 @@ anywhere afterwards.
 5. **Space.** Blob files are deleted, so their bytes go back to the disk at once. Freed
    database pages stay in the file and are reused by new captures; the cleanup reports them
    as "free inside the database". No VACUUM: it locks the store for its whole run and needs
-   twice the space. The WAL is not truncated by the cleanup; SQLite's own checkpoints reuse
-   it.
+   twice the space. The cleanup itself does not truncate the WAL; the checkpointer empties
+   it once writes stop (AC29, ADR 0029).
 6. **Crash halfway.** A session is hidden by one transaction (a row in `prune_marks`), and
    every reader leaves out a hidden session's old rows, so the batches that then delete it
    are never seen half done; after a crash it stays hidden and the next run finishes it.
