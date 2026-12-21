@@ -57,38 +57,82 @@ function picker(label, choices, current, pick) {
   return row;
 }
 
+// setInert takes a view out of reach (focus, clicks, assistive tech) or gives it back.
+function setInert(v, on) {
+  if (on) v.setAttribute("inert", "");
+  else v.removeAttribute("inert");
+}
+
 // settingsDialog is the header's Settings: the theme (dark or light) and the style (Lean or
-// Stark), each applied at once and remembered (spec 027 C2).
-function settingsDialog({ storage, root, theme, look }) {
-  const dlg = el("dialog", "", "settings");
+// Stark), each applied at once and remembered (spec 027 C2), then any sections the page adds
+// (Storage, spec 061 round 4). That is its main view; steps are other views a section swaps
+// in (the cleanup's confirm step, spec 061 round 5). Every view sits in the same grid cell,
+// so the dialog is as big as its biggest view and keeps its size when they swap; the views
+// not shown are invisible and inert. canClose() false keeps it open (a request on its way):
+// the Close button, the scrim and Escape all wait.
+function settingsDialog({ storage, root, theme, look, sections = [], steps = [], canClose = null }) {
+  const dlg = el("dialog", "", "settings settings-main");
   dlg.setAttribute("aria-labelledby", "settings-title");
   // the dialog itself takes focus on open (focusDialog): a ring on the first option read as
   // a choice
   dlg.tabIndex = -1;
+  const mayClose = () => !canClose || canClose();
+  const close = () => {
+    if (mayClose() && dlg.open) dlg.close();
+  };
   // a click outside closes it, on the scrim button the other dialogs use (027 C7a)
   const scrim = el("button", "", "call-scrim");
   scrim.type = "button";
   scrim.setAttribute("aria-label", "Close");
   scrim.setAttribute("tabindex", "-1");
-  scrim.addEventListener("click", () => dlg.close());
+  scrim.addEventListener("click", close);
+  // Esc closes it too (a modal <dialog> does that by itself), unless canClose says wait. The
+  // key is stopped as well as the cancel event: Chrome lets a cancel event be refused only
+  // after a user gesture, and closes on a second Esc whatever the page says.
+  dlg.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !mayClose() && typeof e.preventDefault === "function") e.preventDefault();
+  });
+  dlg.addEventListener("cancel", (e) => {
+    if (!mayClose() && typeof e.preventDefault === "function") e.preventDefault();
+  });
   const title = el("h2", "Settings");
   title.id = "settings-title";
   const themes = [...THEMES].reverse().map((t) => [t, t === "light" ? "Light" : "Dark"]);
   const styles = STYLES.map((s) => [s, s === "stark" ? "Stark" : "Lean"]);
-  const close = el("button", "Close");
-  close.type = "button";
-  close.addEventListener("click", () => dlg.close());
+  const closeBtn = el("button", "Close");
+  closeBtn.type = "button";
+  closeBtn.addEventListener("click", close);
   const foot = el("div", "", "settings-foot");
-  foot.append(close);
-  dlg.append(
-    scrim,
+  foot.append(closeBtn);
+  const home = el("div", "", "settings-view settings-home");
+  home.append(
     title,
     picker("Theme", themes, theme, (t) => pickTheme(storage, root, t)),
     picker("Style", styles, look, (s) => pickStyle(storage, root, s)),
+    ...sections,
     foot,
   );
-  // Esc closes it too: a modal <dialog> does that by itself
-  return dlg;
+  const views = el("div", "", "settings-views");
+  views.append(home, ...steps);
+  for (const s of steps) {
+    s.classList.add("off");
+    setInert(s, true);
+  }
+  dlg.append(scrim, views);
+  // show puts view on screen in place of the others (null: the main view), and names the
+  // dialog by titleId while it is shown
+  const show = (view, titleId = "") => {
+    const on = view && steps.includes(view) ? view : home;
+    for (const v of [home, ...steps]) {
+      if (v === on) v.classList.remove("off");
+      else v.classList.add("off");
+      setInert(v, v !== on);
+    }
+    dlg.setAttribute("aria-labelledby", on === home ? "settings-title" : titleId || "settings-title");
+  };
+  // a closed Settings opens again on its main view
+  dlg.addEventListener("close", () => show(null));
+  return { dlg, show, close };
 }
 
 // helpDialog is the header's "?" panel: the current page's shortcuts, the same content the
@@ -115,7 +159,7 @@ function helpDialog() {
   return { dlg, list };
 }
 
-// legendDialog is the header's Legend: each on-screen term with its plain explanation, read
+// legendDialog is what the header's Help button opens: each on-screen term with its plain explanation, read
 // from the same map as the hover titles (spec 051 AC6). Esc closes it (a modal <dialog> does
 // that itself), and so do its Close button and a click outside.
 function legendDialog() {
@@ -151,8 +195,13 @@ function openDialog(dlg) {
   if (typeof dlg.focus === "function") dlg.focus();
 }
 
-// mountShell fills the header and returns the updaters the page uses.
-export function mountShell({ head, storage, root, theme, look = "lean" }) {
+// mountShell fills the header and returns the updaters the page uses. settingsSections go into
+// the Settings dialog after its pickers; liveStandIn (the cleanup's ring) shares the live
+// dot's slot and takes its place while showStandIn(true);
+// settingsSteps are views a section swaps in place of Settings' main view (showSettingsStep);
+// onSettingsOpen runs each time Settings opens and onSettingsClose each time it closes;
+// canCloseSettings() false keeps it open (a request of a section is on its way).
+export function mountShell({ head, storage, root, theme, look = "lean", settingsSections = [], settingsSteps = [], liveStandIn = null, onSettingsOpen = null, onSettingsClose = null, canCloseSettings = null }) {
   const crumbs = el("nav", "", "crumbs");
   crumbs.setAttribute("aria-label", "Breadcrumb");
   // the stream's state is a dot; its word is the dot's accessible name and tooltip
@@ -161,22 +210,43 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
   const liveWord = el("span", "", "sr-only");
   live.append(liveWord);
   live.hidden = true;
+  // the dot's slot keeps the dot's size and place whatever it shows (spec 061 round 5,
+  // item 3): the stand-in is drawn over it, centred, so the header never moves when one
+  // takes the other's place, and nothing is reserved beside the dot
+  const liveSlot = el("span", "", "live-slot");
+  liveSlot.append(live);
+  if (liveStandIn) liveSlot.append(liveStandIn);
   // the visible note beside the dot while the stream is down; aria-hidden because the dot's
   // word already speaks for it
   const liveNote = el("span", "", "live-note");
   liveNote.setAttribute("aria-hidden", "true");
   liveNote.hidden = true;
-  const settings = settingsDialog({ storage, root, theme, look });
+  const sv = settingsDialog({ storage, root, theme, look, sections: settingsSections, steps: settingsSteps, canClose: canCloseSettings });
+  const settings = sv.dlg;
+  if (onSettingsClose) settings.addEventListener("close", () => onSettingsClose());
+  // openSettings opens Settings; with a target (a section's heading) it scrolls to it and puts
+  // the focus there instead of on the dialog
+  const openSettings = (target = null) => {
+    if (!settings.open) openDialog(settings);
+    if (onSettingsOpen) onSettingsOpen();
+    if (target) {
+      if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "nearest" });
+      if (typeof target.focus === "function") target.focus();
+    }
+  };
   const open = el("button", "⚙", "settings-open");
   open.type = "button";
   open.setAttribute("aria-label", "Settings");
   open.title = "Settings";
   open.setAttribute("aria-haspopup", "dialog");
-  open.addEventListener("click", () => openDialog(settings));
+  open.addEventListener("click", () => openSettings());
+  // the Help button: a "?" icon, named "Help" by its label and its tooltip, opening the
+  // Legend of the page's labels
   const legend = legendDialog();
-  const legendOpen = el("button", "Legend", "legend-open");
+  const legendOpen = el("button", "?", "help-open");
   legendOpen.type = "button";
-  legendOpen.title = "What the labels on this page mean";
+  legendOpen.setAttribute("aria-label", "Help");
+  legendOpen.title = "Help";
   legendOpen.setAttribute("aria-haspopup", "dialog");
   legendOpen.addEventListener("click", () => openDialog(legend));
   // the page's shortcuts open with the "?" key (no button in the header, 027 C7a)
@@ -226,7 +296,7 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  head.replaceChildren(brand, crumbs, live, liveNote, legendOpen, open, settings, help.dlg, legend, health);
+  head.replaceChildren(brand, crumbs, liveSlot, liveNote, legendOpen, open, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -241,6 +311,12 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
     modalOpen() {
       return Boolean(settings.open || help.dlg.open || legend.open);
     },
+    openSettings,
+    // showSettingsStep shows one of settingsSteps in place of Settings' main view, named by
+    // titleId; null brings the main view back
+    showSettingsStep: (view, titleId) => sv.show(view, titleId),
+    // closeSettings closes Settings, unless canCloseSettings says wait
+    closeSettings: () => sv.close(),
     openHelp: showHelp,
     setRoute(route, title, trail = null) {
       const frag = document.createDocumentFragment();
@@ -269,9 +345,15 @@ export function mountShell({ head, storage, root, theme, look = "lean" }) {
       live.hidden = !text;
       liveWord.textContent = text;
       live.title = text;
+      if (text) live.setAttribute("aria-label", text);
+      else live.removeAttribute("aria-label");
       live.className = `live-dot live-${tone}`;
       liveNote.textContent = note;
       liveNote.hidden = !text || !note;
+    },
+    // showStandIn puts liveStandIn in the dot's place (true) or the dot back (false)
+    showStandIn(on) {
+      liveSlot.className = on ? "live-slot standin" : "live-slot";
     },
     // setHealth shows or hides the capture-health banner from a parsed /api/health answer.
     setHealth(h) {

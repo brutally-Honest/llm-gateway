@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -182,6 +184,8 @@ func TestStore_Pragmas(t *testing.T) {
 		"busy_timeout": "5000",
 		"synchronous":  "1", // NORMAL
 		"foreign_keys": "1",
+		// ADR 0029: the background checkpointer does the work; this is the backstop.
+		"wal_autocheckpoint": "16384",
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -437,5 +441,167 @@ func TestStore_WriteHonoursContext(t *testing.T) {
 	}
 	if n := len(withMsg(buf.lines(t), deletedMsg)); n != 0 {
 		t.Errorf("%d %q lines, want none", n, deletedMsg)
+	}
+}
+
+// ADR 0029: the background checkpointer copies the WAL into the database while the store is
+// open, without a write asking for it (the writer's own checkpoint waits for 16,384 pages,
+// far more than this test writes), and Close stops it (a second Close does not hang).
+func TestStore_CheckpointsInTheBackground(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(dir, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	big := []byte(strings.Repeat("x", 3000))
+	for i := range 200 {
+		body := append([]byte(fmt.Sprintf("%d ", i)), big...)
+		if err := s.SaveExchange(t.Context(), exchange(fmt.Sprintf("w%04d", i), body, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for s.CheckpointedForTest() == 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s.CheckpointedForTest() == 0 {
+		t.Error("no WAL frame was copied into the database: the background checkpoints did not run")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+}
+
+// ADR 0029: the checkpointer runs only while there are writes. Idle, it makes no pass; the
+// first write wakes it.
+func TestStore_CheckpointerSleepsWhenIdle(t *testing.T) {
+	s, _ := open(t, t.TempDir())
+	settle := func() int64 {
+		time.Sleep(4 * time.Second / 5) // a pass, and the one after it that finds no write
+		return s.CheckpointPassesForTest()
+	}
+	if n := settle(); n != 0 {
+		t.Fatalf("%d passes with no write since open, want 0", n)
+	}
+	if err := s.SaveExchange(t.Context(), exchange("idle-1", []byte("x"), nil)); err != nil {
+		t.Fatal(err)
+	}
+	after := settle()
+	if after == 0 {
+		t.Fatal("no pass after a write")
+	}
+	if idle := settle(); idle != after {
+		t.Errorf("%d passes while idle, want none", idle-after)
+	}
+}
+
+// walSize is the size of the store's WAL file, 0 when it does not exist.
+func walSize(t *testing.T, dir string) int64 {
+	t.Helper()
+	fi, err := os.Stat(filepath.Join(dir, dbName+"-wal"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+// writeBurst stores n exchanges of about 3 KB each, enough to grow the WAL to megabytes.
+func writeBurst(t *testing.T, s *store.Store, prefix string, n int) {
+	t.Helper()
+	big := []byte(strings.Repeat("x", 3000))
+	for i := range n {
+		body := append([]byte(fmt.Sprintf("%s %d ", prefix, i)), big...)
+		if err := s.SaveExchange(t.Context(), exchange(fmt.Sprintf("%s%04d", prefix, i), body, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// waitWAL waits up to d for the WAL file to be empty and reports its last size.
+func waitWAL(t *testing.T, dir string, d time.Duration) int64 {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for {
+		n := walSize(t, dir)
+		if n == 0 || time.Now().After(deadline) {
+			return n
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// ADR 0029, amended: once writes stop, the checkpointer empties the WAL file with one
+// TRUNCATE checkpoint; a PASSIVE one only reuses the file, so it stayed at its largest. The
+// next writes grow it again and the next sleep empties it again.
+func TestStore_WALShrinksWhenWritesStop(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	writeBurst(t, s, "a", 400)
+	if n := walSize(t, dir); n < 1<<20 {
+		t.Fatalf("WAL is %d bytes after the burst, want at least 1 MiB for the test to mean anything", n)
+	}
+	if n := waitWAL(t, dir, 5*time.Second); n != 0 {
+		t.Fatalf("WAL is %d bytes with no write for 5 s, want 0", n)
+	}
+	writeBurst(t, s, "b", 100)
+	if n := waitWAL(t, dir, 5*time.Second); n != 0 {
+		t.Fatalf("WAL is %d bytes after the second burst stopped, want 0", n)
+	}
+	if got, longest := s.WALShrinksForTest(); got < 2 {
+		t.Errorf("%d shrinks, want at least 2", got)
+	} else {
+		t.Logf("%d shrinks, longest TRUNCATE checkpoint %v", got, longest)
+	}
+}
+
+// The TRUNCATE checkpoint never waits: while a reader still uses the WAL it gives up at once,
+// a write meanwhile is not held up, and a later try empties the WAL once the reader is done.
+func TestStore_WALShrinkWaitsForNoReader(t *testing.T) {
+	defer store.SetShrinkRetryForTest(100 * time.Millisecond)()
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	writeBurst(t, s, "a", 200)
+
+	// a reader in a read transaction holds a WAL snapshot until it ends
+	rdb, err := sql.Open("sqlite", "file:"+filepath.Join(dir, dbName)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rdb.Close() }()
+	conn, err := rdb.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(t.Context(), "BEGIN"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM exchanges").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Second) // the pass, the refused TRUNCATE and a few retries
+	if got := walSize(t, dir); got == 0 {
+		t.Fatal("the WAL was emptied while a reader still used it")
+	}
+	start := time.Now()
+	if err := s.SaveExchange(t.Context(), exchange("during", []byte("x"), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("a write while the shrink was refused took %v", took)
+	}
+	time.Sleep(time.Second) // the write's pass, then a refused TRUNCATE again
+
+	if _, err := conn.ExecContext(t.Context(), "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitWAL(t, dir, 3*time.Second); got != 0 {
+		t.Errorf("WAL is %d bytes after the reader ended, want 0", got)
 	}
 }

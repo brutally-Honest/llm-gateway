@@ -1,7 +1,9 @@
 # The web UI
 
 The UI shows what the gateway has captured: your sessions, their turns, tool calls, file
-and network effects, tokens and cost. It is read-only. This page describes it as it is on
+and network effects, tokens and cost. It is read-only, with one exception: the Storage section
+of Settings can delete old data (`POST /api/prune`, see [Storage and cleanup](#storage-and-cleanup) and
+[ADR 0028](decisions/0028-one-write-route-for-cleanup.md)). This page describes it as it is on
 this branch. For how it is built, see [architecture.md](architecture.md).
 
 <!-- screenshots: added in the release PR from seeded fictional data -->
@@ -11,8 +13,9 @@ this branch. For how it is built, see [architecture.md](architecture.md).
 Open <http://127.0.0.1:7199> in a browser on the same machine. That is the default
 `ui.listen_addr`. The address is loopback only, and the gateway refuses to start if you set
 it to anything else (when the UI runs: with capture off the UI doesn't start, and the address
-isn't checked). The UI accepts only GET requests, so it cannot change what was
-captured. It needs capture on (`capture.enabled`) and `ui.enabled` (on by default).
+isn't checked). The UI accepts only GET requests, except `POST /api/prune` for cleanup by
+age (ADR 0028). So the only thing it can change in what was captured is old data you delete
+on purpose. It needs capture on (`capture.enabled`) and `ui.enabled` (on by default).
 
 It serves as soon as the gateway starts. Right after an install or an upgrade the view
 cache is empty, so details fill in over a few seconds
@@ -111,8 +114,8 @@ its Clear button.
 
 Hover **hooks only** (the list's status mark and filter, and a turn's label in the session
 page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
-**Unassigned connections** for a one-line explanation. The **Legend** button in the header
-opens a dialog that lists the same labels with the same words, on every page; Esc or Close
+**Unassigned connections** for a one-line explanation. The **?** button in the header (named
+**Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the same words, on every page; Esc or Close
 shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
@@ -151,6 +154,90 @@ shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both
   `?kind=file` returns only the file effects. A bad mix of these parameters gets 400. With no
   new parameter, the answer is as before. The groups answer is kept until a new unassigned
   effect is stored.
+
+## Storage and cleanup
+
+Open **Settings** (the gear in the header). Its **Storage** section shows how much disk the
+capture uses: the database, its WAL file, the blob files, and the free space inside the
+database. Its lines keep their space whatever they say, so nothing in the dialog moves when
+they load or change.
+
+To delete old data:
+
+1. Type a number of days in **Delete data older than [N] days**.
+2. Click **Preview** (or press Enter in the box). While the gateway counts, the Storage line
+   says "Looking…" and **Preview** waits. Then the Settings dialog swaps its content to a
+   step with the answer. No second dialog opens, and the dialog keeps its size:
+   - **Delete data older than N days?**: what would go (sessions, calls, roughly how much
+     space comes back to the disk), the cutoff and the warning, with **Back**, **Cancel**
+     and **Delete**;
+   - or **Nothing is older than N days**, with only **Back**;
+   - or what went wrong (a number that is not 1 to 36,500, a preview that failed), with only
+     **Back**.
+3. **Back** has the focus, so Enter does nothing harmful at first. **Back** returns to the
+   main Settings view with your number of days kept. **Cancel**, Escape or a click outside
+   the dialog closes Settings. To delete, press Tab to **Delete**, then Enter.
+
+If the gateway refuses the deletion (the preview expired or was used, a cleanup is already
+running), the step stays and says why in the warning's place; **Delete** stays disabled.
+Nothing in the step moves. While the Delete request is on its way, nothing closes the
+dialog: **Back**, **Cancel**, Escape and a click outside all wait.
+
+The cleanup then runs in the gateway, in the background: on a large store it can take
+several minutes. Settings returns to its main view at once, and the Storage section shows how
+far it has got ("deleting sessions, 3 of 33 sessions done") until it ends, then what it
+deleted. While it
+runs, **Preview** and **Delete** wait. Closing the tab does not stop it. A reload, or the
+same page in another tab, shows the running cleanup too, and so does a cleanup that
+`capture.keep_days` started. The result stays until the next preview.
+
+While a cleanup runs, on every page, a small ring takes the place of the live dot in the
+header. It fills as sessions are deleted (before that, a quarter of it turns), and its
+tooltip says where the cleanup is; screen readers hear the same through a live status. It
+is a status, not a button: a click does nothing and keyboard focus skips it.
+When the cleanup ends, the dot is back. The ring is drawn over the dot's own place, so the
+header keeps the spacing it had before cleanup existed, and nothing moves when the ring
+appears or goes. The page reads the cleanup's status every 5 seconds while none runs (every second
+while one does), so a scheduled run shows within about 5 seconds.
+
+With nothing old, the step says **Nothing is older than N days** and offers no
+**Delete**. Content that normal use leaves for the cleanup to check (file tracking
+replacing its copies) is not offered on its own; the next cleanup checks it. Only a cleanup
+that stopped before its end is named, and **Delete** finishes it.
+
+When a cleanup finishes, every open page reloads its data. The gateway tells the pages with
+a `pruned` event on the live stream, so nothing you have open keeps showing deleted sessions.
+
+The rules are the same as on the command line: a session goes whole or not at all, by its
+last activity, and the space in the database is reused rather than given back. See
+[capture.md](capture.md#6-cleanup). There is no way to delete one session here.
+
+The button sends one request, `POST /api/prune`. It is the only route in the UI that changes
+data. It works only from the UI's own address, with a JSON body and a one-time token from
+the preview. The token expires after 10 minutes. When every check passes, it starts the
+cleanup and answers `202 Accepted` at once; `GET /api/prune/status` then reports `idle`,
+`running` (phase, sessions done and total, start time), `done` (the result) or `failed`
+(why). One cleanup runs at a time; a second gets `409`. Stopping the gateway stops a
+cleanup between two transactions, and the next one finishes it. Every other route stays
+GET-only.
+Any program on this machine can call this route too, as it can read the rest of the UI.
+The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
+
+### Every UI write and its command
+
+Every change the UI can make can also be made from the command line, with the same checks,
+by a script or an agent with no terminal ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)).
+The commands never wait for input: without a terminal they refuse at once unless told to go
+ahead, and `--json` gives one JSON document on stdout. A new UI write is added here with its
+command.
+
+| What the UI changes | Where in the UI | Command |
+|---|---|---|
+| Delete data older than N days | Settings → Storage → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
+
+The page's **Export** changes nothing, but its command follows the same rule:
+`gateway export --json …` reports a failure as JSON and never reads stdin
+([capture.md](capture.md#gateway-export-to-share-one-session)).
 
 ## Session page
 
@@ -236,7 +323,7 @@ The call is kept, and the rest of the page works. The cause and the fix are in
 
 ### Session export
 
-The **Export…** button under the session title opens a dialog. Choose the format:
+The **Export** button under the session title opens a dialog. Choose the format:
 
 - **Markdown** (the default): the session as a Markdown document.
 - **JSON**: the same session as structured data, in the format described below.
@@ -245,7 +332,8 @@ The **Export…** button under the session title opens a dialog. Choose the form
 download, the dialog shows this warning: "The file holds prompts, replies and tool output as
 sent, secrets included. Nothing is redacted." Read it first. The same is in
 [capture.md](capture.md#3-what-is-redacted-and-what-isnt). **Download** is a plain download
-link. **Cancel** closes the dialog. Esc closes it too, and focus goes back to the button.
+link. **Cancel** closes the dialog. Esc or a click outside it closes it too, and focus goes back
+to the button.
 
 The download comes from `GET /api/sessions/{id}/export?format=markdown|json&diffs=0|1`. Both
 parameters are optional; the defaults are `markdown` and `0`. The answer is an attachment:
@@ -262,8 +350,8 @@ one rendering path.
 
 **From the sessions list.** A checkbox at the start of each row, and one in the header for
 every row on the page, picks sessions. A bar above the list says how many are picked, with
-**Export selected…** and **Clear**. While nothing is picked the bar is invisible but keeps its
-space, so ticking a row never moves the list. **Export selected…** opens the same dialog: one
+**Export selected** and **Clear**. While nothing is picked the bar is invisible but keeps its
+space, so ticking a row never moves the list. **Export selected** opens the same dialog: one
 picked session gives that session's own file, several give one combined file. The pick stays
 while you page, filter, or the list updates live, until you clear it. One file holds at most
 20 sessions: past 20 the export is off and the bar says so.
@@ -333,7 +421,8 @@ way. A dot in the header is green while the connection is up. If it drops, the d
 red and the word **reconnecting…** shows beside it. The page then retries by itself, a bit
 more slowly each time, up to every 30 seconds. If the live snapshot fails, the dot turns
 red and the page shows "Live snapshot failed: …" with the reason. Hovering the dot, or a
-screen reader, gives "live: snapshot failed, retrying in 30 s". If the gateway cannot read or
+screen reader, says what it means: "Live updates connected", "Live updates not connected,
+retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s". If the gateway cannot read or
 rebuild the session for an update, it closes the page's live connection instead of leaving it
 stale, and the reconnect brings the current view. Ended sessions have no live connection.
 
@@ -371,6 +460,9 @@ That gives four looks: Lean dark, Lean light, Stark dark and Stark light. A choi
 once. It is saved in the browser's local storage, under the keys `theme` and `style`, and
 applied before the page first paints. It is per browser and per address. If storage is
 blocked, the choice still works until you reload.
+
+**Close**, Esc or a click outside the dialog closes Settings, from its main view or from the
+cleanup's step, except while a Delete request is on its way.
 
 ## Keyboard shortcuts
 

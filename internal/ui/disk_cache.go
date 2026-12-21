@@ -66,6 +66,10 @@ var (
 	damagedWarnEvery = time.Minute
 )
 
+// diskAfterCheck, when set (tests only), runs in put between the version check and the
+// write: where a cleanup in another process can commit.
+var diskAfterCheck func()
+
 // hashExe returns the sha256 of the running executable; tests replace it. The result is
 // kept for the process: the file /proc/self/exe names does not change while it runs.
 var hashExe = sync.OnceValues(hashExecutable)
@@ -646,6 +650,9 @@ func (c *DiskCache) put(r diskReq) error {
 			c.skipped.Add(1)
 			return nil // the session moved on; the next read rebuilds
 		}
+		if diskAfterCheck != nil {
+			diskAfterCheck()
+		}
 	}
 	var (
 		dir  = diskMemoDir
@@ -679,6 +686,26 @@ func (c *DiskCache) put(r diskReq) error {
 	if err := c.writeFile(filepath.Join(c.root, dir), fileName(r.id), head, body); err != nil {
 		return err
 	}
+	if c.r != nil {
+		// A cleanup that committed between the check above and the rename (spec 061) may
+		// have deleted this session, and removed its files before this one landed. The
+		// entry holds session text, so it is checked again now and removed if the session
+		// moved on: a cleanup always raises the generation, which is part of the key.
+		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
+		defer cancel()
+		rd := c.r.WithContext(ctx)
+		ids := []store.SessionIdent{r.id}
+		vers, verr := rd.SessionVersions(ids)
+		var effs map[store.SessionIdent]store.EffectVersion
+		if verr == nil {
+			effs, verr = rd.EffectVersions(ids)
+		}
+		if verr != nil || viewKeyOf(vers[r.id], effs[r.id]) != r.key {
+			_ = os.Remove(filepath.Join(c.root, dir, fileName(r.id)))
+			c.skipped.Add(1)
+			return verr
+		}
+	}
 	c.written.Add(1)
 	if r.op == opView {
 		if c.viewWrites++; c.viewWrites%trimEvery == 0 {
@@ -688,18 +715,24 @@ func (c *DiskCache) put(r diskReq) error {
 	return nil
 }
 
-// raiseHighWater makes the high-water file cover the ids r was built on, before the entry
-// is written. It is rewritten also when the file is gone, for the next start's check.
-func (c *DiskCache) raiseHighWater(r diskReq) error {
-	next := c.hw
-	next.ExchangeRow = max(next.ExchangeRow, r.ver.ExMaxRow)
-	next.HookID = max(next.HookID, r.ver.HookMaxID)
-	next.EffectID = max(next.EffectID, r.eff.MaxID)
+// highWater is the mark of the ids r alone was built on.
+func (r diskReq) highWater() highWater {
+	hw := highWater{Format: highWaterFormat, ExchangeRow: r.ver.ExMaxRow, HookID: r.ver.HookMaxID, EffectID: r.eff.MaxID}
 	if r.op == opView {
 		// A view's header also rests on unassigned_max, the global effect maximum read
 		// before the build; unassigned connections belong to no session's own maximum.
-		next.EffectID = max(next.EffectID, r.view.unMax)
+		hw.EffectID = max(hw.EffectID, r.view.unMax)
 	}
+	return hw
+}
+
+// raiseHighWater makes the high-water file cover the ids r was built on, before the entry
+// is written. It is rewritten also when the file is gone, for the next start's check.
+func (c *DiskCache) raiseHighWater(r diskReq) error {
+	next, own := c.hw, r.highWater()
+	next.ExchangeRow = max(next.ExchangeRow, own.ExchangeRow)
+	next.HookID = max(next.HookID, own.HookID)
+	next.EffectID = max(next.EffectID, own.EffectID)
 	path := filepath.Join(c.root, diskHighWat)
 	if _, err := os.Stat(path); err == nil && next == c.hw {
 		return nil
@@ -713,7 +746,16 @@ func (c *DiskCache) raiseHighWater(r diskReq) error {
 			return err
 		}
 		if ids.ExchangeMissing || ids.HookMissing || ids.EffectMissing {
-			return errors.New("ui view cache: a high-water row is missing from the store")
+			// A cleanup deleted a row the mark rested on (spec 061). It also raised the
+			// generation, so no entry built before it can be served; the mark starts again
+			// from the ids this entry was built on.
+			next = r.highWater()
+			if ids, err = c.r.WithContext(ctx).RowIdentities(next.ExchangeRow, next.HookID, next.EffectID); err != nil {
+				return err
+			}
+			if ids.ExchangeMissing || ids.HookMissing || ids.EffectMissing {
+				return errors.New("ui view cache: a high-water row is missing from the store")
+			}
 		}
 		next.ExchangeReqID, next.HookAt, next.EffectAt = ids.ExchangeRequestID, ids.HookReceivedAt, ids.EffectAt
 	}

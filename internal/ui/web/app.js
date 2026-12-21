@@ -1,4 +1,5 @@
-import { getJSON, openStream } from "./api.js";
+import { getJSON, openStream, postJSON } from "./api.js";
+import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
 import { addUnique, upsertSession } from "./entries.js";
@@ -25,12 +26,33 @@ try {
 } catch {
   // storage blocked: the theme falls back to dark, the style to lean
 }
+// Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
+// live dot's place while a cleanup runs; shell is read only once the status first changes or
+// a step is shown
+const storageArea = createStorage({
+  getJSON,
+  postJSON,
+  reload: reloadAll,
+  idlePollMs: IDLE_POLL_MS,
+  showStandIn: (on) => shell.showStandIn(on),
+  showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
+  closeSettings: () => shell.closeSettings(),
+});
 const shell = mountShell({
   head: document.getElementById("shell-head"),
   storage,
   root,
   theme: initTheme(storage, root),
   look: initStyle(storage, root),
+  settingsSections: [storageArea.el],
+  settingsSteps: [storageArea.step],
+  liveStandIn: storageArea.indicator,
+  onSettingsOpen: () => {
+    storageArea.refresh();
+    storageArea.status();
+  },
+  onSettingsClose: () => storageArea.reset(),
+  canCloseSettings: () => !storageArea.busy(),
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
@@ -56,6 +78,8 @@ let followTimer = null; // the next follow-up fetch of the page on screen (spec 
 let followWaited = 0; // ms of follow-up delays spent since the list was last loaded
 let followDelay = 1000; // the delay before the next follow-up fetch; grows while answers bring nothing
 let unassignedSeen = null; // the unassigned count the list's section was last read for
+let forceReload = false; // the next route() builds the page from scratch, whatever it holds: a cleanup deleted data (spec 061)
+let forceList = false; // the sessions list is read again from the first page, keeping none of the rows it holds
 let queryTimer = null; // typing in the search box settles after this
 let headTimer = null; // a live session the filtered list does not hold refetches page 1 after this
 let headCool = null; // after a refetch, the next one waits for this (HEAD_EVERY_MS)
@@ -566,9 +590,9 @@ async function loadUngroupedHead() {
 // when live, red while it retries), and the note shown beside the dot (only while the
 // stream is down; the snapshot error already has its own message on the page).
 function liveText(state) {
-  if (state === "connected") return ["live", "ok", ""];
-  if (state === "snapshot_error") return ["live: snapshot failed, retrying in 30 s", "warn", ""];
-  return ["live: disconnected, retrying", "warn", "reconnecting…"];
+  if (state === "connected") return ["Live updates connected", "ok", ""];
+  if (state === "snapshot_error") return ["Live updates not connected: the snapshot failed, retrying in 30 s", "warn", ""];
+  return ["Live updates not connected, retrying", "warn", "reconnecting…"];
 }
 
 function stopStream() {
@@ -581,6 +605,10 @@ function startStream() {
   stopStream();
   closeStream = openStream(
     (name, data) => {
+      if (name === "pruned") {
+        reloadAll();
+        return;
+      }
       if (name === "session") {
         onSession(data);
         scheduleToday();
@@ -705,6 +733,10 @@ async function showSession(id) {
   closeStream = openStream(
     (name, data) => {
       if (mine !== seq) return;
+      if (name === "pruned") {
+        reloadAll();
+        return;
+      }
       if (name === "snapshot_error") {
         page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
         return;
@@ -780,6 +812,10 @@ async function showUnassigned() {
   let again = false;
   closeStream = openStream(
     async (name, data) => {
+      if (name === "pruned" && mine === seq) {
+        reloadAll();
+        return;
+      }
       if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
       if (reading) {
@@ -921,7 +957,9 @@ function showSessions() {
   // is read again
   const held = store.get();
   list = { kind: r.kind, q: r.q };
-  if (held.sessionsKind !== r.kind || held.sessionsQ !== r.q) {
+  const forced = forceList;
+  forceList = false;
+  if (forced || held.sessionsKind !== r.kind || held.sessionsQ !== r.q) {
     applyList(r.kind, r.q, r.page);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
@@ -933,7 +971,16 @@ function showSessions() {
 }
 
 function route() {
+  const forced = forceReload;
+  forceReload = false;
   const next = parseRoute(location.hash);
+  if (forced) {
+    // nothing the page holds may outlive the data it was built from
+    sessionSync = null;
+    listSync = null;
+    forceList = true;
+    store.set({ sessions: [], sessionsLoaded: false, ungrouped: [], ungroupedNext: null, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
+  }
   if (sessionSync && next.name === "session" && next.id === sessionSync.id) {
     sessionSync.apply(next.call);
     return;
@@ -983,7 +1030,7 @@ function route() {
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
-  if (shell.modalOpen()) return; // the Settings, shortcuts and Legend dialogs take no page keys
+  if (shell.modalOpen()) return; // the Settings, shortcuts and Help dialogs take no page keys
   // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
   if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
@@ -1004,7 +1051,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     shell.setKeyBar(parseRoute(location.hash), page.select(act.delta));
   } else if (act.type === "open" && page) {
-    // Enter on a focused button or box (Export…, a row's checkbox) is theirs, not "open the row"
+    // Enter on a focused button or box (Export, a row's checkbox) is theirs, not "open the row"
     const ae = document.activeElement;
     if (ae && ["BUTTON", "INPUT"].includes(String(ae.tagName || "").toUpperCase())) return;
     if (page.selectedId()) location.hash = `#/sessions/${encodeURIComponent(page.selectedId())}`;
@@ -1029,6 +1076,13 @@ window.addEventListener("keydown", (e) => {
     }
   }
 });
+
+// reloadAll runs the current route again from scratch: after a cleanup, from this page, the CLI or
+// the schedule, the server sends "pruned" on every stream and closes it.
+function reloadAll() {
+  forceReload = true;
+  route();
+}
 
 window.addEventListener("hashchange", route);
 route();

@@ -32,18 +32,26 @@ type UngroupedRow struct {
 	Last  int64 `json:"last"`
 }
 
+// The conditions sessionSelect uses; a const needs them as values.
+var (
+	liveExchangeSQL = liveExchange("exchanges")
+	liveHookH       = liveHook("h")
+	liveExchangeE   = liveExchange("e")
+)
+
 // sessionSelect lists exchange sessions and, after them, sessions seen only in hook
 // events. Callers append AND conditions and sessionOrder.
-const sessionSelect = `SELECT principal_id, client, session_key, first, last, count, hooks_only, end_only FROM (
+var sessionSelect = `SELECT principal_id, client, session_key, first, last, count, hooks_only, end_only FROM (
 	SELECT principal_id, client, session_key, MIN(started_at) AS first, MAX(started_at) AS last,
 		COUNT(*) AS count, 0 AS hooks_only, 0 AS end_only
-	FROM exchanges WHERE session_key IS NOT NULL GROUP BY principal_id, client, session_key
+	FROM exchanges WHERE session_key IS NOT NULL AND ` + liveExchangeSQL + `
+	GROUP BY principal_id, client, session_key
 	UNION ALL
 	SELECT principal_id, client, session_key, MIN(received_at), MAX(received_at), 0, 1,
 		MIN(phase = '` + string(core.PhaseSessionEnd) + `')
-	FROM hook_events h WHERE session_key IS NOT NULL AND NOT EXISTS (
+	FROM hook_events h WHERE session_key IS NOT NULL AND ` + liveHookH + ` AND NOT EXISTS (
 		SELECT 1 FROM exchanges e WHERE e.principal_id = h.principal_id
-			AND e.client = h.client AND e.session_key = h.session_key)
+			AND e.client = h.client AND e.session_key = h.session_key AND ` + liveExchangeE + `)
 	GROUP BY principal_id, client, session_key
 ) WHERE 1 = 1`
 
@@ -98,7 +106,7 @@ func (r *Reader) SessionExchanges(principal, client, key string) ([]ExchangeRow,
 }
 
 func (r *Reader) sessionExchangesCtx(ctx context.Context, principal, client, key string) ([]ExchangeRow, error) {
-	return r.exchanges(ctx, `WHERE principal_id = ? AND client = ? AND session_key = ?
+	return r.exchanges(ctx, `principal_id = ? AND client = ? AND session_key = ?
 		ORDER BY started_at, request_id`, principal, client, key)
 }
 
@@ -128,7 +136,7 @@ func (r *Reader) ungroupedSummaryCtx(ctx context.Context) (UngroupedRow, error) 
 // UngroupedExchanges lists exchanges with no session key, newest first (ties by
 // request ID); limit 0 lists all.
 func (r *Reader) UngroupedExchanges(limit int) ([]ExchangeRow, error) {
-	q, args := `WHERE session_key IS NULL ORDER BY started_at DESC, request_id`, []any{}
+	q, args := `session_key IS NULL ORDER BY started_at DESC, request_id`, []any{}
 	if limit > 0 {
 		q += ` LIMIT ?`
 		args = append(args, limit)
@@ -136,8 +144,11 @@ func (r *Reader) UngroupedExchanges(limit int) ([]ExchangeRow, error) {
 	return r.exchanges(context.Background(), q, args...)
 }
 
-func (r *Reader) exchanges(ctx context.Context, tail string, args ...any) ([]ExchangeRow, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT `+exchangeColumns+` FROM exchanges `+tail, args...)
+// exchanges reads the exchanges no cleanup has marked that match cond, which may end in
+// ORDER BY and LIMIT.
+func (r *Reader) exchanges(ctx context.Context, cond string, args ...any) ([]ExchangeRow, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+exchangeColumns+` FROM exchanges WHERE `+
+		liveExchange("exchanges")+` AND `+cond, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: exchanges: %w", r.path, err)
 	}
@@ -212,7 +223,8 @@ func (r *Reader) HookEvents(principal, client, key string) ([]HookRow, error) {
 
 func (r *Reader) hookEventsCtx(ctx context.Context, principal, client, key string) ([]HookRow, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+hookColumns+` FROM hook_events
-		WHERE principal_id = ? AND client = ? AND session_key = ? ORDER BY received_at, seq, id`,
+		WHERE principal_id = ? AND client = ? AND session_key = ? AND `+liveHook("hook_events")+`
+		ORDER BY received_at, seq, id`,
 		principal, client, key)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: hook events: %w", r.path, err)

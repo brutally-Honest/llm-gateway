@@ -47,7 +47,7 @@ export function exportManyURL(ids, o = DEFAULT_OPTIONS) {
 
 // createExportDialog builds the dialog once. With { sessionId } it exports that session;
 // setSessions(ids) or open(opener, ids) names the sessions to export (one or several).
-// open(opener) shows it and moves focus in; closing (Esc, Cancel, ×, Download) returns
+// open(opener) shows it and moves focus in; closing (Esc, Cancel, ×, Download, a click outside) returns
 // focus to the opener.
 export function createExportDialog({ sessionId } = {}) {
   let ids = sessionId === undefined || sessionId === null ? [] : [sessionId];
@@ -98,7 +98,12 @@ export function createExportDialog({ sessionId } = {}) {
   download.setAttribute("download", "");
   download.addEventListener("click", () => close());
   foot.append(el("span", "muted-note grow", "Esc closes"), cancel, download);
-  root.append(head, body, foot);
+  // a click outside closes it, as Cancel and Esc do, on the scrim button the other dialogs
+  // use (spec 061 round 5, item 2)
+  const scrim = button("call-scrim", "", () => close());
+  scrim.setAttribute("aria-label", "Close");
+  scrim.setAttribute("tabindex", "-1");
+  root.append(scrim, head, body, foot);
 
   function set(patch) {
     state = normalizeOptions({ ...state, ...patch });

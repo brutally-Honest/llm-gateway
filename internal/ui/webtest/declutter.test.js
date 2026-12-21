@@ -59,16 +59,18 @@ test("liveIndicatorIsADotWithItsWordAsNameAndTitle", () => {
   const { head, m } = shell();
   const dot = find(head, (e) => e.attrs.role === "status");
   assert.equal(dot.hidden, true, "no stream, nothing shown");
-  m.setLive("live", "ok");
+  m.setLive("Live updates connected", "ok");
   assert.equal(dot.hidden, false);
   assert.equal(dot.className, "live-dot live-ok");
-  assert.equal(dot.title, "live");
-  assert.equal(textOf(dot).trim(), "live", "the word stays as hidden text");
+  assert.equal(dot.title, "Live updates connected");
+  assert.equal(dot.attrs["aria-label"], "Live updates connected", "its name says what it means (spec 061 round 5, item 3)");
+  assert.equal(textOf(dot).trim(), "Live updates connected", "the word stays as hidden text");
   assert.ok(withClass(dot, "sr-only").length);
   m.setLive("live: disconnected, retrying", "warn");
   assert.equal(dot.className, "live-dot live-warn");
   m.setLive("");
   assert.equal(dot.hidden, true);
+  assert.equal(dot.attrs["aria-label"], undefined);
   // the colours are checked in liveDotIsGreenOrRedAndRoundInBothStyles
 });
 
@@ -99,14 +101,22 @@ test("settingsButtonIsTheGearWithAnAccessibleName", () => {
   assert.equal(b.title, "Settings");
 });
 
-// item 6: no key bar and no header button; the "?" key opens the page's shortcuts
+// item 6: no key bar; the "?" key opens the page's shortcuts. The header's one "?" button is
+// Help (spec 061 round 4, item 3): it opens the Legend, never the shortcuts
 test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
   assert.doesNotMatch(html, /keybar/);
   assert.doesNotMatch(css, /keybar/);
   const { head, m } = shell();
-  assert.equal(withClass(head, "help-open").length, 0, "no ? button in the header");
-  assert.ok(!find(head, (e) => e.tagName === "button" && e.textContent === "?"));
-  const dlg = find(head, (e) => e.tagName === "dialog" && e.className.includes("help"));
+  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "?");
+  assert.equal(qs.length, 1, "one ? button in the header");
+  assert.equal(qs[0].attrs["aria-label"], "Help");
+  const dlg = find(head, (e) => e.tagName === "dialog" && e.className === "settings help");
+  const legend = find(head, (e) => e.tagName === "dialog" && e.className.includes("legend"));
+  legend.showModal = () => { legend.open = true; };
+  qs[0].fire("click");
+  assert.equal(legend.open, true, "the ? button opens the Legend");
+  assert.equal(dlg.open, false, "not the shortcuts");
+  legend.open = false;
   m.setKeyBar({ name: "sessions" }, { index: 2, total: 5 });
   dlg.showModal = () => { dlg.open = true; };
   dlg.close = () => { dlg.open = false; };
@@ -345,7 +355,7 @@ test("dialogsFocusThemselvesOnOpen", () => {
   const dialogs = byTag(head, "dialog");
   assert.equal(dialogs.length, 3, "settings, shortcuts and the legend (spec 051)");
   for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
-  const settings = dialogs.find((d) => d.className === "settings");
+  const settings = dialogs.find((d) => d.className.split(" ").includes("settings-main"));
   settings.showModal = () => { settings.open = true; };
   let focused = null;
   settings.focus = () => { focused = settings; };
@@ -358,7 +368,7 @@ test("dialogsFocusThemselvesOnOpen", () => {
 // dialog's own blank space does not (its ::after covers the scrim within its box)
 test("settingsClosesOnAClickOutside", () => {
   const { head } = shell();
-  const settings = byTag(head, "dialog").find((d) => d.className === "settings");
+  const settings = byTag(head, "dialog").find((d) => d.className.split(" ").includes("settings-main"));
   settings.showModal = () => { settings.open = true; };
   settings.close = () => { settings.open = false; };
   find(head, (e) => e.className === "settings-open").fire("click");
@@ -370,4 +380,30 @@ test("settingsClosesOnAClickOutside", () => {
   assert.equal(settings.open, false);
   const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
+});
+
+// spec 061 round 5, item 3: the cleanup's ring shares the dot's slot, nothing is reserved beside
+// the dot, and the ring takes the dot's place only while a cleanup runs
+test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
+  const head = new StubElement("header");
+  const ring = new StubElement("button");
+  const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", liveStandIn: ring });
+  const dot = find(head, (e) => e.attrs.role === "status");
+  const slot = dot.parentNode;
+  assert.equal(slot.className, "live-slot");
+  assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
+  assert.equal(slot.parentNode, head);
+  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
+  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
+  m.setLive("Live updates connected", "ok");
+  m.showStandIn(true);
+  assert.equal(slot.className, "live-slot standin");
+  m.showStandIn(false);
+  assert.equal(slot.className, "live-slot", "the dot is back");
+  // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header
+  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.live-dot \{[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.cleanup-ind \{[^}]*position: absolute;/);
+  assert.doesNotMatch(css, /\.cleanup-ind[^{]*\{[^}]*: pointer/, "the ring is no control: no pointer hand");
+  assert.match(css, /\.live-slot\.standin > \.live-dot \{ visibility: hidden; \}/);
 });

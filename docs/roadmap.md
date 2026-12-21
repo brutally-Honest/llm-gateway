@@ -7,10 +7,6 @@ v1 is complete (PLAN §7: every phase in the v1 order is done) apart from the La
 below and AC44, the API-key smoke test of Phase 1.
 
 ## Next
-- **060 export and noise** (`specs/060-export-and-noise/`): export a session from its page as
-  Markdown or JSON, with optional file diffs; unassigned connections grouped by host and
-  port, with the client's own traffic hidden by default.
-- **Cleanup by age**: remove stored sessions, captures and blobs older than a set age.
 - **Secret alerts, account labels and per-session network**: flag secrets seen in captured
   traffic, label which account a session used, and show each session's network use.
 - **File history and tool stats**: a file's changes across sessions, and per-tool counts
@@ -18,6 +14,13 @@ below and AC44, the API-key smoke test of Phase 1.
 
 ## Done
 What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
+- [x] 060 export and noise (`specs/060-export-and-noise/`): export a session from its page as
+  Markdown or JSON, with optional file diffs; unassigned connections grouped by host and
+  port, with the client's own traffic hidden by default — merged in #102.
+- [x] 061 cleanup of old data (`specs/061-cleanup/`): delete sessions, calls and blobs older
+  than N days from `gateway prune`, the web UI's Storage area, or `capture.keep_days` on a
+  schedule — see [ADR 0028](decisions/0028-one-write-route-for-cleanup.md) and
+  [capture.md](capture.md#6-cleanup).
 
 ## Later
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).

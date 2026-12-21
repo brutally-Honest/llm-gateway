@@ -69,7 +69,8 @@ Two kinds of content share that table:
   turn, or an unchanged system prompt, is stored once.
 
 Raw bodies are stored whole, so raw request storage grows with each turn of a session.
-Nothing is pruned yet.
+Nothing is deleted on its own unless you set `capture.keep_days`. You can also delete old
+data by hand; see [section 6](#6-cleanup).
 
 ### Unassigned connections
 
@@ -143,12 +144,12 @@ bin/gateway export -o three.md <id-1> <id-2> <id-3>   # several sessions in one 
 ```
 
 Several ids (up to 20; a repeated id counts once) give one file with every session, in the
-order given: the same file the sessions list's **Export selected…** downloads. With one id
+order given: the same file the sessions list's **Export selected** downloads. With one id
 the output is the single-session export, unchanged. More than 20 ids is a usage error.
 
 `-format` is `markdown` (the default) or `json`; any other value is a usage error. `-diffs`
 adds the file diffs, and is off by default. With neither flag the output is byte-identical
-to the Markdown the command wrote before these flags existed. The page's **Export…**
+to the Markdown the command wrote before these flags existed. The page's **Export**
 button and the command share one rendering path, so the same session and options give the
 same bytes.
 
@@ -169,6 +170,25 @@ logged, and the exit code is still `0`.
 
 The file opens with a warning because it holds prompts, replies and tool output as sent,
 secrets included. Nothing is redacted (ADR 0005), so treat it like the store itself.
+
+The command never reads stdin, so it never waits for input, with or without a terminal.
+For a script or an agent, `--json` reports a failure as one JSON document on one line on
+stdout, and keeps the log line on stderr; a success writes the export exactly as without it.
+
+```json
+{"schema":"llm-gateway.export-error","version":1,"error":{"code":"session_not_found","message":"session not found","session":"<id>"}}
+```
+
+| Exit | `error.code` | When |
+|---|---|---|
+| 0 | none | The export was written. |
+| 2 | `usage` | A bad flag or `-format`, no id, or more than 20 ids. |
+| 2 | `config` | The config or `capture.dir` is not usable; the reason is on stderr. |
+| 1 | `store_not_found` | No store in `capture.dir`. |
+| 1 | `store_unreadable` | The store cannot be read. |
+| 1 | `session_not_found` | An id names no session; `error.session` is that id. |
+| 1 | `file_exists` | `-o` names a file that exists. Nothing is overwritten. |
+| 1 | `write_failed` | The `-o` file cannot be created or written. |
 
 ### `sqlite3` second
 
@@ -238,3 +258,116 @@ in-flight copies hit `capture.memory_limit`) or `off`. On shutdown the queue is 
 on a budget of its own (another `shutdown_timeout`) once in-flight calls have finished
 or been cut, and one `capture stopped` line reports what was left undrained, every drop
 and failure count, and `memory_peak_bytes`.
+
+## 6. Cleanup
+
+The store keeps everything until you delete it. Cleanup deletes everything older than N
+whole days. It is safe to run while the gateway runs, and capture keeps working during it.
+There are three ways to run it:
+
+- **Command line.** `gateway prune --older-than 30d` prints the cutoff and what would go,
+  then asks `Delete? [y/N]`. Add `--dry-run` to see the plan and change nothing, or `--yes`
+  to skip the question. Without a terminal it refuses at once, and never waits for input,
+  unless you give `--yes` or `--dry-run`. After a cleanup it prints what was deleted, the
+  space given back to the disk, the space free inside the database, and the time taken.
+  `--json` gives the same as one JSON document, for scripts and agents (see
+  [below](#gateway-prune---json)).
+- **Web UI.** The Storage section of Settings (the gear in the header) previews and deletes
+  the same way. See [ui.md](ui.md#storage-and-cleanup).
+- **On a schedule.** Set `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) to a number
+  from 1 to 36500. The gateway runs the same cleanup one minute after it starts, then every
+  24 hours, and logs what it deleted. It is off when the setting is absent, which is the
+  default. Any other value is a config error.
+
+**What goes.** The rules are the same in all three ways.
+
+- A session goes whole or not at all. Its last activity decides: its latest call, hook
+  event, or file or network change. A session that started long ago but was active after
+  the cutoff stays whole, with its old calls.
+- Activity exactly at the cutoff stays.
+- A call, hook event, or file or network change with no session goes by its own time.
+- Shared text (prompts, replies, file copies) is deleted only when nothing left refers to
+  it. A prompt that a kept session still uses stays.
+- You choose only the age. There is no way to delete one session by name.
+
+**Space.**
+
+- Blob files (large bodies and file copies) are deleted at once, so their space goes back
+  to the disk right away.
+- The database file does not shrink. Freed pages stay inside it, and new captures reuse
+  them. The command and the UI report this as "free inside the database".
+- Deleted text is overwritten with zeros in the database pages the cleanup writes. Older
+  copies can remain in the WAL file until SQLite overwrites that part of it. Blob file
+  blocks stay on the disk until the file system reuses them.
+- The WAL file may stay large until SQLite checkpoints it.
+- To shrink the database file, stop the gateway and run
+  `sqlite3 <capture.dir>/gateway.db VACUUM`. This is optional. The cleanup never does it,
+  because it would lock the store for a long time.
+
+**Sessions of any size go, and never show half deleted.** The cleanup first hides an old
+session in one short step. From then on no page, total, search, export or dump shows any of
+it, and the cleanup deletes its rows in small steps while capture goes on. If the session is
+used again after it was hidden, its new calls are kept and shown; only its old rows go.
+
+**A stop in the middle is safe.** After a crash or Ctrl-C, a hidden session stays hidden.
+The store opens as before, and the next cleanup, with any N, finishes the job.
+
+**Upgrading.** This release changes the store (migration step 7: indexes, and small tables
+for the cleanup). Step 7 only changes the schema, so the gateway starts as fast as before
+(14 ms on a 4 GB store). About 10 seconds after start, the gateway indexes the calls it
+stored before the upgrade, in the background and in short steps, while it serves: about 3
+minutes for 3,500 long calls, adding under 1% to the database. Until that is done, a cleanup
+preview says how many calls its space estimate leaves out, and a cleanup indexes them first.
+Once this version has opened a store, an older gateway refuses to open it, with
+`schema newer than gateway`. Restart the gateway after upgrading, before you clean up:
+while an older gateway from before the upgrade still runs, the cleanup refuses and says so.
+
+### `gateway prune --json`
+
+For a script or an agent. `--json` writes exactly one JSON document, on one line, on stdout,
+whatever happens: the plan of a dry run, the result of a real run, or the error (the example
+below is wrapped to fit). Log lines
+still go to stderr. `--json` never asks: a real run needs `--yes`, with or without a
+terminal, and without it the command refuses at once.
+
+```sh
+gateway prune --older-than 30d --dry-run --json   # the plan; nothing changes
+gateway prune --older-than 30d --yes --json       # delete, then the result
+```
+
+```json
+{"schema":"llm-gateway.prune","version":1,"dry_run":true,"days":30,
+ "cutoff":"2026-11-21T10:00:00.123456789Z","store":"/home/me/.local/share/llm-gateway/capture",
+ "store_found":true,
+ "plan":{"sessions":6,"calls":1011,"hook_events":3,"effects":0,"blob_files":0,"blob_bytes":0,
+         "inline_bytes":562380,"unindexed":0,"interrupted":false},
+ "result":null,"error":null}
+```
+
+| Field | Meaning |
+|---|---|
+| `schema`, `version` | Always `llm-gateway.prune` and `1`. The version changes only if a field changes meaning or goes; new fields may be added. |
+| `dry_run` | `--dry-run` was given. |
+| `days`, `cutoff` | The age asked for, and the cutoff it gives (RFC 3339, UTC): activity before it goes. Absent if the flags were refused. |
+| `store`, `store_found` | The capture folder, and whether it holds a store. No store is not an error: nothing to clean up, exit 0. |
+| `plan` | What would go: `sessions`, `calls`, `hook_events`, `effects`, `blob_files`, `blob_bytes` (back to the disk), `inline_bytes` (freed inside the database), `unindexed` (calls the byte estimate leaves out), `interrupted` (an earlier cleanup stopped before its end; this one finishes it). `null` if the command stopped before counting. All zero and `interrupted` false: nothing older, exit 0. |
+| `result` | What was deleted: `sessions`, `calls`, `hook_events`, `effects`, `content_rows`, `blob_files`, `blob_bytes`, `inline_bytes`, `free_bytes` (free inside the database after the run), `duration_ms`. `null` for a dry run, for nothing older, and when the run did not start. A run that stopped part way has both a `result` (what is deleted) and an `error`. |
+| `error` | `null` on success, else `{"code": …, "message": …}`. Match on `code`; the message is for people. |
+
+Exit codes and error codes:
+
+| Exit | `error.code` | When |
+|---|---|---|
+| 0 | none | Success: deleted, dry run, nothing older, or no store. |
+| 2 | `usage` | A bad flag or `--older-than`. Nothing was read or changed. |
+| 2 | `confirmation_required` | A real run without `--yes`, with no terminal or with `--json`. Nothing was read or changed. |
+| 2 | `config` | The config or `capture.dir` is not usable; the reason is on stderr. |
+| 1 | `store_unreadable` | The store is there but cannot be read or opened. |
+| 1 | `plan_failed` | Counting what would go failed. Nothing was changed. |
+| 1 | `prune_running` | Another cleanup runs on this store (the page's, the schedule's or another command's). Try again when it ends. |
+| 1 | `older_writer` | A gateway older than this one still writes to the store. Restart it with this version. |
+| 1 | `interrupted` | Stopped (Ctrl-C, SIGTERM) between two steps. `result` says what is deleted; run the same command again to finish. |
+| 1 | `prune_failed` | The cleanup stopped on an error. `result` says what is deleted; no session is half deleted, and the next run finishes the rest. |
+
+Without `--json` the exit codes are the same, and the text goes to stdout and stderr as
+described above.

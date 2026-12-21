@@ -101,10 +101,19 @@ func originCheck(hosts map[string]bool) func(http.Handler) http.Handler {
 	}
 }
 
+// pruneRoute is the one path that takes a method other than GET (ADR 0028).
+const pruneRoute = "/api/prune"
+
 // getOnly answers 405 with Allow: GET for any other method (HEAD included), on /api and on
-// the static files alike, before routing (AC13, D4).
+// the static files alike, before routing (AC13, D4). The one exception is POST on exactly
+// /api/prune (spec 061, ADR 0028): it passes here, after the Host and Origin checks, and its
+// handler makes the rest of the checks.
 func getOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == pruneRoute {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
 			writeErr(w, http.StatusMethodNotAllowed, "method_not_allowed", "only GET is allowed")

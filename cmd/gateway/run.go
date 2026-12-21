@@ -66,6 +66,9 @@ type deps struct {
 	// stderr is where `gateway export` logs, so its stdout stays the document; nil means
 	// os.Stderr.
 	stderr io.Writer
+	// isTerminal says whether stdin is a terminal a person can answer on, for `gateway
+	// prune`'s question; nil means a real check of the file. Tests set it.
+	isTerminal func(io.Reader) bool
 }
 
 // errOut is d.stderr, or io.Discard when it is nil (main sets it to os.Stderr).
@@ -174,6 +177,9 @@ func run(ctx context.Context, d deps) int {
 	}
 	if len(d.args) > 0 && d.args[0] == "export" {
 		return runExport(ctx, d)
+	}
+	if len(d.args) > 0 && d.args[0] == "prune" {
+		return runPrune(ctx, d)
 	}
 	if len(d.args) > 0 && d.args[0] == "probe" {
 		return runProbe(d)
@@ -656,6 +662,133 @@ type captureRun struct {
 	dir string
 	// metrics is the gateway's own metrics; nil in tests that leave them out.
 	metrics *observability.Metrics
+	// pruner is the one cleanup runner the UI route and the schedule share (spec 061); nil
+	// when the store is not a *store.Store, as in tests that wrap it.
+	pruner *ui.Pruner
+	// pruneStop and pruneDone are the schedule's cancel and its end; nil when capture.keep_days
+	// is off. close stops the schedule before the store closes under it.
+	pruneStop context.CancelFunc
+	pruneDone <-chan error
+	// indexStop and indexDone are the cancel and the end of the background indexing of
+	// calls stored before the upgrade (spec 061 D27); nil when there is no pruner.
+	indexStop context.CancelFunc
+	indexDone <-chan error
+}
+
+// indexDelay is how long after start the gateway begins indexing the calls it stored
+// before the upgrade to spec 061: after its start and its health check, so neither waits
+// on it. A variable so a test can shorten it.
+var indexDelay = 10 * time.Second
+
+// startIndex indexes, in the background and in short transactions, the calls stored before
+// the upgrade, so the first cleanup's estimate is right and it need not do it itself. It
+// stops with ctx; whatever is left, the next start or cleanup does.
+func (c *captureRun) startIndex(ctx context.Context, log *zap.Logger) {
+	if c == nil || c.pruner == nil {
+		return
+	}
+	ctx, c.indexStop = context.WithCancel(ctx)
+	c.indexDone = logging.Go(log, "store_index", func() error {
+		timer := time.NewTimer(indexDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+		start := time.Now()
+		n, err := c.pruner.Store.IndexLegacy(ctx)
+		switch {
+		case errors.Is(err, context.Canceled):
+			log.Info("store indexing stopped at shutdown; the next start finishes it", zap.Int("calls", n))
+		case err != nil:
+			log.Warn("store indexing failed; the next start or cleanup finishes it", zap.Int("calls", n), zap.Error(err))
+		case n > 0:
+			log.Info("store indexed the calls stored before the upgrade", zap.Int("calls", n),
+				zap.Duration("duration", time.Since(start)))
+		}
+		return nil
+	})
+}
+
+// The schedule of capture.keep_days (spec 061 AC17): the first cleanup one minute after
+// start, so a gateway that is restarted often does not clean on every start, then every
+// 24 hours: a cleanup that deletes makes the UI caches rebuild once, so it should be rare.
+// Variables so a test can shorten them.
+var (
+	pruneFirstDelay = time.Minute
+	pruneEvery      = 24 * time.Hour
+)
+
+// startPrune starts the scheduled cleanup of everything older than keepDays days, until ctx
+// ends or close stops it. It does nothing when keepDays is 0 (off).
+func (c *captureRun) startPrune(ctx context.Context, keepDays int, log *zap.Logger) {
+	if c == nil || keepDays < 1 {
+		return
+	}
+	if c.pruner == nil {
+		log.Warn("capture.keep_days is set but this store cannot be cleaned up", zap.String("key", "capture.keep_days"))
+		return
+	}
+	ctx, c.pruneStop = context.WithCancel(ctx)
+	c.pruneDone = logging.Go(log, "prune_schedule", func() error {
+		wait := pruneFirstDelay
+		for {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			c.pruneOnce(ctx, keepDays, log)
+			wait = pruneEvery
+		}
+	})
+}
+
+// pruneOnce is one scheduled cleanup: what it deleted goes to the log at info, a failure at
+// warn. A cleanup another caller is running is not a failure: this one is skipped and the
+// next tick tries again.
+func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logger) {
+	cutoff, err := store.PruneCutoff(time.Now(), keepDays)
+	if err != nil {
+		log.Warn("scheduled cleanup not run", zap.String("key", "capture.keep_days"), zap.Error(err))
+		return
+	}
+	res, err := c.pruner.Run(ctx, cutoff, ui.SourceSchedule)
+	switch {
+	case errors.Is(err, store.ErrPruneRunning):
+		log.Info("scheduled cleanup skipped, a cleanup is already running")
+	case errors.Is(err, context.Canceled):
+		log.Info("scheduled cleanup stopped at shutdown; the next run finishes the rest", zap.Int("sessions", res.Sessions))
+	case err != nil:
+		log.Warn("scheduled cleanup failed; the next run finishes the rest", zap.Error(err))
+	default:
+		log.Info("scheduled cleanup done",
+			zap.Int("keep_days", keepDays),
+			zap.Int("sessions", res.Sessions),
+			zap.Int("calls", res.Exchanges),
+			zap.Int("hook_events", res.HookEvents),
+			zap.Int("effects", res.Effects),
+			zap.Int64("blob_bytes_freed", res.BlobBytes),
+			zap.Duration("duration", res.Duration))
+	}
+}
+
+// waitPrune waits for the schedule and for a cleanup the page started to end, after close
+// cancelled them; a cleanup in hand stops between its transactions, so the wait is short,
+// and bounded all the same.
+func (c *captureRun) waitPrune() {
+	if c.pruneDone != nil {
+		select {
+		case <-c.pruneDone:
+		case <-time.After(uiWorkTimeout):
+		}
+	}
+	if c.pruner != nil {
+		c.pruner.Wait(uiWorkTimeout)
+	}
 }
 
 // hookSink is the hook sink, or nil with capture off or a store that cannot save hooks.
@@ -699,7 +832,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: uiRules(), Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
-		AttributionSkew: c.skew, Metrics: c.metrics,
+		AttributionSkew: c.skew, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
 
@@ -788,11 +921,23 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		}
 		hookSink = hooks.NewSink(hcfg, hs, log)
 	}
-	return &captureRun{
+	// One runner for the UI route and the schedule, so they share the store's one-cleanup lock.
+	var pruner *ui.Pruner
+	if real, ok := st.(*store.Store); ok {
+		pruner = &ui.Pruner{Store: real, Dir: dir, Log: log}
+		if hub != nil {
+			// Open pages reload at once after a run in this process, not at the next poll.
+			pruner.Ran = hub.NotePruned
+		}
+	}
+	run := &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
 		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
-		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx,
-	}, exitOK
+		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
+	}
+	run.startPrune(ctx, c.KeepDays, log)
+	run.startIndex(ctx, log)
+	return run, exitOK
 }
 
 // effectsStore is what the effect sensors save through.
@@ -1116,6 +1261,12 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	if c == nil {
 		return 0, nil
 	}
+	if c.pruneStop != nil {
+		c.pruneStop() // a cleanup holds the one writer: it stops between batches, before the drain needs it
+	}
+	if c.indexStop != nil {
+		c.indexStop() // the same for the indexing
+	}
 	if c.hub != nil {
 		c.hub.Close()
 	}
@@ -1131,6 +1282,13 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	c.effects.close(ctx)
 	undrained = c.sink.Close(ctx)
 	c.waitUIWork()
+	c.waitPrune() // before the store closes under a cleanup in hand
+	if c.indexDone != nil {
+		select { // indexStop cancelled it; it stops between transactions
+		case <-c.indexDone:
+		case <-time.After(uiWorkTimeout):
+		}
+	}
 	err = c.store.Close()
 	if c.reader != nil {
 		_ = c.reader.Close()

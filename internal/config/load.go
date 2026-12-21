@@ -47,6 +47,7 @@ type captureFile struct {
 	Workers      *string `yaml:"workers"`
 	MaxBodyBytes *string `yaml:"max_body_bytes"`
 	MemoryLimit  *string `yaml:"memory_limit"`
+	KeepDays     *string `yaml:"keep_days"`
 }
 
 // yamlKey is the yaml key of a struct field.

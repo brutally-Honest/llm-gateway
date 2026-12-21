@@ -142,11 +142,16 @@ func (c *TimelineCache) lookup(id store.SessionIdent, ver store.Version) (*cache
 	return el.Value.(*cachedBuild), true
 }
 
-// versionAfter reports whether a is newer than b. Every field only grows, because the
-// store never deletes, so two versions of a session are ordered unless something
-// unforeseen moved a field back. Such a pair counts as newer: refusing it would pin the
-// cache to its entry for good, while storing it costs at most one rebuild.
+// versionAfter reports whether a is newer than b. A cleanup raises the store's generation
+// (spec 061), and a version of a later generation is newer whatever its counts: the session
+// may have been deleted and its key stored again with fewer rows. Within a generation every
+// field only grows, so two versions of a session are ordered unless something unforeseen
+// moved a field back. Such a pair counts as newer: refusing it would pin the cache to its
+// entry for good, while storing it costs at most one rebuild.
 func versionAfter(a, b store.Version) bool {
+	if a.Gen != b.Gen {
+		return a.Gen > b.Gen
+	}
 	older := a.ExCount <= b.ExCount && a.ExMaxRow <= b.ExMaxRow && a.Parsed <= b.Parsed &&
 		a.HookCount <= b.HookCount && a.HookMaxID <= b.HookMaxID
 	return !older
@@ -235,7 +240,9 @@ func (c *TimelineCache) latest(ctx context.Context, id store.SessionIdent, ver s
 	c.fmu.Lock()
 	r := c.joinLocked(id, ver, build, false)
 	c.fmu.Unlock()
-	if old, ok := c.peek(id); ok {
+	// An older build is served while the new one runs, but never one from before a cleanup
+	// (spec 061): the session it shows may be the deleted one under a key stored again.
+	if old, ok := c.peek(id); ok && old.ver.Gen == ver.Gen {
 		return old, nil
 	}
 	return c.wait(ctx, r)
@@ -317,6 +324,11 @@ func (c *TimelineCache) run(id store.SessionIdent, r *buildRun) {
 		}
 		c.builds.Add(1)
 		prev, _ := c.peek(id)
+		if prev != nil && prev.ver.Gen != r.ver.Gen {
+			// Never continue a build from before a cleanup (spec 061): its rows may be a
+			// deleted session's, and a continuation trusts the rows it already holds.
+			prev = nil
+		}
 		bs, err := r.build(ctx, prev)
 		if err != nil {
 			// A rebuild behind a stale read has nobody waiting, so this is its only trace.
@@ -420,3 +432,12 @@ func stateEstimate(st *timeline.State) int64 {
 
 // mapEntryBytes is the estimated overhead of one map entry beyond its key and value.
 const mapEntryBytes = 80
+
+// purge drops every cached build. Builds in flight still finish and are stored.
+func (c *TimelineCache) purge() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	c.items = map[store.SessionIdent]*list.Element{}
+	c.bytes = 0
+}

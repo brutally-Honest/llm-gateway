@@ -8,11 +8,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- Export a session from its page. **Export…** opens a dialog to choose Markdown or JSON, and
+- Export a session from its page. **Export** opens a dialog to choose Markdown or JSON, and
   to include the full file diffs (off by default). The file holds prompts, replies and tool
   output as sent, secrets included.
 - Export from the sessions list: ticked rows (up to 20) export together as one file with
-  **Export selected…**; one ticked row gives the single-session file. The JSON for several sessions is
+  **Export selected**; one ticked row gives the single-session file. The JSON for several sessions is
   `llm-gateway.sessions-export`, version 1.
 - `gateway export` takes `-format markdown|json`, `-diffs` and up to 20 session ids. With one
   id and neither flag, the output is unchanged.
@@ -23,8 +23,26 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Routes: `GET /api/sessions/{id}/export`, `GET /api/sessions/export`,
   `GET /api/effects/unassigned/groups`, and `GET /api/effects/unassigned` with `host`,
   `port` or `kind`.
+- `gateway prune --older-than <N>d` deletes whole sessions, calls, hook events and effects
+  older than N whole days. A session of any size goes: it is hidden first, so no page or
+  export ever shows part of it, then deleted in small steps while capture goes on. It prints the plan and asks before it deletes; `--dry-run` only
+  prints the plan, and `--yes` skips the question. Blob files are removed at once; the
+  database file does not shrink, and its freed pages are reused. See
+  [capture.md](docs/capture.md#6-cleanup).
+- A Storage section in Settings (the gear) shows disk use and deletes data older
+  than N days; while a cleanup runs, a small ring in the header shows its progress and
+  opens it. Preview opens one dialog with the answer: what would go with Cancel and Delete,
+  or that nothing is older, or the error, with Close. It works by keyboard. The cleanup
+  runs in the background: Settings shows its progress, on every open page and after a
+  reload, then what it deleted; open pages reload when it ends. The route is
+  `POST /api/prune`, followed by `GET /api/prune/status`
+  ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
+- `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) runs the same cleanup one minute after
+  the gateway starts and every 24 hours after. It is off by default.
 
 ### Changed
+- The header's **Legend** button is now a **?** icon named **Help** (label and tooltip),
+  opening the same dialog. **Export** and **Export selected** lost their "…".
 - Unassigned connections are grouped by host and port, showing the count, bytes up and down,
   and last seen. A group opens to its own connections.
 - The client's own traffic, labelled "harness", is hidden by default on the sessions page and
@@ -36,6 +54,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ridden out. The first `trace export failed` warning now comes 10 to 15 seconds after
   the first span instead of at the first export, and stopping the gateway waits up to
   2 seconds for queued spans, then logs `trace flush failed`. Requests are not slowed.
+- The web UI's API is GET-only except `POST /api/prune` (ADR 0028). Before, nothing the UI
+  served could change captured data.
+- Store migration step 7 adds indexes and small tables for cleanup, and only changes the
+  schema, so start-up stays fast. The calls stored before the upgrade are indexed in the
+  background after start (about 3 minutes for 3,500 long calls, under 1% more disk). After
+  this version opens a store, an older gateway refuses to open it (`schema newer than
+  gateway`). Restart the gateway after upgrading: a cleanup refuses while a gateway from
+  before the upgrade still writes to the store.
+- The store checkpoints its WAL on a separate connection every 250 ms instead of inside a
+  write, so a write no longer waits for a checkpoint (ADR 0029). It runs only while writes
+  go on, and sleeps when the gateway is idle. Under heavy writing the WAL file can grow to
+  64 MiB instead of about 4 MiB; once writes stop, it is emptied to 0 bytes.
 
 ### Security
 - The exporter update includes the upstream fix for

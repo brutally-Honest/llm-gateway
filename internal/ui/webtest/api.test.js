@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { STREAM_EVENTS, UNREACHABLE, getBody, getJSON } from "../web/api.js";
 
-test("the stream listens for hooks, entries, exchange, session, effects, view and snapshot_error", () => {
-  assert.deepEqual([...STREAM_EVENTS].sort(), ["effects", "entries", "exchange", "hooks", "session", "snapshot_error", "view"]);
+test("the stream listens for hooks, entries, exchange, session, effects, view, snapshot_error and pruned", () => {
+  assert.deepEqual([...STREAM_EVENTS].sort(), ["effects", "entries", "exchange", "hooks", "pruned", "session", "snapshot_error", "view"]);
 });
 
 // withFetch puts fake in place of fetch for the call fn makes, and restores the real one after.

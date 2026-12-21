@@ -49,6 +49,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 	}
 	return s.counted(s.write(ctx, items, func(tx *sql.Tx) error {
 		for _, root := range cp.ClearRoots {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ?`,
+				session.Principal, session.Client, session.Key, root); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 				WHERE principal_id = ? AND client = ? AND session_key = ? AND root = ?`,
 				session.Principal, session.Client, session.Key, root); err != nil {
@@ -59,6 +63,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 			return err
 		}
 		for _, r := range cp.Upserts {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?
+				AND copy_hash IS NOT ?`, session.Principal, session.Client, session.Key, r.Root, r.Path, nullString(r.CopyHash)); err != nil {
+				return err
+			}
 			_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO effect_snapshots
 				(principal_id, client, session_key, root, path, size, mtime_ns, hash, copy_hash)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -69,6 +77,10 @@ func (s *Store) SaveCheckpoint(ctx context.Context, session SessionIdent, cp Che
 			}
 		}
 		for _, r := range cp.Deletes {
+			if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?`,
+				session.Principal, session.Client, session.Key, r.Root, r.Path); err != nil {
+				return err
+			}
 			_, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 				WHERE principal_id = ? AND client = ? AND session_key = ? AND root = ? AND path = ?`,
 				session.Principal, session.Client, session.Key, r.Root, r.Path)
@@ -148,9 +160,25 @@ func (s *Store) LoadSnapshot(ctx context.Context, session SessionIdent) ([]Snaps
 	return out, nil
 }
 
+// queueCopies queues, for the next cleanup, the copies named by the snapshot rows matching
+// where, which the caller is about to drop or replace: a baseline copy may be named by its
+// snapshot row alone, and nothing else would ever check it again (spec 061 review). A
+// queued hash only becomes a candidate; the cleanup removes it only if nothing refers to it.
+func queueCopies(ctx context.Context, tx *sql.Tx, where string, args ...any) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
+		SELECT copy_hash AS h FROM effect_snapshots WHERE `+where+`)`+queueTail, args...); err != nil {
+		return fmt.Errorf("queue snapshot copies: %w", err)
+	}
+	return nil
+}
+
 // DeleteSnapshot drops a session's saved checkpoint.
 func (s *Store) DeleteSnapshot(ctx context.Context, session SessionIdent) error {
 	return s.write(ctx, nil, func(tx *sql.Tx) error {
+		if err := queueCopies(ctx, tx, `principal_id = ? AND client = ? AND session_key = ?`,
+			session.Principal, session.Client, session.Key); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots
 			WHERE principal_id = ? AND client = ? AND session_key = ?`,
 			session.Principal, session.Client, session.Key)
@@ -162,11 +190,15 @@ func (s *Store) DeleteSnapshot(ctx context.Context, session SessionIdent) error 
 // after cutoff, and returns how many rows went.
 func (s *Store) SweepSnapshots(ctx context.Context, cutoff time.Time) (int64, error) {
 	var n int64
-	err := s.write(ctx, nil, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots WHERE NOT EXISTS (
+	const stale = `NOT EXISTS (
 			SELECT 1 FROM hook_events h WHERE h.principal_id = effect_snapshots.principal_id
 			AND h.client = effect_snapshots.client AND h.session_key = effect_snapshots.session_key
-			AND h.received_at >= ?)`, cutoff.UnixNano())
+			AND h.received_at >= ?)`
+	err := s.write(ctx, nil, func(tx *sql.Tx) error {
+		if err := queueCopies(ctx, tx, stale, cutoff.UnixNano()); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM effect_snapshots WHERE `+stale, cutoff.UnixNano())
 		if err != nil {
 			return err
 		}
@@ -182,7 +214,7 @@ func (s *Store) SweepSnapshots(ctx context.Context, cutoff time.Time) (int64, er
 func (s *Store) LastHookBefore(ctx context.Context, session SessionIdent, beforeID int64) (time.Time, error) {
 	var at sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `SELECT MAX(received_at) FROM hook_events
-		WHERE principal_id = ? AND client = ? AND session_key = ? AND id < ?`,
+		WHERE principal_id = ? AND client = ? AND session_key = ? AND id < ? AND `+liveHook("hook_events"),
 		session.Principal, session.Client, session.Key, beforeID).Scan(&at)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("store %s: last hook before: %w", s.path, err)
@@ -203,7 +235,7 @@ type ActiveSession struct {
 // session-end event at or after it.
 func (s *Store) ActiveSessions(ctx context.Context, since time.Time) ([]ActiveSession, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT principal_id, client, session_key, MAX(received_at)
-		FROM hook_events WHERE session_key IS NOT NULL AND received_at >= ?
+		FROM hook_events WHERE session_key IS NOT NULL AND received_at >= ? AND `+liveHook("hook_events")+`
 		GROUP BY principal_id, client, session_key
 		HAVING SUM(phase = ?) = 0`, since.UnixNano(), string(core.PhaseSessionEnd))
 	if err != nil {
@@ -256,14 +288,14 @@ type EffectRow struct {
 	WindowTo    int64
 }
 
-const effectSelect = `SELECT e.id, e.principal_id, e.client, COALESCE(e.session_key, ''), e.kind, e.at,
+var effectSelect = `SELECT e.id, e.principal_id, e.client, COALESCE(e.session_key, ''), e.kind, e.at,
 	COALESCE(e.root, ''), COALESCE(e.path, ''), COALESCE(e.change, ''), COALESCE(e.size, 0),
 	COALESCE(e.mode, ''), COALESCE(e.after_hash, ''), COALESCE(e.before_hash, ''),
 	COALESCE(e.hook_id, 0), COALESCE(h.payload_hash, ''), COALESCE(e.detail, ''),
 	COALESCE(e.host, ''), COALESCE(e.port, 0), COALESCE(e.via, ''), COALESCE(e.bytes_up, 0),
 	COALESCE(e.bytes_down, 0), COALESCE(e.ended_at, 0), COALESCE(e.outcome, ''),
 	COALESCE(e.window_from, 0), COALESCE(e.window_to, 0)
-FROM effects e LEFT JOIN hook_events h ON h.id = e.hook_id`
+FROM effects e LEFT JOIN hook_events h ON h.id = e.hook_id AND ` + liveHookH
 
 func (r *Reader) effects(ctx context.Context, q string, args ...any) ([]EffectRow, error) {
 	rows, err := r.db.QueryContext(ctx, q, args...)
@@ -292,7 +324,7 @@ func (r *Reader) effects(ctx context.Context, q string, args ...any) ([]EffectRo
 // order.
 func (c *CtxReader) ListEffects(session SessionIdent, afterID int64, limit int) ([]EffectRow, error) {
 	return c.r.effects(c.ctx, effectSelect+` WHERE e.principal_id = ? AND e.client = ? AND e.session_key = ?
-		AND e.id > ? ORDER BY e.id LIMIT ?`, session.Principal, session.Client, session.Key, afterID, limit)
+		AND e.id > ? AND `+liveEffectE+` ORDER BY e.id LIMIT ?`, session.Principal, session.Client, session.Key, afterID, limit)
 }
 
 // ListUnassigned lists up to limit effects with no session, id above afterID, in id
@@ -329,7 +361,7 @@ func (c *CtxReader) SessionEffects(session SessionIdent) ([]EffectRow, error) {
 
 // Effect reads one effect by id; a missing one is ErrNotFound.
 func (c *CtxReader) Effect(id int64) (EffectRow, error) {
-	rows, err := c.r.effects(c.ctx, effectSelect+` WHERE e.id = ?`, id)
+	rows, err := c.r.effects(c.ctx, effectSelect+` WHERE e.id = ? AND `+liveEffectE, id)
 	if err != nil {
 		return EffectRow{}, err
 	}
@@ -346,7 +378,7 @@ func (c *CtxReader) EffectTotalsSince(since int64) (changed, sites int, err erro
 	err = c.r.db.QueryRowContext(c.ctx, `SELECT
 		COUNT(DISTINCT CASE WHEN kind = 'file_change' THEN principal_id || char(31) || client || char(31) || session_key || char(31) || path END),
 		COUNT(DISTINCT CASE WHEN kind = 'net_conn' THEN host END)
-		FROM effects WHERE session_key IS NOT NULL AND at >= ?`, since).Scan(&changed, &sites)
+		FROM effects WHERE session_key IS NOT NULL AND at >= ? AND `+liveEffect("effects"), since).Scan(&changed, &sites)
 	if err != nil {
 		return 0, 0, fmt.Errorf("store %s: effect totals: %w", c.r.path, err)
 	}
@@ -357,7 +389,8 @@ func (c *CtxReader) EffectTotalsSince(since int64) (changed, sites int, err erro
 // each once. Hooks with no session are left out.
 func (c *CtxReader) HookSessionsSince(since int64) ([]SessionIdent, error) {
 	rows, err := c.r.db.QueryContext(c.ctx, `SELECT DISTINCT principal_id, client, session_key
-		FROM hook_events WHERE session_key IS NOT NULL AND session_key != '' AND received_at >= ?`, since)
+		FROM hook_events WHERE session_key IS NOT NULL AND session_key != '' AND received_at >= ?
+		AND `+liveHook("hook_events"), since)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: hook sessions since: %w", c.r.path, err)
 	}
@@ -389,7 +422,7 @@ func (c *CtxReader) HookSessionsByHour(since int64, buckets int) ([]HookBucket, 
 	const hourNS = int64(time.Hour)
 	rows, err := c.r.db.QueryContext(c.ctx, `SELECT DISTINCT principal_id, client, session_key, (received_at - ?) / ?
 		FROM hook_events WHERE session_key IS NOT NULL AND session_key != ''
-		AND received_at >= ? AND received_at < ? + ? * ?`, since, hourNS, since, since, int64(buckets), hourNS)
+		AND received_at >= ? AND received_at < ? + ? * ? AND `+liveHook("hook_events"), since, hourNS, since, since, int64(buckets), hourNS)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: hook sessions by hour: %w", c.r.path, err)
 	}
@@ -487,8 +520,9 @@ type EffectVersion struct {
 	MaxID int64
 }
 
-const effectVersionTail = `) SELECT e.principal_id, e.client, e.session_key, COUNT(*), MAX(e.id)
+var effectVersionTail = `) SELECT e.principal_id, e.client, e.session_key, COUNT(*), MAX(e.id)
 FROM l JOIN effects e ON e.principal_id = l.p AND e.client = l.c AND e.session_key = l.k
+WHERE ` + liveEffectE + `
 GROUP BY e.principal_id, e.client, e.session_key`
 
 // EffectCount is a session's effect counts for a list page: distinct changed files,
@@ -497,12 +531,16 @@ type EffectCount struct {
 	Changed, Read, Sites int
 }
 
-const effectCountsTail = `) SELECT e.principal_id, e.client, e.session_key,
+var effectCountsTail = `) SELECT e.principal_id, e.client, e.session_key,
 	COUNT(DISTINCT CASE WHEN e.kind = 'file_change' THEN e.path END),
 	COUNT(DISTINCT CASE WHEN e.kind = 'file_read' THEN e.path END),
 	COUNT(DISTINCT CASE WHEN e.kind = 'net_conn' THEN e.host END)
 FROM l JOIN effects e ON e.principal_id = l.p AND e.client = l.c AND e.session_key = l.k
+WHERE ` + liveEffectE + `
 GROUP BY e.principal_id, e.client, e.session_key`
+
+// liveEffectE is liveEffect of the alias e the queries above use.
+var liveEffectE = liveEffect("e")
 
 // sessionArgs is the bound values of a version query's session list.
 func sessionArgs(ids []SessionIdent) []any {
