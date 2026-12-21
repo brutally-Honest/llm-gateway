@@ -193,7 +193,8 @@ same page in another tab, shows the running cleanup too, and so does a cleanup t
 
 While a cleanup runs, on every page, a small ring takes the place of the live dot in the
 header. It fills as sessions are deleted (before that, a quarter of it turns), and its
-tooltip and accessible name say where the cleanup is. Click it to open Settings at Storage.
+tooltip says where the cleanup is; screen readers hear the same through a live status. It
+is a status, not a button: a click does nothing and keyboard focus skips it.
 When the cleanup ends, the dot is back. The ring is drawn over the dot's own place, so the
 header keeps the spacing it had before cleanup existed, and nothing moves when the ring
 appears or goes. The page reads the cleanup's status every 5 seconds while none runs (every second

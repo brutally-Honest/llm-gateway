@@ -28,13 +28,12 @@ try {
 }
 // Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
 // live dot's place while a cleanup runs; shell is read only once the status first changes or
-// the indicator is clicked
+// a step is shown
 const storageArea = createStorage({
   getJSON,
   postJSON,
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
-  openSettings: (at) => shell.openSettings(at),
   showStandIn: (on) => shell.showStandIn(on),
   showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
   closeSettings: () => shell.closeSettings(),

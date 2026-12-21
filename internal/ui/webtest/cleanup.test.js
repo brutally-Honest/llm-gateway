@@ -80,9 +80,6 @@ function build(over = {}) {
   const deps = {
     pollMs: over.pollMs || 0,
     idlePollMs: over.idlePollMs || 0,
-    openSettings: (at) => {
-      calls.opened = at;
-    },
     showStandIn: (on) => {
       calls.standIn.push(on);
     },
@@ -442,27 +439,29 @@ test("the progress share counts sessions from the delete phase on", () => {
   assert.equal(c.progressShare({ state: "running", phase: "free", sessions_done: 6, sessions_total: 6 }), 1);
 });
 
-test("the indicator is invisible and out of the Tab order until a run goes on, then names it and opens Settings at Storage", async () => {
+test("the indicator is a status, not a control: invisible until a run goes on, then its tooltip and live text say the progress", async () => {
   const t = build({ statuses: [RUNNING, DONE] });
   const ind = t.s.indicator;
-  assert.equal(ind.tagName, "button");
+  assert.equal(ind.tagName, "span", "not a button");
+  assert.equal(ind.attrs.role, "status");
+  assert.equal(ind.attrs["aria-live"], "polite");
+  assert.equal(ind.tabIndex, undefined, "keyboard focus skips it");
+  assert.equal(ind.listeners && ind.listeners.click, undefined, "a click does nothing");
   assert.match(ind.className, /\boff\b/, "built invisible, but built: the header keeps its space");
-  assert.equal(ind.tabIndex, -1);
   assert.equal(ind.attrs["aria-hidden"], "true");
+  const said = withClass(ind, "sr-only")[0];
+  assert.equal(said.textContent, "");
   await delay();
   assert.doesNotMatch(ind.className, /\boff\b/);
-  assert.equal(ind.tabIndex, 0);
   assert.equal(ind.attrs["aria-hidden"], undefined);
-  assert.match(ind.attrs["aria-label"], /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done… Open Storage in Settings\.$/);
-  assert.equal(ind.title, ind.attrs["aria-label"], "the tooltip says the same");
+  assert.match(said.textContent, /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done…$/);
+  assert.equal(ind.title, said.textContent, "the tooltip says the same");
+  assert.doesNotMatch(ind.title, /Open Storage/);
   const ring = withClass(ind, "cleanup-ring")[0];
   assert.equal(ring.styleProps["--p"], String(3 / 33));
-  ind.fire("click", {});
-  assert.equal(t.calls.opened, withClass(t.s.el, "setting-name")[0], "opens Settings at the Storage heading");
-  assert.equal(t.calls.opened.textContent, "Storage");
   await settle();
   assert.match(ind.className, /\boff\b/, "gone once the run ends");
-  assert.equal(ind.tabIndex, -1);
+  assert.equal(said.textContent, "");
   assert.deepEqual(t.calls.standIn, [true, false], "it takes the live dot's place while the run goes on, then gives it back; the first idle status tells nothing");
 });
 
@@ -478,6 +477,6 @@ test("while idle the status is read again, so a run the schedule starts shows in
   const until = Date.now() + 2000;
   while (/\boff\b/.test(t.s.indicator.className) && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
   assert.doesNotMatch(t.s.indicator.className, /\boff\b/);
-  assert.match(t.s.indicator.attrs["aria-label"], /^The scheduled cleanup \(capture\.keep_days\) is running/);
+  assert.match(t.s.indicator.title, /^The scheduled cleanup \(capture\.keep_days\) is running/);
   t.s.stop();
 });
