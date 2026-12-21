@@ -13,7 +13,7 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 2. **Capture never blocks.** The plan runs on a read-only connection. Transactions are bounded by a 20 ms budget (a long call's events go in chunks), and the pause after each is at least as long as it held the lock. Figures on the realistic benchmark are in the table below.
 3. **Unindexed references.** Step 7 adds partial indexes, `content_links` (content named inside other content, written once) and `event_content` (per call, only the few hashes nothing else reaches), and only builds the schema; calls stored before it are indexed in the background after start. **An older binary cannot open the store after this upgrade.**
 4. **Caches that assume no deletes.** A store-wide prune generation is part of every cache version and of the unassigned memo stamp. Pages get an SSE `pruned` event and reload within 1 s, also for a cleanup run from the CLI.
-5. **Space.** Blob files go back to the disk at once. Freed database pages are reported as "free inside the database" and reused, and are zeroed (`secure_delete`). There is no VACUUM, and the WAL is not truncated.
+5. **Space.** Blob files go back to the disk at once. Freed database pages are reported as "free inside the database" and reused, and are zeroed (`secure_delete`). There is no VACUUM. The WAL is emptied by the checkpointer once writes stop (AC29).
 6. **Crash halfway.** A hidden session stays hidden after a crash and the next run finishes it. A `prune_pending` queue with a trashed flag is repaired at open and at the start of every run.
 7. **GET-only UI.** There is one exception, `POST /api/prune`: Host check, required same-origin `Origin`, JSON content type, and a one-time token tied to the exact cutoff (10 min). Any local program could call it too, as ADR 0028 says.
 
@@ -41,6 +41,7 @@ Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR 
 | AC23 step 7, background indexing | `TestPrune_LegacyCallsIndexedFirst`, `TestRun_IndexesLegacyCallsAfterStart`, `TestPrune_RealisticTimings` |
 | AC24 preview limit | `TestPrune_RealisticTimings` (preview times), `webtest/cleanup.test.js`, browser check below ("Looking…", Preview disabled) |
 | AC25 new session's snapshots | `TestSnapshotsFollowTheFirstHookRow` |
+| AC29 WAL shrinks when idle | `TestStore_WALShrinksWhenWritesStop`, `TestStore_WALShrinkWaitsForNoReader`; seeded store: 79.5 MB idle before, 0 B after (round 4) |
 
 Timings are in `specs/061-cleanup/research.md` (Notes). The browser check (dark and light themes, 1400/760/420 px, keyboard dialog) is in `docs/manual-checks/061-cleanup.md`.
 
@@ -72,6 +73,12 @@ The deletion code, links, marks and checkpointer were approved, and the missed 1
 1. **Long cleanups from the page** (`56d44f6`, AC26, D35, ADR 0028 amended). `POST /api/prune` runs its checks, then starts the cleanup in the background and answers 202. `GET /api/prune/status` reports `idle`, `running` (phase, sessions done and total, start time), `done` (the result) or `failed` (the old messages), for a run the page or `capture.keep_days` started. The dialog closes after the 202. The Storage area polls the status every second while a run goes on, reads it whenever it is built (reload, second tab), and keeps the result until the next preview. Preview and Delete wait while it runs. Shutdown stops a page run between transactions, and the gateway waits for it before closing the store. Tests: `TestPrunePostDeletesOldKeepsRecent`, `TestPruneStatusReportsScheduledRun`, `TestPruneStatusResultStaysUntilPreview`, `TestPruneShutdownStopsPageRun`, `TestPruneSecondPostWhileRunning409`, `webtest/cleanup.test.js`.
 2. **Pending items from normal use** (`57e2d22`, AC27, D34). Trash files moved to one folder, `blobs/trash/`, so "a cleanup stopped" is marks, `trashed` rows (new partial index) or a file in that folder, never the queue alone. The page says "Nothing is older than N days" with no Delete, and the CLI says "nothing older than N days". Repair at start reads only those, so the start no longer grows with the queue: **Open with 100,000 normal leftovers took 1.37 s before and 0.44 ms after** (0.43 ms with an empty queue). Tests: `TestFileTrackingLeftoversAreNotAnInterruptedCleanup` (file tracking on, through the effects runner), `TestPrune_StartDoesNotWalkNormalLeftovers`, `TestPrune_StartRepairsAStoppedCleanupAmongLeftovers`, `TestPrune_PlanSaysInterruptedOnlyForAStoppedCleanup`, `TestPrune_NormalLeftoversAreNothingOld`.
 3. **Checkpointer when idle** (`884e3b8`, AC28, ADR 0029 amended). Every commit wakes it; a pass with no write since the one before puts it back to sleep. Test: `TestStore_CheckpointerSleepsWhenIdle` (a loop that never sleeps makes 3 passes while idle and fails it).
+
+## Review of this PR (round 4)
+
+UI changes from the browser check, and the WAL size. The cleanup itself was approved and is unchanged. One commit per item.
+
+4. **WAL size** (AC29, D36, ADR 0029 amended). When the checkpointer goes to sleep it runs one `wal_checkpoint(TRUNCATE)` on its own connection, which has no busy timeout: a write holding the lock or a reader on the WAL makes it answer busy at once, and it is retried every 5 s, at most 12 times. Measured on the seeded 061 store, a 30-day cleanup from the page (6 sessions, 1,011 calls): **before (HEAD e99bd1f) the WAL stayed at 79.5 MB for the whole 60 s idle window; after, it peaked at 78 MB during the cleanup and was 0 B 1 s after it ended.** The longest TRUNCATE in the tests took 3 ms. Tests: `TestStore_WALShrinksWhenWritesStop`, `TestStore_WALShrinkWaitsForNoReader` (both fail with the shrink turned off).
 
 ## First adversarial review
 

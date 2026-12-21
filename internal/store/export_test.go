@@ -98,3 +98,16 @@ func (s *Store) CheckpointedForTest() int64 { return s.ckptCopied.Load() }
 
 // CheckpointPassesForTest is how many passes the background checkpointer has made.
 func (s *Store) CheckpointPassesForTest() int64 { return s.ckptPasses.Load() }
+
+// WALShrinksForTest is how many times the checkpointer emptied the WAL file, and the longest
+// of those TRUNCATE checkpoints.
+func (s *Store) WALShrinksForTest() (int64, time.Duration) {
+	return s.ckptShrinks.Load(), time.Duration(s.ckptShrinkMax.Load())
+}
+
+// SetShrinkRetryForTest shortens the wait between two tries to empty the WAL.
+func SetShrinkRetryForTest(d time.Duration) func() {
+	old := shrinkRetry
+	shrinkRetry = d
+	return func() { shrinkRetry = old }
+}

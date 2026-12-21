@@ -74,6 +74,10 @@ type Store struct {
 	// checkpointer from its sleep (buffered, one).
 	ckptDirty atomic.Bool
 	ckptWake  chan struct{}
+	// ckptShrinks counts the times the checkpointer truncated the WAL to zero bytes, and
+	// ckptShrinkMax is the longest of those TRUNCATE checkpoints, in nanoseconds.
+	ckptShrinks   atomic.Int64
+	ckptShrinkMax atomic.Int64
 }
 
 // Checkpoints (ADR 0029). SQLite's automatic checkpoint runs inside the commit that pushes
@@ -84,10 +88,23 @@ type Store struct {
 // not the writer's, so writes go on meanwhile. With no write since its last pass it sleeps
 // until the next commit wakes it. The automatic checkpoint stays as a backstop at
 // walBackstopPages, so the WAL stays bounded if this loop ever stalls.
+//
+// A PASSIVE checkpoint never makes the WAL file smaller: SQLite reuses the file from its
+// start, so after a burst (a cleanup, a long session) it stayed at its largest, up to the
+// backstop's 64 MiB, for as long as the gateway ran. So when the checkpointer goes to sleep it
+// runs one TRUNCATE checkpoint, which empties the file once every frame is copied. It runs on
+// a connection with no busy timeout: if a write holds the lock or a reader still uses the WAL
+// it gives up at once instead of waiting, and holding the lock it has only the frames written
+// since the last pass to copy (none, as a rule) and a truncate to do. Given up, it is tried
+// again every shrinkRetry, at most shrinkTries times, until the next write.
 const (
 	checkpointEvery  = 250 * time.Millisecond
 	walBackstopPages = 16384 // 64 MiB at 4 KiB pages
+	shrinkTries      = 12
 )
+
+// shrinkRetry is the wait between two tries to empty the WAL; a var so tests can shorten it.
+var shrinkRetry = 5 * time.Second
 
 // wrote tells the checkpointer that a transaction committed on the writer connection.
 func (s *Store) wrote() {
@@ -99,17 +116,34 @@ func (s *Store) wrote() {
 }
 
 // checkpoint runs PASSIVE checkpoints on its own connection until Close: one every
-// checkpointEvery for as long as each interval saw a write, then none until the next.
+// checkpointEvery for as long as each interval saw a write, then none until the next. Each
+// time it goes to sleep it empties the WAL file (shrink), retrying a few times if refused.
 func (s *Store) checkpoint(db *sql.DB) error {
 	defer close(s.ckptDone)
 	defer func() { _ = db.Close() }()
 	t := time.NewTimer(checkpointEvery)
 	t.Stop()
+	retry := time.NewTimer(shrinkRetry)
+	retry.Stop()
+	left := 0 // shrink attempts still to make while asleep
 	for {
+		var again <-chan time.Time
+		if left > 0 {
+			retry.Reset(shrinkRetry)
+			again = retry.C
+		}
 		select {
 		case <-s.ckptStop:
+			retry.Stop()
 			return nil
+		case <-again:
+			left--
+			if s.shrink(db) {
+				left = 0
+			}
+			continue
 		case <-s.ckptWake:
+			retry.Stop()
 		}
 		for {
 			t.Reset(checkpointEvery)
@@ -137,7 +171,35 @@ func (s *Store) checkpoint(db *sql.DB) error {
 				break // no write during the pass: sleep until one
 			}
 		}
+		left = 0
+		if !s.shrink(db) {
+			left = shrinkTries
+		}
 	}
+}
+
+// shrink runs a TRUNCATE checkpoint and reports whether it emptied the WAL file. A write
+// since the last pass skips it (the checkpointer is about to wake again). With no busy
+// timeout on db it never waits: a write holding the lock or a reader still on the WAL makes it
+// answer busy at once, and the WAL keeps its size until a later try.
+func (s *Store) shrink(db *sql.DB) bool {
+	if s.ckptDirty.Load() {
+		return true
+	}
+	start := time.Now()
+	var busy, log, copied int64
+	if err := db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &copied); err != nil || busy != 0 {
+		return false
+	}
+	took := time.Since(start).Nanoseconds()
+	for {
+		m := s.ckptShrinkMax.Load()
+		if took <= m || s.ckptShrinkMax.CompareAndSwap(m, took) {
+			break
+		}
+	}
+	s.ckptShrinks.Add(1)
+	return true
 }
 
 // Failures counts what went wrong in writes since the store opened.
@@ -212,7 +274,7 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
-	ckpt, err := sql.Open("sqlite", writerDSN(path))
+	ckpt, err := sql.Open("sqlite", checkpointDSN(path))
 	if err != nil {
 		_ = enc.Close()
 		_ = db.Close()
@@ -254,10 +316,17 @@ func (s *Store) init(ctx context.Context) error {
 
 // writerDSN is the writer connection's DSN. The path goes through url.URL so a
 // '?', '#' or '%' in it can't be read as part of the query.
-func writerDSN(path string) string {
+func writerDSN(path string) string { return dsn(path, busyTimeoutMS) }
+
+// checkpointDSN is the checkpointer's: no busy timeout, so a TRUNCATE checkpoint that would
+// have to wait for a writer or a reader gives up at once and never holds the write lock
+// while it waits (shrink).
+func checkpointDSN(path string) string { return dsn(path, 0) }
+
+func dsn(path string, busyMS int) string {
 	q := url.Values{}
 	q.Add("_pragma", "journal_mode(WAL)")
-	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMS))
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyMS))
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "foreign_keys(ON)")
 	q.Add("_pragma", fmt.Sprintf("wal_autocheckpoint(%d)", walBackstopPages))
