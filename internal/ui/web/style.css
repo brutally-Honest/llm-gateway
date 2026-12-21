@@ -1044,11 +1044,11 @@ dialog.export-dialog a.btn { text-decoration: none;
 .sp-storage h3 { margin: 0; }
 .sp-storage h3:focus { outline: none; } /* the indicator's landing point, not a control */
 .sp-storage p { margin: 0; }
-.sp-storage-line { min-height: 4lh; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.sp-storage-line { min-height: 3lh; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sp-storage-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--text); }
 .sp-days { font: inherit; width: 7ch; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 8px; font-variant-numeric: tabular-nums; }
 .sp-days:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-.sp-storage-out { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 6lh; color: var(--text); }
+.sp-storage-out { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; min-height: 4lh; color: var(--text); }
 .sp-storage-out .sp-storage-msg { overflow-wrap: anywhere; }
 .sp-storage-out .error { color: var(--bad); padding: 0; } /* not the page-wide .error box: the line keeps its height */
 .btn:disabled { opacity: .55;
@@ -1058,4 +1058,14 @@ dialog.export-dialog a.btn { text-decoration: none;
 dialog.cleanup-dialog { width: min(30rem, 94vw); }
 .cleanup-body { gap: 12px; padding-top: 14px; }
 .cleanup-body p { margin: 0; overflow-wrap: anywhere; }
+/* the warning's place: a failed Delete puts its error there in the same box, which fills a
+   slot tall enough for three lines of either, so the dialog keeps its height */
+.cleanup-slot { display: flex; flex-direction: column; font-size: 13px; line-height: 1.45; min-height: calc(3lh + 22px); }
+.cleanup-slot > p { flex: 1; }
+.cleanup-err { color: var(--bad); }
+.cleanup-slot .cleanup-err { border-left-color: var(--bad); }
 .cleanup-dialog .mf { flex-wrap: wrap; }
+/* Cancel and Close, Delete and its waiting state: one width, so no label moves a button */
+.cleanup-dialog .mf .btn { min-width: 5.5rem; justify-content: center; }
+.btn[aria-disabled="true"] { opacity: .55;
+  cursor: progress; }

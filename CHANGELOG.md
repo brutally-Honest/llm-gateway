@@ -31,7 +31,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   [capture.md](docs/capture.md#6-cleanup).
 - A Storage section in Settings (the gear) shows disk use and deletes data older
   than N days; while a cleanup runs, a small ring in the header shows its progress and
-  opens it. It previews first, then asks in a dialog that works by keyboard. The cleanup
+  opens it. Preview opens one dialog with the answer: what would go with Cancel and Delete,
+  or that nothing is older, or the error, with Close. It works by keyboard. The cleanup
   runs in the background: Settings shows its progress, on every open page and after a
   reload, then what it deleted; open pages reload when it ends. The route is
   `POST /api/prune`, followed by `GET /api/prune/status`
