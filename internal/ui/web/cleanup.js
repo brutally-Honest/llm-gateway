@@ -166,6 +166,7 @@ export function errorText(err) {
 // Settings dialog as a section of its main view, step beside that view as the confirm step,
 // indicator into the header. deps: getJSON(path, params), postJSON(path, body), reload() (the
 // page is read again after a cleanup), openSettings(at) (the indicator's click),
+// showStandIn(on) (the indicator takes the live dot's place, or gives it back),
 // showStep(view, titleId) (Settings shows view in place of its main view; null brings the
 // main view back), closeSettings() (the step's Cancel), pollMs and idlePollMs (tests;
 // idlePollMs 0 reads the status only while a run goes on).
@@ -198,8 +199,10 @@ export function createStorage(deps) {
   out.append(msg);
   root.append(heading, line, form, out);
 
-  // the header's indicator: always in the header, so it moves nothing when a run starts or
-  // ends; while none runs it is invisible and out of the Tab order
+  // the header's indicator: it shares the live dot's slot (round 5, item 3) and takes the
+  // dot's place while a run goes on, so it moves nothing when a run starts or ends; while
+  // none runs it is invisible and out of the Tab order, and the dot is back
+  let standIn = false;
   const indicator = el("button", "cleanup-ind off");
   indicator.type = "button";
   const ring = el("span", "cleanup-ring");
@@ -211,6 +214,12 @@ export function createStorage(deps) {
   const setIndicator = (st) => {
     const on = !!st && st.state === "running";
     indicator.className = on ? "cleanup-ind" : "cleanup-ind off";
+    // only a change is told, so the first (idle) call, made while the header is not built
+    // yet, tells nothing
+    if (on !== standIn) {
+      standIn = on;
+      if (deps.showStandIn) deps.showStandIn(on);
+    }
     if (!on) {
       indicator.tabIndex = -1;
       indicator.setAttribute("aria-hidden", "true");

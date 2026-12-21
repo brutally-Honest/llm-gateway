@@ -75,13 +75,16 @@ const DONE = { state: "done", source: "page", sessions_done: 33, sessions_total:
 // (idle once they run out); polling is immediate. The Settings dialog is played by calls:
 // calls.view is the step it shows (null: its main view), calls.closed counts closeSettings().
 function build(over = {}) {
-  const calls = { get: [], post: [], reload: 0, view: null, title: "", closed: 0 };
+  const calls = { get: [], post: [], reload: 0, view: null, title: "", closed: 0, standIn: [] };
   const statuses = [...(over.statuses || [])];
   const deps = {
     pollMs: over.pollMs || 0,
     idlePollMs: over.idlePollMs || 0,
     openSettings: (at) => {
       calls.opened = at;
+    },
+    showStandIn: (on) => {
+      calls.standIn.push(on);
     },
     showStep: (view, titleId) => {
       calls.view = view;
@@ -444,6 +447,7 @@ test("the indicator is invisible and out of the Tab order until a run goes on, t
   await settle();
   assert.match(ind.className, /\boff\b/, "gone once the run ends");
   assert.equal(ind.tabIndex, -1);
+  assert.deepEqual(t.calls.standIn, [true, false], "it takes the live dot's place while the run goes on, then gives it back; the first idle status tells nothing");
 });
 
 test("before a count, the indicator turns without a share", async () => {

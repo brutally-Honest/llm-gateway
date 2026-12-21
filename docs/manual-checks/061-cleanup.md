@@ -57,9 +57,10 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 
 1. **Storage in Settings.** The sessions page has no Storage area at its bottom any more.
    Click the gear in the header. Below **Theme** and **Style**, a **Storage** section shows
-   the database, its WAL, the blob files and the free space inside the database. The header
-   has an empty space to the left of the **?** button: the cleanup indicator's place, invisible
-   while no cleanup runs. Tab from **?** goes straight to the gear.
+   the database, its WAL, the blob files and the free space inside the database. Close
+   Settings. In the header there is no empty space between the live dot and the **?**
+   button: the gap is the same as between **?** and the gear. Hover the dot: the tooltip
+   says "Live updates connected". Tab from **?** goes straight to the gear.
 2. **Errors in the step.** In **Delete data older than [N] days**, type `0` and press Enter.
    No second dialog opens: Settings swaps its content to a step titled "Check the number of
    days", with only **Back**, which has the focus. The dialog keeps its size. Press Enter:
@@ -84,16 +85,18 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 4. **While it runs.** Settings returns to its main view at once. The Storage section says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
    sessions, N of 6 sessions done", then freeing space. Nothing in Settings moves as the line
-   changes. **Preview** is disabled, and **Delete** is gone. A small ring shows in the header
-   to the left of **?**: a quarter of it turns until sessions are counted, then it fills as
-   they go. Nothing in the header moves when it appears. Hover it: the tooltip says the same
-   as the Storage line, plus "Open Storage in Settings." Close Settings and click the ring:
+   changes. **Preview** is disabled, and **Delete** is gone. In the header a small ring
+   shows where the live dot was, and the dot is gone: a quarter of the ring turns until
+   sessions are counted, then it fills as they go. Nothing in the header moves when it
+   appears: **?** and the gear stay where they were. Hover it: the tooltip says the same as
+   the Storage line, plus "Open Storage in Settings." Close Settings and click the ring:
    Settings opens with the Storage section in view. Open the same address in a second tab:
    it shows the same ring and the same running cleanup in Settings. Reload the first tab: it
    still does. The six old sessions leave the list as soon as they are hidden, before their
    rows are deleted.
 5. **After Delete.** After a minute or two the Storage line says what was deleted, the ring in
-   the header goes (nothing moves), and the list reloads by itself. No reload by hand. The result stays after a reload, until the next preview.
+   the header goes and the live dot is back in its place (nothing moves), and the list
+   reloads by itself. No reload by hand. The result stays after a reload, until the next preview.
    `long-sixty-days` and `long-fifty-days` are gone whole: at no point did the list show
    either with fewer than its 500 calls. Only these sessions remain:
    `today-1`, `today-2`, `ten-days-1`, `ten-days-2` and `old-but-active`. (Use **Filter
@@ -119,8 +122,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
    Storage section, the header's ring and the cleanup step in both. Then make the browser
    window about 1400 px, 760 px and 420 px wide (or use the browser's device mode). At each
-   width the Storage line and its controls wrap inside Settings, nothing is cut off, nothing
-   overlaps, and the header keeps its layout with the ring shown or not.
+   width the Storage line and its controls wrap inside Settings, the step keeps the dialog's
+   size, nothing is cut off, nothing overlaps, and the header keeps its layout with the ring
+   shown or the dot.
 
 Keyboard: in Settings, Tab and Shift+Tab reach the input and **Preview**; in the step they go
 round **Back**, **Cancel** and **Delete** and never leave the dialog. Enter or Space activates

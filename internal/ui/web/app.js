@@ -27,13 +27,15 @@ try {
   // storage blocked: the theme falls back to dark, the style to lean
 }
 // Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
-// header while a cleanup runs; shell is read only once the indicator is clicked
+// live dot's place while a cleanup runs; shell is read only once the status first changes or
+// the indicator is clicked
 const storageArea = createStorage({
   getJSON,
   postJSON,
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
   openSettings: (at) => shell.openSettings(at),
+  showStandIn: (on) => shell.showStandIn(on),
   showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
   closeSettings: () => shell.closeSettings(),
 });
@@ -45,7 +47,7 @@ const shell = mountShell({
   look: initStyle(storage, root),
   settingsSections: [storageArea.el],
   settingsSteps: [storageArea.step],
-  headItems: [storageArea.indicator],
+  liveStandIn: storageArea.indicator,
   onSettingsOpen: () => {
     storageArea.refresh();
     storageArea.status();
@@ -589,9 +591,9 @@ async function loadUngroupedHead() {
 // when live, red while it retries), and the note shown beside the dot (only while the
 // stream is down; the snapshot error already has its own message on the page).
 function liveText(state) {
-  if (state === "connected") return ["live", "ok", ""];
-  if (state === "snapshot_error") return ["live: snapshot failed, retrying in 30 s", "warn", ""];
-  return ["live: disconnected, retrying", "warn", "reconnecting…"];
+  if (state === "connected") return ["Live updates connected", "ok", ""];
+  if (state === "snapshot_error") return ["Live updates not connected: the snapshot failed, retrying in 30 s", "warn", ""];
+  return ["Live updates not connected, retrying", "warn", "reconnecting…"];
 }
 
 function stopStream() {

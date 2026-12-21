@@ -92,6 +92,7 @@ const liveDot = () => all(byId("shell-head")).find((e) => e.attrs.role === "stat
 const liveText = () => {
   const d = liveDot();
   assert.equal(d.title, textOf(d).trim(), "the tooltip carries the same word");
+  assert.equal(d.attrs["aria-label"], d.title, "and so does its accessible name");
   return textOf(d).trim();
 };
 const liveTone = () => liveDot().className;
@@ -117,7 +118,7 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   const first = streams.at(-1);
   assert.equal(first.url, "/api/sessions/s1/stream?view=1");
   first.onopen();
-  assert.equal(liveText(), "live");
+  assert.equal(liveText(), "Live updates connected");
   assert.equal(liveTone(), "live-dot live-ok", "green while live");
   assert.ok(!liveDot().hidden);
   held();
@@ -125,7 +126,7 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   // the browser is retrying by itself
   first.readyState = FakeEventSource.CONNECTING;
   first.onerror();
-  assert.equal(liveText(), "live: disconnected, retrying");
+  assert.equal(liveText(), "Live updates not connected, retrying");
   assert.equal(liveTone(), "live-dot live-warn", "red while reconnecting");
   assert.equal(liveNote(), "reconnecting…", "the note says so beside the dot");
   held();
@@ -133,13 +134,13 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   // the browser gave up: the page reopens the stream, and the view still holds meanwhile
   first.readyState = FakeEventSource.CLOSED;
   first.onerror();
-  assert.equal(liveText(), "live: disconnected, retrying");
+  assert.equal(liveText(), "Live updates not connected, retrying");
   held();
   assert.equal(streams.length, 1);
   t.mock.timers.tick(1000);
   assert.equal(streams.length, 2);
   streams[1].onopen();
-  assert.equal(liveText(), "live");
+  assert.equal(liveText(), "Live updates connected");
   assert.equal(liveNote(), "", "the note is hidden once the stream is back");
   held();
 });
