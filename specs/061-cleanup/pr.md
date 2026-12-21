@@ -3,7 +3,7 @@
 Cleanup of old captured data by age (spec [061](specs/061-cleanup/spec.md), ADR [0028](docs/decisions/0028-one-write-route-for-cleanup.md)).
 
 - `gateway prune --older-than 30d` (`--dry-run`, `--yes`): shows what would go, asks, then deletes. It is safe to run while the gateway runs.
-- UI: a Storage area under the sessions list, with disk usage, "Delete data older than N days", a preview (counts and space) and a confirm dialog.
+- UI: a Storage section in Settings (the gear), with disk usage and "Delete data older than N days"; Preview opens a dialog with the counts and space, and Delete there starts the cleanup. While one runs, a small ring in the header shows its progress.
 - `capture.keep_days: N`: cleans up automatically 1 minute after start, then every 24 hours. It is off by default.
 - A session goes whole or not at all, judged by its **last** activity, whatever its size: it is hidden from every reader in one short transaction, then deleted in short batches while capture runs. Calls with no session and unassigned effects go by their own time. Content shared by hash goes only when nothing left refers to it, including references held only inside event payloads (system prompt, message blocks). View-cache entries of deleted sessions are removed too.
 
