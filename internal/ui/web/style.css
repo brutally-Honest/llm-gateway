@@ -213,6 +213,24 @@ dialog.settings h2 { margin: 0 0 14px; font-size: 15px; color: var(--hi); }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .setting-name { font-size: 12px; font-weight: 600; color: var(--muted); }
 .settings-foot { display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
+/* Settings holds the Storage section too (spec 061 round 4), so it is wider than Help */
+dialog.settings-main { width: min(30rem, 94vw); }
+/* spec 061 round 4: while a cleanup runs, a ring in the header shows how far it is and opens
+   Settings at Storage. The button is always there with the same size, invisible and out of the
+   Tab order while none runs, so the header never moves when one starts or ends. */
+.cleanup-ind { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; padding: 0; background: none; border: 0; border-radius: var(--radius);
+  cursor: pointer; }
+.cleanup-ind.off { visibility: hidden; }
+.cleanup-ind:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.cleanup-ring { display: block; width: 14px; height: 14px; border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), var(--border) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
+/* no count yet (getting ready, hiding): a quarter of the ring turns */
+.cleanup-ind.busy .cleanup-ring { background: conic-gradient(var(--accent) .25turn, var(--border) 0); animation: cleanup-turn 1.2s linear infinite; }
+@keyframes cleanup-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .cleanup-ind.busy .cleanup-ring { animation: none; }
+}
 main#app { padding: 16px 24px 3rem; }
 /* the live indicator: a dot, its word kept as the accessible name and the tooltip */
 /* the stream's dot: green while connected, red otherwise, in both styles (Stark's --ok is
@@ -1018,11 +1036,13 @@ dialog.export-dialog a.btn { text-decoration: none;
   .sel-bar { margin-left: 0; width: 100%; }
 }
 
-/* spec 061: the Storage area under the sessions list and its confirm dialog. Everything the
-   area loads (the disk-usage line, the preview, the result) goes into a line whose height is
-   reserved for the widest answer at each width, so nothing moves when the answers arrive. It
-   sits in normal flow under the list, with no z-index, so it never draws over the sticky header. */
-.sp-storage { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.5; }
+/* spec 061: the Storage section of Settings and its confirm dialog. Everything the section
+   loads (the disk-usage line, the preview, the progress, the result) goes into a line whose
+   height is reserved for the longest answer at the dialog's width, so nothing moves when the
+   answers arrive. */
+.sp-storage { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
+.sp-storage h3 { margin: 0; }
+.sp-storage h3:focus { outline: none; } /* the indicator's landing point, not a control */
 .sp-storage p { margin: 0; }
 .sp-storage-line { min-height: 4lh; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sp-storage-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--text); }
@@ -1031,14 +1051,6 @@ dialog.export-dialog a.btn { text-decoration: none;
 .sp-storage-out { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 6lh; color: var(--text); }
 .sp-storage-out .sp-storage-msg { overflow-wrap: anywhere; }
 .sp-storage-out .error { color: var(--bad); padding: 0; } /* not the page-wide .error box: the line keeps its height */
-@media (min-width: 761px) {
-  .sp-storage-line { min-height: 2lh; }
-  .sp-storage-out { min-height: 3lh; }
-}
-@media (min-width: 1200px) {
-  .sp-storage-line { min-height: 1lh; }
-  .sp-storage-out { min-height: 28px; }
-}
 .btn:disabled { opacity: .55;
   cursor: not-allowed; }
 .btn.danger { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }

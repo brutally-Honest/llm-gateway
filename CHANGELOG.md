@@ -29,9 +29,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   prints the plan, and `--yes` skips the question. Blob files are removed at once; the
   database file does not shrink, and its freed pages are reused. See
   [capture.md](docs/capture.md#6-cleanup).
-- A Storage area at the bottom of the sessions page shows disk use and deletes data older
-  than N days. It previews first, then asks in a dialog that works by keyboard. The cleanup
-  runs in the background: the area shows its progress, on every open page and after a
+- A Storage section in Settings (the gear) shows disk use and deletes data older
+  than N days; while a cleanup runs, a small ring in the header shows its progress and
+  opens it. It previews first, then asks in a dialog that works by keyboard. The cleanup
+  runs in the background: Settings shows its progress, on every open page and after a
   reload, then what it deleted; open pages reload when it ends. The route is
   `POST /api/prune`, followed by `GET /api/prune/status`
   ([ADR 0028](docs/decisions/0028-one-write-route-for-cleanup.md)).

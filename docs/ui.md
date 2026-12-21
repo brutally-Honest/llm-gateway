@@ -157,9 +157,10 @@ shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both
 
 ## Storage and cleanup
 
-At the bottom of the sessions page, the **Storage** area shows how much disk the capture
-uses: the database, its WAL file, the blob files, and the free space inside the database.
-Its space is reserved from the start, so the page does not move when it loads.
+Open **Settings** (the gear in the header). Its **Storage** section shows how much disk the
+capture uses: the database, its WAL file, the blob files, and the free space inside the
+database. Its lines keep their space whatever they say, so nothing in the dialog moves when
+they load or change.
 
 To delete old data:
 
@@ -170,11 +171,18 @@ To delete old data:
    nothing at first. Press Escape to cancel. To delete, press Tab to **Delete**, then Enter.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
-several minutes. The dialog closes at once, and the Storage area shows how far it has got
+several minutes. The dialog closes at once, and the Storage section shows how far it has got
 ("deleting sessions, 3 of 33 sessions done") until it ends, then what it deleted. While it
 runs, **Preview** and **Delete** wait. Closing the tab does not stop it. A reload, or the
 same page in another tab, shows the running cleanup too, and so does a cleanup that
 `capture.keep_days` started. The result stays until the next preview.
+
+While a cleanup runs, on every page, a small ring appears in the header to the left of the
+**?** button. It fills as sessions are deleted (before that, a quarter of it turns), and its
+tooltip and accessible name say where the cleanup is. Click it to open Settings at Storage.
+Its place in the header is kept while no cleanup runs, so nothing moves when it appears or
+goes. The page reads the cleanup's status every 5 seconds while none runs (every second
+while one does), so a scheduled run shows within about 5 seconds.
 
 With nothing old, the preview says **Nothing is older than N days** and offers no
 **Delete**. Content that normal use leaves for the cleanup to check (file tracking

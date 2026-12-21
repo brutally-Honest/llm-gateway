@@ -77,7 +77,11 @@ function build(over = {}) {
   const calls = { get: [], post: [], reload: 0 };
   const statuses = [...(over.statuses || [])];
   const deps = {
-    pollMs: 0,
+    pollMs: over.pollMs || 0,
+    idlePollMs: over.idlePollMs || 0,
+    openSettings: (at) => {
+      calls.opened = at;
+    },
     getJSON: async (path, params) => {
       calls.get.push([path, params]);
       if (path === "storage") return { total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1 };
@@ -276,4 +280,53 @@ test("calls not indexed yet are named in the estimate, and an older gateway is s
   assert.equal(c.previewText({ ...p, unindexed: 0 }).includes("indexed"), false);
   assert.match(c.errorText({ status: 409, code: "older_writer" }), /older gateway/);
   assert.equal(c.errorText({ status: 409, code: "prune_running" }), "A cleanup is already running.");
+});
+
+// ---- round 4, item 1: the header's indicator ----
+
+test("the progress share counts sessions from the delete phase on", () => {
+  assert.equal(c.progressShare({ state: "running", phase: "prepare", sessions_total: 6 }), null);
+  assert.equal(c.progressShare({ state: "running", phase: "hide", sessions_total: 6 }), null);
+  assert.equal(c.progressShare({ state: "running", phase: "delete", sessions_total: 0 }), null);
+  assert.equal(c.progressShare({ state: "running", phase: "delete", sessions_done: 3, sessions_total: 6 }), 0.5);
+  assert.equal(c.progressShare({ state: "running", phase: "free", sessions_done: 6, sessions_total: 6 }), 1);
+});
+
+test("the indicator is invisible and out of the Tab order until a run goes on, then names it and opens Settings at Storage", async () => {
+  const t = build({ statuses: [RUNNING, DONE] });
+  const ind = t.s.indicator;
+  assert.equal(ind.tagName, "button");
+  assert.match(ind.className, /\boff\b/, "built invisible, but built: the header keeps its space");
+  assert.equal(ind.tabIndex, -1);
+  assert.equal(ind.attrs["aria-hidden"], "true");
+  await delay();
+  assert.doesNotMatch(ind.className, /\boff\b/);
+  assert.equal(ind.tabIndex, 0);
+  assert.equal(ind.attrs["aria-hidden"], undefined);
+  assert.match(ind.attrs["aria-label"], /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done… Open Storage in Settings\.$/);
+  assert.equal(ind.title, ind.attrs["aria-label"], "the tooltip says the same");
+  const ring = withClass(ind, "cleanup-ring")[0];
+  assert.equal(ring.styleProps["--p"], String(3 / 33));
+  ind.fire("click", {});
+  assert.equal(t.calls.opened, withClass(t.s.el, "setting-name")[0], "opens Settings at the Storage heading");
+  assert.equal(t.calls.opened.textContent, "Storage");
+  await settle();
+  assert.match(ind.className, /\boff\b/, "gone once the run ends");
+  assert.equal(ind.tabIndex, -1);
+});
+
+test("before a count, the indicator turns without a share", async () => {
+  const t = build({ statuses: [{ ...RUNNING, phase: "hide", sessions_done: 0 }, DONE] });
+  await delay();
+  assert.match(t.s.indicator.className, /\bbusy\b/);
+  await settle();
+});
+
+test("while idle the status is read again, so a run the schedule starts shows in the header", async () => {
+  const t = build({ idlePollMs: 1, pollMs: 60000, statuses: [{ state: "idle" }, { state: "idle" }, { ...RUNNING, source: "schedule" }] });
+  const until = Date.now() + 2000;
+  while (/\boff\b/.test(t.s.indicator.className) && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+  assert.doesNotMatch(t.s.indicator.className, /\boff\b/);
+  assert.match(t.s.indicator.attrs["aria-label"], /^The scheduled cleanup \(capture\.keep_days\) is running/);
+  t.s.stop();
 });

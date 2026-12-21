@@ -1,5 +1,5 @@
 import { getJSON, openStream, postJSON } from "./api.js";
-import { createStorage } from "./cleanup.js";
+import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
 import { addUnique, upsertSession } from "./entries.js";
@@ -26,12 +26,28 @@ try {
 } catch {
   // storage blocked: the theme falls back to dark, the style to lean
 }
+// Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
+// header while a cleanup runs; shell is read only once the indicator is clicked
+const storageArea = createStorage({
+  getJSON,
+  postJSON,
+  reload: reloadAll,
+  idlePollMs: IDLE_POLL_MS,
+  openSettings: (at) => shell.openSettings(at),
+});
 const shell = mountShell({
   head: document.getElementById("shell-head"),
   storage,
   root,
   theme: initTheme(storage, root),
   look: initStyle(storage, root),
+  settingsSections: [storageArea.el],
+  headItems: [storageArea.indicator],
+  onSettingsOpen: () => {
+    storageArea.refresh();
+    storageArea.status();
+  },
+  extraModalOpen: () => storageArea.isDialogOpen(),
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
@@ -896,13 +912,6 @@ function showSessions() {
   });
   page = pg;
   app.replaceChildren(pg.el);
-  // the Storage area sits under the list, so what loads into it moves nothing above it
-  const storageArea = createStorage({ getJSON, postJSON, reload: reloadAll });
-  pg.el.append(storageArea.el);
-  storageArea.refresh();
-  // the confirm dialog is a dialog too: the list's keys are off while it is open
-  const listDialogOpen = pg.dialogOpen;
-  pg.dialogOpen = () => listDialogOpen() || storageArea.isDialogOpen();
   pg.setQuery(r.q);
   // Back, Forward or a link to another filter: the page stays, the box and picker follow the
   // URL and page 1 is read again; the stream is not restarted and the box keeps its focus

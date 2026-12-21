@@ -1,11 +1,13 @@
 import { button, el } from "./fmt.js";
 
 // Storage and cleanup by age (spec 061, ADR 0028): the disk-usage line, "Delete data older
-// than N days", its preview and the confirm dialog. The server counts and deletes; this page
-// shows the preview's numbers, asks, then posts the preview's cutoff and one-time token back.
-// The server answers 202 at once and runs the cleanup in the background; the page follows
-// GET /api/prune/status, which also reports a run capture.keep_days started, and shows it
-// on every page and after a reload (review 2, item 1). The pure parts are exported for tests.
+// than N days", its preview and the confirm dialog, in their own section of the Settings
+// dialog (round 4, item 1). The server counts and deletes; this page shows the preview's
+// numbers, asks, then posts the preview's cutoff and one-time token back. The server answers
+// 202 at once and runs the cleanup in the background; the page follows GET /api/prune/status,
+// which also reports a run capture.keep_days started, and shows it on every page and after a
+// reload (review 2, item 1). While one runs, a small ring in the header shows its progress and
+// opens Settings at Storage. The pure parts are exported for tests.
 
 export const DEFAULT_DAYS = 30;
 export const MAX_DAYS = 36500;
@@ -77,8 +79,10 @@ export function cutoffText(p) {
   return d.toLocaleString();
 }
 
-// POLL_MS is how often the page reads the status while a cleanup runs.
+// POLL_MS is how often the page reads the status while a cleanup runs, and IDLE_POLL_MS how
+// often otherwise, so the header shows a run the schedule or another tab started.
 export const POLL_MS = 1000;
+export const IDLE_POLL_MS = 5000;
 
 const PHASES = {
   prepare: "getting ready",
@@ -126,6 +130,14 @@ export function statusText(st) {
   return "";
 }
 
+// progressShare is how far a running cleanup is, from 0 to 1, or null while no count says so
+// (getting ready, hiding): the header's ring then turns without a share.
+export function progressShare(st) {
+  const n = (st && st.sessions_total) || 0;
+  if (!n || st.phase === "prepare" || st.phase === "hide") return null;
+  return Math.min(1, Math.max(0, (st.sessions_done || 0) / n));
+}
+
 // resultText says what a finished cleanup deleted and what space it gave back.
 export function resultText(r) {
   const parts = [count(r.sessions, "session"), count(r.calls, "call")];
@@ -148,12 +160,18 @@ export function errorText(err) {
   return (err && err.message) || "The cleanup failed.";
 }
 
-// createStorage builds the Storage area once per sessions page. deps: getJSON(path, params),
-// postJSON(path, body), reload() (the list is read again after a cleanup), pollMs (tests).
+// createStorage builds the Storage section once for the page's lifetime: el goes into the
+// Settings dialog, indicator into the header. deps: getJSON(path, params), postJSON(path,
+// body), reload() (the page is read again after a cleanup), openSettings() (the indicator's
+// click), pollMs and idlePollMs (tests; idlePollMs 0 reads the status only while a run goes on).
 export function createStorage(deps) {
   const pollMs = deps.pollMs ?? POLL_MS;
+  const idlePollMs = deps.idlePollMs ?? 0;
   const root = el("section", "sp-storage");
-  root.setAttribute("aria-label", "Storage");
+  root.setAttribute("aria-labelledby", "storage-title");
+  const heading = el("h3", "setting-name", "Storage");
+  heading.id = "storage-title";
+  heading.tabIndex = -1; // the header's indicator lands here
   const line = el("p", "sp-storage-line muted", storageText(null));
   const form = el("div", "sp-storage-form");
   const label = el("label", "", "Delete data older than");
@@ -175,7 +193,38 @@ export function createStorage(deps) {
   deleteBtn.setAttribute("aria-haspopup", "dialog");
   deleteBtn.hidden = true;
   out.append(msg, deleteBtn);
-  root.append(line, form, out);
+  root.append(heading, line, form, out);
+
+  // the header's indicator: always in the header, so it moves nothing when a run starts or
+  // ends; while none runs it is invisible and out of the Tab order
+  const indicator = el("button", "cleanup-ind off");
+  indicator.type = "button";
+  const ring = el("span", "cleanup-ring");
+  ring.setAttribute("aria-hidden", "true");
+  indicator.append(ring);
+  indicator.addEventListener("click", () => {
+    if (deps.openSettings) deps.openSettings(heading);
+  });
+  const setIndicator = (st) => {
+    const on = !!st && st.state === "running";
+    indicator.className = on ? "cleanup-ind" : "cleanup-ind off";
+    if (!on) {
+      indicator.tabIndex = -1;
+      indicator.setAttribute("aria-hidden", "true");
+      indicator.removeAttribute("aria-label");
+      indicator.title = "";
+      return;
+    }
+    const share = progressShare(st);
+    indicator.tabIndex = 0;
+    indicator.removeAttribute("aria-hidden");
+    const words = `${progressText(st)} Open Storage in Settings.`;
+    indicator.setAttribute("aria-label", words);
+    indicator.title = words;
+    if (share === null) indicator.className = "cleanup-ind busy";
+    else ring.style.setProperty("--p", String(share));
+  };
+  setIndicator(null);
 
   // the confirm dialog: Cancel has the focus, Escape cancels, Tab stays inside (showModal)
   const dlg = el("dialog", "details cleanup-dialog");
@@ -207,6 +256,8 @@ export function createStorage(deps) {
   let running = false; // a cleanup runs, from this page, another tab or the schedule
   let shown = false;
   let timer = null;
+  let timerMs = 0;
+  let stopped = false;
 
   const say = (text, bad = false) => {
     msg.textContent = text;
@@ -231,6 +282,7 @@ export function createStorage(deps) {
   function show(st) {
     const was = running;
     running = !!st && st.state === "running";
+    setIndicator(st);
     sync();
     if (running) {
       p = null; // a preview made before the run no longer says what would go
@@ -245,31 +297,43 @@ export function createStorage(deps) {
       refresh();
       if (deps.reload) deps.reload();
     }
+    poll();
   }
 
+  // poll reads the status again: every pollMs while a run goes on, every idlePollMs otherwise
+  // (none when that is 0). A run that starts cuts a slower wait short.
   function poll() {
-    if (timer !== null) return;
+    const ms = running ? pollMs : idlePollMs;
+    if (stopped || (!running && !(ms > 0))) return;
+    if (timer !== null) {
+      if (timerMs <= ms) return;
+      clearTimeout(timer);
+    }
+    timerMs = ms;
     timer = setTimeout(async () => {
       timer = null;
-      if (root.isConnected === false) return; // the page was built again: its new area follows the run
       let st;
       try {
         st = await deps.getJSON("prune/status");
       } catch {
-        if (running) poll(); // the gateway did not answer: try again
+        poll(); // the gateway did not answer: try again
         return;
       }
       show(st);
-    }, pollMs);
+    }, ms);
+    // under node (the webtests) the timer is unref'd, as the health poll's, so a page that is
+    // built but never closed does not keep the process alive; a browser timer is a number
+    if (timer && typeof timer.unref === "function") timer.unref();
   }
 
-  // status reads the run in hand, or the last one, when the area is built: after a reload,
-  // in a second tab, or after the schedule's run reloaded the page.
+  // status reads the run in hand, or the last one: when the page loads (a reload, a second
+  // tab) and each time Settings opens.
   async function status() {
     try {
       show(await deps.getJSON("prune/status"));
     } catch {
-      // no status: the area works as before
+      // no status: the area works as before, and the next read tries again
+      poll();
     }
   }
 
@@ -389,10 +453,17 @@ export function createStorage(deps) {
 
   const api = {
     el: root,
+    indicator,
     refresh,
     status,
     isDialogOpen: () => shown,
     preview,
+    // stop ends the status reads (tests)
+    stop() {
+      stopped = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    },
   };
   status();
   return api;

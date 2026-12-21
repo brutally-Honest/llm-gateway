@@ -55,9 +55,11 @@ ones must go; today's stays.
 
 Open the URL that `sleep 1` printed. Each item is a step to do, then what you should see.
 
-1. **Storage line.** Go to the bottom of the sessions page. A **Storage** area shows the
-   database, its WAL, the blob files and the free space inside the database. Note where the
-   list and its header sit. Reload the page: the Storage line loads and nothing above it moves.
+1. **Storage in Settings.** The sessions page has no Storage area at its bottom any more.
+   Click the gear in the header. Below **Theme** and **Style**, a **Storage** section shows
+   the database, its WAL, the blob files and the free space inside the database. The header
+   has an empty space to the left of the **?** button: the cleanup indicator's place, invisible
+   while no cleanup runs. Tab from **?** goes straight to the gear.
 2. **Preview with 30 days.** In **Delete data older than [N] days**, type `30`. Click
    **Preview**. While it counts, the page says "Looking…" and **Preview** is disabled. It
    should then show **6 sessions** and **1,011 calls** (1,009 in the six old sessions and 2 with
@@ -68,14 +70,19 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    30 days?" opens, and **Cancel** has the focus. Press Esc. The dialog closes, and nothing is
    deleted (preview again later, or check step 6). Click **Delete** once more. Press Tab until
    **Delete** has the focus, then press Enter.
-4. **While it runs.** The dialog closes at once. The Storage area says "A cleanup is running
+4. **While it runs.** The dialog closes at once. The Storage section says "A cleanup is running
    since <time>: …", first getting ready, then hiding the old sessions, then "deleting
-   sessions, N of 6 sessions done", then freeing space. Nothing above it moves as the line
-   changes. **Preview** is disabled, and **Delete** is gone. Open the same address in a
-   second tab: it shows the same running cleanup. Reload the first tab: it still does. The
-   six old sessions leave the list as soon as they are hidden, before their rows are deleted.
-5. **After Delete.** After a minute or two the line says what was deleted, and the list reloads
-   by itself. No reload by hand. The result stays after a reload, until the next preview.
+   sessions, N of 6 sessions done", then freeing space. Nothing in Settings moves as the line
+   changes. **Preview** is disabled, and **Delete** is gone. A small ring shows in the header
+   to the left of **?**: a quarter of it turns until sessions are counted, then it fills as
+   they go. Nothing in the header moves when it appears. Hover it: the tooltip says the same
+   as the Storage line, plus "Open Storage in Settings." Close Settings and click the ring:
+   Settings opens with the Storage section in view. Open the same address in a second tab:
+   it shows the same ring and the same running cleanup in Settings. Reload the first tab: it
+   still does. The six old sessions leave the list as soon as they are hidden, before their
+   rows are deleted.
+5. **After Delete.** After a minute or two the Storage line says what was deleted, the ring in
+   the header goes (nothing moves), and the list reloads by itself. No reload by hand. The result stays after a reload, until the next preview.
    `long-sixty-days` and `long-fifty-days` are gone whole: at no point did the list show
    either with fewer than its 500 calls. Only these sessions remain:
    `today-1`, `today-2`, `ten-days-1`, `ten-days-2` and `old-but-active`. (Use **Filter
@@ -96,9 +103,10 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    **4 calls** and **1 hook event**, and asks nothing. Nothing is deleted: the sessions page still
    lists the same five sessions.
 8. **Themes and width.** In **Settings** (the gear), switch between light and dark. Check the
-   Storage area and its dialog in both. Then make the browser window about 1400 px, 760 px and
-   420 px wide (or use the browser's device mode). At each width the Storage line and its
-   controls wrap, nothing is cut off, nothing overlaps, and the list above does not move.
+   Storage section, the header's ring and the cleanup dialog in both. Then make the browser
+   window about 1400 px, 760 px and 420 px wide (or use the browser's device mode). At each
+   width the Storage line and its controls wrap inside Settings, nothing is cut off, nothing
+   overlaps, and the header keeps its layout with the ring shown or not.
 
 Keyboard: Tab and Shift+Tab reach the input, **Preview**, **Delete** and, in the dialog,
 **Cancel** and **Delete**. Enter or Space activates them. Esc closes the dialog.
