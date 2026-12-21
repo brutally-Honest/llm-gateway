@@ -7,6 +7,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
 **Before you upgrade, back up your `capture.dir` folder** (stop the gateway first, so the copy
 is whole). This version changes the store,
 and once 1.1.0 has opened it, 1.0.x cannot open it (`schema newer than gateway`). The backup
@@ -204,6 +206,7 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
-[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.1.0
 [1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0
