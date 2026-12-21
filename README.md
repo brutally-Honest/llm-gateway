@@ -24,12 +24,12 @@ your theme):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
-  <img alt="The sessions list: tiles for sessions, calls, files, tokens and API-equivalent cost, then one row per session" src="docs/images/sessions-light.png" width="720">
+  <img alt="The sessions list: tiles for sessions, model calls, files changed, sites, tokens and API-equivalent cost, then one row per session with a box to tick it for export" src="docs/images/sessions-light.png" width="720">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.png">
-  <img alt="A session page: the turn list, the session's time and context, and a Needs a look list of a failed edit, a failed call and an edit made outside a tool" src="docs/images/session-light.png" width="720">
+  <img alt="A session page: the turn list, the Export button, the session's time and context, and a Needs a look list of a failed edit, a failed call, an edit made outside a tool, changes that cannot be pinned to one tool call and a turn seen only by hooks" src="docs/images/session-light.png" width="720">
 </picture>
 
 <picture>

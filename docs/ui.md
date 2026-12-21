@@ -25,8 +25,12 @@ cache is empty, so details fill in over a few seconds
 
 - The logo links to the Sessions page.
 - A trail of links shows where you are.
-- A small dot shows the live connection (see [Live updates](#live-updates)).
-- The gear button opens **Settings** (see [Themes](#themes)).
+- A small dot shows the live connection (see [Live updates](#live-updates)). While a
+  cleanup runs, a small ring takes its place (see [Storage and cleanup](#storage-and-cleanup)).
+- The **?** button, named **Help**, opens the Legend (see
+  [Labels and the Legend](#labels-and-the-legend)).
+- The gear button opens **Settings**: the theme and style (see [Themes](#themes)) and
+  Storage (see [Storage and cleanup](#storage-and-cleanup)).
 - The `?` key opens **Keyboard shortcuts** on the Sessions page, the ungrouped list and the exchange page. The session page and call details have no shortcut list, so `?` does nothing there.
 - A red banner appears when the gateway reports a capture problem (see
   [Capture-health banner](#capture-health-banner)).
@@ -115,8 +119,8 @@ its Clear button.
 Hover **hooks only** (the list's status mark and filter, and a turn's label in the session
 page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
 **Unassigned connections** for a one-line explanation. The **?** button in the header (named
-**Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the same words, on every page; Esc or Close
-shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
+**Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the
+same words, on every page; Esc, Close or a click outside shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
 
