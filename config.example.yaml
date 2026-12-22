@@ -100,8 +100,9 @@ hooks:
   # Env: GATEWAY_HOOKS_MEMORY_LIMIT
   memory_limit: 33554432
 
-# The web UI: a read-only page on its own listener. Loopback only, with no auth: the
-# address must be 127.0.0.0/8, ::1 or localhost, and differ from listen_addr.
+# The web UI: a page on its own listener. It only reads, except that Settings can delete old
+# data. Loopback only, with no auth: the address must be 127.0.0.0/8, ::1 or localhost, and
+# differ from listen_addr.
 ui:
   # false means no UI listener and nothing logged about the UI.
   # Env: GATEWAY_UI_ENABLED

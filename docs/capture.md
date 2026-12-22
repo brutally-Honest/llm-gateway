@@ -33,8 +33,10 @@ proxies.
   blobs/ab/cdef…        content over 4 KiB, zstd-compressed, named by its sha256
 ```
 
-`gateway.db` holds three capture tables (plus `hook_events`, `effects` and
-`effect_snapshots`, which this page does not cover):
+`gateway.db` holds three capture tables, listed below. The others, which this page does not
+cover, are `hook_events`, `effects` and `effect_snapshots`; `event_content` and
+`content_links`, which index the content each call uses; and `prune_marks`, `prune_pending`
+and `prune_state`, the cleanup's own.
 
 - **`exchanges`:** one row per proxied request, keyed by `request_id`, the gateway's
   request ID. It is the `request_id` field of the `request` access line and the
