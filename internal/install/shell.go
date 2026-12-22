@@ -37,14 +37,13 @@ type span struct{ Start, End int }
 // rcFile is a shell startup file split into lines, with the marker block and any
 // hand-written definition of the function found in it.
 type rcFile struct {
-	lines   []string
-	trailNL bool
-	block   *span  // the marker block, markers included
-	defs    []span // hand-written definitions outside the block, with a leading comment
+	lines []string
+	block *span  // the marker block, markers included
+	defs  []span // hand-written definitions outside the block, with a leading comment
 }
 
 func parseRC(data, name string) rcFile {
-	f := rcFile{trailNL: strings.HasSuffix(data, "\n")}
+	var f rcFile
 	if data != "" {
 		f.lines = strings.Split(strings.TrimSuffix(data, "\n"), "\n")
 	}
