@@ -85,7 +85,7 @@ const (
 	minStopTimeoutS = 30
 	// throttleS is the plist's ThrottleInterval: launchd starts the job no sooner than
 	// this after its last start. Its default of 10 s held a reinstall soon after a start
-	// down for up to 10 s (spec 025 AC1, macos-v1-retest.md B15; research D2).
+	// down for up to 10 s (spec 025 AC1, research D2).
 	throttleS     = 1
 	unitDirSuffix = ".config/systemd/user"
 )

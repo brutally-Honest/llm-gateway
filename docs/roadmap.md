@@ -24,22 +24,11 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Later
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).
-- [x] The 025 Mac check: the changed-plist path against real `launchctl`, sub-second
-  back-to-back reinstalls, the own-gateway preflight without lsof and the crash-loop
-  backoff — 2026-11-21 (`docs/manual-checks/macos-v1-retest-2.md`).
-- [x] The 023 macOS check: launchd, doctor, logs, the PATH line, brew offers, the
-  Seatbelt sandbox block, `shasum` in install.sh and `lsof` — 2026-11-20, re-tested after
-  024 on 2026-11-21 (`docs/manual-checks/macos-v1.md`, `macos-v1-retest.md`).
 - Fast-mode and US-only inference prices (020 D6, D16): nothing captured uses them yet;
   a `speed` column in the price table when something does.
 - AC44, the API-key smoke test of Phase 1 (Claude Code in API-key mode through the
   gateway; `specs/001-core-and-anthropic-passthrough/research.md` Q4): needs a Console
   account and prepaid credits.
-- [x] The 014 Mac check: step 11 of `docs/manual-checks/014-effects.md`, step 10 on
-  launchd, the sandbox part of V1, V3 (HTTP) and V4 — 2026-11-20; Node's `fetch` with the
-  sandbox on (014 Q2) — 2026-11-21 (`docs/manual-checks/macos-v1.md`,
-  `macos-v1-retest.md`). SOCKS (7195), not exercised then, is now in the release smoke test
-  ([release-checklist.md](release-checklist.md)).
 - On Ubuntu, test `sandbox.network.allowAllUnixSockets: true` as the workaround for the
   sandbox bug (014 D17).
 - Per-session network attribution when several Claude Code sessions run at once (today
