@@ -59,7 +59,7 @@ Deviations from the planned commands, all recorded as findings below:
 | 6 Cost | Cost lines | `$0.434129`, source Anthropic, 9/9 calls priced, tokens 18 in / 3,555 out / 42,390 cache write / 180,835 cache read | yes |
 | 6 Unassigned | — | 68 unassigned connections, all Claude Code's own traffic labelled `harness` (api.anthropic.com, registry.npmjs.org, mcp-proxy.anthropic.com, Datadog intake) | info |
 | 6 Hooks-only row | — | A `claude -p` that failed at argument parsing still sent one `SessionEnd` hook, which made a "Hooks only" session; the list showed it `active: true` for a few minutes while its timeline said ended (B12) | info |
-| 6+ Symlink (extra) | Show whether the checkpoint.go:135 bug hits real users | `/tmp/gw-link → ~/Desktop/real/gw-mac-test`, `claude -p` started in `/tmp/gw-link`, Edit appended a line to notes.txt. Hook `cwd` was `/Users/racit/Desktop/real/gw-mac-test` (Claude Code resolves its folder), `~ modified notes.txt +1 −0` shown, one folder, no duplicate root. Not reproduced through Claude Code (B1) | yes |
+| 6+ Symlink (extra) | Show whether the checkpoint.go:135 bug hits real users | `/tmp/gw-link → ~/Desktop/real/gw-mac-test`, `claude -p` started in `/tmp/gw-link`, Edit appended a line to notes.txt. Hook `cwd` was `/Users/you/Desktop/real/gw-mac-test` (Claude Code resolves its folder), `~ modified notes.txt +1 −0` shown, one folder, no duplicate root. Not reproduced through Claude Code (B1) | yes |
 | 7 014 step 11 (steps 9, 10 on Mac) | See 014-effects.md | Sandbox off: edit and three files with diffs; `example.com:443` for curl, `github.com:443` for git; Node not seen (KI8, allowed); two sessions active + an outside CONNECT to `example.net:443` → unassigned. Step 10: `launchctl kill SIGTERM` → exit 0, not restarted; `claude` printed "llm-gateway is not running: starting plain Claude Code" and answered; `kickstart` brought it back | yes |
 | 7 Sandbox on: curl and Node | `example.com:443` for curl and Node | curl yes; Node `ERR ENOTFOUND`. With `NODE_USE_ENV_PROXY=1` Node returned 200 and `example.com:443` was captured | no (Node) |
 | 7 V1 sandbox part | `sandbox` block applied | Pass (see 014 research.md, 2026-11-20) | yes |
@@ -115,8 +115,8 @@ v1.
 
 ```
 run   launchctl bootout gui/501/dev.llm-gateway
-run   launchctl bootstrap gui/501 /Users/racit/Library/LaunchAgents/dev.llm-gateway.plist
-Install failed: launchctl bootstrap gui/501 /Users/racit/Library/LaunchAgents/dev.llm-gateway.plist: exit status 5 Bootstrap failed: 5: Input/output error
+run   launchctl bootstrap gui/501 /Users/you/Library/LaunchAgents/dev.llm-gateway.plist
+Install failed: launchctl bootstrap gui/501 /Users/you/Library/LaunchAgents/dev.llm-gateway.plist: exit status 5 Bootstrap failed: 5: Input/output error
 ```
 
 2 of 2 reinstalls over a running gateway failed; the agent was then not loaded, healthz
