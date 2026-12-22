@@ -19,7 +19,6 @@ export function loadMore(data, onMore) {
   if (!data.next_after) return null;
   const b = document.createElement("button");
   b.textContent = "Load more";
-  b.disabled = Boolean(data.loadingMore);
   b.addEventListener("click", () => onMore());
   return b;
 }
@@ -1181,8 +1180,5 @@ export function createSessionsPage(handlers) {
       return this.position();
     },
     selectedId: () => selected,
-    focusFilter() {
-      input.focus();
-    },
   };
 }

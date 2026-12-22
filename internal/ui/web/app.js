@@ -104,7 +104,6 @@ async function load(kind, after) {
       [kind]: after ? addUnique(s[kind], page.items) : page.items,
       [`${kind}Next`]: page.next_after,
       [`${kind}Error`]: "",
-      [`${kind}Loaded`]: true,
     });
   } catch (e) {
     store.set({ [`${kind}Error`]: e.message });

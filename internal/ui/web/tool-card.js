@@ -22,12 +22,3 @@ export function copyButton(getText) {
   });
   return b;
 }
-
-// truncatedLink points a truncated entry at its exchange's detail.
-export function truncatedLink(entry) {
-  const a = document.createElement("a");
-  a.className = "truncated";
-  a.href = `#/exchanges/${encodeURIComponent(entry.exchange_id)}`;
-  a.textContent = "truncated — open raw";
-  return a;
-}
