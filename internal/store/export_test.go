@@ -75,9 +75,6 @@ func (s *Store) PendingForTest(ctx context.Context) int {
 // TrashPathForTest is where a blob waits between its content transaction and its unlink.
 func (s *Store) TrashPathForTest(hash string) string { return s.trashPath(hash) }
 
-// BlobPathForTest is a blob's path.
-func (s *Store) BlobPathForTest(hash string) string { return s.blobPath(hash) }
-
 // SetOrphanMinAgeForTest sets how old an orphan blob file must be before a cleanup removes
 // it, and returns a func that restores it.
 func SetOrphanMinAgeForTest(d time.Duration) (restore func()) {

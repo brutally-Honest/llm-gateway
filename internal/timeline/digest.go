@@ -303,18 +303,8 @@ func generatedTitle(src Source, rules DigestRules, last *store.EventRow, failed 
 	return strings.TrimSpace(title), ok && strings.TrimSpace(title) != "", nil
 }
 
-// UserTexts lists the text of every user message of a request, in order, whole (not
-// cut). A request with no stored events, or a folded one, has none.
-func UserTexts(src Source, ex store.ExchangeRow) ([]string, error) {
-	evs, err := loadEvents(src, ex)
-	if err != nil {
-		return nil, err
-	}
-	return UserTextsOf(src, evs)
-}
-
-// UserTextsOf is UserTexts for events the caller has already loaded; src serves only
-// the message content.
+// UserTextsOf lists the text of every user message of a request, in order, whole (not cut),
+// from events the caller has already loaded; src serves only the message content.
 func UserTextsOf(src Source, evs []store.EventRow) ([]string, error) {
 	var out []string
 	for _, e := range evs {

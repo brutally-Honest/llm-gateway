@@ -211,9 +211,6 @@ func (s *State) finish() {
 // is a sum of sizes kept per record, not a walk over the content, so it is cheap.
 func (s *State) Size() int64 { return s.size }
 
-// Options are the options the state was built with.
-func (s *State) Options() Options { return s.opts }
-
 // Exchanges is how many exchanges the state holds.
 func (s *State) Exchanges() int { return len(s.slots) }
 
