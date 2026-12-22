@@ -9,10 +9,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.1.0] - 2026-12-21
 
-**Before you upgrade, back up your `capture.dir` folder** (stop the gateway first, so the copy
-is whole). This version changes the store,
-and once 1.1.0 has opened it, 1.0.x cannot open it (`schema newer than gateway`). The backup
-is the only way back to 1.0.x with your data. Restart the gateway after upgrading.
+**Before you upgrade, back up your `capture.dir` folder.** Follow
+[Back up the store](docs/capture.md#7-back-up-the-store): it waits until the gateway has
+really stopped and checks the copy. This version changes the store, and once 1.1.0 has
+opened it, 1.0.x cannot open it (`schema newer than gateway`). The backup is the only way
+back to 1.0.x with your data. Restart the gateway after upgrading.
 
 ### Added
 - Export a session from its page. **Export** opens a dialog to choose Markdown or JSON, and
