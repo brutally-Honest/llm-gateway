@@ -87,62 +87,6 @@ export function hookLabel(e) {
   return `${head}${id}`.replace(/\s+/g, " ").trim();
 }
 
-// pairTools maps each tool_call_id to its tool_result entry.
-export function pairTools(entries) {
-  const results = new Map();
-  for (const e of entries) {
-    if (e.kind === "tool_result" && e.tool_call_id) results.set(e.tool_call_id, e);
-  }
-  return results;
-}
-
-// isRealPrompt is true for a user message with text of its own. A user message that only
-// carries tool results has none: it neither starts a turn nor shows a Prompt block.
-export function isRealPrompt(e) {
-  return e.kind === "user_prompt" && (Boolean((e.text || "").trim()) || Boolean(e.truncated));
-}
-
-// groupTurns splits entries into turns, each starting at a real user prompt. Entries before
-// the first prompt form a turn of their own.
-export function groupTurns(entries) {
-  const turns = [];
-  for (const e of entries) {
-    const real = isRealPrompt(e);
-    if (real || turns.length === 0) turns.push({ prompt: real ? e : null, entries: [] });
-    turns[turns.length - 1].entries.push(e);
-  }
-  return turns;
-}
-
-// matchIds returns the set of entry ids that pass the text filter and tool picker, or null
-// when neither is set. A tool call and its result stand or fall together.
-export function matchIds(entries, text, tool) {
-  const q = (text || "").trim().toLowerCase();
-  if (!q && !tool) return null;
-  const results = pairTools(entries);
-  const callOf = new Map();
-  for (const e of entries) if (e.kind === "tool_call" && e.tool_call_id) callOf.set(e.tool_call_id, e);
-  const hit = (e) => [e.text, e.name, e.model].some((s) => s && s.toLowerCase().includes(q));
-  const ids = new Set();
-  for (const e of entries) {
-    if (e.kind === "tool_call") {
-      const r = results.get(e.tool_call_id);
-      if (tool && e.name !== tool) continue;
-      if (!q || hit(e) || (r && hit(r))) {
-        ids.add(e.id);
-        if (r) ids.add(r.id);
-      }
-    } else if (e.kind === "tool_result") {
-      const c = callOf.get(e.tool_call_id);
-      if (c) continue; // decided with its call
-      if (!tool && hit(e)) ids.add(e.id);
-    } else if (!tool && hit(e)) {
-      ids.add(e.id);
-    }
-  }
-  return ids;
-}
-
 // prettyJSON indents text that parses as JSON and returns anything else unchanged.
 export function prettyJSON(text) {
   try {

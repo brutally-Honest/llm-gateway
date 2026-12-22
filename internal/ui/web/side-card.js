@@ -277,7 +277,7 @@ const LABELS = 24;
 // one bar per call): the bar is the context at the turn's last call over the peak, its
 // darker cap what the turn added since its first call. A bar shows that turn's calls in
 // the list below.
-function chart(c, ctx, pick) {
+function chart(c, pick) {
   const box = el("div", "ctxchart");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Context at the end of each turn");
@@ -340,7 +340,7 @@ function contextPanel(c, ctx) {
         li.classList.add("flash");
       }
     };
-    out.push(chart(c, ctx, pick));
+    out.push(chart(c, pick));
     out.push(el("h3", "", `Main thread · ${plural(c.main.length, "call")}`), list);
   }
   for (const th of c.subs || []) out.push(el("h3", "", `${th.label} · its own context`), ctxRows(th.rows || [], ctx));
