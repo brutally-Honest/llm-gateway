@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compact, createSessionsPage, localMidnight, lookText, moveSelection, pageCount, rowCells, startText, todayCells, ungroupedText, unassignedRow } from "../web/sessions-page.js";
+import { compact, createSessionsPage, lookText, moveSelection, pageCount, rowCells, startText, todayCells, ungroupedText, unassignedRow } from "../web/sessions-page.js";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 import { upsertSession } from "../web/entries.js";
 import { handleKey, keyBar } from "../web/keys.js";
@@ -145,8 +145,6 @@ test("todayLineZerosOnEmptyStore", () => {
   assert.equal(kb.level, "SESSIONS");
   assert.equal(kb.position, "");
   assert.ok(kb.shortcuts.length > 0);
-  assert.match(localMidnight(new Date(2026, 5, 15, 13, 30)), /^\d{4}-\d\d-\d\dT/);
-  assert.equal(new Date(localMidnight(new Date(2026, 5, 15, 13, 30))).getTime(), new Date(2026, 5, 15).getTime());
 });
 
 test("todayLineShowsServerTotals", () => {

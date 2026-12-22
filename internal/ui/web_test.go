@@ -206,8 +206,8 @@ func TestWeb_ServesHarnessBadgeRendering(t *testing.T) {
 	}
 }
 
-// TestWeb_ComponentsCallTheTestedHelpers: the omitted-bytes note, the hook label and the
-// hook input's truncation live in entries.js, where the Node tests run them; the components
+// TestWeb_ComponentsCallTheTestedHelpers: the omitted-bytes note and the hook input's
+// truncation live in entries.js, where the Node tests run them; the components
 // must call those functions, not repeat the logic. A live view event reaches the session
 // page through mergeView, which the Node tests run, and the page swaps turns by key (spec
 // 016 AC12).
@@ -217,7 +217,7 @@ func TestWeb_ComponentsCallTheTestedHelpers(t *testing.T) {
 		"api.js":          {"export const STREAM_EVENTS", "for (const name of STREAM_EVENTS)"},
 		"app.js":          {"page.applyEvent(data)", "stream?view=1"},
 		"session-page.js": {"export function mergeView", "page.applyEvent = (ev) => page.setView(mergeView(view, ev))", "k.hash !== t.hash"},
-		"entries.js":      {"export function omittedNote", "export function hookInputEntry", "export function hookLabel"},
+		"entries.js":      {"export function omittedNote", "export function hookInputEntry"},
 	}
 	for name, subs := range want {
 		for _, sub := range subs {

@@ -262,12 +262,6 @@ export function sparkline(spec) {
   return el;
 }
 
-// localMidnight is the start of the browser-local day, as an RFC 3339 instant (AC4).
-export function localMidnight(now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return d.toISOString();
-}
-
 // emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
 // and whether calls were seen that belong to no session. health is the parsed answer, null while
 // it is being read, or false when it could not be read. It never throws.

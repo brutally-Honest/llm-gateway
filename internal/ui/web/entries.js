@@ -56,18 +56,6 @@ function startKey(s) {
   return m ? `${m[1]}.${(m[2] || "").padEnd(9, "0")}` : String(s);
 }
 
-// compareEntries orders by exchange start, then exchange id, then index, as the server does.
-export function compareEntries(a, b) {
-  const x = startKey(a.start);
-  const y = startKey(b.start);
-  if (x !== y) return x < y ? -1 : 1;
-  // on an exact tie the exchange sorts before hook lines, as on the server
-  const ha = a.kind === "hook_event";
-  if (ha !== (b.kind === "hook_event")) return ha ? 1 : -1;
-  if (a.exchange_id !== b.exchange_id) return a.exchange_id < b.exchange_id ? -1 : 1;
-  return a.index - b.index;
-}
-
 // omittedNote is the note under a hook input that was cut short, or "" when nothing was.
 export function omittedNote(n) {
   return n > 0 ? `… ${n} bytes omitted` : "";
@@ -77,14 +65,6 @@ export function omittedNote(n) {
 // input's own (bytes omitted), not the call input's, so the link follows the right text.
 export function hookInputEntry(call) {
   return { ...call, truncated: call.hook_omitted_bytes > 0 };
-}
-
-// hookLabel is a hook-event line's text: the phase and name, or for an unknown event its
-// stored name, then the tool call id when it has one.
-export function hookLabel(e) {
-  const id = e.tool_call_id ? ` (${e.tool_call_id})` : "";
-  const head = e.phase === "unknown" ? `hook unknown: ${e.text || ""}` : `hook ${e.phase || ""} ${e.name || ""}`;
-  return `${head}${id}`.replace(/\s+/g, " ").trim();
 }
 
 // prettyJSON indents text that parses as JSON and returns anything else unchanged.
