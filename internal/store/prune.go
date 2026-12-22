@@ -287,6 +287,9 @@ func (s *Store) pruneTx(ctx context.Context, name string, fn func(c pruneConn) e
 		}
 		held = time.Since(start)
 	}()
+	if err := s.step(name + "-begin"); err != nil {
+		return 0, err
+	}
 	if err := fn(pruneConn{Conn: conn, undo: &undo}); err != nil {
 		return 0, fmt.Errorf("store %s: cleanup: %w", s.path, err)
 	}

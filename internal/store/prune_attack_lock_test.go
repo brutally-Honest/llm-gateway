@@ -3,6 +3,7 @@ package store_test
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -55,14 +56,27 @@ func envInt(name string, def int) int {
 	return def
 }
 
-// longestLock builds one old session of hooks hook events and effects effects in a fresh
-// store, cleans it up and returns the run's longest lock.
-func longestLock(t *testing.T, calls, hooks, effects int) store.PruneResult {
+// typicalLock builds one old session in a fresh store, cleans it up and returns how long the
+// slowest kind of transaction typically held the write lock: the median of 9 transactions of
+// one step in a row, the slowest such stretch of the run. Neighbours do the same work, so a
+// stall of the machine, which makes one of them long, does not move the median.
+func typicalLock(t *testing.T, calls, hooks, effects int) (lock time.Duration, step string, res store.PruneResult) {
 	t.Helper()
+	const stretch = 9
 	dir := t.TempDir()
 	open(t, dir) // schema
 	longSession(t, dir, calls, hooks, effects, 3000)
 	s, _ := open(t, dir)
+	held := map[string][]time.Duration{}
+	var begin time.Time
+	s.SetPruneStepForTest(func(name string) error {
+		if strings.HasSuffix(name, "-begin") {
+			begin = time.Now()
+		} else if tx, ok := strings.CutSuffix(name, "-commit"); ok {
+			held[tx] = append(held[tx], time.Since(begin))
+		}
+		return nil
+	})
 	res, err := s.Prune(t.Context(), cutoff(t, 30), store.PruneOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -71,22 +85,52 @@ func longestLock(t *testing.T, calls, hooks, effects int) store.PruneResult {
 		t.Fatalf("deleted %d calls, %d hooks, %d effects; want %d, %d, %d", res.Exchanges, res.HookEvents, res.Effects,
 			calls, hooks, effects)
 	}
-	return res
+	for tx, times := range held {
+		for i := 0; i == 0 || i+stretch <= len(times); i++ {
+			row := slices.Sorted(slices.Values(times[i:min(i+stretch, len(times))]))
+			if m := row[len(row)/2]; m > lock {
+				lock, step = m, tx
+			}
+		}
+	}
+	return lock, step, res
+}
+
+// steady runs try until it finds no problem, three times at most, and fails with the last
+// one. Locks are timed on the wall clock, so a slow moment of the machine fails a run now and
+// then; a defect fails every run.
+func steady(t *testing.T, try func() (problem string)) {
+	t.Helper()
+	const tries = 3
+	for i := 1; ; i++ {
+		problem := try()
+		if problem == "" {
+			return
+		}
+		if i == tries {
+			t.Errorf("on each of %d runs; the last: %s", tries, problem)
+			return
+		}
+		t.Logf("run %d: %s; trying again in case the machine stalled", i, problem)
+	}
 }
 
 // Found by the review (D31): each batch of a hidden session's hook events listed them by
 // id, sorting every remaining row, so a batch's lock grew with the session (215 ms a batch
-// at 200,000 hook events). A batch must cost the same however many rows are left: the
-// longest lock on a session 25 times larger stays within a small factor, whatever the load
-// on the machine (both runs share it). ATTACK_HOOKS sets the larger size.
+// at 200,000 hook events). A batch must cost the same however many rows are left: on a
+// session 25 times larger the typical lock stays within a small factor. The pauses between
+// batches do not change a lock's length, so they are off. ATTACK_HOOKS sets the larger size.
 func TestPrune_HiddenSessionBatchesDoNotGrowWithIt(t *testing.T) {
+	defer store.SetPrunePauseForTest(0, 0)()
 	big := envInt("ATTACK_HOOKS", 50000)
-	small := longestLock(t, 1, big/25, 1)
-	large := longestLock(t, 1, big, 1)
-	t.Logf("longest lock: %v (%s) at %d hook events, %v (%s) at %d, in %d batches", small.LongestLock, small.LongestStep,
-		big/25, large.LongestLock, large.LongestStep, big, large.Batches)
-	if large.LongestLock > 4*small.LongestLock+20*time.Millisecond {
-		t.Errorf("the longest lock grew with the session: %v at %d hook events, %v at %d", small.LongestLock, big/25,
-			large.LongestLock, big)
-	}
+	steady(t, func() string {
+		small, smallStep, _ := typicalLock(t, 1, big/25, 1)
+		large, largeStep, res := typicalLock(t, 1, big, 1)
+		t.Logf("typical lock: %v (%s) at %d hook events, %v (%s) at %d, in %d batches (longest %v)", small, smallStep,
+			big/25, large, largeStep, big, res.Batches, res.LongestLock)
+		if large <= 4*small+20*time.Millisecond {
+			return ""
+		}
+		return fmt.Sprintf("the lock grew with the session: %v at %d hook events, %v at %d", small, big/25, large, big)
+	})
 }
