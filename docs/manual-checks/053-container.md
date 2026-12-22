@@ -42,7 +42,7 @@ make dist VERSION=v0.9.9-test
 ```
 
 `bin/gateway` is the binary for the `./gateway install` checks; `dist/` is the release
-install.sh downloads in `053-install-look.md`.
+install.sh downloads in the release smoke test (`docs/release-checklist.md`).
 
 ## 3. Sign the test release (host, by hand, with your real key)
 
