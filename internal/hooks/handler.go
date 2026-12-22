@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/server"
 )
@@ -19,7 +18,6 @@ const Route = "/_gateway/hooks/{client}"
 // 200 with an empty body, which a harness reads as "no decision".
 type Handler struct {
 	sink           *Sink
-	log            *zap.Logger
 	maxBody        int64
 	captureEnabled bool
 	clock          func() time.Time
@@ -33,8 +31,8 @@ type Handler struct {
 
 // NewHandler makes the handler. maxBody is capture.max_body_bytes; with captureEnabled
 // false it answers and counts but stores nothing.
-func NewHandler(sink *Sink, log *zap.Logger, maxBody int64, captureEnabled bool) *Handler {
-	return &Handler{sink: sink, log: log, maxBody: maxBody, captureEnabled: captureEnabled, clock: time.Now}
+func NewHandler(sink *Sink, maxBody int64, captureEnabled bool) *Handler {
+	return &Handler{sink: sink, maxBody: maxBody, captureEnabled: captureEnabled, clock: time.Now}
 }
 
 // SetClock replaces the time source, for tests. Call it before serving.

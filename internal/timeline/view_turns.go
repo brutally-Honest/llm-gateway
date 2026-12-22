@@ -32,7 +32,6 @@ func (b *builder) renderTurns(v *View) {
 
 func (b *builder) renderTurn(vt *vturn) {
 	t := &vt.t
-	t.atNS = vt.at
 	t.At = rfc(vt.at)
 	t.Reminders = []string{}
 	text, cutBytes := vt.hookText, 0
