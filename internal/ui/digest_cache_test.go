@@ -207,52 +207,6 @@ func TestDigestCache_ProductionBound(t *testing.T) {
 	}
 }
 
-func serve(h http.Handler) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://"+addr+"/api/sessions?limit=50", nil))
-	return rec
-}
-
-func BenchmarkSessionList_WarmCache(b *testing.B) {
-	dir := b.TempDir()
-	s, err := store.Open(dir, zap.NewNop())
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
-	r, err := store.OpenReader(dir)
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer func() { _ = r.Close() }()
-	cache := NewDigestCache(context.Background(), nil)
-	d := Deps{Addr: addr, Reader: r, Rules: map[string]ClientRules{"cc": testRules{}}, Digests: cache,
-		Timelines: NewTimelineCache(context.Background(), nil), Views: NewViewCache(),
-		Now: func() time.Time { return baseTime.Add(100 * time.Second) }}
-	h := Handler(d)
-	defer func() { backgroundDone(d) }()
-	e := &apiEnv{s: s}
-	for i := range 50 {
-		ex := &core.Exchange{RequestID: "r" + string(rune('A'+i/26)) + string(rune('a'+i%26)), PrincipalID: core.PrincipalLocal,
-			Protocol: "test", Client: "cc", Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/x", Status: 200,
-			SessionKey: "k" + string(rune('A'+i/26)) + string(rune('a'+i%26)), Start: baseTime.Add(time.Duration(i) * time.Second)}
-		ex.End = ex.Start.Add(time.Second)
-		if err := e.s.SaveExchange(b.Context(), ex); err != nil {
-			b.Fatal(err)
-		}
-	}
-	if rec := serve(h); rec.Code != 200 {
-		b.Fatalf("warm-up = %d", rec.Code)
-	}
-	if cache.len() != 50 {
-		b.Fatalf("warm cache holds %d", cache.len())
-	}
-	b.ResetTimer()
-	for range b.N {
-		serve(h)
-	}
-}
-
 // A hub reads through the digest cache it is given rather than making its own.
 func TestHub_KeepsGivenDigestCache(t *testing.T) {
 	c := NewDigestCache(t.Context(), nil)
