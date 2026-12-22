@@ -302,7 +302,8 @@ There are three ways to run it:
   copies can remain in the WAL file until SQLite overwrites that part of it. Blob file
   blocks stay on the disk until the file system reuses them.
 - The WAL file may stay large until SQLite checkpoints it.
-- To shrink the database file, stop the gateway and run
+- To shrink the database file, stop the gateway, wait until it is gone (steps 1 and 2 of
+  [Back up the store](#7-back-up-the-store)) and run
   `sqlite3 <capture.dir>/gateway.db VACUUM`. This is optional. The cleanup never does it,
   because it would lock the store for a long time.
 
@@ -373,3 +374,55 @@ Exit codes and error codes:
 
 Without `--json` the exit codes are the same, and the text goes to stdout and stderr as
 described above.
+
+## 7. Back up the store
+
+A copy is whole only if nothing writes to the store while it is made. Close every `claude`
+started through the gateway first: its calls fail while the gateway is stopped. Then run these
+steps in one terminal.
+
+1. **Stop the gateway.**
+
+   ```sh
+   systemctl --user stop llm-gateway.service         # Linux
+   launchctl bootout gui/$(id -u)/dev.llm-gateway    # macOS
+   ```
+
+2. **Wait until it is gone** (Linux and macOS). On macOS the stop command returns while the
+   gateway is still writing its last captures. This waits up to 60 seconds:
+
+   ```sh
+   for i in $(seq 60); do pgrep -u "$(id -u)" -x gateway >/dev/null || break; sleep 1; done
+   pgrep -u "$(id -u)" -x gateway && echo "still running: do not copy yet" || echo "stopped: go on"
+   ```
+
+   On "still running", the number above it is the process id: another gateway or a `gateway`
+   command that still works. Stop it, or let it finish, and run this step again.
+
+3. **Copy the whole folder**, not only `gateway.db`: the newest rows can still be in
+   `gateway.db-wal`. Set `STORE` to your `capture.dir` if you changed it:
+
+   ```sh
+   STORE="${GATEWAY_CAPTURE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/llm-gateway}"
+   BACKUP="$HOME/llm-gateway-backup-$(date +%Y%m%d-%H%M%S)"
+   cp -Rp "$STORE" "$BACKUP"
+   ```
+
+4. **Check the copy.** It must print `ok`; on a store of several GB this can take minutes.
+   It checks the database, not the blob files. On anything else, delete the copy and start
+   again from step 2:
+
+   ```sh
+   sqlite3 "$BACKUP/gateway.db" "PRAGMA integrity_check"
+   ```
+
+5. **Start the gateway again.**
+
+   ```sh
+   systemctl --user start llm-gateway.service                                       # Linux
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.llm-gateway.plist    # macOS
+   ```
+
+The backup holds your prompts and replies as plain text, like the store itself. To go back to
+it, do steps 1 and 2, move `capture.dir` aside, copy the backup into its place and start the
+gateway.
