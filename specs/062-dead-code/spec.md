@@ -3,7 +3,7 @@ feature: 062-dead-code
 kind: chore
 created: 2026-12-22
 branch: chore/062-dead-code
-status: draft
+status: done
 ---
 
 ## Problem

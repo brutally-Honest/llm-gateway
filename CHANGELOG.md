@@ -7,6 +7,22 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- [Back up the store](docs/capture.md#7-back-up-the-store): how to stop the gateway, wait until
+  it has really exited (on macOS the stop command returns earlier), copy `capture.dir` and
+  check the copy.
+
+### Fixed
+- The hand-made login service in [claude-code.md](docs/clients/claude-code.md) now passes
+  `-token-file`. Without it the `claude` function always started plain Claude Code. Its stop
+  limit, restart rule and log path now match what `gateway install` writes.
+- Docs that still described the old health check of the `claude` function, a web UI that only
+  reads, and prices in the config file.
+
+### Removed
+- Code, styles and tests nothing used, and the manual checks of finished features. The gateway
+  behaves the same.
+
 ## [1.1.0] - 2026-12-21
 
 **Before you upgrade, back up your `capture.dir` folder.** Follow
