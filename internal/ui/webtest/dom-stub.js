@@ -81,12 +81,9 @@ function asNode(n) {
 }
 
 export function installDom() {
-  globalThis.HTMLElement = StubElement;
-  globalThis.customElements = { define() {} };
   globalThis.document = {
     activeElement: null,
     createElement: (tag) => new StubElement(tag),
-    createElementNS: (ns, tag) => Object.assign(new StubElement(tag), { namespaceURI: ns }),
   };
 }
 
