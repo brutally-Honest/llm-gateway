@@ -21,6 +21,9 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
   than N days from `gateway prune`, the Storage section of the web UI's Settings, or
   `capture.keep_days` on a schedule — see [ADR 0028](decisions/0028-one-write-route-for-cleanup.md) and
   [capture.md](capture.md#6-cleanup).
+- [x] 062 dead code (`specs/062-dead-code/`): every tracked file checked for what needs it;
+  finished manual checks and unused code removed, stale text corrected, and a
+  [backup how-to](capture.md#7-back-up-the-store) added.
 
 ## Later
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).

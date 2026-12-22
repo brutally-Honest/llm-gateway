@@ -1,8 +1,23 @@
 # Inventory (spec 062, round 1)
 
 Every tracked file, what needs it, and a verdict. Taken from main at `f7222c3` (929 files) plus
-the two files of this spec. Nothing has been removed yet: round 2 starts when the owner replies
-"approved", and any verdict here can be changed first.
+the two files of this spec. The summary, the rows and their verdicts are kept as they were
+when the owner read them; what was decided and done comes first.
+
+## Owner's decisions, 2026-12-22
+Approved, with changes to A2, A6 and A7. Nothing had to be put back.
+
+| # | Decision | Done |
+|---|---|---|
+| R1–R6 | remove | removed |
+| T1–T9 | correct | corrected |
+| A1 | remove | 33 files removed |
+| A2 | keep, and fix the first command | both checks start from main |
+| A3 | remove | 2 files removed |
+| A4 | keep | unchanged |
+| A5 | remove, with their tests | removed; the ordering case moved to `upsertSession`, which still needs it (research D2) |
+| A6 | replace the names, the two lines in `specs/014-file-and-network-effects/research.md` included | replaced with `you` |
+| A7 | fix all three; report a product bug before fixing it | the two limits are fixed with fix 1, and both tests turned out not to test what they claimed (research D9, D10); the third test fails because of a product bug, reported and not fixed (research D7) |
 
 ## Summary
 
