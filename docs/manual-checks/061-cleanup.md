@@ -8,7 +8,7 @@ the commands use the `$T` it sets.
 ## Start a temp gateway
 
 ```sh
-git switch feat/061-cleanup
+git switch main && git pull --ff-only
 T=$(mktemp -d)
 go build -o "$T/gateway" ./cmd/gateway
 LLMGW_SEED_061="$T/store" go test ./cmd/gateway -run TestSeed061 -count=1  # about 2 minutes
