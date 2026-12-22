@@ -223,9 +223,14 @@ which rewrites `SHA256SUMS`.
 The release notes are the changelog's 1.0.0 entry:
 
 ```sh
-awk '/^## \[1\.0\.0\]/{p=1; next} /^## \[/{p=0} /^\[1\.0\.0\]:/{p=0} p' CHANGELOG.md > dist/notes-v1.0.0.md
+awk '/^## \[1\.0\.0\]/{p=1; next} /^## \[/{p=0} /^\[1\.0\.0\]:/{p=0} p' CHANGELOG.md | sed 's#](docs/#](https://github.com/brutally-Honest/llm-gateway/blob/v1.0.0/docs/#g' > dist/notes-v1.0.0.md
 cat dist/notes-v1.0.0.md
 ```
+
+The changelog links to `docs/…`, which does not resolve on a release page, so the `sed` makes
+those links absolute, at the release tag.
+
+- [ ] `grep -n '](docs/' dist/notes-v1.0.0.md` prints nothing.
 
 Create it as a draft, check it, then publish:
 
