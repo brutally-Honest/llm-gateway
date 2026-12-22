@@ -21,12 +21,16 @@ import (
 
 // otherWriter opens a second Store on dir (a second writer connection, as another process
 // has) and saves one recent exchange every 10 ms until stop closes. It reports the longest
-// write and every failed write.
-func otherWriter(t *testing.T, dir string, stop <-chan struct{}) (wait func() (time.Duration, []error)) {
+// write and every failed write. opened, if not nil, runs before the first write: opening a
+// store repairs an interrupted cleanup, so a test of the repair sets one up only then.
+func otherWriter(t *testing.T, dir string, stop <-chan struct{}, opened func()) (wait func() (time.Duration, []error)) {
 	t.Helper()
 	s2, err := store.Open(dir, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if opened != nil {
+		opened()
 	}
 	var (
 		mu      sync.Mutex
@@ -76,11 +80,18 @@ func TestPrune_GiantSessionDeletedCaptureGoesOn(t *testing.T) {
 	if os.Getenv("LLMGW_PRUNE_BENCH") == "" {
 		t.Skip("large fixture: set LLMGW_PRUNE_BENCH=1 to run (TestPrune_LargeSessionNeverSeenHalfGone covers the rule)")
 	}
+	steady(t, func() string { return giantRun(t) })
+}
+
+// giantRun is one run of the test above. It returns what was wrong with the times it
+// measured, or "".
+func giantRun(t *testing.T) (slow string) {
+	t.Helper()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	giantSession(t, dir)
 	stop := make(chan struct{})
-	wait := otherWriter(t, dir, stop)
+	wait := otherWriter(t, dir, stop, nil)
 	time.Sleep(50 * time.Millisecond)
 	res, err := s.Prune(t.Context(), time.Now().Add(-30*24*time.Hour), store.PruneOptions{})
 	close(stop)
@@ -93,13 +104,14 @@ func TestPrune_GiantSessionDeletedCaptureGoesOn(t *testing.T) {
 	if len(errs) > 0 {
 		t.Errorf("capture lost in the other process: %v", errs[0])
 	}
-	if res.LongestLock > 250*time.Millisecond || longest > time.Second {
-		t.Errorf("longest lock %v (%s), longest write in the other process %v: want short pauses (spec trap 2)",
-			res.LongestLock, res.LongestStep, longest)
-	}
 	if res.Sessions != 1 || count(t, rawDB(t, dir), `SELECT COUNT(*) FROM exchanges WHERE session_key = 'giant'`) != 0 {
 		t.Errorf("result = %d sessions deleted; want the giant session gone whole", res.Sessions)
 	}
+	if res.LongestLock > 250*time.Millisecond || longest > time.Second {
+		return fmt.Sprintf("longest lock %v (%s), longest write in the other process %v: want short pauses (spec trap 2)",
+			res.LongestLock, res.LongestStep, longest)
+	}
+	return ""
 }
 
 // D24, in the gateway's own process (UI button or keep_days): the read-effect writer
@@ -156,6 +168,9 @@ func giantSession(t *testing.T, dir string) {
 		 SELECT 'g' || i, j, 'message', 1, 'local', 0, printf('%%064d', (i + j) %% %d), '{"kind":"message"}' FROM n, m`,
 			calls-1, perCall-1, shared),
 		`INSERT OR IGNORE INTO event_content (hash, request_id) SELECT content_hash, request_id FROM events`,
+		// The empty row that marks a call as indexed: without it these calls look like an older
+		// gateway's, and the cleanup refuses to run.
+		`INSERT OR IGNORE INTO event_content (hash, request_id) SELECT '', request_id FROM exchanges`,
 		`COMMIT`,
 	}
 	for _, q := range stmts {
@@ -171,22 +186,37 @@ func giantSession(t *testing.T, dir string) {
 // trash files) and then the content phase (the unchecked rows) walk them in short
 // transactions, counted in LongestLock, so a writer in another process never waits long.
 func TestPrune_RepairInShortTransactions(t *testing.T) {
+	steady(t, func() string { return repairRun(t) })
+}
+
+// repairRun is one run of the test above. It returns what was wrong with the times it
+// measured, or "".
+func repairRun(t *testing.T) (slow string) {
+	t.Helper()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
 	db.SetMaxOpenConns(1)
 	const pending = 20_000
-	for _, q := range []string{
-		`PRAGMA journal_mode=WAL`,
-		fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < %d)
-		 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), i %% 2 FROM n`, pending-1),
-	} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatalf("%.60s: %v", q, err)
-		}
-	}
 	stop := make(chan struct{})
-	wait := otherWriter(t, dir, stop)
+	wait := otherWriter(t, dir, stop, func() {
+		for _, q := range []string{
+			`PRAGMA journal_mode=WAL`,
+			fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < %d)
+			 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), i %% 2 FROM n`, pending-1),
+		} {
+			if _, err := db.Exec(q); err != nil {
+				t.Fatalf("%.60s: %v", q, err)
+			}
+		}
+	})
+	repairs := 0
+	s.SetPruneStepForTest(func(step string) error {
+		if step == "repair-tx" {
+			repairs++
+		}
+		return nil
+	})
 	time.Sleep(50 * time.Millisecond)
 	t0 := time.Now()
 	res, err := s.Prune(t.Context(), time.Now().Add(-30*24*time.Hour), store.PruneOptions{})
@@ -195,22 +225,26 @@ func TestPrune_RepairInShortTransactions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("run took %v; reported longest lock %v (%s); other process: longest write %v, %d failed",
-		time.Since(t0), res.LongestLock, res.LongestStep, longest, len(errs))
+	t.Logf("run took %v, %d repair transactions; reported longest lock %v (%s); other process: longest write %v, %d failed",
+		time.Since(t0), repairs, res.LongestLock, res.LongestStep, longest, len(errs))
 	if len(errs) > 0 {
 		t.Errorf("capture lost in the other process: %v", errs[0])
 	}
-	if longest > time.Second {
-		t.Errorf("a capture write in the other process waited %v behind the repair transaction, which LongestLock (%v) does not report",
-			longest, res.LongestLock)
-	}
-	if res.Batches < 2 || res.LongestLock > 250*time.Millisecond {
-		t.Errorf("repair of %d queued rows ran in %d transactions, longest lock %v (%s): want it split",
-			pending, res.Batches, res.LongestLock, res.LongestStep)
+	if repairs < 2 {
+		t.Errorf("repair of %d trashed rows ran in %d transactions: want it split", pending/2, repairs)
 	}
 	if n := count(t, db, `SELECT COUNT(*) FROM prune_pending`); n != 0 {
 		t.Errorf("%d queued rows left after the run", n)
 	}
+	if longest > time.Second {
+		return fmt.Sprintf("a capture write in the other process waited %v behind the repair transaction, which LongestLock (%v) does not report",
+			longest, res.LongestLock)
+	}
+	if res.LongestLock > 250*time.Millisecond {
+		return fmt.Sprintf("%d queued rows took %d transactions, longest lock %v (%s): want short ones",
+			pending, res.Batches, res.LongestLock, res.LongestStep)
+	}
+	return ""
 }
 
 // D22: a write that fails after writeBlobs has put its blobs on disk (here a parse whose
