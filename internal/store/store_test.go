@@ -87,10 +87,12 @@ func open(t *testing.T, dir string) (*store.Store, *syncBuffer) {
 	return s, buf
 }
 
-// rawDB opens the database with no pragmas, for inspecting or tampering with it.
+// rawDB opens the database for inspecting or tampering with it. Its only pragma makes it
+// wait for a busy store, as the store's own connections do: an open store may be writing
+// or checkpointing in the background when a test uses this handle.
 func rawDB(t *testing.T, dir string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, dbName))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, dbName)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}
