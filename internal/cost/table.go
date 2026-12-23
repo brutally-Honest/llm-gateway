@@ -137,16 +137,6 @@ func ParseRate(s string) (Rate, error) {
 	return Rate(w*1_000_000 + f), nil
 }
 
-// Models lists the models the table prices, sorted.
-func (t Table) Models() []string {
-	out := make([]string, 0, len(t.rows))
-	for m := range t.rows {
-		out = append(out, m)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // Find returns the prices in force for model at the instant at, for a prompt of prompt
 // tokens: the latest period starting at or before at, and in it the row with the highest
 // threshold the prompt is above. False when the model has no row, or no period has

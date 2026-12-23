@@ -1,5 +1,6 @@
-// Package ui serves the read-only web UI: a JSON API and the embedded page, on its own
-// loopback listener, behind the Host, Origin and header checks.
+// Package ui serves the web UI: a JSON API and the embedded page, on its own loopback
+// listener, behind the Host, Origin and header checks. It only reads the store, except for the
+// cleanup route (POST /api/prune, ADR 0028).
 package ui
 
 import (

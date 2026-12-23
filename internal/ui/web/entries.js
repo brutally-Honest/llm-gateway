@@ -56,18 +56,6 @@ function startKey(s) {
   return m ? `${m[1]}.${(m[2] || "").padEnd(9, "0")}` : String(s);
 }
 
-// compareEntries orders by exchange start, then exchange id, then index, as the server does.
-export function compareEntries(a, b) {
-  const x = startKey(a.start);
-  const y = startKey(b.start);
-  if (x !== y) return x < y ? -1 : 1;
-  // on an exact tie the exchange sorts before hook lines, as on the server
-  const ha = a.kind === "hook_event";
-  if (ha !== (b.kind === "hook_event")) return ha ? 1 : -1;
-  if (a.exchange_id !== b.exchange_id) return a.exchange_id < b.exchange_id ? -1 : 1;
-  return a.index - b.index;
-}
-
 // omittedNote is the note under a hook input that was cut short, or "" when nothing was.
 export function omittedNote(n) {
   return n > 0 ? `… ${n} bytes omitted` : "";
@@ -77,70 +65,6 @@ export function omittedNote(n) {
 // input's own (bytes omitted), not the call input's, so the link follows the right text.
 export function hookInputEntry(call) {
   return { ...call, truncated: call.hook_omitted_bytes > 0 };
-}
-
-// hookLabel is a hook-event line's text: the phase and name, or for an unknown event its
-// stored name, then the tool call id when it has one.
-export function hookLabel(e) {
-  const id = e.tool_call_id ? ` (${e.tool_call_id})` : "";
-  const head = e.phase === "unknown" ? `hook unknown: ${e.text || ""}` : `hook ${e.phase || ""} ${e.name || ""}`;
-  return `${head}${id}`.replace(/\s+/g, " ").trim();
-}
-
-// pairTools maps each tool_call_id to its tool_result entry.
-export function pairTools(entries) {
-  const results = new Map();
-  for (const e of entries) {
-    if (e.kind === "tool_result" && e.tool_call_id) results.set(e.tool_call_id, e);
-  }
-  return results;
-}
-
-// isRealPrompt is true for a user message with text of its own. A user message that only
-// carries tool results has none: it neither starts a turn nor shows a Prompt block.
-export function isRealPrompt(e) {
-  return e.kind === "user_prompt" && (Boolean((e.text || "").trim()) || Boolean(e.truncated));
-}
-
-// groupTurns splits entries into turns, each starting at a real user prompt. Entries before
-// the first prompt form a turn of their own.
-export function groupTurns(entries) {
-  const turns = [];
-  for (const e of entries) {
-    const real = isRealPrompt(e);
-    if (real || turns.length === 0) turns.push({ prompt: real ? e : null, entries: [] });
-    turns[turns.length - 1].entries.push(e);
-  }
-  return turns;
-}
-
-// matchIds returns the set of entry ids that pass the text filter and tool picker, or null
-// when neither is set. A tool call and its result stand or fall together.
-export function matchIds(entries, text, tool) {
-  const q = (text || "").trim().toLowerCase();
-  if (!q && !tool) return null;
-  const results = pairTools(entries);
-  const callOf = new Map();
-  for (const e of entries) if (e.kind === "tool_call" && e.tool_call_id) callOf.set(e.tool_call_id, e);
-  const hit = (e) => [e.text, e.name, e.model].some((s) => s && s.toLowerCase().includes(q));
-  const ids = new Set();
-  for (const e of entries) {
-    if (e.kind === "tool_call") {
-      const r = results.get(e.tool_call_id);
-      if (tool && e.name !== tool) continue;
-      if (!q || hit(e) || (r && hit(r))) {
-        ids.add(e.id);
-        if (r) ids.add(r.id);
-      }
-    } else if (e.kind === "tool_result") {
-      const c = callOf.get(e.tool_call_id);
-      if (c) continue; // decided with its call
-      if (!tool && hit(e)) ids.add(e.id);
-    } else if (!tool && hit(e)) {
-      ids.add(e.id);
-    }
-  }
-  return ids;
 }
 
 // prettyJSON indents text that parses as JSON and returns anything else unchanged.

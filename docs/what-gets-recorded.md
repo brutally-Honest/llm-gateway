@@ -50,7 +50,7 @@ The gateway only sees what is sent through it.
 
 - **`command claude`.** `gateway install` adds a shell function named `claude` to your
   shell's startup file. The function starts Claude Code with the gateway's settings, but
-  only when the gateway answers its health check. `command claude` skips shell functions,
+  only when the gateway proves who it is (`gateway probe`). `command claude` skips shell functions,
   so it runs plain Claude Code and nothing is captured. The same happens when the gateway
   is not running (the function then prints the reason and starts plain Claude Code).
 - **Terminals opened before the install.** The `claude` function exists only in shells

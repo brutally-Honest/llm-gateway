@@ -258,7 +258,7 @@ func serve(ctx context.Context, d deps) int {
 	if !hookOn {
 		defer hookSink.Close(context.Background()) // the early returns; Close is idempotent
 	}
-	hookHandler := hooks.NewHandler(hookSink, log, cfg.Capture.MaxBodyBytes, hookOn)
+	hookHandler := hooks.NewHandler(hookSink, cfg.Capture.MaxBodyBytes, hookOn)
 	if t := tracing.Tracer(); t != nil {
 		opts = append(opts, core.WithTracer(t))
 	}

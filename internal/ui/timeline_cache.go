@@ -80,7 +80,9 @@ type TimelineCache struct {
 	bytes    int64
 	ll       *list.List // front is most recently used
 	items    map[store.SessionIdent]*list.Element
-	builds   atomic.Int64
+	// minGen is the prune generation the cache was last emptied at; store refuses older builds.
+	minGen int64
+	builds atomic.Int64
 	// flight counts the build goroutines; Wait is the shutdown's wait for them.
 	flight
 	// cmu guards counts: the builds made, "incremental" or "full:<reason>".
@@ -159,10 +161,14 @@ func versionAfter(a, b store.Version) bool {
 
 // store keeps b unless the session's cached build is at b's version or newer. A background
 // b (spec 040 D30) never evicts another session's entry: it is stored only when there is
-// room for it, or when it replaces the session's own entry within the byte budget.
+// room for it, or when it replaces the session's own entry within the byte budget. A build
+// from before the cleanup the cache was last emptied for is never stored (see purge).
 func (c *TimelineCache) store(id store.SessionIdent, b *cachedBuild, background bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if b.ver.Gen < c.minGen {
+		return
+	}
 	el, own := c.items[id]
 	if background {
 		n, bytes := c.ll.Len(), c.bytes+b.size
@@ -433,10 +439,13 @@ func stateEstimate(st *timeline.State) int64 {
 // mapEntryBytes is the estimated overhead of one map entry beyond its key and value.
 const mapEntryBytes = 80
 
-// purge drops every cached build. Builds in flight still finish and are stored.
-func (c *TimelineCache) purge() {
+// purge drops every cached build after a cleanup that left the store at prune generation
+// gen. A build in flight still finishes and answers its callers, but it is not stored when it
+// started before gen: it may hold a session the cleanup deleted.
+func (c *TimelineCache) purge(gen int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.minGen = gen
 	c.ll.Init()
 	c.items = map[store.SessionIdent]*list.Element{}
 	c.bytes = 0

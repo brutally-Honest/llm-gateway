@@ -116,10 +116,12 @@ type digestRuns struct{ cur, next *digestRun }
 // demand. It holds no value that depends on the clock. A session computes at most once at
 // a time, on the cache's own context, so a compute outlives the request that started it.
 type DigestCache struct {
-	mu       sync.Mutex
-	max      int
-	ll       *list.List // front is most recently used
-	items    map[store.SessionIdent]*list.Element
+	mu    sync.Mutex
+	max   int
+	ll    *list.List // front is most recently used
+	items map[store.SessionIdent]*list.Element
+	// minGen is the prune generation the cache was last emptied at; store refuses older memos.
+	minGen   int64
 	computes atomic.Int64
 
 	base context.Context
@@ -227,10 +229,14 @@ func (c *DigestCache) heldAfter(id store.SessionIdent, ver store.Version) bool {
 // store keeps e unless the session's cached entry is at e's version or newer. A degraded
 // entry (spec 043 review P3) is kept so the list serves its facts, but it counts as no
 // answer: lookup never returns it, so every request that needs the memo rebuilds it, and
-// a good entry at the same version replaces it.
+// a good entry at the same version replaces it. An entry from before the cleanup the cache
+// was last emptied for is never kept (see purge).
 func (c *DigestCache) store(e *digestEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if e.ver.Gen < c.minGen {
+		return
+	}
 	if el, ok := c.items[e.id]; ok {
 		old := el.Value.(*digestEntry)
 		if !versionAfter(e.ver, old.ver) && (!old.memo.degraded || e.memo.degraded || e.ver != old.ver) {
@@ -478,10 +484,13 @@ func (c *DigestCache) len() int {
 	return c.ll.Len()
 }
 
-// purge drops every cached digest. Computes in flight still finish and are stored.
-func (c *DigestCache) purge() {
+// purge drops every cached digest after a cleanup that left the store at prune generation
+// gen. A compute in flight still answers its callers, but is not stored when it started
+// before gen, as in TimelineCache.purge.
+func (c *DigestCache) purge(gen int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.minGen = gen
 	c.ll.Init()
 	c.items = map[store.SessionIdent]*list.Element{}
 }

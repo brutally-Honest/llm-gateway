@@ -28,7 +28,6 @@ var forwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Ho
 // back. It is protocol-agnostic: everything protocol-shaped comes from the Adapter.
 type Proxy struct {
 	rp         *httputil.ReverseProxy
-	ownProxies []string // the gateway's own forward proxy listeners (spec 014 AC11)
 	adapter    Adapter
 	identify   func(*http.Request) string
 	sessionKey func(*http.Request) (string, bool) // nil: no session keys
@@ -48,7 +47,7 @@ func NewProxy(a Adapter, up config.Upstream, identify func(*http.Request) string
 func newProxy(a Adapter, up config.Upstream, identify func(*http.Request) string, sessionKey func(*http.Request) (string, bool), log *zap.Logger, c *Capture, ownProxies ...string) *Proxy {
 	prefix := a.Prefix()
 	base := up.BaseURL
-	p := &Proxy{adapter: a, identify: identify, sessionKey: sessionKey, log: log, principal: LocalPrincipal{}, capture: newCaptureConfig(a, c), ownProxies: ownProxies}
+	p := &Proxy{adapter: a, identify: identify, sessionKey: sessionKey, log: log, principal: LocalPrincipal{}, capture: newCaptureConfig(a, c)}
 	if p.capture != nil {
 		p.principal = p.capture.Principal
 	}

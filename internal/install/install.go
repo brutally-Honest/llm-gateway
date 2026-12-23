@@ -118,7 +118,6 @@ type plan struct {
 	notes    []string // what was found and decided, printed with the plan
 	state    State
 	off      []string // optional features off, with the reason
-	shell    string   // the startup file edited, "" if none
 	// shellBlock is the managed block install writes there, and shellHadBlock says the file
 	// already held one (so the row says "updates", not "adds").
 	shellBlock    string
@@ -684,7 +683,6 @@ func shellChange(e *Env, c Client, o InstallOptions, p Paths, prev *State, rc, b
 	}
 	pl.changes = append(pl.changes, ch)
 	pl.state.Shell = st
-	pl.shell = rc
 	pl.shellBlock, pl.shellHadBlock, pl.shellFunc = block, f.block != nil, c.Binary
 	return nil
 }

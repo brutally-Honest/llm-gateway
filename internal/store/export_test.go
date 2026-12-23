@@ -65,6 +65,14 @@ func SetPruneBatchesForTest(sessionRows, loose, content int) (restore func()) {
 	return func() { pruneSessionRows, pruneLooseBatch, pruneContentBatch = a, b, c }
 }
 
+// SetPrunePauseForTest sets the shortest and longest pause between two cleanup transactions
+// and returns a func that restores them.
+func SetPrunePauseForTest(shortest, longest time.Duration) (restore func()) {
+	a, b := pruneMinYield, pruneMaxYield
+	pruneMinYield, pruneMaxYield = shortest, longest
+	return func() { pruneMinYield, pruneMaxYield = a, b }
+}
+
 // PendingForTest counts the cleanup queue's rows.
 func (s *Store) PendingForTest(ctx context.Context) int {
 	var n int
@@ -74,9 +82,6 @@ func (s *Store) PendingForTest(ctx context.Context) int {
 
 // TrashPathForTest is where a blob waits between its content transaction and its unlink.
 func (s *Store) TrashPathForTest(hash string) string { return s.trashPath(hash) }
-
-// BlobPathForTest is a blob's path.
-func (s *Store) BlobPathForTest(hash string) string { return s.blobPath(hash) }
 
 // SetOrphanMinAgeForTest sets how old an orphan blob file must be before a cleanup removes
 // it, and returns a func that restores it.

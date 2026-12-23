@@ -309,7 +309,6 @@ type Turn struct {
 	// Running is set on the last turn of an active session while it has no final answer,
 	// a hooks-only one included (051 #31): its calls may still be on their way to the store.
 	Running bool `json:"running,omitempty"`
-	atNS    int64
 	// synthetic is set when Title names text the client added by itself.
 	synthetic bool
 }

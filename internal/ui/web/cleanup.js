@@ -526,7 +526,6 @@ export function createStorage(deps) {
     // busy is true while Delete's request is on its way: nothing closes Settings meanwhile
     busy: () => sending,
     reset,
-    preview,
     // stop ends the status reads (tests)
     stop() {
       stopped = true;

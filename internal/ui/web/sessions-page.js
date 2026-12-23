@@ -19,7 +19,6 @@ export function loadMore(data, onMore) {
   if (!data.next_after) return null;
   const b = document.createElement("button");
   b.textContent = "Load more";
-  b.disabled = Boolean(data.loadingMore);
   b.addEventListener("click", () => onMore());
   return b;
 }
@@ -261,12 +260,6 @@ export function sparkline(spec) {
     el.append(bar);
   }
   return el;
-}
-
-// localMidnight is the start of the browser-local day, as an RFC 3339 instant (AC4).
-export function localMidnight(now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return d.toISOString();
 }
 
 // emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
@@ -1181,8 +1174,5 @@ export function createSessionsPage(handlers) {
       return this.position();
     },
     selectedId: () => selected,
-    focusFilter() {
-      input.focus();
-    },
   };
 }

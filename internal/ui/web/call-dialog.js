@@ -14,8 +14,6 @@ import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
 // step buttons are built once, so focus survives every redraw.
 // ctx: { nav, loadCall(exchangeId), openTool(toolId, opener), turnHeading(), onMissing() }.
 
-const plainCount = (n) => (n === null || n === undefined ? "—" : String(n));
-
 function fact(label, value, cls = "", swatch = "") {
   const f = el("div", swatch ? `mfact ${swatch}` : "mfact");
   const v = el("span", `v ${cls}`.trim());

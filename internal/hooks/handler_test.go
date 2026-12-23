@@ -29,7 +29,7 @@ func newHandler(t *testing.T, st *fakeStore, q int, max int64, on bool) (http.Ha
 	s := hooks.NewSink(cfg(q, 1, 1<<20, findMapper("c", toolMapper)), st, log)
 	t.Cleanup(func() { closeSink(t, s) })
 	r := chi.NewRouter()
-	hooks.NewHandler(s, log, max, on).Mount(r)
+	hooks.NewHandler(s, max, on).Mount(r)
 	return r, s, buf
 }
 
@@ -241,7 +241,7 @@ func TestHandler_SeqFollowsPostingOrderWhenWritesFinishOutOfOrder(t *testing.T) 
 	s := hooks.NewSink(hooks.Config{QueueSize: 8, Workers: n, MemoryLimit: 1 << 20, Mappers: findMapper("c", m)}, st, log)
 	defer closeSink(t, s)
 	r := chi.NewRouter()
-	hooks.NewHandler(s, log, 1024, true).Mount(r)
+	hooks.NewHandler(s, 1024, true).Mount(r)
 	for i := range n {
 		if w := post(r, "127.0.0.1", strconv.Itoa(i), nil); w.Code != 200 {
 			t.Fatalf("post %d: %d", i, w.Code)
@@ -319,7 +319,7 @@ func stampHandler(t *testing.T, workers int, clock func() time.Time) (http.Handl
 	log, _, _ := logger()
 	s := hooks.NewSink(hooks.Config{QueueSize: 64, Workers: workers, MemoryLimit: 1 << 20, Mappers: findMapper("c", toolMapper)}, st, log)
 	t.Cleanup(func() { closeSink(t, s) })
-	h := hooks.NewHandler(s, log, 1024, true)
+	h := hooks.NewHandler(s, 1024, true)
 	h.SetClock(clock)
 	r := chi.NewRouter()
 	h.Mount(r)

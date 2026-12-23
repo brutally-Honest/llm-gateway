@@ -46,7 +46,7 @@ export function exportManyURL(ids, o = DEFAULT_OPTIONS) {
 }
 
 // createExportDialog builds the dialog once. With { sessionId } it exports that session;
-// setSessions(ids) or open(opener, ids) names the sessions to export (one or several).
+// open(opener, ids) names the sessions to export (one or several).
 // open(opener) shows it and moves focus in; closing (Esc, Cancel, ×, Download, a click outside) returns
 // focus to the opener.
 export function createExportDialog({ sessionId } = {}) {
@@ -143,11 +143,6 @@ export function createExportDialog({ sessionId } = {}) {
     download,
     options: () => ({ ...state }),
     // open resets the options (the default is the safe choice) and shows the dialog.
-    // setSessions names the sessions the file holds (one or several).
-    setSessions(next) {
-      ids = [...next];
-      set({});
-    },
     sessions: () => [...ids],
     open(from, next) {
       if (shown && !root.open) finish();

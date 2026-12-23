@@ -1,11 +1,10 @@
-// Seeds one session that holds every case of the 016 session page (specs/016-web-ui-v2,
-// mockups/v4-story.html): model calls through the gateway to a local stub upstream (thinking,
-// parallel tool calls, a failed Edit, a 500, a quota probe answered 429, a title call, a
-// sub-agent thread), hook events posted as Claude Code sends them, real file changes in a
+// Seeds one session that holds every case of the 016 session page (specs/016-web-ui-v2):
+// model calls through the gateway to a local stub upstream (thinking, parallel tool calls, a
+// failed Edit, a 500, a quota probe answered 429, a title call, a sub-agent thread), hook events posted as Claude Code sends them, real file changes in a
 // scratch git repo, connections through the gateway's HTTP proxy (a WebFetch host, two
 // parallel commands, a harness host during a long command, one unassigned connection), your
 // own edit between two turns and a hooks-only last turn. It prints the session link and the
-// line every tool, effect and block must show. See 016-session-page.md. Node only, no packages.
+// line every tool, effect and block must show. Node only, no packages.
 //
 //   node docs/manual-checks/seed-session.mjs [--fast] [--live] [--dir PATH] [--gateway URL]
 //        [--ui URL] [--http-proxy HOST:PORT] [--stub-port N] [--model ID] [--offline]
@@ -531,4 +530,3 @@ try {
 }
 console.log("\nexpected:");
 for (const line of expected) console.log(`  ${line}`);
-console.log(`\nCLI: bin/gateway timeline -config <cfg> ${session}`);
