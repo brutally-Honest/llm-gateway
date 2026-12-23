@@ -276,7 +276,7 @@ func TestRoots_LearnedAndRejected(t *testing.T) {
 		t.Fatal("/home/u/a/b not added")
 	}
 	// Stored paths are resolved, so the expected one is too: on macOS /home is a symlink
-	// to /System/Volumes/Data/home (macos-v1-retest.md B16).
+	// to /System/Volumes/Data/home (spec 025).
 	wantFolded := resolve("/home/u/a/b")
 	if added, folded := rs.add("/home/u/a"); !added || len(folded) != 1 || folded[0] != wantFolded {
 		t.Errorf("adding /home/u/a: added=%v folded=%v, want %s folded", added, folded, wantFolded)

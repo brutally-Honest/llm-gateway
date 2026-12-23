@@ -220,7 +220,6 @@ type Upstream struct {
 	Overhead    time.Duration
 	HasOverhead bool   // the call was sent upstream
 	ErrorKind   string // "" or one of the Upstream* kinds
-	Status      int
 }
 
 // Proxied records one proxied call's upstream timings and error.

@@ -180,10 +180,11 @@ The gateway never lets a capture problem fail a call. It counts what it lost and
 - **Counted.** Dropped hook events, dropped captures, failed store writes and failed blob
   writes. Each is a Prometheus counter.
 - **Degraded.** If any count is above zero since the start, status is `degraded`.
-  `/healthz` and `/api/health` still answer HTTP 200 on purpose. The `claude` shell function
-  checks the health URL with `curl -f` and starts plain Claude Code when it fails, so a
-  non-200 answer would send traffic around a gateway that is still working. Check the
-  `status` field, not the HTTP code.
+  `/healthz` and `/api/health` still answer HTTP 200 on purpose: a gateway that lost a
+  capture still serves, and anything that watches the HTTP code would take it for down. The
+  `claude` shell function does not read either route; it runs `gateway probe`
+  ([ADR 0024](decisions/0024-gateway-identity-challenge.md)). Check the `status`
+  field, not the HTTP code.
 - **Where it shows.** `gateway doctor` warns with the counts. The UI shows a banner,
   "capture degraded: N lost since start". Closing it hides it for that browser tab only; it
   comes back when the lost count rises or the gateway restarts (spec 047 D1).

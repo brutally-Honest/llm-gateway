@@ -235,9 +235,9 @@ Answers (2026-11-09, Linux, step 9, sandbox off):
   `tool_response.file.content` ("hello world\n" for `notes.txt`, hook 26). The read effect
   (effect 24, `hook_id` 26) stores no copy (`after_hash` null), and
   `GET /api/effects/24/content` on the step-9 data returned
-  `{"path":"/home/zoro/fx014-step9/notes.txt","content":"hello world\n","utf8":true}`.
+  `{"path":"/home/you/fx014-step9/notes.txt","content":"hello world\n","utf8":true}`.
 - V7 (2026-11-09) — Pass: for the Bash call `cd /tmp && pwd` (stdout `/tmp`), the hook `cwd`
-  was `/home/zoro/fx014-step9` on its PreToolUse (hook 27), its PostToolUse (28), and on the
+  was `/home/you/fx014-step9` on its PreToolUse (hook 27), its PostToolUse (28), and on the
   PostToolBatch (29) and Stop (30) after it.
 
 ### Manual check results

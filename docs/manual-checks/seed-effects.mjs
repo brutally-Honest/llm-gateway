@@ -295,7 +295,7 @@ console.log(`seeded: ${args.attribution ? 4 : 3} turns, sessions ended; expect t
 
 // attributionTurn yields every 015 label. Each step leaves the checkpoint time to land
 // before the next one starts, so each change falls in its own window. The expected label
-// of each effect is printed; 015-attribution.md checks them in the browser.
+// of each effect is printed, to compare with the page.
 async function attributionTurn() {
   const gap = () => sleep(Math.max(400, Math.min(pause, 1500)));
   const expect = (what, label) => console.log(`  expect ${label.padEnd(24)} ${what}`);

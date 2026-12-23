@@ -145,8 +145,8 @@ gateway doctor
 **The full Mac check, only when needed.** Run
 [manual-checks/macos-v1.md](manual-checks/macos-v1.md) too when the release changes
 install, uninstall, doctor, the launchd or systemd units, file or network effects, the
-sandbox, or shutdown and ports. To find out (no tag yet for v1.0.0, so compare with the
-last full check, `4d778f4`):
+sandbox, or shutdown and ports. To find out, compare with the commit of the last full
+check, `4d778f4`:
 
 ```sh
 git diff --stat 4d778f4..HEAD -- internal/install internal/effects internal/netproxy internal/startup install.sh cmd/gateway

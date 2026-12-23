@@ -110,6 +110,68 @@ func TestPrune_StreamsGetPrunedEvent(t *testing.T) {
 	}
 }
 
+// A build that started before a cleanup and ends after the caches were emptied answers its
+// caller but is not kept: it may hold a session the cleanup deleted. A build at the new
+// generation is kept (spec 062 D11).
+func TestPrune_BuildInFlightNotKeptAfterCleanup(t *testing.T) {
+	id := store.SessionIdent{Principal: core.PrincipalLocal, Client: "cc", Key: "k"}
+	before, after := store.Version{ExCount: 9, Gen: 3}, store.Version{ExCount: 1, Gen: 4}
+	h := &Hub{timelines: NewTimelineCache(t.Context(), nil), digests: NewDigestCache(t.Context(), nil), views: NewViewCache()}
+
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	errs := make(chan error, 2)
+	go func() {
+		_, err := h.timelines.get(t.Context(), id, before, func(context.Context, *cachedBuild) (builtSession, error) {
+			started <- struct{}{}
+			<-release
+			return builtSession{}, nil
+		})
+		errs <- err
+	}()
+	go func() {
+		_, err := h.digests.get(t.Context(), id, before, func(context.Context) (digestMemo, error) {
+			started <- struct{}{}
+			<-release
+			return digestMemo{}, nil
+		})
+		errs <- err
+	}()
+	<-started
+	<-started
+	h.pruned(after.Gen)
+	close(release)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("the caller of a build in flight got %v, want its answer", err)
+		}
+	}
+	h.views.put(&viewEntry{id: id}, before.Gen)
+	if n := h.timelines.len(); n != 0 {
+		t.Errorf("timeline cache holds %d builds from before the cleanup", n)
+	}
+	if n := h.digests.len(); n != 0 {
+		t.Errorf("digest cache holds %d memos from before the cleanup", n)
+	}
+	if n := h.views.ll.Len(); n != 0 {
+		t.Errorf("view cache holds %d views from before the cleanup", n)
+	}
+
+	if _, err := h.timelines.get(t.Context(), id, after, func(context.Context, *cachedBuild) (builtSession, error) {
+		return builtSession{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.digests.get(t.Context(), id, after, func(context.Context) (digestMemo, error) {
+		return digestMemo{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.views.put(&viewEntry{id: id}, after.Gen)
+	if tl, dg, vw := h.timelines.len(), h.digests.len(), h.views.ll.Len(); tl != 1 || dg != 1 || vw != 1 {
+		t.Errorf("after a build at the new generation the caches hold %d, %d and %d entries, want 1 each", tl, dg, vw)
+	}
+}
+
 // AC6: a cleanup removes the view-cache entries of the sessions it deleted, in every build
 // folder, and any entry whose session the store no longer holds; it keeps the others and
 // temp files.

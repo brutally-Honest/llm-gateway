@@ -207,10 +207,10 @@ So it is up whenever you are, and comes back by itself if it dies.
 Description=LLM gateway
 
 [Service]
-ExecStart=%h/.local/bin/gateway -config %h/.config/llm-gateway/config.yaml
+ExecStart=%h/.local/bin/gateway -config %h/.config/llm-gateway/config.yaml -token-file %h/.local/state/llm-gateway/gateway-token
 Restart=on-failure
-# Room for shutdown_timeout (10s) and the capture drain; systemd's default is 90s.
-TimeoutStopSec=30
+# Room for shutdown_timeout (10s), the tunnel cut and the capture drain; systemd's default is 90s.
+TimeoutStopSec=35
 
 [Install]
 WantedBy=default.target
@@ -236,19 +236,29 @@ the paths:
     <string>/Users/you/.local/bin/gateway</string>
     <string>-config</string>
     <string>/Users/you/.config/llm-gateway/config.yaml</string>
+    <string>-token-file</string>
+    <string>/Users/you/.local/state/llm-gateway/gateway-token</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ExitTimeOut</key><integer>30</integer>
-  <key>StandardOutPath</key><string>/Users/you/Library/Logs/llm-gateway.log</string>
-  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/llm-gateway.log</string>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key><false/>
+  </dict>
+  <key>ExitTimeOut</key><integer>35</integer>
+  <key>ThrottleInterval</key><integer>1</integer>
+  <key>StandardOutPath</key><string>/Users/you/Library/Logs/llm-gateway/gateway.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/llm-gateway/gateway.log</string>
 </dict>
 </plist>
 ```
 
 ```sh
+mkdir -p ~/Library/Logs/llm-gateway
 launchctl load -w ~/Library/LaunchAgents/dev.llm-gateway.plist
 ```
+
+`-token-file` is where the gateway writes its identity token at start. The `claude` shell
+function below reads the same file; without it the function always starts plain Claude Code.
 
 ### Updating the service
 

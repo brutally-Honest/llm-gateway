@@ -8,7 +8,7 @@ or bash. Use one terminal for the whole check, since the cleanup uses the `$T` i
 ## Start a temp gateway
 
 ```sh
-git fetch origin && git switch feat/060-export-and-noise
+git switch main && git pull --ff-only
 T=$(mktemp -d)
 go build -o "$T/gateway" ./cmd/gateway
 LLMGW_SEED_060="$T/store" go test ./cmd/gateway -run TestSeed060 -count=1

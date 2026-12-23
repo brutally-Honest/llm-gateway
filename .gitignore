@@ -1,7 +1,6 @@
 # Binaries
 bin/
 dist/
-/llm-gateway
 *.exe
 
 # Go

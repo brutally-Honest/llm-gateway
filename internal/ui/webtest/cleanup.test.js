@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
+import { byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // Storage and cleanup by age (spec 061): the pure text, and the preview → confirm → post flow.
 

@@ -19,8 +19,9 @@ var pruneWatchEvery = time.Second
 // (store.Version.Gen, the unassigned memo), so nothing deleted is served from them; but a
 // page that is open keeps what it shows, and the caches still hold deleted text in memory
 // and answer "latest" reads with it. So when the generation moves, the hub drops its
-// in-memory caches and tells every open stream, which sends a "pruned" event and closes:
-// the page reloads its data from scratch.
+// in-memory caches, which from then on refuse a build that started before the cleanup, and
+// tells every open stream, which sends a "pruned" event and closes: the page reloads its
+// data from scratch.
 
 // NotePruned asks the hub to read the generation now, without waiting for the next tick:
 // the server calls it after a cleanup in this process.
@@ -78,13 +79,13 @@ func (h *Hub) watchPrunes() {
 // pruned drops the in-memory caches and ends every stream with a "pruned" event.
 func (h *Hub) pruned(gen int64) {
 	if h.timelines != nil {
-		h.timelines.purge()
+		h.timelines.purge(gen)
 	}
 	if h.digests != nil {
-		h.digests.purge()
+		h.digests.purge(gen)
 	}
 	if h.views != nil {
-		h.views.purge()
+		h.views.purge(gen)
 	}
 	h.mu.Lock()
 	for s := range h.subs {
