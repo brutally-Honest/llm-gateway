@@ -536,6 +536,20 @@ func waitWAL(t *testing.T, dir string, d time.Duration) int64 {
 	}
 }
 
+// waitShrinks waits up to d for the checkpointer to have counted want shrinks and reports the
+// count and the longest one. The file is empty before the shrink that emptied it is counted, so
+// a test that saw waitWAL return 0 cannot read the counter right away.
+func waitShrinks(s *store.Store, want int64, d time.Duration) (int64, time.Duration) {
+	deadline := time.Now().Add(d)
+	for {
+		n, longest := s.WALShrinksForTest()
+		if n >= want || time.Now().After(deadline) {
+			return n, longest
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // ADR 0029, amended: once writes stop, the checkpointer empties the WAL file with one
 // TRUNCATE checkpoint; a PASSIVE one only reuses the file, so it stayed at its largest. The
 // next writes grow it again and the next sleep empties it again.
@@ -553,7 +567,7 @@ func TestStore_WALShrinksWhenWritesStop(t *testing.T) {
 	if n := waitWAL(t, dir, 5*time.Second); n != 0 {
 		t.Fatalf("WAL is %d bytes after the second burst stopped, want 0", n)
 	}
-	if got, longest := s.WALShrinksForTest(); got < 2 {
+	if got, longest := waitShrinks(s, 2, 5*time.Second); got < 2 {
 		t.Errorf("%d shrinks, want at least 2", got)
 	} else {
 		t.Logf("%d shrinks, longest TRUNCATE checkpoint %v", got, longest)
