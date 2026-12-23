@@ -28,6 +28,8 @@ type ViewCache struct {
 	mu    sync.Mutex
 	ll    *list.List
 	items map[store.SessionIdent]*list.Element
+	// minGen is the prune generation the cache was last emptied at; put refuses older views.
+	minGen int64
 	// jobs runs the background full builds that write disk views (040 D20)
 	jobs viewJobs
 }
@@ -80,9 +82,14 @@ func (c *ViewCache) peek(id store.SessionIdent) (timeline.View, bool) {
 	return el.Value.(*viewEntry).view, true
 }
 
-func (c *ViewCache) put(e *viewEntry) {
+// put keeps e, a view of a build at prune generation gen, unless gen is from before the
+// cleanup the cache was last emptied for (see purge).
+func (c *ViewCache) put(e *viewEntry, gen int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if gen < c.minGen {
+		return
+	}
 	if el, ok := c.items[e.id]; ok {
 		el.Value = e
 		c.ll.MoveToFront(el)
@@ -207,9 +214,10 @@ func buildKey(b store.Version) string {
 	return fmt.Sprintf("%d.%d.%d.%d.%d.g%d/", b.ExCount, b.ExMaxRow, b.Parsed, b.HookCount, b.HookMaxID, b.Gen)
 }
 
-// viewHit looks for a view at exactly key: first in memory, then (when disk is true) on disk. Either way no
+// viewHit looks for a view at exactly ver and ev: first in memory, then (when disk is true) on disk. Either way no
 // unassigned connection may have been stored since the view was built inside its range.
-func (d Deps) viewHit(ctx context.Context, c *store.CtxReader, ident store.SessionIdent, key string, now time.Time, disk bool) (timeline.View, bool) {
+func (d Deps) viewHit(ctx context.Context, c *store.CtxReader, ident store.SessionIdent, ver store.Version, ev store.EffectVersion, now time.Time, disk bool) (timeline.View, bool) {
+	key := viewKeyOf(ver, ev)
 	if d.Views != nil {
 		if e, ok := d.Views.getEntry(ident, key, now); ok {
 			if quiet, err := unassignedQuiet(c, e.from, e.to, e.unMax); err == nil && quiet {
@@ -220,7 +228,7 @@ func (d Deps) viewHit(ctx context.Context, c *store.CtxReader, ident store.Sessi
 	if disk && d.Disk != nil {
 		if e, ok := d.Disk.GetView(ctx, ident, key, now); ok {
 			if d.Views != nil {
-				d.Views.put(e)
+				d.Views.put(e, ver.Gen)
 			}
 			return e.view, true
 		}
@@ -252,7 +260,7 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	ev := evs[ident]
 	now := d.now()
 	// a view at exactly the current version, from memory or disk, needs no build at all
-	if v, ok := d.viewHit(ctx, c, ident, viewKeyOf(ver, ev), now, true); ok {
+	if v, ok := d.viewHit(ctx, c, ident, ver, ev, now, true); ok {
 		return v, true, nil
 	}
 	get := d.Timelines.latest
@@ -268,7 +276,7 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	}
 	key := viewKeyOf(built.ver, ev)
 	if built.ver != ver { // an older build the timeline cache holds: its own view may be cached
-		if v, ok := d.viewHit(ctx, c, ident, key, now, false); ok {
+		if v, ok := d.viewHit(ctx, c, ident, built.ver, ev, now, false); ok {
 			return v, true, nil
 		}
 	}
@@ -290,7 +298,7 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	e := &viewEntry{id: ident, key: key, last: last, active: active, endOnly: endOnly, view: v,
 		from: from, to: to, unMax: unMax}
 	if d.Views != nil {
-		d.Views.put(e)
+		d.Views.put(e, built.ver.Gen)
 	}
 	// only a view at the version this request read, of a session that is not active (D18),
 	// built from a full build: a drift of an incremental one never survives a restart (040 D20)
@@ -620,10 +628,12 @@ func asBackground(ctx context.Context) context.Context {
 
 func isBackground(ctx context.Context) bool { return ctx.Value(backgroundKey{}) != nil }
 
-// purge drops every memoised view.
-func (c *ViewCache) purge() {
+// purge drops every memoised view after a cleanup that left the store at prune generation
+// gen. A view still being built from before gen is not stored, as in TimelineCache.purge.
+func (c *ViewCache) purge(gen int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.minGen = gen
 	c.ll.Init()
 	c.items = map[store.SessionIdent]*list.Element{}
 }

@@ -16,6 +16,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hand-made login service in [claude-code.md](docs/clients/claude-code.md) now passes
   `-token-file`. Without it the `claude` function always started plain Claude Code. Its stop
   limit, restart rule and log path now match what `gateway install` writes.
+- After a cleanup, a page that was still loading could put a deleted session back into the
+  gateway's memory, where it stayed until the next cleanup or a restart. No page showed it.
 - Docs that still described the old health check of the `claude` function, a web UI that only
   reads, and prices in the config file.
 
