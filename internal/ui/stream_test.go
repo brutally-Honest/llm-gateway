@@ -1214,6 +1214,7 @@ func TestStream_LateCommitOf21CallsResendsAtMostTheNextCall(t *testing.T) {
 			break
 		}
 	}
+	e.drain(s) // the last batch's resends, and any catch-up, may still follow its entries
 	e.saveReplayCall(late)
 	e.publish("c05")
 	first := s.nextData()

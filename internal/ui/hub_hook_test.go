@@ -706,6 +706,31 @@ func (e *streamEnv) quiet() {
 	e.t.Fatal("the hub's catch-ups never ended")
 }
 
+// drain reads everything the hub still sends session stream s for the commits published so
+// far, so the next event belongs to a later commit. Call it once the entries of the last
+// one have arrived: the dispatcher has then taken every commit. Once no dispatch or
+// catch-up is left it sends an effects event through the stream's own buffer as an end
+// mark; no test that uses drain has effects of its own.
+func (e *streamEnv) drain(s *sse) {
+	e.t.Helper()
+	mark := func() bool {
+		// A dispatch holds sendMu until it has sent and armed its catch-up, so quietNow
+		// under sendMu means nothing is left to send.
+		e.hub.sendMu.Lock()
+		defer e.hub.sendMu.Unlock()
+		if !e.quietNow() {
+			return false
+		}
+		for _, sub := range e.hub.targets(sid(), false) {
+			e.hub.send(sub, liveMsg{Effects: &effectsEventJSON{Session: sid()}})
+		}
+		return true
+	}
+	waitFor(e.t, "the hub to send all it has", mark)
+	for s.nextData().event != "effects" {
+	}
+}
+
 // quiet must not report the hub idle in either half of a catch-up: while it waits for its
 // build, and in the gap after it left catching and before its send is done. The test holds
 // sendMu to keep the catch-up in that gap.
