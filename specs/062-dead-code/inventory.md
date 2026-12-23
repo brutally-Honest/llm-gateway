@@ -17,7 +17,7 @@ Approved, with changes to A2, A6 and A7. Nothing had to be put back.
 | A4 | keep | unchanged |
 | A5 | remove, with their tests | removed; the ordering case moved to `upsertSession`, which still needs it (research D2) |
 | A6 | replace the names, the two lines in `specs/014-file-and-network-effects/research.md` included | replaced with `you` |
-| A7 | fix all three; report a product bug before fixing it | the two limits are fixed with fix 1, and both tests turned out not to test what they claimed (research D9, D10); the third test fails because of a product bug, reported and not fixed (research D7) |
+| A7 | fix all three; report a product bug before fixing it | the two limits are fixed with fix 1, and both tests turned out not to test what they claimed (research D9, D10); the third test fails because of a product bug, reported and not fixed (research D7); fixed on 2026-12-23 after the owner decided so (research D11) |
 
 ## Summary
 
