@@ -594,7 +594,9 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
    nothing (051 #31, D33) */
 .attn .none .row { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px;
   border: 1px dashed var(--border); border-radius: var(--radius-md); }
-.attn .none .ic { background: var(--panel2); color: var(--muted); }
+/* one grid row: the mark of a file or command row (.row .ic) spans two, and the empty second
+   row's gap made this one 12px taller than an item */
+.attn .none .ic { grid-row: auto; background: var(--panel2); color: var(--muted); }
 .attn .none .t { color: var(--muted); font-weight: 400; }
 .attn button:hover { background: var(--panel); }
 .attn button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
