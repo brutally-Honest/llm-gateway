@@ -69,7 +69,7 @@ func (e *apiEnv) export(t *testing.T, sid string, opts export.Options) ExportFil
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Close() }()
-	f, err := exportAt(t.Context(), r, nil, 0, sid, opts, baseTime.Add(100*time.Second))
+	f, err := exportAt(t.Context(), r, ViewSettings{}, sid, opts, baseTime.Add(100*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestExportRoute_HeadersErrorsAndSameBytes(t *testing.T) {
 		if strings.Contains(q, "json") {
 			opts.Format = "json"
 		}
-		f, err := exportAt(t.Context(), r, nil, 0, sid, opts, baseTime.Add(100*time.Second))
+		f, err := exportAt(t.Context(), r, ViewSettings{}, sid, opts, baseTime.Add(100*time.Second))
 		_ = r.Close()
 		if err != nil {
 			t.Fatal(err)

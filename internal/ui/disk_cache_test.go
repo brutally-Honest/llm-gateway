@@ -976,7 +976,7 @@ func TestSessionView_DegradedOnlyForRealContentErrors(t *testing.T) {
 		want bool
 	}{{errors.New("i/o"), true}, {context.DeadlineExceeded, true}, {store.ErrNotFound, false}, {store.ErrContentUnavailable, false}, {nil, false}} {
 		r := fakeViewReader{err: tc.err}
-		_, degraded, err := viewDeps{}.sessionViewChecked(r, sessIdent{core.PrincipalLocal, "cc", "k"}, builtSession{}, nil, false, "")
+		_, degraded, err := ViewSettings{}.sessionViewChecked(r, sessIdent{core.PrincipalLocal, "cc", "k"}, builtSession{}, nil, false, "")
 		if err != nil || degraded != tc.want {
 			t.Errorf("content error %v: degraded = %v, %v, want %v", tc.err, degraded, err, tc.want)
 		}
@@ -1396,7 +1396,7 @@ func TestDiskCache_EffectAfterDataReadMemoNotWritten(t *testing.T) {
 	e := newDiskEnv(t)
 	e.seed()
 	var once atomic.Bool
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		m, err := real(src, vd, row)
 		if row.SessionKey == "k" && once.CompareAndSwap(false, true) {
 			e.effect("late") // lands after the data was read
@@ -1494,7 +1494,7 @@ func TestMemoDTO_RoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := computeMemo(e.dep.Reader.WithContext(t.Context()), e.dep.viewDeps(), row)
+		m, err := computeMemo(e.dep.Reader.WithContext(t.Context()), e.dep.viewSettings(), row)
 		if err != nil {
 			t.Fatal(err)
 		}

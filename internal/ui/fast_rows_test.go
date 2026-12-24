@@ -38,7 +38,7 @@ func newBuildStub(t *testing.T, c *DigestCache) *buildStub {
 	t.Helper()
 	s := &buildStub{open: make(chan struct{}), look: map[string]bool{}}
 	real := computeMemoFn
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		s.mu.Lock()
 		s.started = append(s.started, row.SessionKey)
 		s.running++
@@ -224,7 +224,7 @@ func TestFastRows_DiskHitServedAtOnce(t *testing.T) {
 	e.restart("v1")
 	var n atomic.Int32
 	real := computeMemoFn
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		n.Add(1)
 		return real(src, vd, row)
 	}
@@ -410,7 +410,7 @@ func TestFastRows_LookFilterPartlyKnown(t *testing.T) {
 	// build s000..s002 only: hold the others by keeping the whole stub open for them
 	real := computeMemoFn
 	var heldOpen = make(chan struct{})
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		if row.SessionKey > "s002" {
 			select {
 			case <-heldOpen:

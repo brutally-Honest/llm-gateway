@@ -339,7 +339,7 @@ func checkOracle(t *testing.T, steps []oracleStep) {
 	c := r.WithContext(ctx)
 	who := sessIdent{core.PrincipalLocal, oracleClient, oracleSession}
 	rules := ClientRules(oracleRules{})
-	vd := viewDeps{rules: map[string]ClientRules{oracleClient: rules}, skew: 50 * time.Millisecond}
+	vd := ViewSettings{Rules: map[string]ClientRules{oracleClient: rules}, Skew: 50 * time.Millisecond}
 	counts := map[string]int{}
 	var prev *builtSession
 	for i, st := range steps {

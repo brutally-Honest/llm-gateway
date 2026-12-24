@@ -26,12 +26,12 @@ var ErrNoSession = errNoSession
 // incomplete is true when some stored content the view refers to could not be read (a blob
 // that is missing, unavailable or failed to read), so the view shows less than the store
 // holds.
-func SessionView(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, id string) (v timeline.View, incomplete bool, err error) {
-	return sessionViewAt(ctx, r, rules, skew, id, time.Now())
+func SessionView(ctx context.Context, r *store.Reader, vs ViewSettings, id string) (v timeline.View, incomplete bool, err error) {
+	return sessionViewAt(ctx, r, vs, id, time.Now())
 }
 
 // sessionViewAt is SessionView with the clock that decides whether the session is active.
-func sessionViewAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, id string, now time.Time) (timeline.View, bool, error) {
+func sessionViewAt(ctx context.Context, r *store.Reader, vs ViewSettings, id string, now time.Time) (timeline.View, bool, error) {
 	principal, client, key, ok := parseSessionID(id)
 	if !ok {
 		return timeline.View{}, false, ErrNoSession
@@ -46,7 +46,7 @@ func sessionViewAt(ctx context.Context, r *store.Reader, rules map[string]Client
 	if v := vers[ident]; v.ExCount == 0 && v.HookCount == 0 {
 		return timeline.View{}, false, ErrNoSession
 	}
-	bs, err := buildSession(c, who, rules[client], entryCut)
+	bs, err := buildSession(c, who, vs.Rules[client], entryCut)
 	if err != nil {
 		return timeline.View{}, false, err
 	}
@@ -55,8 +55,7 @@ func sessionViewAt(ctx context.Context, r *store.Reader, rules map[string]Client
 		return timeline.View{}, false, err
 	}
 	active := isActive(lastActivity(bs, hooks), endOnlyHooks(bs, hooks), now)
-	vd := viewDeps{rules: rules, skew: skew}
-	v, degraded, partial, err := vd.sessionViewPartial(c, who, bs, hooks, active, "")
+	v, degraded, partial, err := vs.sessionViewPartial(c, who, bs, hooks, active, "")
 	return v, degraded || partial, err
 }
 
@@ -82,16 +81,16 @@ type ExportFile struct {
 // GET /api/sessions/{id}/export, so the same session and options give the same bytes. It
 // returns ErrNoSession for an id that names no session. opts.Format must be valid
 // (export.ParseFormat); "" is Markdown.
-func Export(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, id string, opts export.Options) (ExportFile, error) {
-	return exportAt(ctx, r, rules, skew, id, opts, time.Now())
+func Export(ctx context.Context, r *store.Reader, vs ViewSettings, id string, opts export.Options) (ExportFile, error) {
+	return exportAt(ctx, r, vs, id, opts, time.Now())
 }
 
-func exportAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, id string, opts export.Options, now time.Time) (ExportFile, error) {
+func exportAt(ctx context.Context, r *store.Reader, vs ViewSettings, id string, opts export.Options, now time.Time) (ExportFile, error) {
 	format, err := export.ParseFormat(opts.Format)
 	if err != nil {
 		return ExportFile{}, err
 	}
-	v, incomplete, err := sessionViewAt(ctx, r, rules, skew, id, now)
+	v, incomplete, err := sessionViewAt(ctx, r, vs, id, now)
 	if err != nil {
 		return ExportFile{}, err
 	}
@@ -145,11 +144,11 @@ func DistinctIDs(ids []string) []string {
 // the one path behind GET /api/sessions/export and `gateway export` with several ids. The
 // sessions share one diff budget. It returns ErrTooManySessions for no id or more than
 // export.MaxSessions, and a NoSessionError (ErrNoSession under errors.Is) for an unknown one.
-func ExportMany(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, ids []string, opts export.Options) (ExportFile, error) {
-	return exportManyAt(ctx, r, rules, skew, ids, opts, time.Now())
+func ExportMany(ctx context.Context, r *store.Reader, vs ViewSettings, ids []string, opts export.Options) (ExportFile, error) {
+	return exportManyAt(ctx, r, vs, ids, opts, time.Now())
 }
 
-func exportManyAt(ctx context.Context, r *store.Reader, rules map[string]ClientRules, skew time.Duration, ids []string, opts export.Options, now time.Time) (ExportFile, error) {
+func exportManyAt(ctx context.Context, r *store.Reader, vs ViewSettings, ids []string, opts export.Options, now time.Time) (ExportFile, error) {
 	format, err := export.ParseFormat(opts.Format)
 	if err != nil {
 		return ExportFile{}, err
@@ -162,7 +161,7 @@ func exportManyAt(ctx context.Context, r *store.Reader, rules map[string]ClientR
 	used := 0
 	incomplete := false
 	for i, id := range ids {
-		v, inc, err := sessionViewAt(ctx, r, rules, skew, id, now)
+		v, inc, err := sessionViewAt(ctx, r, vs, id, now)
 		if errors.Is(err, ErrNoSession) {
 			return ExportFile{}, NoSessionError{N: i + 1}
 		}
