@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
+	"net/http"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +25,34 @@ type ViewSettings struct {
 	Rules map[string]ClientRules
 	// Skew widens each tool call's span when effects are labelled (spec 015).
 	Skew time.Duration
+	// Accounts maps a client's configuration folder to the name the user gave it (spec 064).
+	// It is applied when a view is served, never cached.
+	Accounts map[string]string
+	// OrgLabel makes a short label of the organisation a call's response headers name, by
+	// the call's protocol; "" for none, and nil labels none.
+	OrgLabel func(protocol string, response http.Header) string
+}
+
+// orgLabels are the labels of the organisations a session's responses named, each once, in
+// the order of the calls.
+func (vd ViewSettings) orgLabels(bs builtSession) []string {
+	if vd.OrgLabel == nil {
+		return nil
+	}
+	exs := make([]store.ExchangeRow, 0, len(bs.byID))
+	for _, ex := range bs.byID {
+		exs = append(exs, ex)
+	}
+	slices.SortFunc(exs, func(a, b store.ExchangeRow) int {
+		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.RequestID, b.RequestID))
+	})
+	var out []string
+	for _, ex := range exs {
+		if l := vd.OrgLabel(ex.Protocol, ex.ResponseHeaders); l != "" && !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // sessionView builds one session's view (spec 016 AC1) from a timeline build: it reads the
@@ -91,6 +122,7 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 		Effects:   rows,
 		Labels:    labels,
 		Content:   content,
+		Orgs:      vd.orgLabels(bs),
 		Lines:     lineCounter(content),
 		Active:    active,
 		Version:   version,
