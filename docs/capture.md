@@ -125,14 +125,27 @@ itself holds a secret value is shown as "a secret file".
 To stop that, set `ignore_paths: ["*.pub"]`.
 
 A file is pointed out when a file or search tool names it, when a Bash command names it (the
-item shows the file, never the command), or when a file change or read is seen on it. A tool
-call that was denied or not run gives nothing, and neither does a file tool that failed. A
-failed Bash command still does, since it may have read the file first. Files are found only
-for a client whose tool calls the gateway can read (Claude Code today).
+item shows the file, never the command), or when a file change or read is seen on it. Files
+are found only for a client whose tool calls the gateway can read (Claude Code today).
+
+**Attempts.** A tool call that did not go through touched nothing. It is listed on its own, as
+information: "Tried to read .env (blocked)". The list counts it as "1 secret attempt", never
+as a secret touched. The word at the end says why:
+
+- `blocked`: the call was denied or never ran, or its output says the file was not allowed
+  ("cat: .env: Operation not permitted"), as a sandboxed command's does. This also holds when
+  the command as a whole succeeded, as in `cat .env | head`.
+- `failed`: the call ran and ended in an error, for example because the file does not exist.
+- `no result yet`: nothing says how the call ended.
+
+For a Bash command the item always says "read", whatever the command does with the file. A
+change seen on the file still counts as a touch, also when the command then failed. A sandbox
+that hides a file without an error looks like a normal run, so that is listed as a touch.
 
 **Secret values**, by key format, in your prompts and in tool output: Anthropic, OpenAI,
 GitHub, GitLab, Slack, Stripe and AWS keys, private key blocks, and JWTs. AWS's documented
-example keys (ending `EXAMPLE`) are left out. Values are found for any client.
+example keys (ending `EXAMPLE`) are left out. Values are found for any client. A value in tool
+output always counts, also when the call was blocked or failed.
 
 **Not pointed out:**
 

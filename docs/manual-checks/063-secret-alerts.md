@@ -41,8 +41,9 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
 
 1. **Sessions page.** The row of `s063-secrets` (its title is "Start the server with the
    local settings.") says "5 secrets touched". The row of `s063-many` says "1 secret
-   touched, 11 failed tool calls". The row of `s063-clean` says nothing. The **Needs a look**
-   filter shows the first two only.
+   touched, 11 failed tool calls". The row of `s063-blocked` ("Read the local settings.") says
+   "1 secret touched, 3 secret attempts, 2 failed tool calls". The row of `s063-clean` says
+   nothing, and the **Needs a look** filter hides it.
 2. **The items.** Open `s063-secrets`. "Needs a look" has, in this order: "Read .env"
    (turn 1), "AWS access key in a tool result" (turn 2 · Bash), "Bash command names
    ~/.aws/credentials" (turn 2), "GitHub token in a prompt" (turn 3) and "Edit
@@ -52,7 +53,11 @@ Open the URL that `sleep 1` printed. Each item is a step to do, then what you sh
    included: an alert hides nothing.
 4. **Secrets first.** Open `s063-many`. "Read .env" is the first item, above the failed
    tools, and the list ends with "and 4 more".
-5. **Alerts off.** Stop the temp gateway, add the setting and start it again:
+5. **Attempts.** Open `s063-blocked`. The first item is "AWS access key in a tool result"
+   (turn 3 · Bash): the command failed, but it printed the key. Then come "Tried to read .env
+   (blocked)" for the denied Read (turn 1) and for the sandboxed Bash command (turn 2), and
+   "Tried to read ~/.aws/credentials (failed)" (turn 3).
+6. **Alerts off.** Stop the temp gateway, add the setting and start it again:
 
    ```sh
    kill "$GW"; wait "$GW"

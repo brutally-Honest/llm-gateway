@@ -21,6 +21,7 @@ about. Each topic has one owning page; this one only points to it.
 - **"Needs a look".** A list on the session page of things worth a second look. An item
   goes there when it is one of these:
   - [a secret file touched, or a secret in a prompt or in tool output](capture.md#secret-alerts);
+  - a tool call on a secret file that was blocked or failed;
   - a tool call that failed;
   - a model call that failed;
   - a file changed while no tool was running;

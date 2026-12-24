@@ -62,6 +62,15 @@ func (secretClient) ToolOutputOf(payload []byte) (string, bool) {
 	return v.Response, true
 }
 
+func (secretClient) RefusedLines(output string) (out []string) {
+	for line := range strings.Lines(output) {
+		if strings.Contains(line, "not permitted") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 type secretSummarizer struct{}
 
 func (secretSummarizer) SummarizeTool(name string, input []byte, _ string) core.ToolSummary {
@@ -549,32 +558,121 @@ func TestViewSecrets_AllTouchesListed(t *testing.T) {
 	}
 }
 
-// E1: a call that was not run and a file tool that failed touched nothing; a failed
-// command may have read the file first.
-func TestViewSecrets_NotRunAndFailed(t *testing.T) {
+func attemptsOf(v timeline.View) (out []timeline.LookItem) {
+	for _, it := range v.Overview.NeedsLook {
+		if it.Kind == timeline.LookSecretTry {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// AC13: a call that was denied, blocked by a sandbox or failed is an attempt, an info item
+// of its own that is not a secret touched. A value in its output still is one.
+func TestViewSecrets_Attempts(t *testing.T) {
+	value, _ := awsValue(13)
+	inHook := core.HarnessPhase("result only in the hook")
 	cases := []struct {
 		name, tool, input string
-		end               core.HarnessPhase
-		want              []string
+		end               core.HarnessPhase // "" is hooks off
+		result            string            // "!" first is a failure, "" is no result
+		touched, tried    []string
 	}{
-		{"denied read", "Read", input("file_path", "/w/.env"), core.PhasePermissionDenied, nil},
-		{"denied command", "Bash", input("command", "cat .env"), core.PhasePermissionDenied, nil},
-		{"failed read", "Read", input("file_path", "/w/.env"), core.PhasePostToolFailed, nil},
-		{"failed command", "Bash", input("command", "cat .env; false"), core.PhasePostToolFailed,
-			[]string{"Bash command names .env | turn 1"}},
+		{"denied read", "Read", input("file_path", "/w/.env"), core.PhasePermissionDenied, "!no",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Read"}},
+		{"denied edit", "Edit", input("file_path", "/w/.env"), core.PhasePermissionDenied, "",
+			nil, []string{"Tried to edit .env (blocked) | turn 1 · Edit"}},
+		{"denied command", "Bash", input("command", "cat .env"), core.PhasePermissionDenied, "",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"denied, hooks off", "Read", input("file_path", "/w/.env"), "", "!Reading is not permitted",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Read"}},
+		{"sandboxed command", "Bash", input("command", "cat .env"), core.PhasePostToolFailed, "!cat: .env: Operation not permitted",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"sandbox error behind a pipe", "Bash", input("command", "cat .env | head"), core.PhasePostTool, "cat: .env: Operation not permitted",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"sandbox error past the cut", "Bash", input("command", "cat .env | head"), core.PhasePostTool, strings.Repeat("x ", entryLimit) + "\ncat: .env: Operation not permitted",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"sandbox error only in the hook", "Bash", input("command", "cat .env | head"), inHook, "cat: .env: Operation not permitted",
+			nil, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"sandbox error about another file", "Bash", input("command", "cat .env; cat x"), core.PhasePostTool, "A=1\ncat: x: Operation not permitted",
+			[]string{"Bash command names .env | turn 1"}, nil},
+		{"failed read", "Read", input("file_path", "/w/.env"), core.PhasePostToolFailed, "!no such file",
+			nil, []string{"Tried to read .env (failed) | turn 1 · Read"}},
+		{"failed command that printed a key", "Bash", input("command", "cat .env; false"), core.PhasePostToolFailed, "!KEY=" + value,
+			[]string{awsFormat + " in a tool result | turn 1 · Bash"}, []string{"Tried to read .env (failed) | turn 1 · Bash"}},
+		{"blocked command that printed a key", "Bash", input("command", "env; cat .env"), core.PhasePostToolFailed, "!KEY=" + value + "\ncat: .env: Operation not permitted",
+			[]string{awsFormat + " in a tool result | turn 1 · Bash"}, []string{"Tried to read .env (blocked) | turn 1 · Bash"}},
+		{"no result yet", "Read", input("file_path", "/w/.env"), "", "",
+			nil, []string{"Tried to read .env (no result yet) | turn 1 · Read"}},
+		{"ran, hooks off", "Read", input("file_path", "/w/.env"), "", "A=1",
+			[]string{"Read .env | turn 1"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			x := secretSession()
 			var results [][2]string
-			if c.end == core.PhasePostToolFailed {
-				results = [][2]string{{"t1", "!no"}}
+			if c.result != "" && c.end != inHook {
+				results = [][2]string{{"t1", c.result}}
 			}
 			asked(x, [][3]string{{"t1", c.tool, c.input}}, results)
-			x.f.vhook(core.PhasePreTool, "t1", c.tool, 2.1)
-			x.f.vhook(c.end, "t1", c.tool, 2.2)
-			wantTitles(t, secretView(t, x), c.want...)
+			switch c.end {
+			case "":
+			case inHook:
+				hash := x.f.put(jsonOf(t, map[string]string{"tool_response": c.result}))
+				x.f.vhook(core.PhasePreTool, "t1", c.tool, 2.1)
+				x.f.vhook(core.PhasePostTool, "t1", c.tool, 2.2, func(h *store.HookRow) { h.PayloadHash = hash })
+			default:
+				x.f.vhook(core.PhasePreTool, "t1", c.tool, 2.1)
+				x.f.vhook(c.end, "t1", c.tool, 2.2)
+			}
+			v := secretView(t, x)
+			wantTitles(t, v, c.touched...)
+			tried := attemptsOf(v)
+			if got := titles(tried); !reflect.DeepEqual(got, append([]string{}, c.tried...)) {
+				t.Errorf("attempts = %q, want %q", got, c.tried)
+			}
+			if len(v.Secrets) != len(c.touched) || len(v.SecretAttempts) != len(c.tried) {
+				t.Errorf("secrets = %+v, attempts = %+v; want %d and %d", v.Secrets, v.SecretAttempts, len(c.touched), len(c.tried))
+			}
+			for _, it := range tried {
+				if it.Tone != "info" || it.Target.Kind != "tool" || it.Target.ID != "t1" {
+					t.Errorf("attempt item = %+v, want tone info and the tool as target", it)
+				}
+			}
+			for _, k := range v.Overview.LookKinds {
+				if k.Kind == timeline.LookSecret && k.Count != len(c.touched) || k.Kind == timeline.LookSecretTry && k.Words != "1 secret attempt" {
+					t.Errorf("look kinds = %+v", v.Overview.LookKinds)
+				}
+			}
 		})
+	}
+}
+
+// AC13: a call that did not go through read nothing, whatever its input said; a change it
+// left on the disk happened and counts.
+func TestViewSecrets_EffectsOfAnAttempt(t *testing.T) {
+	x := secretSession()
+	oneTurn(x, [][3]string{{"t1", "Bash", input("command", "cat .env; echo A=1 > .env; false")}}, [][2]string{{"t1", "!no"}})
+	x.effect(store.EffectRow{Kind: "file_read", At: vat(2.1), Path: "/w/.env"},
+		timeline.EffectLabel{Label: "named", Tool: tool("t1", "Bash")})
+	x.effect(store.EffectRow{Kind: "file_change", At: vat(2.3), Path: "/w/.env", Change: "modified"},
+		timeline.EffectLabel{Label: "named", Tool: tool("t1", "Bash")})
+	v := secretView(t, x)
+	if len(v.Secrets) != 1 || v.Secrets[0].What != ".env changed" || len(v.SecretAttempts) != 1 {
+		t.Errorf("secrets = %+v, attempts = %+v; want the change and one attempt", v.Secrets, v.SecretAttempts)
+	}
+}
+
+// AC13: a file read after a blocked try is listed as both.
+func TestViewSecrets_TouchedAfterAnAttempt(t *testing.T) {
+	x := secretSession()
+	in := input("file_path", "/w/.env")
+	oneTurn(x, [][3]string{{"t1", "Read", in}, {"t2", "Read", in}, {"t3", "Read", in}},
+		[][2]string{{"t1", "!not permitted"}, {"t2", "!not permitted"}, {"t3", "A=1"}})
+	v := secretView(t, x)
+	wantTitles(t, v, "Read .env | turn 1")
+	if got, want := titles(attemptsOf(v)), []string{"Tried to read .env (blocked) | turn 1 · Read · 2 times"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("attempts = %q, want %q", got, want)
 	}
 }
 

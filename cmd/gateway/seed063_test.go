@@ -19,9 +19,9 @@ import (
 
 // TestSeed063 is the seed for docs/manual-checks/063-secret-alerts.md. It is not a
 // behaviour test. Run it with LLMGW_SEED_063 set to a directory that does not yet hold a
-// gateway.db; it writes a fresh capture store there with three made-up Claude Code sessions:
-// one that touches secrets, one with many failed tools and one secret, and a clean one. The
-// keys in it are made at run time and are not real. Without the variable it skips.
+// gateway.db; it writes a fresh capture store there with four made-up Claude Code sessions:
+// one that touches secrets, one whose tries at secret files were blocked or failed, one with
+// many failed tools and one secret, and a clean one. The keys in it are made at run time and are not real. Without the variable it skips.
 func TestSeed063(t *testing.T) {
 	dir := os.Getenv("LLMGW_SEED_063")
 	if dir == "" {
@@ -73,7 +73,17 @@ func TestSeed063(t *testing.T) {
 	c.turn("Which Go version does this module use?", "The go.mod file names it.",
 		seed063Tool{name: "Read", input: map[string]string{"file_path": "/work/go.mod"}, result: "module example.test/app\n\ngo 1.25\n"})
 
-	t.Logf("seeded %s: sessions claude-code/s063-secrets, claude-code/s063-many, claude-code/s063-clean", dir)
+	// Session 4: tries that did not go through, and a failed command that printed a key.
+	d := &seed063Session{t: t, s: s, seq: &seq, key: "s063-blocked", at: now.Add(-30 * time.Minute)}
+	d.turn("Read the local settings.", "I am not allowed to read that file.",
+		seed063Tool{name: "Read", input: map[string]string{"file_path": "/work/.env"}, result: "Permission to use Read has been denied.", denied: true})
+	d.turn("Print the settings with a command.", "The sandbox did not let the command open the file.",
+		seed063Tool{name: "Bash", input: map[string]string{"command": "cat .env"}, result: "Exit code 1\ncat: .env: Operation not permitted", failed: true})
+	d.turn("Compare the two cloud profiles.", "The second file does not exist.",
+		seed063Tool{name: "Bash", input: map[string]string{"command": "cat ~/.aws/credentials backup.txt"},
+			result: "Exit code 1\n[default]\naws_access_key_id = " + seed063Key(t, "AWS access key") + "\ncat: backup.txt: No such file or directory", failed: true})
+
+	t.Logf("seeded %s: sessions claude-code/s063-secrets, claude-code/s063-many, claude-code/s063-clean, claude-code/s063-blocked", dir)
 }
 
 // seed063Key is a made-up key in a format, checked against the built-in rules so that the
@@ -97,6 +107,7 @@ type seed063Tool struct {
 	input  map[string]string
 	result string
 	failed bool
+	denied bool // stopped by the client's permission rules: it never ran
 }
 
 // seed063Msg is one message of a session's history: its text, or the tools it asks for, or
@@ -140,6 +151,9 @@ func (ss *seed063Session) turn(prompt, reply string, tools ...seed063Tool) {
 			end := core.PhasePostTool
 			if tl.failed {
 				end = core.PhasePostToolFailed
+			}
+			if tl.denied {
+				end = core.PhasePermissionDenied
 			}
 			*ss.seq++
 			seed060Hook(ss.t, ss.s, *ss.seq, ss.key, at, core.PhasePreTool, ask.ids[i], tl.name, string(input))
@@ -189,7 +203,7 @@ func (ss *seed063Session) call(start time.Time, reply seed063Msg) {
 		}
 		for i, r := range m.results {
 			blocks = append(blocks, map[string]string{"type": "tool_result", "tool_call_id": m.ids[i],
-				"hash": keep(map[string]any{"type": "tool_result", "tool_use_id": m.ids[i], "content": r.result, "is_error": r.failed})})
+				"hash": keep(map[string]any{"type": "tool_result", "tool_use_id": m.ids[i], "content": r.result, "is_error": r.failed || r.denied})})
 		}
 		add(core.StoredEvent{Kind: core.KindMessage, ContentHash: keep([]any{m.role, blocks})},
 			map[string]any{"role": m.role, "blocks": blocks})
@@ -199,7 +213,7 @@ func (ss *seed063Session) call(start time.Time, reply seed063Msg) {
 		}
 		for i, r := range m.results {
 			add(core.StoredEvent{Kind: core.KindToolResult, ToolCallID: m.ids[i], ContentHash: keep(r.result)},
-				map[string]bool{"is_error": r.failed})
+				map[string]bool{"is_error": r.failed || r.denied})
 		}
 	}
 	for _, m := range ss.history {

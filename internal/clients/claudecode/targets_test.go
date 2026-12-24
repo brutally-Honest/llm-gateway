@@ -1,7 +1,9 @@
 package claudecode_test
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
@@ -49,6 +51,7 @@ func TestProfile_ToolOutputOf(t *testing.T) {
 		{"string", `{"tool_name":"Bash","tool_response":"line one\nline two"}`, "line one\nline two", true},
 		{"object", `{"tool_response":{"stdout":"a","stderr":""}}`, `{"stdout":"a","stderr":""}`, true},
 		{"array", `{"tool_response":[{"type":"text","text":"a"}]}`, `[{"type":"text","text":"a"}]`, true},
+		{"failed", `{"tool_name":"Bash","error":"Exit code 1\nno such file","is_interrupt":false}`, "Exit code 1\nno such file", true},
 		{"none", `{"tool_name":"Bash","tool_input":{"command":"ls"}}`, "", false},
 		{"broken_json", `{"tool_response":"a"`, "", false},
 	}
@@ -57,6 +60,31 @@ func TestProfile_ToolOutputOf(t *testing.T) {
 			got, ok := claudecode.Profile{}.ToolOutputOf([]byte(tc.payload))
 			if got != tc.want || ok != tc.ok {
 				t.Errorf("ToolOutputOf(%s) = %q, %v; want %q, %v", tc.payload, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+// AC13: the lines of an output that say something was not allowed, and only those.
+func TestProfile_RefusedLines(t *testing.T) {
+	block := "<sandbox_violations>\ncat(12) deny(1) file-read-data /w/.env\n</sandbox_violations>"
+	cases := []struct {
+		label, output string
+		want          []string
+	}{
+		{"system error", "a\ncat: .env: Operation not permitted\nb", []string{"cat: .env: Operation not permitted"}},
+		{"other spelling", "open /w/.env: permission denied", []string{"open /w/.env: permission denied"}},
+		{"write", "sh: .env: Read-only file system", []string{"sh: .env: Read-only file system"}},
+		{"sandbox block", "out\n" + block + "\nafter", strings.Split(block, "\n")},
+		{"denied call", "Permission to use Read has been denied.", []string{"Permission to use Read has been denied."}},
+		{"json output", `{"stdout":"x .env.local\ny","stderr":"cat: .env: Permission denied\n"}`, []string{`y","stderr":"cat: .env: Permission denied`}},
+		{"ordinary failure", "cat: .env: No such file or directory", nil},
+		{"none", "PORT=8080", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			if got := (claudecode.Profile{}).RefusedLines(tc.output); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("RefusedLines(%q) = %q, want %q", tc.output, got, tc.want)
 			}
 		})
 	}
