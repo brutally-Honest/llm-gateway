@@ -574,6 +574,14 @@ test("sessionPageShowsLoadersUntilItsView", () => {
   assert.equal(loaders().length, 0, "the view replaces the loaders");
 });
 
+// spec 066: the "Nothing so far" row is as tall as the item that replaces it. Its mark must not
+// take the two grid rows a file row's mark has: the empty second one made it 12px taller.
+test("nothingSoFarIsAsTallAsAnItem", () => {
+  const css = readFileSync(new URL("style.css", web), "utf8");
+  assert.match(css, /\n\.row \.ic \{[^}]*grid-row: span 2;/);
+  assert.match(css, /\n\.attn \.none \.ic \{ grid-row: auto;/);
+});
+
 // spec 027 C8: the turn list and the story run newest first, and stay in step: the first
 // entry is the newest turn, j moves to the next older one, and a live session that was
 // read from the top stays at the top when a turn arrives.
