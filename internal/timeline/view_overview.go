@@ -24,6 +24,7 @@ func (b *builder) overview(v *View) {
 		o.Status = Mark{"●", "active"}
 	}
 	o.FolderFull, o.Folder = b.folder, FolderDisplay(b.folder, b.in.Home)
+	o.Account = AccountOf(b.accountFolder(b.in.Hooks), b.in.Home, b.in.Orgs)
 
 	from, to := b.sessionRange()
 	o.From, o.To = rfc(from), rfc(to)

@@ -69,6 +69,8 @@ type ViewInput struct {
 	// Background tells a background task's prompt from a typed one; nil reads every
 	// prompt as typed.
 	Background core.BackgroundPromptReader
+	// Orgs are the labels of the organisations the session's responses named (spec 064).
+	Orgs []string
 	// Content reads stored content by hash (hook tool inputs and prompt payloads); nil
 	// reads nothing.
 	Content func(hash string) []byte
@@ -118,6 +120,7 @@ type Overview struct {
 	To          string     `json:"to,omitempty"`
 	Folder      string     `json:"folder,omitempty"`
 	FolderFull  string     `json:"folder_full,omitempty"`
+	Account     Account    `json:"account"`
 	Models      []string   `json:"models"`
 	Client      string     `json:"client"`
 	Key         string     `json:"key"`
