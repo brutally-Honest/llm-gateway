@@ -36,6 +36,12 @@ type Options struct {
 	// Cut is the most bytes an entry's text keeps when Full is not set; 0 keeps
 	// DefaultEntryLimit.
 	Cut int
+	// Secrets finds the secrets in user messages and tool results, read whole, before the
+	// cut (spec 063); nil looks for none.
+	Secrets SecretRules
+	// Targets reads the files a tool call names from its whole input, before the cut; it is
+	// asked only when Secrets is set, and nil leaves that to the view.
+	Targets ToolTargeter
 }
 
 func (o Options) limit() int {
@@ -128,6 +134,11 @@ type Entry struct {
 	AgentType   string
 	// HookID is the stored row id of the hook event a KindHarness entry stands for.
 	HookID int64
+	// Secrets names the kinds of secret in a user message or a tool result, never a value;
+	// set only when Options.Secrets is.
+	Secrets []string
+	// Files are the files a tool call names; set only when Options.Secrets and Targets are.
+	Files *NamedFiles
 	// HookSeq is the hook event's sequence number; with its receive time and HookID
 	// it is the entry's place in the timeline's order.
 	HookSeq int64
@@ -429,6 +440,12 @@ func exchangeEntries(src Source, ex store.ExchangeRow, evs []store.EventRow, sha
 		}
 		if err != nil {
 			return nil, err
+		}
+		if opts.Secrets != nil && (en.Kind == KindToolResult || en.Kind == KindMessage && en.Role == "user") {
+			en.Secrets = opts.Secrets.Find(en.Text)
+		}
+		if opts.Secrets != nil && opts.Targets != nil && en.Kind == KindToolCall {
+			en.Files = namedFiles(opts.Targets, opts.Secrets, en.Name, en.Text)
 		}
 		if !opts.Full {
 			en.Text, en.Omitted = cut(en.Text, opts.limit())
