@@ -836,7 +836,7 @@ func sessionExchanges(ctx context.Context, d Deps, who sessIdent) ([]liveExchang
 	stale := false
 	var bs builtSession
 	if d.Timelines == nil {
-		bs, err = buildSessionFn(d.Reader.WithContext(ctx), who, rules, entryCut)
+		bs, err = buildSessionFn(d.Reader.WithContext(ctx), who, rules, d.viewSettings().buildOptions())
 	} else {
 		var cb *cachedBuild
 		cb, err = d.Timelines.latest(ctx, ident, ver, d.timelineBuild(who))
@@ -881,9 +881,9 @@ func sessionExchanges(ctx context.Context, d Deps, who sessIdent) ([]liveExchang
 // timelineBuild builds a session's timeline on bctx through the server's reader, so it
 // still lands in the cache when the request that asked for it has timed out.
 func (d Deps) timelineBuild(who sessIdent) buildFunc {
-	rules := d.Rules[who.client]
+	rules, opts := d.Rules[who.client], d.viewSettings().buildOptions()
 	return func(bctx context.Context, prev *cachedBuild) (builtSession, error) {
-		return buildSessionVia(d.Reader.WithContext(bctx), who, rules, entryCut, prev)
+		return buildSessionVia(d.Reader.WithContext(bctx), who, rules, opts, prev)
 	}
 }
 
