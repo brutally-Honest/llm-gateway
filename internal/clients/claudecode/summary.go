@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
@@ -166,14 +167,53 @@ func (Profile) ToolTargets(name string, input []byte) (paths []string, command s
 	return nil, ""
 }
 
-// ToolOutputOf reads a tool's output from a PostToolUse payload: its tool_response, as text
-// when it is a string, else as the JSON sent.
+// refusals are the words of an output that says something was not allowed: the operating
+// system's errors, which a sandboxed command prints too, and Claude Code's own answers to a
+// tool call that was denied or rejected. A first letter that may be a capital is left out.
+var refusals = []string{
+	"peration not permitted", "ermission denied", "ead-only file system",
+	"has been denied", "was denied by", "denied by your permission settings",
+	"haven't granted it yet", "tool use was rejected", sandboxOpen,
+}
+
+// The block Claude Code adds to a command's output with what its sandbox stopped.
+const sandboxOpen, sandboxClose = "<sandbox_violations>", "</sandbox_violations>"
+
+// RefusedLines returns the lines of a tool's output that say something was not allowed
+// (spec 063 AC13), those of a sandbox block included.
+func (Profile) RefusedLines(output string) []string {
+	refused := func(text string) bool {
+		return slices.ContainsFunc(refusals, func(w string) bool { return strings.Contains(text, w) })
+	}
+	if !refused(output) {
+		return nil
+	}
+	var out []string
+	inBlock := false
+	// an output kept as JSON has its line breaks escaped
+	for line := range strings.SplitSeq(strings.ReplaceAll(output, `\n`, "\n"), "\n") {
+		inBlock = inBlock || strings.Contains(line, sandboxOpen)
+		if inBlock || refused(line) {
+			out = append(out, line)
+		}
+		inBlock = inBlock && !strings.Contains(line, sandboxClose)
+	}
+	return out
+}
+
+// ToolOutputOf reads a tool's output from the payload of the hook that reports its end: the
+// tool_response of a tool that ran, as text when it is a string, else as the JSON sent, or
+// the error of one that failed.
 func (Profile) ToolOutputOf(payload []byte) (string, bool) {
 	var v struct {
 		Response json.RawMessage `json:"tool_response"`
+		Error    string          `json:"error"`
 	}
-	if json.Unmarshal(payload, &v) != nil || len(v.Response) == 0 {
+	if json.Unmarshal(payload, &v) != nil {
 		return "", false
+	}
+	if len(v.Response) == 0 {
+		return v.Error, v.Error != ""
 	}
 	var s string
 	if json.Unmarshal(v.Response, &s) == nil {

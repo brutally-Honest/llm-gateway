@@ -17,6 +17,11 @@
 - **D14** (2026-12-24) — A change to a secret file with no tool running is listed once, as a secret, not also as "changed with no tool running" — two items for one change, and the second would show a path the first one hides.
 - **D15** (2026-12-24) — No ADR: nothing is stored, and the switch, the lists or the whole feature can be taken out again without touching a store.
 
+- **D16** (2026-12-24) — A tool call that was denied, blocked or failed is an attempt, not a touch, at the user's request after their check of the PR. This replaces the part of E1 that let a failed Bash command count as a touch "since it may have read the file first". What still tells of a real read then is a value in its output or a change on the disk; both count.
+- **D17** (2026-12-24) — The word after an attempt is "blocked" only when something says so: a permission-denied hook, a call that never ran, or an output line that says it was not allowed. Any other error is "failed" — a missing file was not blocked.
+- **D18** (2026-12-24) — Which lines say "not allowed" is asked of the client's profile (`RefusedLines`), and the secret files on those lines are found by the rules — the texts differ per client, and only the names of files are kept from them. They are read from the whole output, before the cut, since an error comes last.
+- **D19** (2026-12-24) — Attempts are a list of their own, `secret_attempts` — a script that counts `secrets` must not count what never happened.
+
 ## Notes
 - (2026-12-24) The package was first named after the plain word for what it finds. A folder with that name falls under a common agent deny rule (`Read(**/secrets/**)`), so a reviewer's agent could not have read the code. It is named `secretscan` instead.
 - (2026-12-24) **False alarms, key formats:** none. The rules were run over every tracked file of the repo (897 files, 9.4 MB: recorded API traffic, docs, Go and JavaScript source, test data): 0 hits, and none of those files holds a real key. `TestFind_NoFalseAlarmInTheRepo` keeps the recorded traffic and the docs at 0.
@@ -43,3 +48,13 @@
   | One session's list facts, built in the background | 5.26 ms | 5.62 ms (+7%) |
 
   The background pass over 500 sessions takes about 0.2 s longer. The list differences are within the spread of the runs.
+- (2026-12-24) **Second correction to the speed table; the two before it are wrong for a first view.** In the benchmark's store each request left out the history, so no tool result joined its call and no tool output was scanned. The store now sends the history again as a client does, and the benchmark fails unless the five `.env` reads and the five keys in tool output are found. 500 sessions of 20 calls with 8 KiB of tool output each, medians of 5 runs of 100:
+
+  | | Off | On |
+  |---|---|---|
+  | List, everything cached | 7.32 ms | 7.73 ms |
+  | List, nothing cached | 8.32 ms | 8.22 ms |
+  | First view of one session | 8.42 ms | 10.15 ms (+20%) |
+  | One session's list facts, built in the background | 13.44 ms | 14.09 ms (+5%) |
+
+  The list differences are within the spread of the runs (cached: 7.1 to 7.7 off, 6.7 to 8.1 on), as they should be: the list reads what is cached. The background pass over 500 sessions takes about 0.3 s longer. The benchmark's neutral client has no `RefusedLines`; Claude Code's costs about 20 µs per 8 KiB of output on top, 0.4 ms for such a session.

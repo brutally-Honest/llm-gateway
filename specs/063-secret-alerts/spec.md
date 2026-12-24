@@ -65,11 +65,18 @@ profile, through optional interfaces the timeline owns.
   the "Needs a look" filter shall find such a session.
 - **AC12** — The false-alarm rate on the repo's testdata and seeded sessions shall be
   recorded in `research.md`.
+- **AC13** — When a tool call that names a secret file was denied, was blocked by a sandbox or
+  failed, the session shall not list the file as touched. It shall have an item of kind
+  `secret_attempt`, tone info, "Tried to read .env (blocked)", counted apart from the secrets
+  touched, and an entry in `secret_attempts` in the API and the JSON export. A value found in
+  the output of such a call shall still count as touched.
 
 ## Edge cases
-- **E1** — A tool call that was denied or not run → no item: it touched nothing. A file tool
-  that failed → none either; a failed Bash command still gives one, since it may have read
-  the file first (AC1, AC3).
+- **E1** — A pipe hides that its first command was blocked (`cat .env | head`) → an attempt,
+  when the output says that this file was not allowed (AC13).
+- **E8** — A call with no result yet → an attempt, "(no result yet)", until it ends (AC13).
+- **E9** — A failed command that changed the file first → the change was seen, so it counts as
+  a touch, next to the attempt (AC2, AC13).
 - **E2** — More than eight items → secret items come first, so other kinds cannot push them
   out of the list (AC1).
 - **E3** — A tool whose result no captured call carried → its output is read from the

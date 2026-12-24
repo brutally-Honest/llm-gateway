@@ -13,7 +13,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   check the copy.
 - [Secret alerts](docs/capture.md#secret-alerts): a session that touched a secret file, or has
   a key in a prompt or in tool output, says so first under "Needs a look", with what and
-  where, never the value. The session view and the JSON export list every touch in `secrets`.
+  where, never the value. A call that was blocked or failed is shown apart, as an attempt. The
+  session view and the JSON export list them in `secrets` and `secret_attempts`.
   It is on by default, set under `capture.secret_alerts`, and stored data is not changed.
   Old sessions get their alerts in the background after the restart.
 

@@ -196,12 +196,12 @@ func (b *builder) title(o *Overview, v *View) {
 }
 
 // needsLook is the fixed set of things worth a second look (Decisions for Karthik 5):
-// secrets touched (063), failed tool calls, errored model calls outside side calls, changes with no tool
-// running, effects not pinned to one tool call, hooks-only turns (in a session that also
+// secrets touched and tried for (063), failed tool calls, errored model calls outside side
+// calls, changes with no tool running, effects not pinned to one tool call, hooks-only turns (in a session that also
 // has model calls, D31) and unmatched calls.
 func (b *builder) needsLook(v *View) []LookItem {
 	// secrets come first: eight failed tools must not push one past the items shown (063)
-	out := b.secretItems(v.Secrets)
+	out := append(b.secretItems(v.Secrets), attemptItems(v.SecretAttempts)...)
 	hasSecretChange := map[string]bool{} // files whose outside change is a secret item already
 	for _, s := range v.Secrets {
 		if s.outside != "" {

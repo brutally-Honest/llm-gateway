@@ -199,10 +199,11 @@ func (e *secretEnv) wantRow(step, want string) {
 	}
 }
 
-// alertSession is one call whose prompt holds a key and whose tool reads .env.
+// alertSession is one call whose prompt holds a key and whose tool has read .env.
 func (e *secretEnv) alertSession() {
 	e.callWith("a", 1, false, []toolSpec{{"Read", `{"file_path":"/w/.env"}`}},
 		"user:use "+secretscantest.Value(awsKeyFormat, 21))
+	e.toolHooks("PORT=8080")
 }
 
 func sameSet(a, b []string) bool {
@@ -355,11 +356,14 @@ func (e *secretEnv) exportBody(rules *secretscan.Rules, format string) []byte {
 }
 
 // secretsIn finds the first "secrets" member anywhere in a decoded JSON document.
-func secretsIn(v any) (any, bool) {
+func secretsIn(v any) (any, bool) { return find(v, "secrets") }
+
+// find is the first value under key anywhere in a decoded JSON document.
+func find(v any, key string) (any, bool) {
 	var children []any
 	switch x := v.(type) {
 	case map[string]any:
-		if s, ok := x["secrets"]; ok {
+		if s, ok := x[key]; ok {
 			return s, true
 		}
 		for _, c := range x {
@@ -369,7 +373,7 @@ func secretsIn(v any) (any, bool) {
 		children = x
 	}
 	for _, c := range children {
-		if s, ok := secretsIn(c); ok {
+		if s, ok := find(c, key); ok {
 			return s, true
 		}
 	}
@@ -407,6 +411,7 @@ func TestSecretAlerts_ViewAndExportCarryTheSame(t *testing.T) {
 func TestSecretAlerts_ListAndFilter(t *testing.T) {
 	e := newSecretEnv(t)
 	e.callWith("a", 1, false, []toolSpec{{"Read", `{"file_path":"/w/.env"}`}}, "user:go")
+	e.toolHooks("PORT=8080")
 	e.save("o", "quiet", "cc", 2)
 	e.restart(newSecretRules(t))
 	_, items := e.list("?kind=look")
@@ -415,6 +420,37 @@ func TestSecretAlerts_ListAndFilter(t *testing.T) {
 	}
 	if got := secretWords(items[0]); got != "1 1 secret touched" {
 		t.Errorf("row = %v, want 1 secret touched", items[0]["list"])
+	}
+}
+
+// AC13: a blocked read is in the view, the export and the list as an attempt, and in none of
+// them as a secret touched.
+func TestSecretAlerts_BlockedAttempt(t *testing.T) {
+	e := newSecretEnv(t)
+	e.callWith("a", 1, false, []toolSpec{{"Read", `{"file_path":"/w/.env"}`}}, "user:go")
+	e.hook(core.PhasePreTool, "{}", 2)
+	e.hook(core.PhasePermissionDenied, "{}", 3)
+	rules := newSecretRules(t)
+	e.restart(rules)
+	for name, body := range map[string][]byte{"view": e.body("/api/sessions/" + sid() + "/view"), "export": e.exportBody(rules, export.FormatJSON)} {
+		var doc any
+		if err := json.Unmarshal(body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		touched, _ := find(doc, "secrets")
+		tried, _ := find(doc, "secret_attempts")
+		list, _ := tried.([]any)
+		if len(list) != 1 || list[0].(map[string]any)["what"] != "Tried to read /w/.env (blocked)" || !reflect.DeepEqual(touched, []any{}) {
+			t.Errorf("%s: secrets = %v, secret_attempts = %v; want none and one", name, touched, tried)
+		}
+	}
+	_, items := e.list("?kind=look")
+	if len(items) != 1 {
+		t.Fatalf("kind=look = %v, want the one session", items)
+	}
+	raw, _ := json.Marshal(items[0]["list"])
+	if secretWords(items[0]) != "" || !strings.Contains(string(raw), `"words":"1 secret attempt"`) {
+		t.Errorf("row = %s, want 1 secret attempt and no secret touched", raw)
 	}
 }
 
@@ -459,18 +495,19 @@ func (e *secretEnv) toolHooks(out string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	for i, phase := range []core.HarnessPhase{core.PhasePreTool, core.PhasePostTool} {
-		hookSeq++
-		body := []byte(fmt.Sprintf(`{"n":%d}`, hookSeq))
-		if phase == core.PhasePostTool {
-			body = payload
-		}
-		rec := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "cc", Seq: hookSeq,
-			ReceivedAt: baseTime.Add(time.Duration(2+i) * time.Second), Payload: body,
-			Event: core.HarnessEvent{Phase: phase, SessionKey: "k", ToolCallID: "t-a-0", ToolName: "Bash"}}
-		if err := e.s.SaveHook(e.t.Context(), rec); err != nil {
-			e.t.Fatal(err)
-		}
+	e.hook(core.PhasePreTool, "{}", 2)
+	e.hook(core.PhasePostTool, string(payload), 3)
+}
+
+// hook stores one hook event of the session's one tool call, at seconds after baseTime.
+func (e *secretEnv) hook(phase core.HarnessPhase, payload string, at int) {
+	e.t.Helper()
+	hookSeq++
+	rec := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "cc", Seq: hookSeq,
+		ReceivedAt: baseTime.Add(time.Duration(at) * time.Second), Payload: []byte(payload),
+		Event: core.HarnessEvent{Phase: phase, SessionKey: "k", ToolCallID: "t-a-0"}}
+	if err := e.s.SaveHook(e.t.Context(), rec); err != nil {
+		e.t.Fatal(err)
 	}
 }
 

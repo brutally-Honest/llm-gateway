@@ -287,7 +287,8 @@ At the top of the page:
   [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded). While the session is
   active, the box is always shown ("Nothing so far" when empty), and while a turn runs its
   list stays as it was and changes when the turn ends, so it never moves the story. Secrets
-  come first: the item says what was touched and where, never the value
+  come first: the item says what was touched and where, never the value. A call on a secret
+  file that was blocked or failed is an item of its own, "Tried to read .env (blocked)"
   ([Secret alerts](capture.md#secret-alerts)).
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
   prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
@@ -386,7 +387,7 @@ with two spaces and ends with a newline. Its top-level fields, in order:
 - `session_id`: the session's id.
 - `session`: the session view, exactly as `GET /api/sessions/{id}/view` serves it, except
   `files.unwatched`. That list comes from the running gateway, so the export leaves it empty.
-  It holds [`secrets`](#secrets-in-the-session-view).
+  It holds [`secrets` and `secret_attempts`](#secrets-in-the-session-view).
 - `diffs`: `null` when diffs were not asked for. Otherwise an object with `limit_bytes`
   (4194304, which is 4 MiB), `limit_hit` and `items`.
 
@@ -401,6 +402,9 @@ past the eight items the page shows, ordered by time. It is empty when there is 
 alerts are off. What counts is in [capture.md](capture.md#secret-alerts). No field ever holds
 a value. A field marked "optional" is left out when it has nothing to say.
 
+`secret_attempts`, next to it, holds the tool calls that named a secret file and did not go
+through, with the same fields and an `outcome`. None of them is in `secrets`.
+
 | Field | What it holds |
 |---|---|
 | `kind` | `file` (a secret file was read, searched, written or named) or `value` (a text holds a value in a known key format). |
@@ -413,6 +417,7 @@ a value. A field marked "optional" is left out when it has nothing to say.
 | `turn` | Optional. The turn's number. Left out before the first prompt and between turns. |
 | `tool_id` | Optional. The first tool call's id. |
 | `count` | How many calls or changes the entry stands for. |
+| `outcome` | Only in `secret_attempts`: `blocked`, `failed` or `no result yet`. |
 
 #### Diffs
 

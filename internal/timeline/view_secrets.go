@@ -68,6 +68,8 @@ type SecretTouch struct {
 	Turn   int    `json:"turn,omitempty"`
 	ToolID string `json:"tool_id,omitempty"`
 	Count  int    `json:"count"`
+	// Outcome is why an attempt did not touch the file: blocked, failed or "no result yet".
+	Outcome string `json:"outcome,omitempty"`
 
 	at      int64
 	outside string // the whole path of a change seen with no tool running; "" for any other touch
@@ -79,7 +81,7 @@ const hiddenPath = "a secret file"
 // hookSecrets looks for secrets in the output a tool's end hook carries, when no captured
 // call carried the result.
 func (b *builder) hookSecrets(t *vtool, h store.HookRow) {
-	if b.in.Secrets == nil || t.hasResult || t.secrets != nil || h.PayloadHash == "" {
+	if b.in.Secrets == nil || t.hasResult || t.secrets != nil || t.refused.Any || h.PayloadHash == "" {
 		return
 	}
 	r, ok := b.in.Rules.(ToolOutputReader)
@@ -87,7 +89,7 @@ func (b *builder) hookSecrets(t *vtool, h store.HookRow) {
 		return
 	}
 	if text, ok := r.ToolOutputOf(b.content(h.PayloadHash)); ok {
-		t.secrets = b.in.Secrets.Find(text)
+		t.secrets, t.refused = b.in.Secrets.Find(text), refusalsIn(b.in.Rules, b.in.Secrets, text)
 	}
 }
 
@@ -109,17 +111,27 @@ func (s *touchSet) add(key, by string, t SecretTouch) {
 	old.By = appendNew(old.By, by)
 }
 
-// secretTouches lists the secrets the session touched, by time: secret files its tools
-// named and its effects changed, and secrets in its prompts and tool output.
-func (b *builder) secretTouches() []SecretTouch {
-	out := []SecretTouch{}
-	if b.in.Secrets == nil {
-		return out
+// list is the touches by time.
+func (s *touchSet) list() []SecretTouch {
+	sort.SliceStable(s.order, func(i, j int) bool { return s.order[i].at < s.order[j].at })
+	out := make([]SecretTouch, 0, len(s.order))
+	for _, t := range s.order {
+		out = append(out, *t)
 	}
-	set := &touchSet{byKey: map[string]*SecretTouch{}}
+	return out
+}
+
+// secretTouches lists the secrets the session touched, by time: secret files its tools
+// named and its effects changed, and secrets in its prompts and tool output. A tool call on
+// a secret file that did not go through is in tried instead.
+func (b *builder) secretTouches() (touched, tried []SecretTouch) {
+	set, tries := &touchSet{byKey: map[string]*SecretTouch{}}, &touchSet{byKey: map[string]*SecretTouch{}}
+	if b.in.Secrets == nil {
+		return set.list(), tries.list()
+	}
 	covered := map[string]bool{} // place and path of the files a tool is listed for
 	for _, t := range b.toolOrder {
-		b.toolTouches(set, covered, t)
+		b.toolTouches(set, tries, covered, t)
 	}
 	for _, e := range b.effects {
 		b.effectTouch(set, covered, e)
@@ -143,19 +155,15 @@ func (b *builder) secretTouches() []SecretTouch {
 				Format: k, Where: turnWhere(t.t.N), Turn: t.t.N, at: t.at})
 		}
 	}
-	sort.SliceStable(set.order, func(i, j int) bool { return set.order[i].at < set.order[j].at })
-	for _, t := range set.order {
-		out = append(out, *t)
-	}
-	return out
+	return set.list(), tries.list()
 }
 
 func coverKey(where, path string) string { return where + "\x00" + path }
 
 // toolTouches adds the secret files one tool call names and the secrets in its output. A
-// call that was not run touched nothing, and neither did a file or search tool that failed;
-// a failed command may have read the file first.
-func (b *builder) toolTouches(set *touchSet, covered map[string]bool, t *vtool) {
+// value in the output counts however the call ended; a file only when the call went
+// through, else it goes to tries.
+func (b *builder) toolTouches(set, tries *touchSet, covered map[string]bool, t *vtool) {
 	if t.turn == nil {
 		return
 	}
@@ -166,25 +174,27 @@ func (b *builder) toolTouches(set *touchSet, covered map[string]bool, t *vtool) 
 		s.Kind, s.What, s.Format = SecretValue, k+" in a tool result", k
 		set.add("result\x00"+k+"\x00"+base.Where, t.name, s)
 	}
-	if t.chip == ChipNotRun {
-		return
-	}
-	touched := func(what, full string) {
+	touched := func(what, full string, inCommand bool) {
 		s := base
 		s.Kind = SecretFileTouch
 		s.Path, s.FullPath = b.shownPath(full)
+		if s.Outcome = t.outcome(full); s.Outcome != "" {
+			s.What = triedTo(t, inCommand, s.Path, s.Outcome)
+			tries.add(s.What+"\x00"+t.name+"\x00"+coverKey(s.Where, full), t.name, s)
+			return
+		}
 		s.What = what + s.Path
 		covered[coverKey(s.Where, full)] = true
 		set.add("tool\x00"+t.name+"\x00"+coverKey(s.Where, full), t.name, s)
 	}
 	files := b.filesOf(t)
 	for _, p := range files.Paths {
-		if full := b.absPath(p, t.workDir); t.chip != ChipFailed && b.in.Secrets.SecretFile(full) {
-			touched(t.name+" ", full)
+		if full := b.absPath(p, t.workDir); b.in.Secrets.SecretFile(full) {
+			touched(t.name+" ", full, false)
 		}
 	}
 	for _, p := range files.InCommand {
-		touched(t.name+" command names ", b.absPath(p, t.workDir))
+		touched(t.name+" command names ", b.absPath(p, t.workDir), true)
 	}
 }
 
@@ -210,9 +220,13 @@ func (b *builder) filesOf(t *vtool) NamedFiles {
 }
 
 // effectTouch adds a change or a read of a secret file that no tool of its turn is already
-// listed for.
+// listed for. A read is known from the tool that asked for it, so one by a call that did not
+// go through is none; a change was seen on the disk and always counts.
 func (b *builder) effectTouch(set *touchSet, covered map[string]bool, e *vEffect) {
 	if e.line.Kind != "change" && e.line.Kind != "read" || !b.in.Secrets.SecretFile(e.row.Path) {
+		return
+	}
+	if e.line.Kind == "read" && e.tool != nil && e.tool.outcome(e.row.Path) != "" {
 		return
 	}
 	where := e.line.Where

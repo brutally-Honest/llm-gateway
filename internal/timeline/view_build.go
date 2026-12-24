@@ -46,9 +46,11 @@ type vtool struct {
 	workDir         string
 	resultErr       bool
 	resultText      string
-	hasResult       bool        // a captured call carried the result
-	secrets         []string    // the kinds of secret in the tool's output (063)
-	files           *NamedFiles // the files its whole input names; nil when not read yet (063)
+	hasResult       bool              // a captured call carried the result
+	secrets         []string          // the kinds of secret in the tool's output (063)
+	files           *NamedFiles       // the files its whole input names; nil when not read yet (063)
+	refused         Refusals          // what its output says was not allowed (063)
+	ended           core.HarnessPhase // how its hooks say it ended; "" when none does (063)
 	sum             core.ToolSummary
 	turn            *vturn
 	sub             []*vcall   // the sub-agent's calls, for an agent tool call
@@ -107,7 +109,7 @@ func BuildView(in ViewInput) View {
 	v := View{Version: in.Version}
 	b.renderTurns(&v)
 	b.lists(&v)
-	v.Secrets = b.secretTouches()
+	v.Secrets, v.SecretAttempts = b.secretTouches()
 	b.overview(&v)
 	hashTurns(&v)
 	return v
@@ -223,7 +225,7 @@ func (b *builder) readEntries() {
 	}
 	for id, r := range b.results {
 		if t, ok := b.tools[id]; ok {
-			t.resultErr, t.resultText, t.hasResult, t.secrets = r.IsError, r.Text, true, r.Secrets
+			t.resultErr, t.resultText, t.hasResult, t.secrets, t.refused = r.IsError, r.Text, true, r.Secrets, r.Refused
 		}
 	}
 }
@@ -278,6 +280,7 @@ func (b *builder) readHooks() {
 			if t.end == 0 || h.ReceivedAt < t.end {
 				t.end = h.ReceivedAt
 			}
+			t.endedAs(core.HarnessPhase(h.Phase))
 			b.hookSecrets(t, h)
 		}
 	}

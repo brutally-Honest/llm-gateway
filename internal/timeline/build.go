@@ -137,6 +137,9 @@ type Entry struct {
 	// Secrets names the kinds of secret in a user message or a tool result, never a value;
 	// set only when Options.Secrets is.
 	Secrets []string
+	// Refused is what a tool result says was not allowed; set with Secrets, when Options.Targets
+	// is a RefusalReader.
+	Refused Refusals
 	// Files are the files a tool call names; set only when Options.Secrets and Targets are.
 	Files *NamedFiles
 	// HookSeq is the hook event's sequence number; with its receive time and HookID
@@ -443,6 +446,9 @@ func exchangeEntries(src Source, ex store.ExchangeRow, evs []store.EventRow, sha
 		}
 		if opts.Secrets != nil && (en.Kind == KindToolResult || en.Kind == KindMessage && en.Role == "user") {
 			en.Secrets = opts.Secrets.Find(en.Text)
+			if en.Kind == KindToolResult {
+				en.Refused = refusalsIn(opts.Targets, opts.Secrets, en.Text)
+			}
 		}
 		if opts.Secrets != nil && opts.Targets != nil && en.Kind == KindToolCall {
 			en.Files = namedFiles(opts.Targets, opts.Secrets, en.Name, en.Text)
