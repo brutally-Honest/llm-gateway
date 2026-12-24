@@ -15,7 +15,7 @@ func gateBuilds(t *testing.T) (release func()) {
 	t.Helper()
 	gate := make(chan struct{})
 	real := buildSessionFn
-	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
+	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
 		if ctx, ok := c.(interface{ Context() context.Context }); ok {
 			select {
 			case <-gate:
@@ -25,7 +25,7 @@ func gateBuilds(t *testing.T) (release func()) {
 		} else {
 			<-gate
 		}
-		return real(c, who, rules, cut)
+		return real(c, who, rules, o)
 	}
 	released := false
 	t.Cleanup(func() {

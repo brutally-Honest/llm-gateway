@@ -77,7 +77,7 @@ func (e *incEnv) linear(from, to int) {
 
 func (e *incEnv) full() builtSession {
 	e.t.Helper()
-	bs, err := buildSession(e.c, e.who, e.rules, entryCut)
+	bs, err := buildSession(e.c, e.who, e.rules, buildOptions{cut: entryCut})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func sameBuild(t *testing.T, got, want builtSession) {
 // inc builds incrementally from prev and checks the result against a full build.
 func (e *incEnv) inc(prev *builtSession) (builtSession, buildInfo) {
 	e.t.Helper()
-	bs, info, err := buildSessionInc(e.c, e.who, e.rules, entryCut, prev)
+	bs, info, err := buildSessionInc(e.c, e.who, e.rules, buildOptions{cut: entryCut}, prev)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestIncremental_FallbackReasons(t *testing.T) {
 		e := newIncEnv(t)
 		e.linear(1, 3)
 		prev := e.full()
-		bs, info, err := buildSessionInc(hideRow{e.c, "c2"}, e.who, e.rules, entryCut, &prev)
+		bs, info, err := buildSessionInc(hideRow{e.c, "c2"}, e.who, e.rules, buildOptions{cut: entryCut}, &prev)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,13 +182,13 @@ func TestIncremental_FallbackReasons(t *testing.T) {
 		e := newIncEnv(t)
 		e.linear(1, 3)
 		prev := e.full()
-		_, info, err := buildSessionInc(e.c, e.who, e.rules, entryCut+1, &prev)
+		_, info, err := buildSessionInc(e.c, e.who, e.rules, buildOptions{cut: entryCut + 1}, &prev)
 		if err != nil || info.Reason != reasonOptions {
 			t.Fatalf("a different cut: info = %+v err = %v", info, err)
 		}
 		for name, rules := range map[string]ClientRules{"other rules": otherRules{}, "no rules": nil,
 			"rules that cannot be compared": uncomparableRules{names: []string{"a"}}} {
-			_, info, err = buildSessionInc(e.c, e.who, rules, entryCut, &prev)
+			_, info, err = buildSessionInc(e.c, e.who, rules, buildOptions{cut: entryCut}, &prev)
 			if err != nil || info.Reason != reasonOptions {
 				t.Fatalf("%s: info = %+v err = %v", name, info, err)
 			}
@@ -407,7 +407,7 @@ func TestTimelineCache_CountsIncrementalAndFullBuilds(t *testing.T) {
 	cache := newTimelineCache(t.Context(), zap.New(obs), 4, 1<<30)
 	ident := store.SessionIdent{Principal: e.who.principal, Client: e.who.client, Key: e.who.name}
 	build := func(ctx context.Context, prev *cachedBuild) (builtSession, error) {
-		return buildSessionVia(e.r.WithContext(ctx), e.who, e.rules, entryCut, prev)
+		return buildSessionVia(e.r.WithContext(ctx), e.who, e.rules, buildOptions{cut: entryCut}, prev)
 	}
 	get := func() *cachedBuild {
 		t.Helper()
@@ -458,7 +458,7 @@ func TestTimelineCache_PanickedUpdateLeavesTheFullBuild(t *testing.T) {
 	cache := newTimelineCache(t.Context(), zap.New(obs), 4, 1<<30)
 	ident := store.SessionIdent{Principal: e.who.principal, Client: e.who.client, Key: e.who.name}
 	build := func(ctx context.Context, prev *cachedBuild) (builtSession, error) {
-		return buildSessionVia(e.r.WithContext(ctx), e.who, e.rules, entryCut, prev)
+		return buildSessionVia(e.r.WithContext(ctx), e.who, e.rules, buildOptions{cut: entryCut}, prev)
 	}
 	get := func() *cachedBuild {
 		t.Helper()
@@ -557,9 +557,9 @@ func countFullBuilds(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var n atomic.Int32
 	real := buildSessionFn
-	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
+	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
 		n.Add(1)
-		return real(c, who, rules, cut)
+		return real(c, who, rules, o)
 	}
 	t.Cleanup(func() { buildSessionFn = real })
 	return &n

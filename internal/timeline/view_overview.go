@@ -197,11 +197,18 @@ func (b *builder) title(o *Overview, v *View) {
 }
 
 // needsLook is the fixed set of things worth a second look (Decisions for Karthik 5):
-// failed tool calls, errored model calls outside side calls, changes with no tool
-// running, effects not pinned to one tool call, hooks-only turns (in a session that also
+// secrets touched and tried for (063), failed tool calls, errored model calls outside side
+// calls, changes with no tool running, effects not pinned to one tool call, hooks-only turns (in a session that also
 // has model calls, D31) and unmatched calls.
 func (b *builder) needsLook(v *View) []LookItem {
-	var out []LookItem
+	// secrets come first: eight failed tools must not push one past the items shown (063)
+	out := append(b.secretItems(v.Secrets), attemptItems(v.SecretAttempts)...)
+	hasSecretChange := map[string]bool{} // files whose outside change is a secret item already
+	for _, s := range v.Secrets {
+		if s.outside != "" {
+			hasSecretChange[s.outside] = true
+		}
+	}
 	var tools []ToolLine
 	var steps []Step
 	var walkStep func(s Step)
@@ -228,12 +235,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 			}
 		}
 	}
-	where := func(n int) string {
-		if n == 0 {
-			return "before the first prompt"
-		}
-		return "turn " + strconv.Itoa(n)
-	}
+	where := turnWhere
 	for _, l := range tools {
 		if l.Chip != ChipFailed {
 			continue
@@ -259,7 +261,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 	seen := map[string]bool{}
 	for _, f := range v.Files.Changed {
 		for _, c := range f.Changes {
-			if c.Label != string(core.AttrOutside) || seen[f.FullPath] {
+			if c.Label != string(core.AttrOutside) || seen[f.FullPath] || hasSecretChange[f.FullPath] {
 				continue
 			}
 			seen[f.FullPath] = true
@@ -337,6 +339,14 @@ func (b *builder) needsLook(v *View) []LookItem {
 		out[hooksItem[n]].Sub = "only the hooks saw it: " + strings.Join(titles, ", ")
 	}
 	return out
+}
+
+// turnWhere is a turn's number as a place; 0 is the calls before the first prompt.
+func turnWhere(n int) string {
+	if n == 0 {
+		return "before the first prompt"
+	}
+	return "turn " + strconv.Itoa(n)
 }
 
 // heldLook is, in a settled view (the session not active), the items a live view would

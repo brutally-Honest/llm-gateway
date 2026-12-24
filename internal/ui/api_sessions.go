@@ -401,7 +401,7 @@ func computeMemo(base memoSource, vd ViewSettings, row store.SessionRow) (digest
 		return digestMemo{}, err
 	}
 	who := sessIdent{row.PrincipalID, row.Client, row.SessionKey}
-	bs, err := buildFrom(once, who, exs, rules, entryCut)
+	bs, err := buildFrom(once, who, exs, rules, vd.buildOptions())
 	if err != nil {
 		return digestMemo{}, err
 	}

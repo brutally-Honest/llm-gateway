@@ -27,7 +27,7 @@ func TestBuildSession_LoadsEventsOnce(t *testing.T) {
 	e.call("c", 3, 0, 1, "user:start", "assistant:ok", "user:next", "assistant:k", "user:more")
 	src := &countingSource{CtxReader: e.d.Reader.WithContext(t.Context()), reads: map[string]int{}}
 	who := sessIdent{core.PrincipalLocal, "cc", "k"}
-	bs, err := buildSession(src, who, testRules{}, entryCut)
+	bs, err := buildSession(src, who, testRules{}, buildOptions{cut: entryCut})
 	if err != nil {
 		t.Fatal(err)
 	}

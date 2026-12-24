@@ -11,6 +11,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/effects"
+	"github.com/brutally-honest/llm-gateway/internal/secretscan"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
@@ -25,12 +26,24 @@ type ViewSettings struct {
 	Rules map[string]ClientRules
 	// Skew widens each tool call's span when effects are labelled (spec 015).
 	Skew time.Duration
+	// Secrets are the rules for secret files and values (spec 063); nil points out none.
+	Secrets *secretscan.Rules
 	// Accounts maps a client's configuration folder to the name the user gave it (spec 064).
 	// It is applied when a view is served, never cached.
 	Accounts map[string]string
 	// OrgLabel makes a short label of the organisation a call's response headers name, by
 	// the call's protocol; "" for none, and nil labels none.
 	OrgLabel func(protocol string, response http.Header) string
+}
+
+// buildOptions are the settings of this view's timeline build. A nil *secretscan.Rules becomes
+// a nil interface, which is what "off" means there.
+func (vd ViewSettings) buildOptions() buildOptions {
+	o := buildOptions{cut: entryCut}
+	if vd.Secrets != nil {
+		o.secrets = vd.Secrets
+	}
+	return o
 }
 
 // orgLabels are the labels of the organisations a session's responses named, each once, in
@@ -122,6 +135,7 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 		Effects:   rows,
 		Labels:    labels,
 		Content:   content,
+		Secrets:   vd.buildOptions().secrets,
 		Orgs:      vd.orgLabels(bs),
 		Lines:     lineCounter(content),
 		Active:    active,

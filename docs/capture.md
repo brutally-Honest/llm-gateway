@@ -98,8 +98,95 @@ prompt, a tool input or a tool result (an agent that read a `.env` file, say) is
 store in plain text, protected only by the `0700`/`0600` permissions. Anyone who can
 read `capture.dir`, a backup of it or a `gateway dump` output can read it. The
 decision and its reasons: [ADR 0005](decisions/0005-secrets-in-captured-content.md).
+The session page points out many such captures under "Needs a look": see
+[Secret alerts](#secret-alerts).
 
 No log line carries a header value, a body or a query string.
+
+### Secret alerts
+
+A session that touched a secret says so under "Needs a look", with what it was and where:
+"Read .env", "turn 3". These items come first in the list. They only add a pointer. They
+change nothing about what is stored, forwarded or shown elsewhere
+([ADR 0005](decisions/0005-secrets-in-captured-content.md)): a prompt, a command or a tool's
+output is shown as before. An alert never shows a value, or any part of one. A path that
+itself holds a secret value is shown as "a secret file".
+
+**Secret files**, by path:
+
+- `.env` and `.env.*`, but not `.env.example`, `.env.sample` or `.env.template`
+- `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`
+- `id_rsa*`, `id_ed25519*`, `id_ecdsa*`
+- `.aws/credentials`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`
+- `kubeconfig`, `.kube/config`
+- `credentials.json`, `service-account*.json`
+
+`id_rsa*`, `id_ed25519*` and `id_ecdsa*` also match the `.pub` half, which is not secret.
+To stop that, set `ignore_paths: ["*.pub"]`.
+
+A file is pointed out when a file or search tool names it, when a Bash command names it (the
+item shows the file, never the command), or when a file change or read is seen on it. Files
+are found only for a client whose tool calls the gateway can read (Claude Code today).
+
+**Attempts.** A tool call that did not go through touched nothing. It is listed on its own, as
+information: "Tried to read .env (blocked)". The list counts it as "1 secret attempt", never
+as a secret touched. The word at the end says why:
+
+- `blocked`: the call was denied or never ran, or its output says the file was not allowed
+  ("cat: .env: Operation not permitted"), as a sandboxed command's does. This also holds when
+  the command as a whole succeeded, as in `cat .env | head`.
+- `failed`: the call ran and ended in an error, for example because the file does not exist.
+- `no result yet`: nothing says how the call ended.
+
+For a Bash command the item always says "read", whatever the command does with the file. A
+change seen on the file still counts as a touch, also when the command then failed. A sandbox
+that hides a file without an error looks like a normal run, so that is listed as a touch.
+
+**Secret values**, by key format, in your prompts and in tool output: Anthropic, OpenAI,
+GitHub, GitLab, Slack, Stripe and AWS keys, private key blocks, and JWTs. AWS's documented
+example keys (ending `EXAMPLE`) are left out. Values are found for any client. A value in tool
+output always counts, also when the call was blocked or failed.
+
+**Not pointed out:**
+
+- a value in a model's reply, a system prompt or a tool's input;
+- a sub-agent's prompt, which the model wrote (its tool results are still checked);
+- generic rules such as `password=`, or random-looking text;
+- whether a key is live. Nothing is sent anywhere to check.
+
+So no alert does not mean no secret.
+
+**Settings** are under `capture.secret_alerts`. The alerts are on without any.
+
+| Setting | What it does |
+|---|---|
+| `enabled` | `false` turns the alerts off: no text is scanned and no item is made. |
+| `extra_paths` | More secret files. |
+| `ignore_paths` | Paths never to point out. They win over every other rule. |
+| `extra_patterns` | More key formats: a name to show (up to 40 characters) and an RE2 expression that does not match the empty text. |
+
+A path is written in one of these forms. `secrets.yaml` or `*.vault` is a name, matched in
+any folder. `a/b` matches the end of a path. `/abs/path` and `~/path` match that path.
+`private/`, with a slash at the end, means every file under that folder. A path cannot hold
+a comma.
+
+```yaml
+capture:
+  secret_alerts:
+    extra_paths: ["secrets.yaml", "private/"]
+    ignore_paths: ["*.pub"]
+    extra_patterns:
+      Acme token: 'acme_[A-Za-z0-9]{32}'
+```
+
+The first three can also be set by environment variables, named in
+[config.example.yaml](../config.example.yaml); `extra_patterns` is set in the file only. A
+bad path or pattern stops the start, with an error that names the key and the line, never
+the value.
+
+**Old sessions.** After an upgrade, or a change to these settings and a restart, sessions
+already stored get their alerts from a background pass after the next start, or when a
+session is opened, if that is sooner.
 
 ## 4. How to inspect it
 

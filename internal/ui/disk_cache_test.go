@@ -68,7 +68,7 @@ func (e *diskEnv) restart(version string) {
 	e.logs = logs
 	log := zap.New(core)
 	e.reg = observability.NewMetrics("test")
-	disk, err := OpenDiskCache(ctx, e.dir, version, 0, e.d.Reader, log, e.reg)
+	disk, err := OpenDiskCache(ctx, e.dir, version, ViewSettings{}, e.d.Reader, log, e.reg)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestDiskCache_BuildIdentity(t *testing.T) {
 		real := hashExe
 		hashExe = func() ([sha256.Size]byte, error) { return [sha256.Size]byte{exe}, nil }
 		defer func() { hashExe = real }()
-		c, err := OpenDiskCache(t.Context(), t.TempDir(), version, skew, nil, nil, nil)
+		c, err := OpenDiskCache(t.Context(), t.TempDir(), version, ViewSettings{Skew: skew}, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,7 +415,7 @@ func TestDiskCache_NoExecutableHashMeansNoCache(t *testing.T) {
 	real := hashExe
 	hashExe = func() ([sha256.Size]byte, error) { return [sha256.Size]byte{}, errors.New("no exe") }
 	defer func() { hashExe = real }()
-	c, err := OpenDiskCache(t.Context(), t.TempDir(), "v", 0, nil, nil, nil)
+	c, err := OpenDiskCache(t.Context(), t.TempDir(), "v", ViewSettings{}, nil, nil, nil)
 	if err == nil || c != nil {
 		t.Fatalf("OpenDiskCache = %v, %v, want an error and no cache", c, err)
 	}
@@ -630,8 +630,8 @@ func TestDiskCache_LiveUpdateDuringBuildIsNotWritten(t *testing.T) {
 	e.seed()
 	real := buildSessionFn
 	var once atomic.Bool
-	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
-		bs, err := real(c, who, rules, cut)
+	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
+		bs, err := real(c, who, rules, o)
 		if who.name == "k" && once.CompareAndSwap(false, true) {
 			e.call("late", 9, 0, 0, "user:fix the retry", "assistant:done") // a live update lands mid-build
 		}
@@ -775,9 +775,9 @@ func TestDiskCache_ViewOfAnOlderBuildNotWritten(t *testing.T) {
 	e.call("b", 4, 0, 0, "user:fix the retry", "assistant:done")
 	real := buildSessionFn
 	gate := make(chan struct{})
-	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
+	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
 		<-gate
-		return real(c, who, rules, cut)
+		return real(c, who, rules, o)
 	}
 	t.Cleanup(func() { buildSessionFn = real })
 	e.mustGet("/api/sessions/" + sid() + "/view")
@@ -1593,20 +1593,20 @@ func TestZoneFingerprint(t *testing.T) {
 func TestBuildIdentity_HomeAndZone(t *testing.T) {
 	exe := [sha256.Size]byte{1}
 	z := time.FixedZone("Local", 19800)
-	base := buildIdentity("v", exe, 0, "/home/a", z, "", "aa")
-	if buildIdentity("v", exe, 0, "/home/a", time.FixedZone("Local", 19800), "", "aa") != base {
+	base := buildIdentity("v", exe, 0, "/home/a", z, "", "aa", "off")
+	if buildIdentity("v", exe, 0, "/home/a", time.FixedZone("Local", 19800), "", "aa", "off") != base {
 		t.Error("the same inputs gave two builds")
 	}
-	if buildIdentity("v", exe, 0, "/home/b", z, "", "aa") == base {
+	if buildIdentity("v", exe, 0, "/home/b", z, "", "aa", "off") == base {
 		t.Error("home does not change the build")
 	}
-	if buildIdentity("v", exe, 0, "/home/a", time.FixedZone("Local", 32400), "", "aa") == base {
+	if buildIdentity("v", exe, 0, "/home/a", time.FixedZone("Local", 32400), "", "aa", "off") == base {
 		t.Error("zone does not change the build")
 	}
-	if buildIdentity("v", exe, 0, "/home/a", z, "", "bb") == base {
+	if buildIdentity("v", exe, 0, "/home/a", z, "", "bb", "off") == base {
 		t.Error("a different /etc/localtime hash does not change the build")
 	}
-	if buildIdentity("v", exe, 0, "/home/a", z, "Asia/Beirut", "aa") == base {
+	if buildIdentity("v", exe, 0, "/home/a", z, "Asia/Beirut", "aa", "off") == base {
 		t.Error("TZ does not change the build")
 	}
 }

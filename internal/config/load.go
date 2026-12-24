@@ -48,12 +48,15 @@ type captureFile struct {
 	MaxBodyBytes *string `yaml:"max_body_bytes"`
 	MemoryLimit  *string `yaml:"memory_limit"`
 	KeepDays     *string `yaml:"keep_days"`
+
+	SecretAlerts secretAlertsFile `yaml:"secret_alerts"`
 }
 
 // fileMaps are the file's settings that are maps of names the user chose, so they have no
 // fixed key and no env var.
 type fileMaps struct {
 	keys     map[string]keyFile // ratelimit.keys
+	patterns map[string]string  // capture.secret_alerts.extra_patterns
 	accounts map[string]string  // ui.accounts
 }
 
@@ -88,6 +91,7 @@ func fileValues(f *fileConfig) map[string]*string {
 	for field, p := range stringFields(&f.Capture) {
 		values[captureKey(field)] = p
 	}
+	secretAlertsValues(&f.Capture.SecretAlerts, values)
 	for field, p := range stringFields(&f.Hooks) {
 		values[hooksKey(field)] = p
 	}
@@ -146,6 +150,9 @@ func Load(opts Options) (Config, Source, error) {
 			origin[s.key] = path
 		}
 		if err := applyKeys(&cfg, path, named.keys, lines); err != nil {
+			return Config{}, Source{}, err
+		}
+		if err := applySecretPatterns(&cfg, path, named.patterns, lines); err != nil {
 			return Config{}, Source{}, err
 		}
 		home := ""
@@ -352,9 +359,28 @@ func (w *fileWalker) walkFlatBlock(k, v *yaml.Node, key func(string) string, fie
 	return w.walkFields(v, key, fields)
 }
 
-// walkCapture checks the block under `capture`.
+// walkCapture checks the block under `capture`: scalar fields, plus secret_alerts with
+// lists and a map of its own.
 func (w *fileWalker) walkCapture(k, v *yaml.Node) error {
-	return w.walkFlatBlock(k, v, captureKey, stringFields(&captureFile{}))
+	if v.Kind != yaml.MappingNode {
+		return w.walkFlatBlock(k, v, captureKey, nil)
+	}
+	flat := *v
+	flat.Content = nil
+	for i := 0; i+1 < len(v.Content); i += 2 {
+		fk, fv := v.Content[i], v.Content[i+1]
+		if fk.Value != secretAlertsBlock {
+			flat.Content = append(flat.Content, fk, fv)
+			continue
+		}
+		if err := w.entry(captureKey(fk.Value), fk, true); err != nil {
+			return err
+		}
+		if err := w.walkSecretAlerts(fk, fv); err != nil {
+			return err
+		}
+	}
+	return w.walkFlatBlock(k, &flat, captureKey, stringFields(&captureFile{}))
 }
 
 // walkHooks checks the block under `hooks`.
@@ -489,7 +515,7 @@ func (w *fileWalker) decodeValues(data []byte) (map[string]*string, fileMaps, er
 	if err := dec.Decode(&next); !errors.Is(err, io.EOF) {
 		return nil, fileMaps{}, w.fail("", reasonMultipleDocuments, next.Line)
 	}
-	return fileValues(&f), fileMaps{f.RateLimit.Keys, f.UI.Accounts}, nil
+	return fileValues(&f), fileMaps{f.RateLimit.Keys, f.Capture.SecretAlerts.ExtraPatterns, f.UI.Accounts}, nil
 }
 
 // documentRoot is the document's top node, or nil for an empty document: an empty

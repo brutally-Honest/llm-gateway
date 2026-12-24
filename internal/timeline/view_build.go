@@ -23,6 +23,7 @@ type vcall struct {
 	errType    string
 	prompt     *Entry // the call's own user prompt, when it has one
 	texts      []string
+	secrets    []string // the kinds of secret in the call's own user messages (063)
 	thinking   bool
 	tools      []*vtool
 	turn       *vturn
@@ -45,6 +46,11 @@ type vtool struct {
 	workDir         string
 	resultErr       bool
 	resultText      string
+	hasResult       bool              // a captured call carried the result
+	secrets         []string          // the kinds of secret in the tool's output (063)
+	files           *NamedFiles       // the files its whole input names; nil when not read yet (063)
+	refused         Refusals          // what its output says was not allowed (063)
+	ended           core.HarnessPhase // how its hooks say it ended; "" when none does (063)
 	sum             core.ToolSummary
 	turn            *vturn
 	sub             []*vcall   // the sub-agent's calls, for an agent tool call
@@ -103,6 +109,7 @@ func BuildView(in ViewInput) View {
 	v := View{Version: in.Version}
 	b.renderTurns(&v)
 	b.lists(&v)
+	v.Secrets, v.SecretAttempts = b.secretTouches()
 	b.overview(&v)
 	hashTurns(&v)
 	return v
@@ -164,6 +171,9 @@ func (b *builder) readEntries() {
 			}
 			switch e.Role {
 			case "user":
+				for _, k := range e.Secrets {
+					cur.secrets = appendNew(cur.secrets, k)
+				}
 				if cur.prompt == nil && (strings.TrimSpace(e.Text) != "" || e.Omitted > 0) {
 					cur.prompt = e
 				}
@@ -179,7 +189,7 @@ func (b *builder) readEntries() {
 			if _, seen := b.tools[e.ToolCallID]; seen {
 				continue
 			}
-			t := &vtool{id: e.ToolCallID, name: e.Name, input: e.Text, call: cur, chip: e.Chip,
+			t := &vtool{id: e.ToolCallID, name: e.Name, input: e.Text, files: e.Files, call: cur, chip: e.Chip,
 				agentID: e.AgentID, agentType: e.AgentType}
 			if t.chip == "" {
 				t.chip = ChipNoHooks
@@ -215,7 +225,7 @@ func (b *builder) readEntries() {
 	}
 	for id, r := range b.results {
 		if t, ok := b.tools[id]; ok {
-			t.resultErr, t.resultText = r.IsError, r.Text
+			t.resultErr, t.resultText, t.hasResult, t.secrets, t.refused = r.IsError, r.Text, true, r.Secrets, r.Refused
 		}
 	}
 }
@@ -270,6 +280,8 @@ func (b *builder) readHooks() {
 			if t.end == 0 || h.ReceivedAt < t.end {
 				t.end = h.ReceivedAt
 			}
+			t.endedAs(core.HarnessPhase(h.Phase))
+			b.hookSecrets(t, h)
 		}
 	}
 }
