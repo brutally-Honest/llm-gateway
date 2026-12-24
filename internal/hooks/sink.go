@@ -30,6 +30,7 @@ type Store interface {
 // when it arrived, and the event the client's profile mapped from it.
 type HookStored struct {
 	Principal, Client, SessionKey string
+	Launch                        string // the launch id it came with, "" for none (spec 065)
 	ID                            int64
 	At                            time.Time
 	Event                         core.HarnessEvent
@@ -68,6 +69,7 @@ type Counts struct {
 
 type item struct {
 	client     string
+	launch     string
 	seq        int64
 	body       []byte
 	receivedAt time.Time
@@ -126,6 +128,12 @@ func NewSink(cfg Config, st Store, log *zap.Logger) *Sink {
 // returns false, counting and logging one line, when the sink is closed, the queue is
 // full or body would cross the memory limit.
 func (s *Sink) Submit(client string, seq int64, at time.Time, body []byte) bool {
+	return s.SubmitFrom(client, "", seq, at, body)
+}
+
+// SubmitFrom is Submit for a delivery that names its launch. The id is handed to OnStored
+// and goes nowhere else: it is not stored or logged.
+func (s *Sink) SubmitFrom(client, launch string, seq int64, at time.Time, body []byte) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	n := int64(len(body))
@@ -136,7 +144,7 @@ func (s *Sink) Submit(client string, seq int64, at time.Time, body []byte) bool 
 			return false
 		}
 		select {
-		case s.queue <- item{client: client, seq: seq, body: body, receivedAt: at}:
+		case s.queue <- item{client: client, launch: launch, seq: seq, body: body, receivedAt: at}:
 			return true
 		default:
 		}
@@ -249,7 +257,7 @@ func (s *Sink) process(it item) {
 		return
 	}
 	s.notify(HookStored{Principal: rec.PrincipalID, Client: client, SessionKey: ev.SessionKey,
-		ID: rec.ID, At: rec.ReceivedAt, Event: ev})
+		Launch: it.launch, ID: rec.ID, At: rec.ReceivedAt, Event: ev})
 }
 
 // mapBody maps body through m; no mapper, or a panic in it, gives an unknown event.

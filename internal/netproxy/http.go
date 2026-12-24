@@ -3,6 +3,7 @@ package netproxy
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -32,6 +33,7 @@ type Proxy struct {
 	log       *zap.Logger
 	dial      func(ctx context.Context, network, addr string) (net.Conn, error)
 	transport *http.Transport
+	claims    Claims // set before serving; nil: no connection has a claim
 
 	mu      sync.Mutex
 	closed  bool
@@ -56,17 +58,26 @@ func New(rec *Recorder, log *zap.Logger) *Proxy {
 	}
 }
 
+// SetClaims makes the proxy ask c about the user name a connection came with. Call it
+// before the proxy serves.
+func (p *Proxy) SetClaims(c Claims) { p.claims = c }
+
 // tunnel is one open connection: its effect so far and the conns to cut at shutdown.
 type tunnel struct {
 	effect   core.Effect
+	claim    Claim // nil when the connection says nothing about its session
 	up, down atomic.Int64
 	conns    []net.Conn
 	once     sync.Once
 }
 
-// open registers a connection to host:port; finish records it once.
-func (p *Proxy) open(host string, port int, via, detail string) *tunnel {
+// open registers a connection to host:port; finish records it once. user is the proxy user
+// name it came with, "" for none: it is asked about here and kept nowhere.
+func (p *Proxy) open(host string, port int, via, detail, user string) *tunnel {
 	t := &tunnel{effect: core.Effect{At: time.Now(), Host: host, Port: port, Via: via, Detail: detail}}
+	if user != "" && p.claims != nil && !p.rec.isOwn(host, port) {
+		t.claim = p.claims(user)
+	}
 	p.mu.Lock()
 	p.tunnels[t] = struct{}{}
 	p.mu.Unlock()
@@ -91,7 +102,7 @@ func (p *Proxy) finish(t *tunnel, outcome core.NetOutcome) {
 		e.EndedAt = time.Now()
 		e.BytesUp, e.BytesDown = t.up.Load(), t.down.Load()
 		e.Outcome = outcome
-		p.rec.Record(e)
+		p.rec.record(e, t.claim)
 	})
 }
 
@@ -153,7 +164,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		target = r.URL.Host
 	}
 	host, port := splitHostPort(target, 443)
-	t := p.open(host, port, "connect", "")
+	t := p.open(host, port, "connect", "", proxyUser(r.Header))
 	up, err := p.dial(r.Context(), "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		p.finish(t, dialOutcome(err))
@@ -271,6 +282,21 @@ func stripHop(h http.Header) {
 	}
 }
 
+// proxyUser is the user name of a Proxy-Authorization header with Basic credentials, "" for
+// anything else. The password is not looked at: the proxy asks for none and refuses nobody.
+func proxyUser(h http.Header) string {
+	scheme, cred, ok := strings.Cut(h.Get("Proxy-Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Basic") {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cred))
+	if err != nil {
+		return ""
+	}
+	user, _, _ := strings.Cut(string(raw), ":")
+	return user
+}
+
 // urlDetail is method and URL without its query string or user info (K2).
 func urlDetail(method string, u *url.URL) string {
 	c := url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}
@@ -280,7 +306,7 @@ func urlDetail(method string, u *url.URL) string {
 // forward sends a plain http:// request on directly and streams the response back.
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request) {
 	host, port := splitHostPort(r.URL.Host, 80)
-	t := p.open(host, port, "http", urlDetail(r.Method, r.URL))
+	t := p.open(host, port, "http", urlDetail(r.Method, r.URL), proxyUser(r.Header))
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
 	out.Header = r.Header.Clone()

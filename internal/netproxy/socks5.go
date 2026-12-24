@@ -97,7 +97,7 @@ func (p *Proxy) socks(c net.Conn) {
 		_ = c.Close()
 		return
 	}
-	t := p.open(host, port, "socks", "")
+	t := p.open(host, port, "socks", "", "") // no user name is asked for (spec 065 D6)
 	if req[1] != cmdConnect {
 		reply(c, repCmdNotSup)
 		_ = c.Close()

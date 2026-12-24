@@ -250,8 +250,9 @@ effects:
     # Env: GATEWAY_EFFECTS_NETWORK_SANDBOX
     sandbox: false
 
-    # A connection is linked to the one session with a hook event this recent and no
-    # session end; with none or more than one it is stored unassigned.
+    # A connection of a tagged launch goes to that launch's session. One without a tag is
+    # linked to the one session with a hook event this recent and no session end; with none
+    # or more than one it is stored unassigned.
     # Env: GATEWAY_EFFECTS_NETWORK_ACTIVE_WINDOW
     active_window: 10m
 
