@@ -14,6 +14,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
@@ -231,6 +232,9 @@ func Diagnose(e *Env, c Client) []Result {
 
 	// The shell function.
 	out = append(out, functionChecks(e, c, p, st)...)
+	if r, found := launchCheck(e, c, p, cfg); found {
+		out = append(out, r)
+	}
 
 	// Hooks.
 	hooks := "http://" + cfg.ListenAddr + c.HooksPath
@@ -559,6 +563,39 @@ func functionChecks(e *Env, c Client, p Paths, st *State) []Result {
 		}
 	}
 	return []Result{r}
+}
+
+// launchCheck says whether the installed function tags each launch, so that a connection
+// goes to its own session however many run at once (spec 065). found is false when there is
+// no function to look at: the function check says so.
+func launchCheck(e *Env, c Client, p Paths, cfg config.Config) (Result, bool) {
+	_, rc := shellRC(e)
+	if rc == "" || c.TagsLaunches == nil {
+		return Result{}, false
+	}
+	f := readRC(rc, c.Binary)
+	at := f.block
+	if at == nil && len(f.defs) > 0 {
+		at = &f.defs[0]
+	}
+	if at == nil {
+		return Result{}, false
+	}
+	r := Result{ID: "launches", Name: "Launch tags", Link: anchor("launches")}
+	tags := c.TagsLaunches(f.text(*at))
+	switch err := launch.Check(p.Launches); {
+	case !tags && !config.ProxiesServed(cfg):
+		r.Level, r.Detail = Pass, "the "+c.Binary+" function does not tag launches; not needed while network effects are off"
+	case !tags:
+		r.Level, r.Detail = Warn, "the "+c.Binary+" function does not tag launches: with two or more sessions at once, their network connections are listed as unassigned"
+		r.Fix = "run gateway install, then open a new terminal"
+	case err != nil:
+		r.Level, r.Detail = Warn, "the "+c.Binary+" function tags launches, but their settings files cannot be written: "+launch.Reason(err)
+		r.Fix = "make " + p.tilde(p.Launches) + " a folder that you own and can write"
+	default:
+		r.Level, r.Detail = Pass, "the "+c.Binary+" function tags each launch, so its network connections go to its own session"
+	}
+	return r, true
 }
 
 func storeCheck(e *Env, p Paths, cfg config.Config) Result {
