@@ -1693,3 +1693,124 @@ test("aLinkWithAnAccountAndClearOnAnEmptyList", async (t) => {
   assert.equal(hash, "#/");
   assert.equal(accountSelect().value, "");
 });
+
+// spec 064 AC11: a picked account leaves the rows, the pager and the notes on screen as they
+// are until its answer is here; then all of it changes at once.
+const heldAnswers = () => {
+  const gates = {};
+  const answers = {
+    "": { items: rows(1, 50), next_after: "t1", total: 90, scanned: 50, accounts: ["personal", "work"] },
+    work: { items: [sess("w1", "work one", stamp(2))], next_after: null, total: 90, scanned: 90, checking: 3, accounts: ["personal", "work"] },
+    personal: { items: [], next_after: null, total: 90, scanned: 90, accounts: ["personal", "work"] },
+  };
+  const answer = async (p) => {
+    const account = p.get("account") || "";
+    if (gates[account]) await gates[account].promise;
+    return gates[account]?.body || answers[account];
+  };
+  return { gates, answer };
+};
+const screen = () => ({ ids: ids(), pager: pagerEl().hidden ? "" : textOf(pagerEl()), text: textOf(box()) });
+
+test("aPickedAccountKeepsTheRowsUntilItsAnswerReplacesThemAtOnce", async (t) => {
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/", answer);
+  const before = screen();
+  assert.equal(before.ids.length, 50);
+  box().scrollTop = 400;
+  gates.work = deferred();
+  await pick("work");
+  assert.equal(hash, "#/?account=work");
+  assert.equal(accountSelect().value, "work");
+  assert.deepEqual(screen(), before, "rows and pager as they were");
+  assert.equal(box().attrs["aria-busy"], "true");
+  assert.equal(box().scrollTop, 400);
+  assert.doesNotMatch(text(), /Loading sessions…|still being checked/);
+  gates.work.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["w1"]);
+  assert.equal(box().attrs["aria-busy"], "false");
+  assert.equal(box().scrollTop, 0, "the new rows start at the top");
+  assert.match(text(), /3 sessions still being checked/);
+  // an account with no sessions, and Back
+  gates.personal = deferred();
+  await pick("personal");
+  assert.deepEqual(ids(), ["w1"]);
+  gates.personal.resolve();
+  await settle();
+  assert.match(text(), /No sessions match the account "personal"\./);
+  gates.work = deferred();
+  await go("#/?account=work");
+  assert.match(text(), /No sessions match the account "personal"\./, "what was shown stays, not a loader");
+  assert.equal(accountSelect().value, "work");
+  gates.work.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["w1"]);
+});
+
+test("theLastOfTwoQuickPicksWins", async (t) => {
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/?account=work", answer);
+  gates[""] = deferred();
+  gates.personal = deferred();
+  await pick("");
+  await pick("personal");
+  assert.deepEqual(ids(), ["w1"]);
+  gates[""].resolve();
+  await settle();
+  assert.deepEqual(ids(), ["w1"], "the first pick's late answer is dropped");
+  gates.personal.resolve();
+  await settle();
+  assert.match(text(), /No sessions match the account "personal"\./);
+});
+
+test("aFailedPickShowsTheErrorAndRetryReadsThePickedAccount", async (t) => {
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/", answer);
+  gates.work = { promise: Promise.resolve(), body: { __status: 504, message: "too slow" } };
+  await pick("work");
+  assert.deepEqual(ids(), [], "no rows of another account beside the error");
+  assert.match(textOf(box()), /too slow/);
+  delete gates.work;
+  byTag(box(), "button")[0].fire("click");
+  await settle();
+  assert.deepEqual(ids(), ["w1"]);
+});
+
+test("leavingDuringAPickNeverShowsTheOldRowsUnderTheNewAccount", async (t) => {
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/", answer);
+  gates.work = deferred();
+  await pick("work");
+  await go("#/ungrouped");
+  await go("#/?account=work");
+  assert.deepEqual(ids(), []);
+  assert.match(text(), /Loading sessions…/);
+  gates.work.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["w1"]);
+});
+
+// the first paint waits for the list's first answer, or its error, and never for another page
+test("theFirstAnswerOrAnotherPageEndsTheHeldFirstPaint", async (t) => {
+  const root = document.documentElement;
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/ungrouped", answer);
+  root.setAttribute("data-boot", "list");
+  gates.work = deferred();
+  await go("#/?account=work");
+  assert.equal(root.attrs["data-boot"], "list");
+  gates.work.resolve();
+  await settle();
+  assert.equal(root.attrs["data-boot"], undefined);
+  root.setAttribute("data-boot", "list");
+  await go("#/ungrouped");
+  assert.equal(root.attrs["data-boot"], undefined);
+  root.setAttribute("data-boot", "list");
+  await go("#/?account=work");
+  assert.equal(root.attrs["data-boot"], undefined);
+  serve = () => null;
+  root.setAttribute("data-boot", "list");
+  await go("#/?account=personal");
+  assert.equal(root.attrs["data-boot"], undefined, "an error is shown too");
+});

@@ -41,8 +41,9 @@ as `~/.claude` and `~/.claude-personal`. Only the second has a name.
    `~/.claude`, `personal`, or "account unknown" (two sessions, with no folder). Hover a line:
    the full folder and an `org` label.
 2. **The filter.** **Account** offers "All accounts", `personal`, `~/.claude` and `unknown`.
-   Pick `personal`: two sessions, `account=personal` in the address bar, and nothing above the
-   rows moves. Then click **Needs a look** and search `zzz`: the empty list names all three.
+   Pick `personal`: two sessions, `account=personal` in the address bar. The old rows stay until
+   the new ones replace them, with no "Loading sessions…" between, and nothing moves. Reload:
+   the page comes back with the two rows in place. Then click **Needs a look** and search `zzz`: the empty list names all three.
    **Clear** resets them.
 3. **Session page.** Open "Move the invoice job to the side account." The line under the title
    reads "Account ~/.claude" and two `org` labels. Open "Tidy up my shell aliases.": "Account
