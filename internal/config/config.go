@@ -22,6 +22,7 @@ type Config struct {
 	Hooks           Hooks
 	RateLimit       RateLimit
 	UI              UI
+	Accounts        map[string]string // ui.accounts: a client's config folder to the account's name; nil when none
 	Effects         Effects
 	Tracing         Tracing
 }

@@ -50,6 +50,13 @@ type captureFile struct {
 	KeepDays     *string `yaml:"keep_days"`
 }
 
+// fileMaps are the file's settings that are maps of names the user chose, so they have no
+// fixed key and no env var.
+type fileMaps struct {
+	keys     map[string]keyFile // ratelimit.keys
+	accounts map[string]string  // ui.accounts
+}
+
 // yamlKey is the yaml key of a struct field.
 func yamlKey(f reflect.StructField) string {
 	key, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
@@ -123,8 +130,8 @@ func Load(opts Options) (Config, Source, error) {
 	var lines map[string]int // the file's line of each key it sets
 	if path != "" {
 		var values map[string]*string
-		var keys map[string]keyFile
-		values, keys, lines, err = parseFile(path, data, opts.Upstreams)
+		var named fileMaps
+		values, named, lines, err = parseFile(path, data, opts.Upstreams)
 		if err != nil {
 			return Config{}, Source{}, err
 		}
@@ -138,7 +145,14 @@ func Load(opts Options) (Config, Source, error) {
 			}
 			origin[s.key] = path
 		}
-		if err := applyKeys(&cfg, path, keys, lines); err != nil {
+		if err := applyKeys(&cfg, path, named.keys, lines); err != nil {
+			return Config{}, Source{}, err
+		}
+		home := ""
+		if opts.LookupEnv != nil {
+			home, _ = opts.LookupEnv("HOME")
+		}
+		if err := applyAccounts(&cfg, path, home, named.accounts, lines); err != nil {
 			return Config{}, Source{}, err
 		}
 		src.File = path
@@ -202,20 +216,20 @@ var syntaxLine = regexp.MustCompile(`^yaml: line (\d+):`)
 
 // parseFile checks the file's structure and returns its values and the line of each
 // key it sets (steps 2–4).
-func parseFile(path string, data []byte, specs []UpstreamSpec) (map[string]*string, map[string]keyFile, map[string]int, error) {
+func parseFile(path string, data []byte, specs []UpstreamSpec) (map[string]*string, fileMaps, map[string]int, error) {
 	w := newFileWalker(path, specs)
 	doc, err := w.parseSyntax(data)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, fileMaps{}, nil, err
 	}
 	if err := w.walkDocument(doc); err != nil {
-		return nil, nil, nil, err
+		return nil, fileMaps{}, nil, err
 	}
-	values, keys, err := w.decodeValues(data)
+	values, named, err := w.decodeValues(data)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, fileMaps{}, nil, err
 	}
-	return values, keys, w.lines, nil
+	return values, named, w.lines, nil
 }
 
 // fileWalker holds the state shared by the steps that check a file's structure.
@@ -348,11 +362,6 @@ func (w *fileWalker) walkHooks(k, v *yaml.Node) error {
 	return w.walkFlatBlock(k, v, hooksKey, stringFields(&hooksFile{}))
 }
 
-// walkUI checks the block under `ui`.
-func (w *fileWalker) walkUI(k, v *yaml.Node) error {
-	return w.walkFlatBlock(k, v, uiKey, stringFields(&uiFile{}))
-}
-
 // walkTracing checks the block under `tracing`.
 func (w *fileWalker) walkTracing(k, v *yaml.Node) error {
 	return w.walkFlatBlock(k, v, tracingKey, stringFields(&tracingFile{}))
@@ -462,8 +471,8 @@ func (w *fileWalker) walkRateLimitKeys(dotted string, fk, fv *yaml.Node) error {
 	return nil
 }
 
-// decodeValues decodes the raw bytes into the file's values and per-key rate limits.
-func (w *fileWalker) decodeValues(data []byte) (map[string]*string, map[string]keyFile, error) {
+// decodeValues decodes the raw bytes into the file's values and its maps of named settings.
+func (w *fileWalker) decodeValues(data []byte) (map[string]*string, fileMaps, error) {
 	// (*Node).Decode has no KnownFields, so decode the raw bytes. After the walk
 	// this fails only on a value the struct can't hold, like `!!int abc`. Its
 	// message can quote the value, so only the reason is kept.
@@ -472,15 +481,15 @@ func (w *fileWalker) decodeValues(data []byte) (map[string]*string, map[string]k
 	var f fileConfig
 	if err := dec.Decode(&f); err != nil {
 		if errors.Is(err, io.EOF) { // an empty or comment-only file
-			return map[string]*string{}, nil, nil
+			return map[string]*string{}, fileMaps{}, nil
 		}
-		return nil, nil, w.fail("", reasonInvalidConfig, 0)
+		return nil, fileMaps{}, w.fail("", reasonInvalidConfig, 0)
 	}
 	var next yaml.Node
 	if err := dec.Decode(&next); !errors.Is(err, io.EOF) {
-		return nil, nil, w.fail("", reasonMultipleDocuments, next.Line)
+		return nil, fileMaps{}, w.fail("", reasonMultipleDocuments, next.Line)
 	}
-	return fileValues(&f), f.RateLimit.Keys, nil
+	return fileValues(&f), fileMaps{f.RateLimit.Keys, f.UI.Accounts}, nil
 }
 
 // documentRoot is the document's top node, or nil for an empty document: an empty
