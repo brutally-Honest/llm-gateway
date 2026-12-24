@@ -286,7 +286,9 @@ At the top of the page:
   to 8 are shown, then "and N more". The kinds are listed in
   [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded). While the session is
   active, the box is always shown ("Nothing so far" when empty), and while a turn runs its
-  list stays as it was and changes when the turn ends, so it never moves the story.
+  list stays as it was and changes when the turn ends, so it never moves the story. Secrets
+  come first: the item says what was touched and where, never the value
+  ([Secret alerts](capture.md#secret-alerts)).
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
   prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
   left out. A model with no price is left out, and the cost is never an error.
@@ -384,11 +386,33 @@ with two spaces and ends with a newline. Its top-level fields, in order:
 - `session_id`: the session's id.
 - `session`: the session view, exactly as `GET /api/sessions/{id}/view` serves it, except
   `files.unwatched`. That list comes from the running gateway, so the export leaves it empty.
+  It holds [`secrets`](#secrets-in-the-session-view).
 - `diffs`: `null` when diffs were not asked for. Otherwise an object with `limit_bytes`
   (4194304, which is 4 MiB), `limit_hit` and `items`.
 
 Each entry in `items` has `effect_id`, `path`, `change`, `at`, `status`, `note`, `diff` and
 `truncated`. Every file change has an entry. None is skipped.
+
+#### Secrets in the session view
+
+`secrets` is a list in the session view, so it is in `GET /api/sessions/{id}/view` and, as
+`session.secrets`, in the JSON export. It holds every secret the session touched, also those
+past the eight items the page shows, ordered by time. It is empty when there is none or the
+alerts are off. What counts is in [capture.md](capture.md#secret-alerts). No field ever holds
+a value. A field marked "optional" is left out when it has nothing to say.
+
+| Field | What it holds |
+|---|---|
+| `kind` | `file` (a secret file was read, searched, written or named) or `value` (a text holds a value in a known key format). |
+| `what` | The touch in words: "Read .env", "AWS access key in a tool result". |
+| `format` | Optional. The key format of a value: "AWS access key". |
+| `path` | Optional. A file's path as the page shows it, or "a secret file" when the path itself holds a secret value. |
+| `full_path` | Optional. The whole path. Left out when the path is hidden. |
+| `by` | Optional. The tools' names, in the order they ran. Left out for a prompt, or a change with no tool. |
+| `where` | The place in words, such as "turn 3". |
+| `turn` | Optional. The turn's number. Left out before the first prompt and between turns. |
+| `tool_id` | Optional. The first tool call's id. |
+| `count` | How many calls or changes the entry stands for. |
 
 #### Diffs
 
