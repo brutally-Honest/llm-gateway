@@ -8,7 +8,40 @@ only names were read from it. "Tag" is a launch id used as the user name in the 
 `http://launch-aaa111:x@127.0.0.1:<port>`.
 
 ## Decisions
-None yet: the design below is a proposal, and nothing is built before it is approved.
+The design below was approved on 2026-12-24 with conditions: the file is private and deleted
+when `claude` ends, launches that no longer run are swept at the start, a failed write starts
+`claude` as today with one line, nothing of the tag is logged or stored.
+
+- **D1** (2026-12-24) — One settings file per launch, a launch id as proxy user name and hook
+  header, and a map in memory. Installed functions depend on the command, the header and the
+  user name → ADR-0030.
+- **D2** (2026-12-24) — The function starts `claude` in a subshell that turns into it
+  (`exec env claude`), and asks for the file with `$(exec gateway launch-settings …)`. So the
+  command's parent pid is `claude`'s own, and the file is named after it: a sweep knows exactly
+  whether the launch runs, suspended included. The shell's own pid would have kept files as
+  long as the terminal is open. Rejected: `exec claude`, which in zsh calls the function again,
+  and `command exec`, which zsh takes for a program.
+- **D3** (2026-12-24) — After `claude` ends the function runs the sweep instead of `rm` with the
+  path. In bash a function goes on when its program is suspended, so an `rm` there would delete
+  the file of a running session. The sweep keeps it.
+- **D4** (2026-12-24) — "No longer running" is: no such process, or another user's, or one that
+  started after the file was written (`ps -o etime`, so a pid that was given out again after a
+  restart does not keep a file). When `ps` does not answer, the file stays. The sweep runs at
+  each launch, after it, and when the gateway starts.
+- **D5** (2026-12-24) — The header's name is the gateway's, in `internal/launch`, not Claude
+  Code's: the hook route reads it for any client. The profile only knows where Claude Code's
+  settings file holds a proxy URL and a hook header.
+- **D6** (2026-12-24) — No user name over SOCKS. Nothing sends one: the settings name the SOCKS
+  proxy for the sandbox only, by port. The gateway would have to take a login method no program
+  here uses. The same holds for sandboxed commands over HTTP; the Mac check shows what they send.
+- **D7** (2026-12-24) — A launch that never sends a hook event follows today's rule, as approved.
+  So the connections of a second window left idle at its first prompt for over 5 minutes can
+  land on the one active session, as they do today.
+- **D8** (2026-12-24) — `launch-settings` prints the reason of a failed write itself and exits 1.
+  For any other failure (a gateway without the command, a crash) the function prints a plain
+  line. So there is always one line, and never two.
+- **D9** (2026-12-24) — Only a proxy URL on this machine without a user name is tagged. A proxy
+  set by hand, a company's say, never gets credentials it does not expect.
 
 ## What works
 
@@ -92,3 +125,15 @@ proxy only gets a function that turns a user name into a session.
 - (2026-12-24) The tests used Claude Code's binary directly, never the shell's `claude`
   function, and an environment cleared of the gateway's own variables.
 - (2026-12-24) In the real call the 12 connections went to three hosts: the Anthropic API, an MCP proxy of Anthropic's and a Datadog intake host.
+- (2026-12-24) Tried on a terminal in bash 5.3 and zsh 5.9, with a stand-in for `claude`: exit
+  status, Ctrl-C status (130), suspend by the program and by the terminal, `fg`, and the signals
+  `claude` starts with are the same as with the old function.
+- (2026-12-24) After the build, with Claude Code 2.1.357/2.1.358, a stub provider, a made-up key and `.invalid`
+  hosts: three `claude -p` at once, two with the new function (bash and zsh) and one with the
+  old. Each new one had its own curl, Node and git connections on its page; the old one's three
+  were unassigned. No launch id in the log or the store. Both files were gone afterwards.
+- (2026-12-24) The new command takes about 6 ms, and about 22 ms when it has to ask `ps` about
+  other running launches. It runs twice per launch.
+- (2026-12-24) Limit: a permission rule you added to the installed settings file that starts
+  with a single `/` may be read relative to the file's folder, which differs for the copy. Not
+  tested; use `//` for an absolute path or `~/`.
