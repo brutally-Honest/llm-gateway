@@ -25,6 +25,7 @@ Usage:
   gateway doctor [--json]      check the install and the running gateway
   gateway hooks print          print the Claude Code settings document
   gateway probe                check that the real gateway answers (the claude function runs it)
+  gateway launch-settings      write the settings file of one launch (the claude function runs it)
   gateway dump                 read the capture store
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
@@ -207,6 +208,7 @@ func claudeClient() install.Client {
 		MergeSettings: claudecode.MergeSettings,
 		OwnedSettings: claudecode.OwnedSettings,
 		ShellFunc:     claudecode.ShellFunc,
+		TagsLaunches:  claudecode.TagsLaunches,
 		NetworkNote:   claudecode.NodeNote,
 		HooksPath:     claudecode.HooksPath(),
 		Routed: func(getenv func(string) string, cfg config.Config) string {

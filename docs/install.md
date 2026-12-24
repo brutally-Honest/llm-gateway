@@ -187,7 +187,7 @@ Plan
   ✓ config            write      ~/.config/llm-gateway/config.yaml
   ✓ settings          write      ~/.config/llm-gateway/claude-settings.json
   ✓ service           write      ~/.config/systemd/user/llm-gateway.service
-  ✓ shell             write      ~/.zshrc: adds the claude function (16 lines)
+  ✓ shell             write      ~/.zshrc: adds the claude function (22 lines)
                                  see the lines: gateway install --dry-run
   ✓ state             write      ~/.config/llm-gateway/install-state.json
   ✓ service           run        systemctl --user daemon-reload
@@ -340,7 +340,7 @@ function's length and a `sed` command that prints its lines, as install's row do
 service, removes the marker block (putting back a function it replaced, in its place) and
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
-`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It removes the `gateway-token` file in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
+`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It removes the `gateway-token` file and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
@@ -369,7 +369,7 @@ the root, your home folder or a parent of it, and this holds when the path reach
 symlink or a differently cased name (the check compares the folders themselves, not their spelling).
 `--purge` also deletes the state folder (`~/.local/state/llm-gateway`, or the one install recorded),
 with the same checks: only when every entry in it is one the gateway makes (`gateway-token`,
-`uncaptured-runs`, `startup-error.json` and `.gateway-token-*` temp files). A folder that holds
+`uncaptured-runs`, `startup-error.json`, `launches` and `.gateway-token-*` temp files). A folder that holds
 anything else is kept and listed with the reason, and a symlink is never followed.
 
 It keeps, on macOS, the logs in `~/Library/Logs/llm-gateway`, the `gateway` binary and every
@@ -557,6 +557,19 @@ The `claude` function is in your shell's startup file, in the managed block, exa
 **Fail** when it is missing or defined twice; **warn** when it is hand-written. **Fix:**
 `gateway install` (say yes to replacing a hand-written one).
 
+### Check: launches
+Whether the installed `claude` function tags each launch, so that a network connection goes to
+its own session when several run at once
+([how](clients/claude-code.md#one-settings-file-per-launch)). **Pass** when it does, or when
+network effects are off and nothing needs a tag. **Warn** for a function from before this
+version, or a hand-written one: everything works as before, but with two or more sessions at
+once their connections are listed as unassigned. **Fix:** `gateway install`, then open a new
+terminal; a terminal that is already open keeps the old function. **Warn** also when the
+function tags launches but the folder for their settings files,
+`~/.local/state/llm-gateway/launches`, cannot be written, with the reason. Claude Code then
+starts untagged, with one line saying so. **Fix:** make it a folder you own and can write.
+Doctor reads the startup file, not the function an open terminal holds.
+
 ### Check: identity
 The program on the API address proves it is the gateway: doctor runs the check the `claude`
 function runs (see [`gateway probe`](clients/claude-code.md#the-claude-shell-function)) with
@@ -612,15 +625,17 @@ install first.
 | Captured data | `capture.dir`, which install sets to the service's folder: `$XDG_DATA_HOME/llm-gateway` from the service manager's environment, else `~/.local/share/llm-gateway` | the same |
 | Login service | `~/.config/systemd/user/llm-gateway.service` | `~/Library/LaunchAgents/dev.llm-gateway.plist` |
 | Logs | `journalctl --user -u llm-gateway.service` | `~/Library/Logs/llm-gateway/gateway.log` |
+| Settings of running launches | `~/.local/state/llm-gateway/launches/` | `~/.local/state/llm-gateway/launches/` |
 | Shell function | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bashrc` | `~/.zshrc` (or `$ZDOTDIR/.zshrc`), `~/.bash_profile` |
 | UI | http://127.0.0.1:7199 | http://127.0.0.1:7199 |
 
 ## Known limits
 
-- **Several sessions at once: network effects may show as unassigned.** A connection
-  through the proxy is linked to a session only when exactly one session has had a hook
-  event in the last 10 minutes (`effects.network.active_window`) and has not ended; with
-  none or two or more, it is listed under "unassigned connections" instead.
+- **Several sessions at once: some connections show as unassigned.** The `claude` function tags
+  each launch, so its connections go to its own session. Commands in Claude Code's sandbox and
+  SOCKS connections carry no tag: they are linked only while exactly one session is active, and
+  are listed under "unassigned connections" otherwise
+  ([details](what-gets-recorded.md#several-sessions-at-once)).
 
 - **Node needs 22.21 or later, or 24 or later, for network effects.** The settings file
   sets `NODE_USE_ENV_PROXY=1`, so Node sends its calls through the gateway's proxy:

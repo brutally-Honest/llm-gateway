@@ -214,18 +214,44 @@ func Routed(getenv func(string) string, baseURL string) string {
 // failed" when the probe exits 1 silently. When record is not "", a run that misses the
 // gateway also appends the time (Unix seconds) to that file, created 0600 in a 0700 folder;
 // any failure there is silent and never stops the launch (spec 051 AC18, AC19, D10).
-func ShellFunc(apiURL, settingsPath, record, binary, tokenFile string) string {
+//
+// When launches is not "", the folder for the launches' settings files, each launch gets a
+// settings file of its own that tags it (spec 065, ADR 0030): `gateway launch-settings`
+// writes it and prints its path. The subshell turns into claude (`exec`), so the file's name
+// holds claude's own pid and a sweep can tell whether the launch still runs, suspended
+// included. `env` finds the program and never this function. When the file cannot be made,
+// the installed one is used, as before, with one line on stderr: the command prints it and
+// exits 1; any other status is a gateway that does not know the command or crashed. The
+// sweep after claude ends removes its file.
+func ShellFunc(apiURL, settingsPath, record, binary, tokenFile, launches string) string {
 	lines := []string{
 		"claude() {",
 		"  local why",
 		`  if [ ! -x "` + binary + `" ]; then`,
 		`    why="gateway binary missing"`,
 		`  elif why=$("` + binary + `" probe -url ` + shQuote(apiURL) + " -token-file " + shQuote(tokenFile) + " 2>&1 >/dev/null); then",
-		`    command claude --settings "` + settingsPath + `" "$@"`,
-		"    return",
+	}
+	if launches == "" {
+		lines = append(lines, `    command claude --settings "`+settingsPath+`" "$@"`, "    return")
+	} else {
+		run := `"` + binary + `" ` + LaunchCommand + " -dir " + shQuote(launches)
+		lines = append(lines,
+			"    (",
+			// On one line: install takes the first line that is only "}" for the end of a
+			// hand-written function.
+			"      file=$(exec "+run+` -settings "`+settingsPath+`") ||`,
+			`        { [ $? -eq 1 ] || echo "`+NotTagged+`; run gateway doctor" >&2; file="`+settingsPath+`"; }`,
+			`      exec env claude --settings "$file" "$@"`,
+			"    )",
+			"    local code=$?",
+			"    "+run+" -sweep >/dev/null 2>&1 || :",
+			"    return $code",
+		)
+	}
+	lines = append(lines,
 		"  fi",
 		`  echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2`,
-	}
+	)
 	if record != "" {
 		lines = append(lines, "  ( umask 077; mkdir -p "+shQuote(filepath.Dir(record))+" && date +%s >>"+shQuote(record)+" ) 2>/dev/null || :")
 	}
@@ -235,6 +261,9 @@ func ShellFunc(apiURL, settingsPath, record, binary, tokenFile string) string {
 	)
 	return strings.Join(lines, "\n") + "\n"
 }
+
+// NotTagged starts the one line a launch without a settings file of its own prints.
+const NotTagged = "llm-gateway: this launch is not tagged"
 
 // shQuote wraps s in single quotes for sh, bash and zsh. A single quote inside s ends the
 // quoted part, adds an escaped quote, and opens a new quoted part.
