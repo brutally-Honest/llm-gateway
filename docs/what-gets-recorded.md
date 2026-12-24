@@ -78,10 +78,9 @@ The gateway only sees what is sent through it.
 
 ## Several accounts on one machine
 
-Sessions from several Claude accounts are mixed together. The gateway has no account
-label: every request is stored with the principal `local`, and the stored row records
-only how the client logged in (API key or subscription), not which account. You cannot
-filter or split by account yet.
+Sessions from several Claude accounts are stored together, and each is labelled with its
+account, which the Sessions page can filter by. See
+[More than one account](clients/claude-code.md#more-than-one-account).
 
 ## Several sessions at once
 

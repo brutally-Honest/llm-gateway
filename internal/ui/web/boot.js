@@ -14,4 +14,11 @@
   };
   root.setAttribute("data-theme", read("theme", ["dark", "light"], "dark"));
   root.setAttribute("data-style", read("style", ["lean", "stark"], "lean"));
+  // The sessions list first shows with its rows (spec 064 AC11), so a reload goes from the page's
+  // background straight to the rows, with no loader between. app.js shows the page once the
+  // list answered; a slow answer does not hold it back longer than this.
+  if (/^(#\/?(\?.*)?)?$/.test(window.location.hash)) {
+    root.setAttribute("data-boot", "list");
+    setTimeout(function () { root.removeAttribute("data-boot"); }, 400);
+  }
 })();

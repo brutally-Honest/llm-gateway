@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
+	"net/http"
 	"os"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -25,6 +28,12 @@ type ViewSettings struct {
 	Skew time.Duration
 	// Secrets are the rules for secret files and values (spec 063); nil points out none.
 	Secrets *secretscan.Rules
+	// Accounts maps a client's configuration folder to the name the user gave it (spec 064).
+	// It is applied when a view is served, never cached.
+	Accounts map[string]string
+	// OrgLabel makes a short label of the organisation a call's response headers name, by
+	// the call's protocol; "" for none, and nil labels none.
+	OrgLabel func(protocol string, response http.Header) string
 }
 
 // buildOptions are the settings of this view's timeline build. A nil *secretscan.Rules becomes
@@ -35,6 +44,28 @@ func (vd ViewSettings) buildOptions() buildOptions {
 		o.secrets = vd.Secrets
 	}
 	return o
+}
+
+// orgLabels are the labels of the organisations a session's responses named, each once, in
+// the order of the calls.
+func (vd ViewSettings) orgLabels(bs builtSession) []string {
+	if vd.OrgLabel == nil {
+		return nil
+	}
+	exs := make([]store.ExchangeRow, 0, len(bs.byID))
+	for _, ex := range bs.byID {
+		exs = append(exs, ex)
+	}
+	slices.SortFunc(exs, func(a, b store.ExchangeRow) int {
+		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.RequestID, b.RequestID))
+	})
+	var out []string
+	for _, ex := range exs {
+		if l := vd.OrgLabel(ex.Protocol, ex.ResponseHeaders); l != "" && !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // sessionView builds one session's view (spec 016 AC1) from a timeline build: it reads the
@@ -105,6 +136,7 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 		Labels:    labels,
 		Content:   content,
 		Secrets:   vd.buildOptions().secrets,
+		Orgs:      vd.orgLabels(bs),
 		Lines:     lineCounter(content),
 		Active:    active,
 		Version:   version,

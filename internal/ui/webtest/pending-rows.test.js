@@ -216,8 +216,10 @@ test("aPendingRowNeverReservesMoreThanTheShortestFilledRow", () => {
     if (mb) assert.equal(mb[1].trim(), "calc(1lh - 1em)", `${sel} margin-bottom`);
     assert.doesNotMatch(body, /min-height/, `${sel} sets no min-height`);
   }
-  // spec 046 U4: an empty pending place line is hidden, as a filled empty one is, so it reserves no line
-  assert.match(ruleBody(".sp-list tr.pending .splace:empty"), /display: none/);
+  // spec 064: a filled row always names the account, so a pending one keeps that one line even
+  // with no folder or model yet, and the row does not change height when its facts arrive
+  assert.match(ruleBody(".sp-list tr.pending .splace"), /min-height: 1lh/);
+  assert.doesNotMatch(css, /tr\.pending \.splace:empty/);
 });
 
 test("placeholderBarsUseThemeTokensOfBothStylesAndBothThemesAndNeverAnimate", () => {

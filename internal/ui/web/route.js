@@ -29,11 +29,11 @@ function readPage(text) {
 export function parseRoute(hash) {
   const h = hash || "#/";
   try {
-    if (h === "#/" || h === "#") return { name: "sessions", kind: "all", q: "", page: 1 };
-    // the list's state is in the hash query: #/?kind=active&q=some%20text&page=3 (spec 029)
+    if (h === "#/" || h === "#") return { name: "sessions", kind: "all", q: "", account: "", page: 1 };
+    // the list's state is in the hash query: #/?kind=active&q=some%20text&account=work&page=3 (spec 029, 064)
     if (h.startsWith("#/?")) {
       const p = new URLSearchParams(h.slice(3));
-      return { name: "sessions", kind: normalizeKind(p.get("kind")), q: capQuery(p.get("q")), page: readPage(p.get("page")) };
+      return { name: "sessions", kind: normalizeKind(p.get("kind")), q: capQuery(p.get("q")), account: p.get("account") || "", page: readPage(p.get("page")) };
     }
     if (h === "#/ungrouped") return { name: "ungrouped" };
     if (h === "#/effects/unassigned") return { name: "unassigned" };
@@ -59,11 +59,12 @@ export function parseRoute(hash) {
 export function buildRoute(r) {
   switch (r.name) {
     case "sessions": {
-      // kind is left out when all, q when empty, page when 1
+      // kind is left out when all, q and account when empty, page when 1
       const parts = [];
       const kind = normalizeKind(r.kind);
       if (kind !== "all") parts.push(`kind=${enc(kind)}`);
       if (r.q) parts.push(`q=${enc(r.q)}`);
+      if (r.account) parts.push(`account=${enc(r.account)}`);
       if (readPage(String(r.page)) > 1) parts.push(`page=${readPage(String(r.page))}`);
       return parts.length ? `#/?${parts.join("&")}` : "#/";
     }

@@ -89,6 +89,7 @@ func overview(b *strings.Builder, o timeline.Overview) {
 	} else {
 		row("Folder", code(o.Folder))
 	}
+	row("Account", accountText(o.Account))
 	models := make([]string, len(o.Models))
 	for i, m := range o.Models {
 		models[i] = code(m)
@@ -106,6 +107,22 @@ func overview(b *strings.Builder, o timeline.Overview) {
 	row("Cost", costText(tk))
 	row("Note", esc(o.Empty))
 	b.WriteString("\n")
+}
+
+// accountText is the session's account: the user's name for it with its folder, the folder
+// alone, or unknown; then the organisation labels.
+func accountText(a timeline.Account) string {
+	parts := make([]string, 0, 2+len(a.Orgs))
+	if a.Label != "" {
+		parts = append(parts, code(a.Label))
+	}
+	if a.Name != "" {
+		parts = append(parts, code(a.Folder))
+	}
+	for _, o := range a.Orgs {
+		parts = append(parts, code(o))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // costText is the session's cost: unknown when no call was priced, a figure otherwise,

@@ -268,10 +268,21 @@ export function createSessionPage(ctx = {}) {
     const pill = el("span", "status-pill active");
     const h1 = el("h1");
     const meta = el("div", "meta");
-    const mTime = el("span");
-    const mFolder = el("span");
-    const mModels = el("span");
-    const mClient = el("span");
+    const facts = new Map(); // key -> the item of one fact, kept across updates
+    // fact is one item of plain text, not a control: a quiet label, the value, and a quiet note after it (spec 064 AC12)
+    const fact = (key, label, value, title = "", note = "") => {
+      let f = facts.get(key);
+      if (!f) {
+        f = { c: el("span", "fact"), v: el("span"), n: el("span", "l") };
+        if (label) f.c.append(el("span", "l", `${label} `));
+        f.c.append(f.v, f.n);
+        facts.set(key, f);
+      }
+      setText(f.v, value);
+      setText(f.n, note && ` · ${note}`);
+      if (f.c.title !== title) f.c.title = title;
+      return f.c;
+    };
 
     const kpis = el("div", "kpis");
     const kpi = (label, tab) => {
@@ -386,25 +397,20 @@ export function createSessionPage(ctx = {}) {
       setText(pill, `${st.glyph} ${st.word}`);
       setText(h1, o.title || "");
 
-      const spans = [];
-      if (o.from) {
-        setText(mTime, `${clock(o.from, false)}–${clock(o.to, false)}`);
-        spans.push(mTime);
-      }
-      if (o.folder) {
-        setText(mFolder, o.folder);
-        mFolder.title = o.folder_full || o.folder;
-        spans.push(mFolder);
+      const chips = [];
+      if (o.from) chips.push(fact("time", "", `${clock(o.from, false)}–${clock(o.to, false)}`));
+      if (o.folder) chips.push(fact("folder", "Folder", o.folder, o.folder_full || o.folder));
+      // the account (spec 064): a named folder stays visible beside its name (AC2)
+      const acct = o.account;
+      if (acct && acct.label) {
+        chips.push(fact("account", "Account", acct.label, acct.folder_full || acct.folder || "", acct.name ? acct.folder : ""));
+        // the server's label is "org 2b551a": its first word is the chip's label
+        for (const org of acct.orgs || []) chips.push(fact(`org ${org}`, "Org", org.replace(/^org /, "")));
       }
       // each turn carries its model chip; the summary names models only when there were several
-      if ((o.models || []).length > 1) {
-        setText(mModels, o.models.join(", "));
-        spans.push(mModels);
-      }
-      setText(mClient, o.client || "");
-      mClient.title = `session ${o.key || ""}`;
-      spans.push(mClient);
-      reconcile(meta, spans);
+      if ((o.models || []).length > 1) chips.push(fact("models", "Models", o.models.join(", ")));
+      chips.push(fact("client", "Client", o.client || "", `session ${o.key || ""}`));
+      reconcile(meta, chips);
 
       const time = o.time || {};
       setText(timeK.v, dur(time.clock_ms ?? 0));

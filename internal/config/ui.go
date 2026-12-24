@@ -17,6 +17,8 @@ type UI struct {
 type uiFile struct {
 	Enabled    *string `yaml:"enabled"`
 	ListenAddr *string `yaml:"listen_addr"`
+
+	Accounts map[string]string `yaml:"accounts"`
 }
 
 // uiListenKey is the dotted key of ui.listen_addr, the key validateUI names.

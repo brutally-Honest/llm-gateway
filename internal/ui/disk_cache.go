@@ -36,8 +36,8 @@ const (
 	// prompt fields changed (spec 056: prompt_source, reminders_omitted_bytes,
 	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
 	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a view lists
-	// the secrets the session touched (spec 063).
-	diskFormat = 4
+	// the secrets the session touched (spec 063). 5: a session's account (spec 064).
+	diskFormat = 5
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
@@ -942,6 +942,7 @@ type rowFactsDTO struct {
 	Look       int                 `json:"look"`
 	LookKinds  []timeline.LookKind `json:"look_kinds"`
 	HeldLook   []timeline.LookKind `json:"held_look,omitempty"`
+	Account    timeline.Account    `json:"account"`
 }
 
 func encodeMemo(m digestMemo) ([]byte, error) {
@@ -952,7 +953,7 @@ func encodeMemo(m digestMemo) ([]byte, error) {
 	r := m.row
 	return json.Marshal(memoDTO{Digest: m.digest, Stats: m.stats, Seen: seen, Row: rowFactsDTO{
 		Title: r.title, Folder: r.folder, FolderFull: r.folderFull, Prompts: r.prompts, MainCalls: r.mainCalls,
-		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook}})
+		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook, Account: r.account}})
 }
 
 func decodeMemo(b []byte) (digestMemo, error) {
@@ -970,5 +971,5 @@ func decodeMemo(b []byte) (digestMemo, error) {
 	r := d.Row
 	return digestMemo{digest: d.Digest, stats: d.Stats, row: rowFacts{
 		title: r.Title, folder: r.Folder, folderFull: r.FolderFull, prompts: r.Prompts, mainCalls: r.MainCalls,
-		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook}}, nil
+		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook, account: r.Account}}, nil
 }

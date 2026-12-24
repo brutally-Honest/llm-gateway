@@ -138,6 +138,14 @@ ui:
   # Env: GATEWAY_UI_LISTEN_ADDR
   listen_addr: 127.0.0.1:7199
 
+  # Names for your accounts, file only. A session is labelled with the Claude config folder
+  # it came from (~/.claude, or what CLAUDE_CONFIG_DIR names); give a folder a name here to
+  # show that instead. A folder is absolute or starts with ~/. A name is at most 40
+  # characters and not "unknown". A new name applies to old sessions too, after a restart.
+  # accounts:
+  #   ~/.claude: work
+  #   ~/.claude-personal: personal
+
 # Rate limiting: per gateway key, requests and tokens per minute, counted on model calls
 # only (POST /v1/messages for Anthropic). Off by default; when off no key is required.
 # Clients send their key in the x-gateway-key header (see docs/clients/claude-code.md).

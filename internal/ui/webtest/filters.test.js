@@ -13,3 +13,8 @@ test("normalizeKindFallsBackToAll", () => {
   for (const k of FILTERS) assert.equal(normalizeKind(k), k);
   for (const k of ["", "ALL", "nope", null, undefined]) assert.equal(normalizeKind(k), "all");
 });
+
+// spec 064: an account is not a kind; the kinds stay as they were and combine with it.
+test("anAccountIsNotAKind", () => {
+  assert.equal(normalizeKind("work"), "all");
+});
