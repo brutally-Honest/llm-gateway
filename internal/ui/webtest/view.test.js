@@ -582,6 +582,16 @@ test("nothingSoFarIsAsTallAsAnItem", () => {
   assert.match(css, /\n\.attn \.none \.ic \{ grid-row: auto;/);
 });
 
+// spec 066 AC2: both fonts load with the stylesheet, so text does not jump when its font comes
+// after it.
+test("bothFontsLoadWithTheStylesheet", () => {
+  const css = readFileSync(new URL("style.css", web), "utf8");
+  const head = readFileSync(new URL("index.html", web), "utf8").split("</head>")[0];
+  const fonts = [...css.matchAll(/@font-face \{[^}]*url\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.equal(fonts.length, 2);
+  for (const f of fonts) assert.ok(head.includes(`<link rel="preload" href="${f}" as="font" type="font/woff2" crossorigin>`), f);
+});
+
 // spec 027 C8: the turn list and the story run newest first, and stay in step: the first
 // entry is the newest turn, j moves to the next older one, and a live session that was
 // read from the top stays at the top when a turn arrives.
