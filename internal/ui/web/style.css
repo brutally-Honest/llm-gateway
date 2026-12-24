@@ -497,6 +497,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .skel { height: 18px; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--panel) 0, var(--panel2) 40%, var(--panel) 80%); background-size: 200% 100%; animation: skel 1.2s ease-in-out infinite; }
 @keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+/* a session page draws its loaders only when the answer takes longer than this, so a fast
+   page goes from its background straight to its content (spec 066) */
+.hero.wait, .toc .loading { animation: wait-in 0s .2s backwards; }
+@keyframes wait-in { from { visibility: hidden; } }
 /* the copy icon (027 C4): two sheets drawn from borders, a tick once copied, red when the
    browser refuses; it sits at the right end of whatever row holds it */
 .copy { display: block; margin-left: auto; position: relative; flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--muted); }
@@ -586,6 +590,12 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
 .kpi .v { font-size: 20px; font-weight: 700; color: var(--hi); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .kpi .s { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .a { color: var(--add); } .d { color: var(--del); }
+/* the overview's place while its data loads (spec 066): the parts below keep their own sizes,
+   and their made-up text is painted over */
+.hero.wait { pointer-events: none; user-select: none; }
+.hero.wait h1 span { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.card.hero.wait .skel { color: transparent; }
+.hero.wait .skel:not(.ic) { width: fit-content; height: auto; }
 .attn h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--hi); }
 .attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);

@@ -261,6 +261,10 @@ A session page has three parts: the turns on the left, an overview on top, and t
 For a session that does not exist, the page says **Session not found** with a link back to
 the sessions list.
 
+Nothing on the page moves while it loads. A card shaped like the overview holds its place, and
+the tabs and the story show together with the real one. When the answer comes within 0.2
+seconds, the card is not drawn at all.
+
 ### Turns
 
 The **Turns** rail on the left lists each prompt as a turn, with its number, a title, its
@@ -484,8 +488,8 @@ stale, and the reconnect brings the current view. Ended sessions have no live co
 - **The gateway is not answering.** If the gateway stops, or a reply is cut off, the page says
   "The gateway is not answering." instead of a browser error. On the sessions list there is a
   **Retry** button. It asks for the same page again.
-- **Session page.** While a large session builds, the page says "building session…" and tries
-  again once by itself. If the load fails for another reason, the page shows the message and
+- **Session page.** While a large session builds, the page says "building session…" where
+  "Loading the session…" was, and tries again once by itself. If the load fails for another reason, the page shows the message and
   "Turns not loaded." in the rail. Reload the page to try again.
 - **A call that is not in the session.** The page says "No such call in this session."
 - **Details.** A dialog that cannot load shows, for example, "Call details unavailable:"

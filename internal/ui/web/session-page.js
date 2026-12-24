@@ -28,6 +28,45 @@ export function mergeView(held, ev) {
   return { ...held, ...ev, turns };
 }
 
+// waitingOverview holds the overview's place until the session's data arrives (spec 066): the
+// overview's own card and parts, with made-up text that gives each part the lines a usual
+// session needs at this width. The text is painted over and hidden from a screen reader; the
+// one readable line is the status. The parts are new nodes, never filled in later: a longer
+// title would push the parts below it, and a node that is replaced moves nothing.
+function waitingOverview(withExport) {
+  const part = (tag, cls, ...kids) => {
+    const n = el(tag, cls);
+    n.append(...kids);
+    return n;
+  };
+  const bar = (tag, cls, text) => {
+    const n = el(tag, `${cls} skel`.trim(), text);
+    n.setAttribute("aria-hidden", "true");
+    return n;
+  };
+  const tile = (label, value, sub) => part("div", "kpi", bar("span", "l", label), bar("span", "v", value), bar("span", "s", sub));
+  const label = el("span");
+  label.setAttribute("role", "status");
+  const facts = ["10:00–10:05", "Folder ~/project-name", "Account personal · ~/.account-folder", "Org 2b551a", "Client client-name"];
+  const box = part(
+    "section",
+    "card hero wait",
+    part("h1", "", label),
+    part("div", "meta", ...facts.map((f) => bar("span", "fact", f))),
+    ...(withExport ? [part("div", "export-bar", part("span", "btn sm", bar("span", "", "Export")))] : []),
+    part("div", "kpis", tile("Time", "1m 40s", "model 12s · tools 0.3s · waiting 18s · between turns 1m 40s"), tile("Context", "48,213", "tokens in the last call")),
+    part(
+      "div",
+      "attn",
+      bar("h2", "", "Needs a look"),
+      part("ul", "", part("li", "none", part("div", "row", bar("span", "ic", "·"), part("span", "", bar("span", "t", "One thing to look at"), bar("span", "s", "what it is, and where"))))),
+    ),
+    part("div", "foot", bar("span", "cost", `${LABEL_LONG} cost: unknown`)),
+  );
+  box.setAttribute("aria-label", "Session overview");
+  return { box, label };
+}
+
 // createSessionPage builds the page once; setView(view) and applyEvent(event) redraw it.
 // ctx: { sessionId, callHref(exchangeId), loadTool(id), loadDiff(id), loadContent(id),
 // noteOpener(node), openCall(exchangeId, opener) } — callHref links a model call to the call
@@ -565,7 +604,7 @@ export function createSessionPage(ctx = {}) {
   page.setView = (next) => {
     const follow = view !== null && atTop();
     view = next;
-    if (loader) loader.remove();
+    release();
     drawTurnList();
     drawStory();
     tickClocks();
@@ -575,7 +614,23 @@ export function createSessionPage(ctx = {}) {
     onScroll();
   };
   page.applyEvent = (ev) => page.setView(mergeView(view, ev));
-  let loader = null; // the story's loader, until the view arrives
+  // Until the view arrives the overview's place is held and the tabs are not drawn: how tall
+  // the overview will be is not known yet, and drawn now it would push them down (spec 066).
+  let waiting = null;
+  const hold = (text) => {
+    if (!waiting) {
+      waiting = waitingOverview(Boolean(exporter));
+      heroSlot.replaceChildren(waiting.box);
+      side.el.hidden = true;
+    }
+    setText(waiting.label, text || "Loading the session…");
+  };
+  const release = () => {
+    if (!waiting) return;
+    waiting = null;
+    heroSlot.replaceChildren();
+    side.el.hidden = false;
+  };
   // railNote replaces the rail's loading item with a note when no view is coming
   const railNote = (text) => {
     tocList.replaceChildren(el("li", "muted", text));
@@ -583,17 +638,20 @@ export function createSessionPage(ctx = {}) {
   };
   page.setStatus = (text, kind = "note") => {
     status.replaceChildren();
+    // a note while the page waits ("building session…") takes the loading line's place
+    if (!view && kind !== "error") {
+      hold(text);
+      return;
+    }
     if (text) status.append(el("p", `page-note${kind === "error" ? " error" : ""}`, text));
-    // until the view arrives the page keeps its loader, under any note ("building session…")
-    loader = !view && kind !== "error" ? skeleton("Loading the session…", 4, "cards") : null;
-    if (loader) status.append(loader);
     if (!view) {
-      if (kind === "error") railNote("Turns not loaded.");
+      release();
+      railNote("Turns not loaded.");
       reconcile(story, [status]);
     }
   };
-  // setMissing says the session does not exist: a note with a way back, and no loader or
-  // rail skeleton left on the page
+  // setMissing says the session does not exist: a note with a way back, and no waiting card
+  // or rail skeleton left on the page
   page.setMissing = () => {
     status.replaceChildren();
     const note = el("p", "page-note error", "Session not found. ");
@@ -601,8 +659,8 @@ export function createSessionPage(ctx = {}) {
     back.href = "#/";
     note.append(back);
     status.append(note);
-    loader = null;
     if (!view) {
+      release();
       railNote("No turns.");
       reconcile(story, [status]);
     }
@@ -621,9 +679,9 @@ export function createSessionPage(ctx = {}) {
   page.dialog = dialog;
   page.entries = () => entries;
   page.current = () => current;
-  const waiting = el("li");
-  waiting.append(skeleton("Loading turns…", 6, "rows"));
-  tocList.replaceChildren(waiting);
+  const turnsWait = el("li");
+  turnsWait.append(skeleton("Loading turns…", 6, "rows"));
+  tocList.replaceChildren(turnsWait);
   page.setStatus("");
   return page;
 }
