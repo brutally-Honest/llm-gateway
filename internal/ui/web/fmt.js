@@ -39,9 +39,6 @@ export function bytes(n) {
 // plural is "1 file" or "3 files".
 export const plural = (n, one, many = `${one}s`) => `${n ?? 0} ${n === 1 ? one : many}`;
 
-// UNKNOWN_ACCOUNT is the server's label for a session no hook named a config folder for.
-export const UNKNOWN_ACCOUNT = "unknown";
-
 // el builds an element; all text goes in through textContent, never as HTML.
 export function el(tag, cls, text) {
   const e = document.createElement(tag);

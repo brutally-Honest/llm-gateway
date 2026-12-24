@@ -1,6 +1,6 @@
 import { timeElement } from "./entries.js";
 import { FILTERS } from "./filters.js";
-import { UNKNOWN_ACCOUNT, bytes, dur, plural } from "./fmt.js";
+import { bytes, dur, plural } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
 import { termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
@@ -144,11 +144,11 @@ export function rowCells(s) {
   const toolText = nonZero(tools.total, "tool call");
   const changes = [nonZero(e.changed ?? 0, "file changed", "files changed"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")].filter(Boolean).join(" · ");
   const work = [prompts, hooksOnly ? "no model calls captured" : calls, toolText].filter(Boolean).join(" · ");
-  // the account comes with the row's facts, so a pending row has none (spec 064); "unknown"
-  // alone would not say what is unknown
+  // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
+  // folder alone would not say that it is the account
   const acct = (!pending && l.account) || {};
   return {
-    account: acct.label === UNKNOWN_ACCOUNT ? "account unknown" : acct.label || "",
+    account: acct.label ? `account ${acct.label}` : "",
     orgs: (acct.orgs || []).join(", "),
     hooksOnly,
     pending,

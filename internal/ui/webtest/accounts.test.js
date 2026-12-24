@@ -83,15 +83,18 @@ test("aRowShowsTheAccountAfterTheFolder", () => {
   const p = listPage();
   p.page.update({ items: [row()] });
   const place = withClass(p.page.el, "splace")[0];
-  assert.equal(place.textContent, "~/shop-api · work · m1");
+  assert.equal(place.textContent, "~/shop-api · account work · m1");
   assert.equal(place.title, "/home/u/shop-api · org 3fa2c1");
   assert.doesNotMatch(textOf(p.page.el), /org 3fa2c1/);
+  assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "account ~/.agent");
   assert.equal(rowCells(row({ list: { account: unknown } })).account, "account unknown");
 });
 
 test("aPendingRowShowsNoAccount", () => {
   assert.equal(rowCells(row({ pending: true, list: { folder: "~/shop-api" } })).account, "");
 });
+
+const words = (e) => textOf(e).trim().replace(/\s+/g, " ");
 
 // The session page's line of facts.
 function facts(acct) {
@@ -104,14 +107,23 @@ function facts(acct) {
 
 test("theSessionPageNamesTheAccountAndItsFolder", () => {
   const { meta } = facts(account({ orgs: ["org 3fa2c1", "org 0b9d11"] }));
-  assert.deepEqual(meta().map((s) => s.textContent), ["~/shop-api", "Account work · ~/.agent-work", "org 3fa2c1", "org 0b9d11", "cc"]);
+  assert.deepEqual(meta().map(words), ["Folder ~/shop-api", "Account work · ~/.agent-work", "Org 3fa2c1", "Org 0b9d11", "Client cc"]);
   assert.equal(meta()[1].title, "/home/u/.agent-work");
 });
 
 test("anUnnamedAccountIsItsFolderAndAnUnknownOneSaysSo", () => {
   const plain = facts(account({ label: "~/.agent", name: undefined, folder: "~/.agent", orgs: [] }));
-  assert.equal(plain.meta()[1].textContent, "Account ~/.agent");
-  assert.equal(facts(unknown).meta()[1].textContent, "Account unknown");
+  assert.equal(words(plain.meta()[1]), "Account ~/.agent");
+  assert.equal(words(facts(unknown).meta()[1]), "Account unknown");
+});
+
+// AC12: every fact is a chip of the page's own style, and its label is the quiet part.
+test("everyFactOfTheHeaderIsAChipWithAQuietLabel", () => {
+  const { meta } = facts(account());
+  assert.ok(meta().every((c) => c.className === "pill"));
+  const [folder, acct] = meta();
+  assert.deepEqual(withClass(folder, "l").map((l) => l.textContent), ["Folder ", ""]);
+  assert.deepEqual(withClass(acct, "l").map((l) => l.textContent), ["Account ", " · ~/.agent-work"]);
 });
 
 test("aLiveUpdateKeepsTheAccountSpans", () => {
