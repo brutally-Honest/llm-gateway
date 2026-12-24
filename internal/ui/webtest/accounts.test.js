@@ -1,6 +1,7 @@
 // Spec 064: the account filter and the account labels on a list row and the session page.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createSessionsPage, rowCells } from "../web/sessions-page.js";
 import { createSessionPage } from "../web/session-page.js";
 import { StubElement, byTag, installDom, textOf, withClass } from "./dom-stub.js";
@@ -117,13 +118,33 @@ test("anUnnamedAccountIsItsFolderAndAnUnknownOneSaysSo", () => {
   assert.equal(words(facts(unknown).meta()[1]), "Account unknown");
 });
 
-// AC12: every fact is a chip of the page's own style, and its label is the quiet part.
-test("everyFactOfTheHeaderIsAChipWithAQuietLabel", () => {
+// AC12: every fact is an item of its own, and its label is the quiet part.
+test("everyFactOfTheHeaderIsAnItemWithAQuietLabel", () => {
   const { meta } = facts(account());
-  assert.ok(meta().every((c) => c.className === "pill"));
+  assert.ok(meta().every((c) => c.className === "fact"));
   const [folder, acct] = meta();
   assert.deepEqual(withClass(folder, "l").map((l) => l.textContent), ["Folder ", ""]);
   assert.deepEqual(withClass(acct, "l").map((l) => l.textContent), ["Account ", " · ~/.agent-work"]);
+});
+
+// They are facts, not actions: they share no class with the buttons, and nothing in their style
+// says "click me". The buttons keep their border and hover.
+test("theFactsDoNotLookLikeButtons", () => {
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), body }));
+  const fact = rules.filter((r) => /\.fact\b/.test(r.sel));
+  assert.ok(fact.length > 0);
+  for (const r of fact) {
+    assert.doesNotMatch(r.sel, /:hover|:active|:focus/, r.sel);
+    const props = r.body.split(";").map((d) => d.split(":")[0].trim()).filter(Boolean);
+    assert.deepEqual(props.filter((p) => !["min-width", "color", "font-size", "overflow-wrap"].includes(p)), [], `${r.sel} sets only how text looks`);
+    assert.doesNotMatch(r.body, /(?<!-)color: (?!var\(--)/, `${r.sel} takes its colour from the theme`);
+  }
+  const btn = rules.filter((r) => r.sel === ".btn").map((r) => r.body).join("");
+  assert.match(btn, /border: 1px solid var\(--border\)/);
+  assert.ok(rules.some((r) => r.sel === ".btn:hover"));
+  const { meta } = facts(account());
+  assert.ok(meta().every((c) => !/^(button|a)$/i.test(c.tagName) && !c.attrs.role));
 });
 
 test("aLiveUpdateKeepsTheAccountSpans", () => {

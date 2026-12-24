@@ -292,10 +292,12 @@ skips these and takes the first real prompt. A turn titled this way is still a t
 
 At the top of the page:
 
-- The status ("active" shows a pill), then one chip each for the time span, the folder, the
-  account, each organisation, the models (when there are several) and the client. The account
+- The status ("active" shows a pill), then the facts as plain text, each with a quiet label:
+  the time span, the folder, the account, each organisation, the models (when there are
+  several) and the client. They are not buttons; hover one for its full folder. The account
   reads "Account work · ~/.claude-work" (the name, then its folder), "Account ~/.claude" when
-  the folder has no name, or "Account unknown". An organisation reads "Org 3fa2c1". See [More than one account](clients/claude-code.md#more-than-one-account).
+  the folder has no name, or "Account unknown". An organisation reads "Org 3fa2c1".
+  See [More than one account](clients/claude-code.md#more-than-one-account).
 - **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
   and the turn's own clock tick once a second, even when nothing new has been stored.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
