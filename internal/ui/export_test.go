@@ -16,7 +16,7 @@ func TestSessionView_EqualsTheServedView(t *testing.T) {
 	d.callWith("b", 3, false, nil, "user:fix the retry", "assistant:Fixed.")
 	served := getView(t, e)
 
-	v, incomplete, err := sessionViewAt(t.Context(), e.d.Reader, e.d.Rules, e.d.AttributionSkew, sid(), e.d.Now())
+	v, incomplete, err := sessionViewAt(t.Context(), e.d.Reader, e.d.viewSettings(), sid(), e.d.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +40,10 @@ func TestSessionView_EqualsTheServedView(t *testing.T) {
 	if len(turnsOf(served)) == 0 {
 		t.Error("the compared view has no turns")
 	}
-	if _, _, err := SessionView(t.Context(), e.d.Reader, e.d.Rules, 0, sid()); err != nil {
+	if _, _, err := SessionView(t.Context(), e.d.Reader, ViewSettings{Rules: e.d.Rules}, sid()); err != nil {
 		t.Errorf("SessionView: %v", err)
 	}
-	if _, _, err := SessionView(t.Context(), e.d.Reader, e.d.Rules, 0, "bad"); !errors.Is(err, ErrNoSession) {
+	if _, _, err := SessionView(t.Context(), e.d.Reader, ViewSettings{Rules: e.d.Rules}, "bad"); !errors.Is(err, ErrNoSession) {
 		t.Errorf("unknown id: %v, want ErrNoSession", err)
 	}
 }

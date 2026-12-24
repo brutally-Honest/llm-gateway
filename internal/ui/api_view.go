@@ -123,7 +123,9 @@ func endOnlyHooks(bs builtSession, hooks []store.HookRow) bool {
 	return true
 }
 
-func (d Deps) viewDeps() viewDeps { return viewDeps{rules: d.Rules, skew: d.AttributionSkew} }
+func (d Deps) viewSettings() ViewSettings {
+	return ViewSettings{Rules: d.Rules, Skew: d.AttributionSkew, Secrets: d.Secrets}
+}
 
 func mountView(api chi.Router, d Deps) {
 	api.Get("/sessions/{id}/view", d.getView)
@@ -287,7 +289,7 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	last := lastActivity(built.bs, hooks)
 	endOnly := endOnlyHooks(built.bs, hooks)
 	active := isActive(last, endOnly, now)
-	v, degraded, partial, err := d.viewDeps().sessionViewPartial(c, who, built.bs, hooks, active, key)
+	v, degraded, partial, err := d.viewSettings().sessionViewPartial(c, who, built.bs, hooks, active, key)
 	if err != nil {
 		return timeline.View{}, false, err
 	}
@@ -411,7 +413,7 @@ func (d Deps) fullViewToDisk(who sessIdent, ident store.SessionIdent, ver store.
 		fail(err)
 		return
 	}
-	bs, err := buildSessionFn(c, who, d.Rules[who.client], entryCut)
+	bs, err := buildSessionFn(c, who, d.Rules[who.client], d.viewSettings().buildOptions())
 	if err != nil {
 		fail(err)
 		return
@@ -432,7 +434,7 @@ func (d Deps) fullViewToDisk(who sessIdent, ident store.SessionIdent, ver store.
 	if isActive(last, endOnly, d.now()) {
 		return // woke up meanwhile (D18)
 	}
-	v, degraded, partial, err := d.viewDeps().sessionViewPartial(c, who, bs, hooks, false, key)
+	v, degraded, partial, err := d.viewSettings().sessionViewPartial(c, who, bs, hooks, false, key)
 	if err != nil || degraded || partial {
 		fail(err)
 		return

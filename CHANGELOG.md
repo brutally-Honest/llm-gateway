@@ -11,6 +11,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - [Back up the store](docs/capture.md#7-back-up-the-store): how to stop the gateway, wait until
   it has really exited (on macOS the stop command returns earlier), copy `capture.dir` and
   check the copy.
+- [Secret alerts](docs/capture.md#secret-alerts): a session that touched a secret file, or has
+  a key in a prompt or in tool output, says so first under "Needs a look", with what and
+  where, never the value. A call that was blocked or failed is shown apart, as an attempt. The
+  session view and the JSON export list them in `secrets` and `secret_attempts`.
+  It is on by default, set under `capture.secret_alerts`, and stored data is not changed.
+  Old sessions get their alerts in the background after the restart.
 
 ### Fixed
 - The hand-made login service in [claude-code.md](docs/clients/claude-code.md) now passes

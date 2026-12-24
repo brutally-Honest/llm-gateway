@@ -109,9 +109,9 @@ func runExport(ctx context.Context, d deps) int {
 	// One id is the single-session export, unchanged; several share one file (spec 060 AC23).
 	var file ui.ExportFile
 	if len(ids) == 1 {
-		file, err = ui.Export(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, ids[0], opts)
+		file, err = ui.Export(ctx, r, viewSettings(cfg), ids[0], opts)
 	} else {
-		file, err = ui.ExportMany(ctx, r, uiRules(), cfg.Effects.Attribution.Skew, ids, opts)
+		file, err = ui.ExportMany(ctx, r, viewSettings(cfg), ids, opts)
 	}
 	if err != nil {
 		var none ui.NoSessionError

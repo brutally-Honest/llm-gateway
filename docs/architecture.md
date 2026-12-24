@@ -46,6 +46,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 | Capture pipeline | `internal/capture` | A bounded channel and a fixed number of workers. A worker stores the raw exchange, parses it, and stores the canonical events. |
 | Store | `internal/store` | SQLite plus blob files. Writes go through one writer connection; the UI uses a separate read-only reader. |
 | Timeline | `internal/timeline` | Turns stored events into turns, tool calls, effects, "Needs a look" items and per-call views. Used only on the read side. |
+| Secret rules | `internal/secretscan` | Which paths are secret files and which texts hold a known key format. The timeline asks it and shows names, never a value. |
 | Cost | `internal/cost` | API-equivalent cost from captured usage and a price table shipped with the adapter. |
 | Effects | `internal/effects`, `internal/netproxy` | File changes at checkpoints, files Claude's tools read, and network connections made through the gateway's own HTTP and SOCKS proxies. |
 | Hooks endpoint | `internal/hooks` | Takes Claude Code's hook events and hands them to their own queue and sink. |

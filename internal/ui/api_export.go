@@ -64,7 +64,7 @@ func (d Deps) getExport(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), exportTimeout)
 	defer cancel()
-	f, err := exportAt(ctx, d.Reader, d.Rules, d.AttributionSkew, chi.URLParam(r, "id"), opts, d.now())
+	f, err := exportAt(ctx, d.Reader, d.viewSettings(), chi.URLParam(r, "id"), opts, d.now())
 	if errors.Is(err, ErrNoSession) {
 		writeErr(w, http.StatusNotFound, "not_found", "no such session")
 		return
@@ -92,7 +92,7 @@ func (d Deps) getExportMany(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), exportTimeout)
 	defer cancel()
-	f, err := exportManyAt(ctx, d.Reader, d.Rules, d.AttributionSkew, ids, opts, d.now())
+	f, err := exportManyAt(ctx, d.Reader, d.viewSettings(), ids, opts, d.now())
 	var none NoSessionError
 	if errors.As(err, &none) {
 		writeErr(w, http.StatusNotFound, "not_found", none.Error()[len("ui: "):])
