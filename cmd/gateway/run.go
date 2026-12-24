@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -832,7 +833,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: c.view.Rules, Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
-		AttributionSkew: c.view.Skew, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
+		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
 
@@ -886,7 +887,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		ctx, stopBG = context.WithCancel(ctx)
 		// The persistent cache hashes the executable (tens of ms) before the UI serves; if
 		// that or the store check fails, the UI runs from memory alone.
-		if disk, err = ui.OpenDiskCache(ctx, dir, version, view.Skew, reader, log, m); err != nil {
+		if disk, err = ui.OpenDiskCache(ctx, dir, version, view, reader, log, m); err != nil {
 			log.Warn("ui view cache is off for this run", zap.Error(err))
 			disk = nil
 		}
@@ -894,7 +895,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		digests = ui.NewDigestCache(ctx, log).WithDisk(disk)
 		views = ui.NewViewCache()
 		hub = ui.NewHub(ui.Deps{Ctx: ctx, Log: log, Reader: reader, Rules: view.Rules, Timelines: timelines, Digests: digests,
-			Views: views, Disk: disk, AttributionSkew: view.Skew, Accounts: view.Accounts, OrgLabel: view.OrgLabel, Metrics: m, Unwatched: ref.unwatched})
+			Views: views, Disk: disk, AttributionSkew: view.Skew, Secrets: view.Secrets, Accounts: view.Accounts, OrgLabel: view.OrgLabel, Metrics: m, Unwatched: ref.unwatched})
 		cfg.OnCommit = hub.Publish
 	}
 	sink := capture.NewSink(cfg, st, log)
@@ -1390,7 +1391,11 @@ func orgLabel(protocol string, response http.Header) string {
 
 // viewSettings is what every session view is built with for cfg: the page's and an export's.
 func viewSettings(cfg config.Config) ui.ViewSettings {
-	return ui.ViewSettings{Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew, Accounts: cfg.Accounts, OrgLabel: orgLabel}
+	home, _ := os.UserHomeDir()
+	return ui.ViewSettings{
+		Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew, Secrets: cfg.SecretAlerts.Rules(home),
+		Accounts: cfg.Accounts, OrgLabel: orgLabel,
+	}
 }
 
 // runnerRef is the checkpoint runner, once it exists. The UI hub is built before the

@@ -19,6 +19,7 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	Upstreams       map[string]Upstream // by adapter name; nil when Options.Upstreams is empty
 	Capture         Capture
+	SecretAlerts    SecretAlerts // capture.secret_alerts
 	Hooks           Hooks
 	RateLimit       RateLimit
 	UI              UI
@@ -105,6 +106,7 @@ func Defaults() Config {
 		LogLevel:        "info",
 		ShutdownTimeout: 10 * time.Second, // spec 019: the grace for in-flight model calls
 		Capture:         defaultCapture(),
+		SecretAlerts:    defaultSecretAlerts(),
 		Hooks:           defaultHooks(),
 		RateLimit:       defaultRateLimit(),
 		UI:              defaultUI(),
@@ -132,6 +134,7 @@ func settingsFor(specs []UpstreamSpec) []setting {
 		s = append(s, upstreamSettings(spec.Name)...)
 	}
 	s = append(s, captureSettings()...)
+	s = append(s, secretAlertsSettings()...)
 	s = append(s, hooksSettings()...)
 	s = append(s, uiSettings()...)
 	s = append(s, effectsSettings()...)

@@ -46,7 +46,7 @@ func sessionViewAt(ctx context.Context, r *store.Reader, vs ViewSettings, id str
 	if v := vers[ident]; v.ExCount == 0 && v.HookCount == 0 {
 		return timeline.View{}, false, ErrNoSession
 	}
-	bs, err := buildSession(c, who, vs.Rules[client], entryCut)
+	bs, err := buildSession(c, who, vs.Rules[client], vs.buildOptions())
 	if err != nil {
 		return timeline.View{}, false, err
 	}

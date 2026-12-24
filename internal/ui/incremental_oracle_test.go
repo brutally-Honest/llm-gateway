@@ -350,11 +350,11 @@ func checkOracle(t *testing.T, steps []oracleStep) {
 		if err := st.run(ctx, s); err != nil {
 			fail("store write: %v", err)
 		}
-		inc, info, err := buildSessionInc(c, who, rules, entryCut, prev)
+		inc, info, err := buildSessionInc(c, who, rules, buildOptions{cut: entryCut}, prev)
 		if err != nil {
 			fail("incremental build: %v", err)
 		}
-		full, err := buildSession(c, who, rules, entryCut)
+		full, err := buildSession(c, who, rules, buildOptions{cut: entryCut})
 		if err != nil {
 			fail("full build: %v", err)
 		}

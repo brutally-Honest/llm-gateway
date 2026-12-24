@@ -35,9 +35,9 @@ const (
 	// diskFormat is the entry format; a change makes every old entry a miss. 2: a turn's
 	// prompt fields changed (spec 056: prompt_source, reminders_omitted_bytes,
 	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
-	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a session's
-	// account (spec 064).
-	diskFormat = 4
+	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a view lists
+	// the secrets the session touched (spec 063). 5: a session's account (spec 064).
+	diskFormat = 5
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
@@ -185,11 +185,11 @@ type DiskCache struct {
 
 // OpenDiskCache opens the cache of this build under dir (capture.dir) and starts its
 // writer, which stops with ctx. The build identity is the cache format, version, a hash of
-// the running executable, the attribution skew, the home folder and the local time zone's
-// name and rules. Before anything is read, the store's largest ids are compared with the build
+// the running executable, the attribution skew, the secret alert settings, the home folder and
+// the local time zone's name and rules. Before anything is read, the store's largest ids are compared with the build
 // folder's high-water file: if the store is behind it, the store was replaced by an older
 // copy and the folder is deleted (AC8). An error means the caller runs without the cache.
-func OpenDiskCache(ctx context.Context, dir, version string, skew time.Duration, r *store.Reader, log *zap.Logger, m *observability.Metrics) (*DiskCache, error) {
+func OpenDiskCache(ctx context.Context, dir, version string, vs ViewSettings, r *store.Reader, log *zap.Logger, m *observability.Metrics) (*DiskCache, error) {
 	if log == nil {
 		log = zap.NewNop()
 	}
@@ -198,7 +198,7 @@ func OpenDiskCache(ctx context.Context, dir, version string, skew time.Duration,
 		return nil, err
 	}
 	home, _ := os.UserHomeDir()
-	build := buildIdentity(version, exe, skew, home, time.Local, os.Getenv("TZ"), localtimeHash())
+	build := buildIdentity(version, exe, vs.Skew, home, time.Local, os.Getenv("TZ"), localtimeHash(), vs.Secrets.Key())
 	base := filepath.Join(dir, diskDirName)
 	c := &DiskCache{
 		build: build, root: filepath.Join(base, build), ctx: ctx, r: r, log: log, m: m,
@@ -241,9 +241,10 @@ func (c *DiskCache) Wait(ctx context.Context) bool {
 // tz is the TZ environment variable and localtime the hex sha256 of /etc/localtime ("" when
 // unreadable): the fingerprint samples two dates a year, so zones that differ only in
 // their transition hours (Asia/Beirut and Europe/Sofia) need these to tell them apart.
-func buildIdentity(version string, exe [sha256.Size]byte, skew time.Duration, home string, zone *time.Location, tz, localtime string) string {
+// secretsKey names the secret alert settings: a cached view holds the alerts they gave.
+func buildIdentity(version string, exe [sha256.Size]byte, skew time.Duration, home string, zone *time.Location, tz, localtime, secretsKey string) string {
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%d\x00%s\x00%x\x00%d\x00%s\x00%s\x00%s\x00%s\x00%s", diskFormat, version, exe, int64(skew), home, zone.String(), zoneFingerprint(zone), tz, localtime)
+	_, _ = fmt.Fprintf(h, "%d\x00%s\x00%x\x00%d\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s", diskFormat, version, exe, int64(skew), home, zone.String(), zoneFingerprint(zone), tz, localtime, secretsKey)
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 

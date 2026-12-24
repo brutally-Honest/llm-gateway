@@ -69,7 +69,7 @@ func memoOutputs(t *testing.T, e *digestEnv, key string) map[string][]byte {
 		t.Fatal(err)
 	}
 	who := sessIdent{core.PrincipalLocal, "cc", key}
-	bs, err := buildSession(src, who, testRules{}, entryCut)
+	bs, err := buildSession(src, who, testRules{}, buildOptions{cut: entryCut})
 	if err != nil {
 		t.Fatal(err)
 	}

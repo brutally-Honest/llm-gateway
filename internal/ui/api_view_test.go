@@ -409,9 +409,9 @@ func countBuilds(t *testing.T) *atomic.Int32 {
 	t.Helper()
 	var n atomic.Int32
 	real := buildSessionFn
-	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
+	buildSessionFn = func(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
 		n.Add(1)
-		return real(c, who, rules, cut)
+		return real(c, who, rules, o)
 	}
 	t.Cleanup(func() { buildSessionFn = real })
 	return &n
