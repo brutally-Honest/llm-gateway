@@ -1370,6 +1370,11 @@ func uiRules() map[string]ui.ClientRules {
 	return map[string]ui.ClientRules{claudecode.Name: claudecode.Profile{}}
 }
 
+// viewSettings is what every session view is built with for cfg: the page's and an export's.
+func viewSettings(cfg config.Config) ui.ViewSettings {
+	return ui.ViewSettings{Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew}
+}
+
 // runnerRef is the checkpoint runner, once it exists. The UI hub is built before the
 // runner (the runner publishes to the hub), so it reads the runner's folders marked too
 // big to watch through this.

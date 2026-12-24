@@ -63,7 +63,7 @@ func memoOutputs(t *testing.T, e *digestEnv, key string) map[string][]byte {
 	t.Helper()
 	src := e.d.Reader.WithContext(t.Context())
 	row := store.SessionRow{PrincipalID: core.PrincipalLocal, Client: "cc", SessionKey: key}
-	vd := viewDeps{rules: map[string]ClientRules{"cc": testRules{}}}
+	vd := ViewSettings{Rules: map[string]ClientRules{"cc": testRules{}}}
 	m, err := computeMemo(src, vd, row)
 	if err != nil {
 		t.Fatal(err)

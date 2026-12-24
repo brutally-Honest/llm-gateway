@@ -20,7 +20,7 @@ func TestExport_DefaultOutputUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, incomplete, err := ui.SessionView(t.Context(), r, uiRules(), 0, id)
+	view, incomplete, err := ui.SessionView(t.Context(), r, ui.ViewSettings{Rules: uiRules()}, id)
 	_ = r.Close()
 	if err != nil {
 		t.Fatal(err)

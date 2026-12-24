@@ -15,11 +15,13 @@ import (
 // maxUnassignedNoted is the most unassigned connections a view reads to name them.
 const maxUnassignedNoted = 50
 
-// viewDeps is what a session view is built with beyond the store: the client rules and
-// the attribution skew, shared by the API and the CLI.
-type viewDeps struct {
-	rules map[string]ClientRules
-	skew  time.Duration
+// ViewSettings is what a session view is built with beyond the store, shared by the API and
+// the CLI, so a page and an export of the same session agree.
+type ViewSettings struct {
+	// Rules maps a client name to its rules.
+	Rules map[string]ClientRules
+	// Skew widens each tool call's span when effects are labelled (spec 015).
+	Skew time.Duration
 }
 
 // sessionView builds one session's view (spec 016 AC1) from a timeline build: it reads the
@@ -33,7 +35,7 @@ type viewReader interface {
 	UnassignedConnsBetween(from, to int64, limit int) ([]store.EffectRow, error)
 }
 
-func (vd viewDeps) sessionView(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (timeline.View, error) {
+func (vd ViewSettings) sessionView(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (timeline.View, error) {
 	v, _, err := vd.sessionViewChecked(c, who, bs, hooks, active, version)
 	return v, err
 }
@@ -43,7 +45,7 @@ func (vd viewDeps) sessionView(c viewReader, who sessIdent, bs builtSession, hoo
 // a transient I/O error), so the view was
 // built with less than the store holds. The view is served as it is, but no cache may keep
 // it (spec 030 D16).
-func (vd viewDeps) sessionViewChecked(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (_ timeline.View, degraded bool, _ error) {
+func (vd ViewSettings) sessionViewChecked(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (_ timeline.View, degraded bool, _ error) {
 	v, degraded, _, err := vd.sessionViewPartial(c, who, bs, hooks, active, version)
 	return v, degraded, err
 }
@@ -53,7 +55,7 @@ func (vd viewDeps) sessionViewChecked(c viewReader, who sessIdent, bs builtSessi
 // may later show the content (another session can heal a shared blob, 045 D14, without
 // changing this session's version). A partial view is correct for now, so memory may
 // keep it, but no disk cache may: a restart rebuilds it from the store (045 round 2).
-func (vd viewDeps) sessionViewPartial(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (_ timeline.View, degraded, partial bool, _ error) {
+func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtSession, hooks []store.HookRow, active bool, version string) (_ timeline.View, degraded, partial bool, _ error) {
 	ident := store.SessionIdent{Principal: who.principal, Client: who.client, Key: who.name}
 	rows, err := c.SessionEffects(ident)
 	if err != nil {
@@ -72,9 +74,9 @@ func (vd viewDeps) sessionViewPartial(c viewReader, who sessIdent, bs builtSessi
 		}
 		return b
 	}
-	rules := vd.rules[who.client]
+	rules := vd.Rules[who.client]
 	attrRules, _ := rules.(core.AttributionRules)
-	attrs := effects.Attribute(hooks, rows, attrRules, content, vd.skew)
+	attrs := effects.Attribute(hooks, rows, attrRules, content, vd.Skew)
 	labels := make([]timeline.EffectLabel, len(attrs))
 	for i, a := range attrs {
 		labels[i] = toLabel(a)
@@ -119,8 +121,8 @@ func (vd viewDeps) sessionViewPartial(c viewReader, who sessIdent, bs builtSessi
 
 // harnessLookup asks every client's attribution rules, by name, whether a host is its
 // harness's own traffic.
-func (vd viewDeps) harnessLookup() effects.HarnessLookup {
-	return Deps{Rules: vd.rules}.harnessLookup("")
+func (vd ViewSettings) harnessLookup() effects.HarnessLookup {
+	return Deps{Rules: vd.Rules}.harnessLookup("")
 }
 
 func toLabel(a effects.Attribution) timeline.EffectLabel {
