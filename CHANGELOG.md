@@ -21,6 +21,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session view and the JSON export list them in `secrets` and `secret_attempts`.
   It is on by default, set under `capture.secret_alerts`, and stored data is not changed.
   Old sessions get their alerts in the background after the restart.
+- [Network per session](docs/what-gets-recorded.md#several-sessions-at-once): with several
+  `claude` sessions at once, each one's network connections are shown on its own page instead of
+  under "Unassigned connections". Run `gateway install` and open a new terminal to get it; the
+  old function keeps working as before, and `gateway doctor` says which one you have. Commands in
+  Claude Code's sandbox and SOCKS connections are linked as before.
 
 ### Fixed
 - The hand-made login service in [claude-code.md](docs/clients/claude-code.md) now passes
