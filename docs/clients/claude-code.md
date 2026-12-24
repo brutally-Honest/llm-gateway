@@ -335,8 +335,14 @@ claude() {
   if [ ! -x "$HOME/.local/bin/gateway" ]; then
     why="gateway binary missing"
   elif why=$("$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' 2>&1 >/dev/null); then
-    command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-    return
+    (
+      file=$(exec "$HOME/.local/bin/gateway" launch-settings -dir '/home/you/.local/state/llm-gateway/launches' -settings "$HOME/.config/llm-gateway/claude-settings.json") ||
+        { [ $? -eq 1 ] || echo "llm-gateway: this launch is not tagged; run gateway doctor" >&2; file="$HOME/.config/llm-gateway/claude-settings.json"; }
+      exec env claude --settings "$file" "$@"
+    )
+    local code=$?
+    "$HOME/.local/bin/gateway" launch-settings -dir '/home/you/.local/state/llm-gateway/launches' -sweep >/dev/null 2>&1 || :
+    return $code
   fi
   echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2
   command claude "$@"
@@ -361,6 +367,28 @@ a small record file each time a run misses the gateway:
 If that write fails, nothing is printed and Claude Code still starts. `gateway doctor` and the
 sessions page count these lines (see [Check: uncaptured](../install.md#check-uncaptured)). A
 function you add by hand can leave the line out; nothing else depends on it.
+
+#### One settings file per launch
+
+So that several sessions at once each show their own network connections, every launch gets a
+settings file of its own. `gateway launch-settings` copies the installed one and adds a random
+launch id, such as `launch-4acf2f0719fc93e4`, in three places: as the user name in the proxy
+URLs, in a header of the gateway's hooks (`X-LLM-Gateway-Launch`), and in git's setting to send
+that user name. The hooks tell the gateway which session the launch is in, and each connection
+goes to that session. The design is [ADR 0030](../decisions/0030-launch-tags.md).
+
+- **Where.** `~/.local/state/llm-gateway/launches` (mode 0700), one file of mode 0600 per
+  running launch, named after its process. It is deleted when `claude` ends. If the terminal was
+  closed or `claude` was killed or suspended meanwhile, the next launch or the next start of the
+  gateway deletes it.
+- **When it cannot be written.** `claude` starts with the installed settings file, as in earlier
+  versions, and one line on stderr says why. `gateway doctor` shows it too
+  ([Check: launches](../install.md#check-launches)).
+- **Privacy.** The id is no secret and gives no access. The gateway never logs, stores or
+  forwards it; it keeps only the session it leads to. A command that prints its environment, such
+  as `env`, does show it in that session's captured output.
+- **An older function**, or one you wrote by hand, keeps working without a tag. Run `gateway
+  install` and open a new terminal to get the new one.
 
 Change the address if `listen_addr` is not the default. Claude Code started from an IDE
 extension or the Claude app does not run this function, so those sessions are not captured.
@@ -390,9 +418,10 @@ The settings file now carries everything the shell exports and user-scope hooks 
 - Network: traffic through the gateway's proxy only. HTTPS shows host, port, bytes, timing
   and outcome; it is never decrypted. With the sandbox on, all Bash commands; MCP servers
   only if they use the proxy setting.
-- A connection is linked to a session only when exactly one session has had a hook event
-  in the last 10 minutes (`effects.network.active_window`) and has not ended; with none or
-  two or more it is listed under "unassigned connections" on the Sessions page.
+- A connection of a tagged launch is linked to that launch's session. One without a tag is
+  linked only when exactly one session is active; else it is listed under "unassigned
+  connections" on the Sessions page. The rule, and what carries no tag, is in
+  [what-gets-recorded.md](../what-gets-recorded.md#several-sessions-at-once).
 - Copies of changed text files, `.env` included, are stored as-is (ADR 0005).
 
 The full list of accepted limits is in `specs/014-file-and-network-effects/research.md`.

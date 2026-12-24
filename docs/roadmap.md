@@ -7,8 +7,6 @@ v1 is complete (PLAN §7: every phase in the v1 order is done) apart from the La
 below and AC44, the API-key smoke test of Phase 1.
 
 ## Next
-- **Secret alerts, account labels and per-session network**: flag secrets seen in captured
-  traffic, label which account a session used, and show each session's network use.
 - **File history and tool stats**: a file's changes across sessions, and per-tool counts
   and failures.
 
@@ -24,6 +22,13 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
 - [x] 062 dead code (`specs/062-dead-code/`): every tracked file checked for what needs it;
   finished manual checks and unused code removed, stale text corrected, and a
   [backup how-to](capture.md#7-back-up-the-store) added.
+- [x] 063 secret alerts (`specs/063-secret-alerts/`): a session that touched a secret file or
+  holds a key says so first — see [capture.md](capture.md#secret-alerts).
+- [x] 064 account labels (`specs/064-account-labels/`): each session names the account it came
+  from — see [claude-code.md](clients/claude-code.md#more-than-one-account).
+- [x] 065 network per session (`specs/065-network-per-session/`): each launch is tagged, so its
+  connections go to its own session — see
+  [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
 
 ## Later
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).
@@ -34,11 +39,8 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
   account and prepaid credits.
 - On Ubuntu, test `sandbox.network.allowAllUnixSockets: true` as the workaround for the
   sandbox bug (014 D17).
-- Per-session network attribution when several Claude Code sessions run at once (today
-  connections go to unassigned unless exactly one session has a hook event in the active
-  window and has not ended; 014 AC10's rule). Idea: tag each claude launch with its own id in the proxy URL.
-- Label sessions by account: when several Claude accounts are used on one machine, show
-  which account each session came from; today their sessions are mixed.
+- Network connections of sandboxed commands and over SOCKS carry no launch tag, so with several
+  sessions at once they stay unassigned. Idea: a proxy listener per launch (ADR 0030).
 - The speed follow-ups, re-measured after 016.
   - Cold view build for large sessions (2.3 s server build at 2,000 calls; 016 research
     2026-11-13).
