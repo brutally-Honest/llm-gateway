@@ -555,23 +555,95 @@ test("promptAndAnswerCopyTheirText", async () => {
   }
 });
 
-// spec 027 C4: until the view arrives the page shows loaders, in the story and in the turn
-// list, read out as statuses; a note ("building session…") keeps the loader, an error
-// replaces it, and the view replaces both.
+// spec 027 C4: until the view arrives the page shows loaders, in the overview's place (spec
+// 066) and in the turn list, read out as statuses; a note ("building session…") takes the
+// loading line's place, an error replaces the loader, and the view replaces both.
 test("sessionPageShowsLoadersUntilItsView", () => {
   const page = createSessionPage({});
-  const loaders = () => withClass(page.el, "loading");
-  assert.equal(loaders().length, 2, "one in the story, one in the turn list");
-  assert.ok(loaders().every((l) => l.attrs.role === "status"));
-  assert.match(textOf(page.el), /Loading the session…/);
-  assert.match(textOf(page.el), /Loading turns…/);
-  page.setStatus("building session…");
-  assert.match(textOf(page.el), /building session…\s+Loading the session…/);
+  const loaders = () => [...withClass(page.el, "wait"), ...withClass(page.el, "loading")];
+  const said = () => all(page.el).filter((e) => e.attrs.role === "status").map(textOf);
+  assert.equal(loaders().length, 2, "one in the overview's place, one in the turn list");
+  assert.equal(said().length, 2);
+  assert.ok(said().some((s) => /Loading the session…/.test(s)));
+  assert.ok(said().some((s) => /Loading turns…/.test(s)));
   page.setStatus("boom", "error");
   assert.doesNotMatch(textOf(page.el), /Loading the session…/);
   page.setStatus("");
   page.setView(fixture());
   assert.equal(loaders().length, 0, "the view replaces the loaders");
+});
+
+// spec 066 AC1, AC4, AC6: while the page waits, a card with the overview's own parts holds its
+// place. Its made-up parts are hidden from a screen reader, its one line is a status, and a
+// note changes only that line's words.
+test("aWaitingCardHoldsTheOverviewsPlace", () => {
+  const page = createSessionPage({ sessionId: "s1" });
+  const box = withClass(page.el, "wait")[0];
+  assert.ok(box.className.split(" ").includes("hero"), "the overview's own card");
+  assert.deepEqual(box.children.map((c) => c.className || c.tagName.toLowerCase()), ["h1", "meta", "export-bar", "kpis", "attn", "foot"], "its parts, in its order");
+  assert.equal(withClass(box, "fact").length, 5, "time, folder, account, organisation, client");
+  assert.ok(withClass(box, "fact").some((f) => /^Account /.test(textOf(f))), "the account's facts are held too");
+  assert.equal(withClass(box, "kpi").length, 2);
+  assert.equal(withClass(box, "none").length, 1, "one item under Needs a look");
+  const read = [];
+  const walk = (n) => {
+    if (n.attrs && n.attrs["aria-hidden"] === "true") return;
+    if (!n.children || !n.children.length) read.push(textOf(n));
+    else n.children.forEach(walk);
+  };
+  walk(box);
+  assert.deepEqual(read.filter(Boolean), ["Loading the session…"], "all a screen reader finds");
+  const before = all(page.el);
+  page.setStatus("building session…");
+  assert.deepEqual(all(box).filter((e) => e.attrs.role === "status").map(textOf), ["building session…"]);
+  const after = all(page.el);
+  assert.equal(after.length, before.length, "no line is added");
+  assert.ok(after.every((n, i) => n === before[i]), "and no node replaced");
+  assert.equal(withClass(createSessionPage({}).el, "export-bar").length, 0, "no place for an export button that never comes");
+});
+
+// spec 066 AC2: how tall the overview will be is not known before the view, so the tabs and
+// the story are not on screen until then, and every part of the overview is a new node: a
+// node that was on screen before can move, a new one cannot.
+test("nothingDrawnWhileWaitingIsMovedByTheView", () => {
+  const page = createSessionPage({ sessionId: "s1" });
+  const tabs = page.side.el;
+  const story = withClass(page.el, "story")[0];
+  assert.equal(shown(tabs), false, "no tabs yet");
+  assert.equal(shown(story), false, "no story yet");
+  const held = new Set(all(withClass(page.el, "wait")[0]));
+  page.setView(fixture());
+  assert.equal(withClass(page.el, "wait").length, 0, "the waiting card is gone");
+  assert.equal(shown(tabs), true);
+  assert.equal(shown(story), true);
+  const hero = withClass(page.el, "hero");
+  assert.equal(hero.length, 1);
+  assert.ok(all(hero[0]).every((n) => !held.has(n)), "no part of the waiting card is filled in");
+  // a later view keeps what is there (spec 051)
+  page.setView(fixture());
+  assert.equal(withClass(page.el, "hero")[0], hero[0]);
+  assert.equal(shown(tabs), true);
+});
+
+// spec 066 AC5: a page that cannot load shows its message where it always did, with nothing
+// left that waits.
+test("aFailedLoadLeavesNoWaitingCard", () => {
+  for (const [fail, words] of [[(p) => p.setStatus("boom", "error"), /boom/], [(p) => p.setMissing(), /Session not found/]]) {
+    const page = createSessionPage({ sessionId: "s1" });
+    fail(page);
+    assert.equal(withClass(page.el, "wait").length, 0);
+    assert.equal(withClass(page.el, "loading").length, 0);
+    const note = withClass(page.el, "page-note")[0];
+    assert.match(textOf(note), words);
+    assert.ok(shown(note), "the message is on screen");
+  }
+});
+
+// spec 066 AC3: a loader is not drawn for a fast answer, neither in the overview's place nor in
+// the turn list.
+test("aFastAnswerDrawsNoLoader", () => {
+  const css = readFileSync(new URL("style.css", web), "utf8");
+  assert.match(css, /\n\.hero\.wait, \.toc \.loading \{ animation: wait-in 0s \.2s backwards; \}\n@keyframes wait-in \{ from \{ visibility: hidden; \} \}/);
 });
 
 // spec 066: the "Nothing so far" row is as tall as the item that replaces it. Its mark must not
