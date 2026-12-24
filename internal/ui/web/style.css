@@ -570,10 +570,12 @@ body[data-page="session"] main#app { padding: 0; }
 .status-pill { display: inline-flex; align-self: flex-start; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 1px 10px; }
 .status-pill.active { color: var(--ok); }
 .hero h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; color: var(--hi); overflow-wrap: anywhere; }
-.hero .meta { display: flex; flex-wrap: wrap; gap: 6px; }
-/* one chip per fact, its label quiet; a long folder wraps inside its chip (spec 064 AC12) */
-.hero .meta .pill { min-width: 0; overflow-wrap: anywhere; }
-.hero .meta .pill .l { font-weight: 400; color: var(--muted); }
+.hero .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* the session's facts, each its own item with a quiet label (spec 064 AC12). Plain text and
+   smaller than a .btn: a tint is the same grey as a button's fill in the dark theme. A long
+   folder wraps inside its item. */
+.fact { min-width: 0; color: var(--hi); font-size: 11.5px; overflow-wrap: anywhere; }
+.fact .l { color: var(--muted); }
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .kpi { all: unset; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--card); min-width: 0; }
 button.kpi {

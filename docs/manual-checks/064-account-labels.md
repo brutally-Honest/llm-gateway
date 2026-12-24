@@ -46,14 +46,15 @@ as `~/.claude` and `~/.claude-personal`. Only the second has a name.
    the page comes back with the two rows in place. Then click **Needs a look** and search `zzz`: the empty list names all three.
    **Clear** resets them.
 3. **Session page.** Open "Move the invoice job to the side account." Under the title is
-   one chip per fact: the time, the folder, "Account ~/.claude", two organisations and the
+   one item of plain text per fact: the time, the folder, "Account ~/.claude", two organisations and the
    client. Open "Tidy up my shell aliases.": "Account
    personal · ~/.claude-personal" and one organisation. Its **Export** in Markdown has an Account row.
 4. **A new name.** Add `~/.claude: work` under `accounts` in `$T/config.yaml`, stop the temp
    gateway with `pkill -f "$T/config.yaml"`, and run the `env -i` line again. After a reload
    the old sessions say `work`, and their session page still shows `~/.claude`.
 5. **Themes and width.** Check the list and a session page in light and dark, and at about
-   420 px wide. The filter row and the chips wrap, and the page does not scroll sideways.
+   420 px wide. The filter row and the facts wrap, the facts never look like the **Export**
+   button below them, and the page does not scroll sideways.
 
 ## If something looks wrong
 

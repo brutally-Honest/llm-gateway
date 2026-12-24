@@ -268,12 +268,12 @@ export function createSessionPage(ctx = {}) {
     const pill = el("span", "status-pill active");
     const h1 = el("h1");
     const meta = el("div", "meta");
-    const facts = new Map(); // key -> the chip of one fact, kept across updates
-    // fact is a chip: a quiet label, the value, and a quiet note after it (spec 064 AC12)
+    const facts = new Map(); // key -> the item of one fact, kept across updates
+    // fact is one item of plain text, not a control: a quiet label, the value, and a quiet note after it (spec 064 AC12)
     const fact = (key, label, value, title = "", note = "") => {
       let f = facts.get(key);
       if (!f) {
-        f = { c: el("span", "pill"), v: el("span"), n: el("span", "l") };
+        f = { c: el("span", "fact"), v: el("span"), n: el("span", "l") };
         if (label) f.c.append(el("span", "l", `${label} `));
         f.c.append(f.v, f.n);
         facts.set(key, f);

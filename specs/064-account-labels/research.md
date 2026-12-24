@@ -17,6 +17,7 @@
 - **D14** (2026-12-24) — The two tiles that can have a chart keep its place while there is none. The list used to move down 24 px on load when the charts arrived; the cost is a slightly taller tile on a day with no calls.
 - **D15** (2026-12-24) — The facts under a session's title are the page's own `.pill` chips. The time span has no label, since it reads as a time by itself; the organisation's chip takes the "org" of the server's label as its own label, so the word is not there twice.
 - **D16** (2026-12-24) — A list row writes "account" before a name as well as before a folder: "personal" alone reads as a folder or a tag.
+- **D17** (2026-12-24) — Corrects D15: the facts are plain text with a quiet label, not `.pill` chips. With their border they looked like the Export button under them. A tint with no border was tried first and rejected: in the dark theme it is the same grey as the button's fill (35 against 33 of 255), and the button's border is faint.
 
 ## Notes
 - (2026-12-24) One real call was made with Claude Code 2.1.357 (`claude -p "say hi"`) through a temporary gateway with its own config and store; only names and shapes were read, and the store was deleted afterwards. Response headers: `Anthropic-Organization-Id` (a UUID) and `Anthropic-Workspace-Id`. Request `metadata.user_id`: a JSON text with `device_id`, `account_uuid`, `session_id` and `cc_entrypoint`.
