@@ -38,21 +38,22 @@ as `~/.claude` and `~/.claude-personal`. Only the second has a name.
 ## What to look at
 
 1. **The list.** Seven sessions. The line under each title names the account after the folder:
-   `~/.claude`, `personal`, or "account unknown" (two sessions, with no folder). Hover a line:
+   "account ~/.claude", "account personal", or "account unknown" (two sessions, with no folder). Hover a line:
    the full folder and an `org` label.
 2. **The filter.** **Account** offers "All accounts", `personal`, `~/.claude` and `unknown`.
    Pick `personal`: two sessions, `account=personal` in the address bar. The old rows stay until
    the new ones replace them, with no "Loading sessions…" between, and nothing moves. Reload:
    the page comes back with the two rows in place. Then click **Needs a look** and search `zzz`: the empty list names all three.
    **Clear** resets them.
-3. **Session page.** Open "Move the invoice job to the side account." The line under the title
-   reads "Account ~/.claude" and two `org` labels. Open "Tidy up my shell aliases.": "Account
-   personal · ~/.claude-personal" and one label. Its **Export** in Markdown has an Account row.
+3. **Session page.** Open "Move the invoice job to the side account." Under the title is
+   one chip per fact: the time, the folder, "Account ~/.claude", two organisations and the
+   client. Open "Tidy up my shell aliases.": "Account
+   personal · ~/.claude-personal" and one organisation. Its **Export** in Markdown has an Account row.
 4. **A new name.** Add `~/.claude: work` under `accounts` in `$T/config.yaml`, stop the temp
    gateway with `pkill -f "$T/config.yaml"`, and run the `env -i` line again. After a reload
    the old sessions say `work`, and their session page still shows `~/.claude`.
 5. **Themes and width.** Check the list and a session page in light and dark, and at about
-   420 px wide. The filter row wraps and the page does not scroll sideways.
+   420 px wide. The filter row and the chips wrap, and the page does not scroll sideways.
 
 ## If something looks wrong
 

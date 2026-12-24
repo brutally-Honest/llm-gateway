@@ -60,6 +60,8 @@ made from the header.
   read and then change in one step, and nothing around them shall move. A reload with an account
   in the URL shall show the list with its rows, not a loader first, unless reading them takes
   longer than a moment (0.4 s).
+- **AC12** — The session page shall show each fact under the title as its own chip with a quiet
+  label, wrapping in a narrow window; a list row shall write the account as "account <label>".
 
 ## Edge cases
 - **E1** — The project's own path holds `/projects/` → the last one counts (AC1).

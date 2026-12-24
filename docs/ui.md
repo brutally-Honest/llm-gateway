@@ -69,7 +69,7 @@ One row per session, newest activity first. The columns are:
 |---|---|
 | (status icon) | `●` active, `✗` failed, `◇` hooks only. An ordinary ended session shows none. |
 | **Last active** | When the session last did something. Hover for its start. |
-| **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look. Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". |
+| **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look: "~/shop-api · account ~/.claude · claude-sonnet-5". Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". |
 | **Work** | Prompts, calls and tool calls. |
 | **Changes** | Files changed, commands and sites. |
 | **Time** | How long the session took. |
@@ -292,10 +292,10 @@ skips these and takes the first real prompt. A turn titled this way is still a t
 
 At the top of the page:
 
-- The status ("active" shows a pill), the time span, the folder, the account, the models and
-  the client. The account reads "Account work · ~/.claude-work" (the name, then its folder),
-  "Account ~/.claude" when the folder has no name, or "Account unknown". Each organisation
-  label follows ("org 3fa2c1"). See [More than one account](clients/claude-code.md#more-than-one-account).
+- The status ("active" shows a pill), then one chip each for the time span, the folder, the
+  account, each organisation, the models (when there are several) and the client. The account
+  reads "Account work · ~/.claude-work" (the name, then its folder), "Account ~/.claude" when
+  the folder has no name, or "Account unknown". An organisation reads "Org 3fa2c1". See [More than one account](clients/claude-code.md#more-than-one-account).
 - **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
   and the turn's own clock tick once a second, even when nothing new has been stored.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
