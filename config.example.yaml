@@ -82,6 +82,32 @@ capture:
   # Env: GATEWAY_CAPTURE_KEEP_DAYS
   # keep_days: 30
 
+  # Secret alerts: a session's page lists the secret files its tools touched (.env, *.pem,
+  # id_rsa, .aws/credentials and more) and the keys seen in your prompts and in tool output
+  # (Anthropic, OpenAI, GitHub, GitLab, Slack, Stripe and AWS formats, private keys, JWTs)
+  # under "Needs a look". It says what and where, never the value. Nothing about what is
+  # stored changes: captures still hold everything as sent (ADR 0005). A change here is
+  # applied to old sessions in the background after the next start. docs/capture.md lists
+  # every file and format.
+  secret_alerts:
+    # Env: GATEWAY_CAPTURE_SECRET_ALERTS_ENABLED
+    enabled: true
+
+    # More secret files. A name ("secrets.yaml", "*.vault") matches in any folder, "a/b"
+    # matches the end of a path, "/abs/path" and "~/path" match that path, and a slash at
+    # the end ("private/") means every file under that folder. No commas.
+    # Env: GATEWAY_CAPTURE_SECRET_ALERTS_EXTRA_PATHS (comma-separated)
+    extra_paths: []
+
+    # Paths never to point out, written the same way; they win over every other rule.
+    # Env: GATEWAY_CAPTURE_SECRET_ALERTS_IGNORE_PATHS (comma-separated)
+    ignore_paths: []
+
+    # More key formats, file only: a name to show (up to 40 characters) and an RE2
+    # expression, which must not match the empty text.
+    # extra_patterns:
+    #   Acme token: 'acme_[A-Za-z0-9]{32}'
+
 # Harness hooks: the events a client's lifecycle hooks send to the gateway's ingest route.
 # They have their own queue and memory budget, apart from capture's, so a hook burst
 # does not drop LLM captures. Sizes and counts must be > 0.
