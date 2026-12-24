@@ -1649,3 +1649,47 @@ test("anAnswerForARangeNoLongerPickedIsDropped", async (t) => {
   assert.match(todayText(), /30 sessions 300 model calls/, "the 30-day numbers are shown");
   assert.doesNotMatch(todayText(), /\b70\b/);
 });
+
+// spec 064 AC6: the account is kept in the URL, sent to the server, combined with kind and q,
+// and goes back to page 1; Back restores it.
+const accountSelect = () => byTag(page(), "select")[0];
+const pick = async (label) => {
+  accountSelect().value = label;
+  accountSelect().fire("change");
+  await settle();
+};
+const accountsAnswer = () => ({ items: [sess("a", "alpha", stamp(2))], next_after: null, total: 5, scanned: 5, accounts: ["personal", "work"] });
+
+test("pickingAnAccountIsAHistoryEntryAndSendsItWithKindAndSearch", async (t) => {
+  await fresh(t, "#/?kind=look&q=zed&page=2", accountsAnswer);
+  assert.deepEqual(accountSelect().children.map((o) => o.value), ["", "personal", "work"]);
+  sessionReqs.length = 0;
+  entries.length = 0;
+  await pick("work");
+  assert.deepEqual(entries, [["push", "#/?kind=look&q=zed&account=work"]], "page 1 again");
+  assert.deepEqual(reqObj(lastReq()), { kind: "look", q: "zed", account: "work" });
+  assert.equal(accountSelect().value, "work");
+  kindBtn("All").fire("click");
+  await settle();
+  assert.equal(hash, "#/?q=zed&account=work", "a kind click keeps the account");
+  input().value = "";
+  input().fire("keydown", { key: "Escape" });
+  input().fire("search");
+  await settle();
+  assert.equal(hash, "#/?account=work", "clearing the search keeps it");
+  assert.deepEqual(reqObj(lastReq()), { account: "work" }, "no offset with an account");
+  await pick("");
+  assert.equal(hash, "#/");
+  assert.deepEqual(reqObj(lastReq()), {});
+});
+
+test("aLinkWithAnAccountAndClearOnAnEmptyList", async (t) => {
+  await fresh(t, "#/?account=gone", () => ({ items: [], next_after: null, total: 5, scanned: 5, accounts: ["work"] }));
+  assert.deepEqual(reqObj(lastReq()), { account: "gone" });
+  assert.equal(accountSelect().value, "gone");
+  assert.match(text(), /No sessions match the account "gone"\./);
+  byTag(withClass(page(), "sp-empty")[0], "button")[0].fire("click");
+  await settle();
+  assert.equal(hash, "#/");
+  assert.equal(accountSelect().value, "");
+});
