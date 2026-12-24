@@ -10,6 +10,20 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
 
+// buildOptions are the settings of a timeline build; a build continues from an earlier one
+// only when both were made with the same.
+type buildOptions struct {
+	cut     int                  // the most bytes an entry's text keeps
+	secrets timeline.SecretRules // nil looks for no secrets (spec 063)
+}
+
+// timeline is o as the timeline's options, for a session of the client with these rules.
+func (o buildOptions) timeline(rules ClientRules) timeline.Options {
+	t := timeline.Options{Cut: o.cut, Secrets: o.secrets}
+	t.Targets, _ = rules.(timeline.ToolTargeter)
+	return t
+}
+
 // builtSession is one build of a session's timeline: the entries, the per-call facts
 // and the exchange rows they came from.
 type builtSession struct {
@@ -17,11 +31,11 @@ type builtSession struct {
 	kind buildKind
 	how  buildInfo
 	// state is what the next incremental build continues from; nil when none was kept.
-	// rules and cut are what it was built with (F3). tooLarge marks a full build that
+	// rules and opts are what it was built with (F3). tooLarge marks a full build that
 	// dropped its state for size (F6).
 	state    *timeline.State
 	rules    ClientRules
-	cut      int
+	opts     buildOptions
 	tooLarge bool
 
 	entries []timeline.Entry
@@ -145,16 +159,16 @@ const (
 
 // buildSession reads a session's exchanges in one snapshot and builds it in full, keeping
 // the incremental state unless it is over its cap.
-func buildSession(c sessionSource, who sessIdent, rules ClientRules, cut int) (builtSession, error) {
+func buildSession(c sessionSource, who sessIdent, rules ClientRules, o buildOptions) (builtSession, error) {
 	rows, _, err := c.SessionSnapshot(who.principal, who.client, who.name)
 	if err != nil {
 		return builtSession{}, err
 	}
-	return buildSessionRows(c, who, rows, rules, cut)
+	return buildSessionRows(c, who, rows, rules, o)
 }
 
 // buildSessionRows is buildSession from rows already read.
-func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, rules ClientRules, cut int) (builtSession, error) {
+func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, rules ClientRules, o buildOptions) (builtSession, error) {
 	exs := make([]store.ExchangeRow, len(rows))
 	rowID := make(map[string]int64, len(rows))
 	for i, x := range rows {
@@ -171,7 +185,7 @@ func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, 
 	if textMemoOff {
 		memo = timeline.NewMemoWithoutText()
 	}
-	entries, _, st, err := timeline.BuildWithState(src, session, timeline.Options{Cut: cut}, memo)
+	entries, _, st, err := timeline.BuildWithState(src, session, o.timeline(rules), memo)
 	if err != nil {
 		return builtSession{}, err
 	}
@@ -180,7 +194,7 @@ func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, 
 		return builtSession{}, err
 	}
 	bs := builtSession{entries: entries, facts: facts, calls: calls, byID: byID, rows: len(exs), rowID: rowID,
-		state: st, rules: rules, cut: cut}
+		state: st, rules: rules, opts: o}
 	if stateEstimate(st) > stateCap {
 		bs.state, bs.tooLarge = nil, true
 	}
@@ -189,7 +203,7 @@ func buildSessionRows(c sessionSource, who sessIdent, rows []store.RowExchange, 
 
 // buildFrom builds the timeline of exs, loading each exchange's events once for both
 // the entries and the call facts. It keeps no incremental state.
-func buildFrom(source timeline.Source, who sessIdent, exs []store.ExchangeRow, rules ClientRules, cut int) (builtSession, error) {
+func buildFrom(source timeline.Source, who sessIdent, exs []store.ExchangeRow, rules ClientRules, o buildOptions) (builtSession, error) {
 	byID := make(map[string]store.ExchangeRow, len(exs))
 	for _, x := range exs {
 		byID[x.RequestID] = x
@@ -199,7 +213,7 @@ func buildFrom(source timeline.Source, who sessIdent, exs []store.ExchangeRow, r
 		src = &eventsOnce{Source: source, exs: exs, events: map[string][]store.EventRow{}}
 	}
 	session := store.SessionRow{PrincipalID: who.principal, Client: who.client, SessionKey: who.name}
-	entries, _, err := timeline.BuildWithUsage(src, session, timeline.Options{Cut: cut})
+	entries, _, err := timeline.BuildWithUsage(src, session, o.timeline(rules))
 	if err != nil {
 		return builtSession{}, err
 	}
@@ -222,12 +236,12 @@ type buildInfo struct {
 // buildSessionVia is the one function every caller builds a session with: incrementally
 // from prev, the session's cached build, when it holds state, else in full through
 // buildSessionFn.
-func buildSessionVia(c sessionSource, who sessIdent, rules ClientRules, cut int, prev *cachedBuild) (builtSession, error) {
+func buildSessionVia(c sessionSource, who sessIdent, rules ClientRules, o buildOptions, prev *cachedBuild) (builtSession, error) {
 	if prev != nil && (prev.bs.state != nil || prev.bs.tooLarge) {
-		bs, _, err := buildSessionInc(c, who, rules, cut, &prev.bs)
+		bs, _, err := buildSessionInc(c, who, rules, o, &prev.bs)
 		return bs, err
 	}
-	bs, err := buildSessionFn(c, who, rules, cut)
+	bs, err := buildSessionFn(c, who, rules, o)
 	bs.kind, bs.how = buildFull, buildInfo{Reason: reasonNoState}
 	return bs, err
 }
@@ -245,16 +259,16 @@ func sameRules(a, b ClientRules) bool {
 // buildSessionInc builds a session's timeline from prev, the session's previous build (nil
 // for none), reading only what changed since (spec 040). It falls back to a full build,
 // which returns the reason in buildInfo, when prev cannot be continued: F1-F6.
-func buildSessionInc(c sessionSource, who sessIdent, rules ClientRules, cut int, prev *builtSession) (builtSession, buildInfo, error) {
+func buildSessionInc(c sessionSource, who sessIdent, rules ClientRules, o buildOptions, prev *builtSession) (builtSession, buildInfo, error) {
 	full := func(reason string, cause error, rows []store.RowExchange) (builtSession, buildInfo, error) {
 		var (
 			bs  builtSession
 			err error
 		)
 		if rows != nil {
-			bs, err = buildSessionRows(c, who, rows, rules, cut)
+			bs, err = buildSessionRows(c, who, rows, rules, o)
 		} else {
-			bs, err = buildSession(c, who, rules, cut)
+			bs, err = buildSession(c, who, rules, o)
 		}
 		info := buildInfo{Reason: reason, Err: cause}
 		bs.kind, bs.how = buildFull, info
@@ -265,14 +279,14 @@ func buildSessionInc(c sessionSource, who sessIdent, rules ClientRules, cut int,
 		return full(reasonNoState, nil, nil)
 	case prev.tooLarge:
 		return full(reasonTooLarge, nil, nil)
-	case prev.cut != cut || !sameRules(prev.rules, rules):
+	case prev.opts != o || !sameRules(prev.rules, rules):
 		return full(reasonOptions, nil, nil)
 	}
 	rows, _, err := c.SessionSnapshot(who.principal, who.client, who.name)
 	if err != nil {
 		return builtSession{}, buildInfo{}, err
 	}
-	bs, stats, err := incrementalUpdate(c, who, rules, cut, prev, rows)
+	bs, stats, err := incrementalUpdate(c, who, rules, o, prev, rows)
 	switch {
 	case err == nil:
 		if stateEstimate(bs.state) > stateCap {
@@ -293,7 +307,7 @@ func buildSessionInc(c sessionSource, who sessIdent, rules ClientRules, cut int,
 
 // incrementalUpdate continues prev's state with a fresh snapshot. A panic is returned as an
 // error, so the caller falls back to a full build.
-func incrementalUpdate(c sessionSource, who sessIdent, rules ClientRules, cut int, prev *builtSession, rows []store.RowExchange) (bs builtSession, stats timeline.UpdateStats, err error) {
+func incrementalUpdate(c sessionSource, who sessIdent, rules ClientRules, o buildOptions, prev *builtSession, rows []store.RowExchange) (bs builtSession, stats timeline.UpdateStats, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			bs, err = builtSession{}, fmt.Errorf("ui: incremental build panicked: %v", p)
@@ -317,5 +331,5 @@ func incrementalUpdate(c sessionSource, who sessIdent, rules ClientRules, cut in
 		return builtSession{}, stats, err
 	}
 	return builtSession{entries: entries, facts: facts, calls: calls, byID: byID, rowID: rowID, rows: len(exs),
-		state: st, rules: rules, cut: cut}, stats, nil
+		state: st, rules: rules, opts: o}, stats, nil
 }

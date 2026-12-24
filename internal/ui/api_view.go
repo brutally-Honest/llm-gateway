@@ -124,7 +124,7 @@ func endOnlyHooks(bs builtSession, hooks []store.HookRow) bool {
 }
 
 func (d Deps) viewSettings() ViewSettings {
-	return ViewSettings{Rules: d.Rules, Skew: d.AttributionSkew}
+	return ViewSettings{Rules: d.Rules, Skew: d.AttributionSkew, Secrets: d.Secrets}
 }
 
 func mountView(api chi.Router, d Deps) {
@@ -413,7 +413,7 @@ func (d Deps) fullViewToDisk(who sessIdent, ident store.SessionIdent, ver store.
 		fail(err)
 		return
 	}
-	bs, err := buildSessionFn(c, who, d.Rules[who.client], entryCut)
+	bs, err := buildSessionFn(c, who, d.Rules[who.client], d.viewSettings().buildOptions())
 	if err != nil {
 		fail(err)
 		return
