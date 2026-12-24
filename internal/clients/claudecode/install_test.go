@@ -117,14 +117,20 @@ func TestCheckSettingsIgnoresUserKeys(t *testing.T) {
 
 // The function is the one docs/clients/claude-code.md §6 shows.
 func TestShellFunc(t *testing.T) {
-	got := ShellFunc("http://127.0.0.1:7197", "$HOME/.config/llm-gateway/claude-settings.json", "/home/u/.local/state/llm-gateway/uncaptured-runs", "$HOME/.local/bin/gateway", "/home/u/.local/state/llm-gateway/gateway-token")
+	got := ShellFunc("http://127.0.0.1:7197", "$HOME/.config/llm-gateway/claude-settings.json", "/home/u/.local/state/llm-gateway/uncaptured-runs", "$HOME/.local/bin/gateway", "/home/u/.local/state/llm-gateway/gateway-token", "/home/u/.local/state/llm-gateway/launches")
 	want := `claude() {
   local why
   if [ ! -x "$HOME/.local/bin/gateway" ]; then
     why="gateway binary missing"
   elif why=$("$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/u/.local/state/llm-gateway/gateway-token' 2>&1 >/dev/null); then
-    command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-    return
+    (
+      file=$(exec "$HOME/.local/bin/gateway" launch-settings -dir '/home/u/.local/state/llm-gateway/launches' -settings "$HOME/.config/llm-gateway/claude-settings.json") ||
+        { [ $? -eq 1 ] || echo "llm-gateway: this launch is not tagged; run gateway doctor" >&2; file="$HOME/.config/llm-gateway/claude-settings.json"; }
+      exec env claude --settings "$file" "$@"
+    )
+    local code=$?
+    "$HOME/.local/bin/gateway" launch-settings -dir '/home/u/.local/state/llm-gateway/launches' -sweep >/dev/null 2>&1 || :
+    return $code
   fi
   echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2
   ( umask 077; mkdir -p '/home/u/.local/state/llm-gateway' && date +%s >>'/home/u/.local/state/llm-gateway/uncaptured-runs' ) 2>/dev/null || :

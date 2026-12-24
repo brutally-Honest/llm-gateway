@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -186,6 +187,9 @@ func run(ctx context.Context, d deps) int {
 	if len(d.args) > 0 && d.args[0] == "probe" {
 		return runProbe(d)
 	}
+	if len(d.args) > 0 && d.args[0] == claudecode.LaunchCommand {
+		return runLaunchSettings(d)
+	}
 	if len(d.args) > 0 && d.args[0] == "hooks" {
 		return runHooks(d)
 	}
@@ -273,6 +277,11 @@ func serve(ctx context.Context, d deps) int {
 	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount, identity.Mount(startToken(log, flags.tokenFile), cfg.ListenAddr)}, d.mount...)
 	capt.observe(metrics, log)
 	health := capt.health(started)
+	if flags.tokenFile != "" {
+		// The launches' settings files are in the token's folder; the ones a crash or a
+		// closed terminal left behind go now, or at the next launch (spec 065).
+		launch.Sweep(filepath.Join(filepath.Dir(flags.tokenFile), launch.DirName))
+	}
 	srv := server.NewWithHealth(log, metrics, health, mounts...)
 	serveErr := logging.Go(log, "serve", func() error { return srv.Serve(ln) })
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
@@ -114,9 +115,13 @@ type Client struct {
 	// ShellFunc is the shell function, given the API listener's base URL, the settings
 	// file as written in the shell (with $HOME), the absolute path of the record of runs
 	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written
-	// in the shell (with $HOME) and the absolute path of the identity token file (spec 052
-	// #29).
-	ShellFunc func(apiURL, settingsPath, record, binary, tokenFile string) string
+	// in the shell (with $HOME), the absolute path of the identity token file (spec 052
+	// #29) and the absolute path of the folder for the launches' settings files ("" for
+	// none; spec 065).
+	ShellFunc func(apiURL, settingsPath, record, binary, tokenFile, launches string) string
+	// TagsLaunches says whether the text of a shell function gives each launch a settings
+	// file of its own, so its connections name their session (spec 065).
+	TagsLaunches func(fn string) bool
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -149,6 +154,9 @@ type Paths struct {
 	// once here and written into the shell block, the service's command line and
 	// install-state.json (spec 052 #29, ADR 0024); "" when no HOME places it.
 	Token string
+	// Launches is the folder of the launches' settings files, resolved once here and
+	// written into the shell block (spec 065); "" when no HOME places it.
+	Launches string
 	// StopTimeoutS is the service's stop limit in seconds, worked out at install from the
 	// config's shutdown_timeout (spec 052 D2); 0 means the default config's.
 	StopTimeoutS int
@@ -167,10 +175,12 @@ func paths(e *Env, c Client) Paths {
 	startErr, _ := startup.Path(lookup)
 	record, _ := uncaptured.Path(lookup)
 	token, _ := identity.Path(lookup)
+	launches, _ := launch.Dir(lookup)
 	return Paths{
 		StartupError: startErr,
 		Uncaptured:   record,
 		Token:        token,
+		Launches:     launches,
 		Home:         e.Home,
 		BinDir:       filepath.Join(e.Home, ".local", "bin"),
 		Binary:       filepath.Join(e.Home, ".local", "bin", "gateway"),
