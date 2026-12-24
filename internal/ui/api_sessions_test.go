@@ -297,7 +297,7 @@ func TestAPI_EmptyStoreEmptyLists(t *testing.T) {
 	e := newAPIEnv(t)
 	// /api/sessions also carries total and scanned (spec 029); /api/ungrouped keeps its shape.
 	for p, want := range map[string]string{
-		"/api/sessions":  `{"items":[],"next_after":null,"total":0,"scanned":0,"checking":0}`,
+		"/api/sessions":  `{"items":[],"next_after":null,"total":0,"scanned":0,"checking":0,"accounts":[]}`,
 		"/api/ungrouped": `{"items":[],"next_after":null}`,
 	} {
 		rec := e.get(p)

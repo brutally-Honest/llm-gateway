@@ -242,7 +242,7 @@ func serve(ctx context.Context, d deps) int {
 	var capt *captureRun
 	if cfg.Capture.Enabled {
 		var code int
-		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, profiles, d, log, metrics); capt == nil {
+		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), profiles, d, log, metrics); capt == nil {
 			return code
 		}
 	} else if cfg.UI.Enabled {
@@ -644,8 +644,8 @@ type captureRun struct {
 	effects *effectsRun
 	// unwatched reads the checkpoint runner's folders marked too big to watch (spec 052).
 	unwatched *runnerRef
-	// skew is effects.attribution.skew, for labelling effects in the UI (spec 015).
-	skew time.Duration
+	// view is what session views are built with, for the UI and its caches.
+	view ui.ViewSettings
 	// stopBG cancels the context the UI's background work (builds, view jobs, the hub's
 	// goroutines, the prefill pass, the disk cache writer) runs on; it is nil with the UI
 	// off. close cancels it first, drains capture, then waits for that work before it
@@ -831,19 +831,19 @@ func (c *captureRun) bgOr(ctx context.Context) context.Context {
 func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) ui.Deps {
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
-		Rules: uiRules(), Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
-		AttributionSkew: c.skew, Metrics: c.metrics, Pruner: c.pruner,
+		Rules: c.view.Rules, Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
+		AttributionSkew: c.view.Skew, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
 
 // startCapture resolves capture.dir, opens the store and starts the sink. On failure
 // it logs one line and returns nil and the exit code.
 func startCapture(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, profiles []core.Profile, d deps, log *zap.Logger) (*captureRun, int) {
-	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, profiles, d, log, nil)
+	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, viewSettings(config.Config{}), profiles, d, log, nil)
 }
 
 // startCaptureWith is startCapture with the effect sensors of e hanging off the hook sink.
-func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
+func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, view ui.ViewSettings, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
 	dir, ok := captureDir(c, d.lookupEnv, log)
 	if !ok {
 		return nil, exitConfig
@@ -886,15 +886,15 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		ctx, stopBG = context.WithCancel(ctx)
 		// The persistent cache hashes the executable (tens of ms) before the UI serves; if
 		// that or the store check fails, the UI runs from memory alone.
-		if disk, err = ui.OpenDiskCache(ctx, dir, version, e.Attribution.Skew, reader, log, m); err != nil {
+		if disk, err = ui.OpenDiskCache(ctx, dir, version, view.Skew, reader, log, m); err != nil {
 			log.Warn("ui view cache is off for this run", zap.Error(err))
 			disk = nil
 		}
 		timelines = ui.NewTimelineCache(ctx, log)
 		digests = ui.NewDigestCache(ctx, log).WithDisk(disk)
 		views = ui.NewViewCache()
-		hub = ui.NewHub(ui.Deps{Ctx: ctx, Log: log, Reader: reader, Rules: uiRules(), Timelines: timelines, Digests: digests,
-			Views: views, Disk: disk, AttributionSkew: e.Attribution.Skew, Metrics: m, Unwatched: ref.unwatched})
+		hub = ui.NewHub(ui.Deps{Ctx: ctx, Log: log, Reader: reader, Rules: view.Rules, Timelines: timelines, Digests: digests,
+			Views: views, Disk: disk, AttributionSkew: view.Skew, Accounts: view.Accounts, OrgLabel: view.OrgLabel, Metrics: m, Unwatched: ref.unwatched})
 		cfg.OnCommit = hub.Publish
 	}
 	sink := capture.NewSink(cfg, st, log)
@@ -933,7 +933,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	run := &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
 		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
-		skew: e.Attribution.Skew, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
+		view: view, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
 	run.startPrune(ctx, c.KeepDays, log)
 	run.startIndex(ctx, log)
@@ -1370,9 +1370,27 @@ func uiRules() map[string]ui.ClientRules {
 	return map[string]ui.ClientRules{claudecode.Name: claudecode.Profile{}}
 }
 
+// orgLabeler is an adapter whose responses name the organisation a call was billed to, and
+// that makes a short label of it (spec 064).
+type orgLabeler interface {
+	OrgLabel(response http.Header) string
+}
+
+// orgLabel is the organisation label of one call's response headers, "" for a protocol
+// that has none.
+func orgLabel(protocol string, response http.Header) string {
+	adapters, _ := registered()
+	for _, a := range adapters {
+		if l, ok := a.(orgLabeler); ok && a.Name() == protocol {
+			return l.OrgLabel(response)
+		}
+	}
+	return ""
+}
+
 // viewSettings is what every session view is built with for cfg: the page's and an export's.
 func viewSettings(cfg config.Config) ui.ViewSettings {
-	return ui.ViewSettings{Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew}
+	return ui.ViewSettings{Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew, Accounts: cfg.Accounts, OrgLabel: orgLabel}
 }
 
 // runnerRef is the checkpoint runner, once it exists. The UI hub is built before the

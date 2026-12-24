@@ -124,7 +124,7 @@ func endOnlyHooks(bs builtSession, hooks []store.HookRow) bool {
 }
 
 func (d Deps) viewSettings() ViewSettings {
-	return ViewSettings{Rules: d.Rules, Skew: d.AttributionSkew}
+	return ViewSettings{Rules: d.Rules, Skew: d.AttributionSkew, Accounts: d.Accounts, OrgLabel: d.OrgLabel}
 }
 
 func mountView(api chi.Router, d Deps) {
@@ -203,7 +203,8 @@ func (d Deps) cachedView(ctx context.Context, who sessIdent, fresh bool) (timeli
 	v, cached, err := d.buildView(ctx, who, fresh)
 	if err == nil {
 		d.Metrics.ViewBuild(cached, time.Since(start))
-		if d.Unwatched != nil { // a copy of the cached view's Files: the cache itself is untouched
+		v.Overview.Account = v.Overview.Account.Named(d.Accounts) // v is a copy, as below
+		if d.Unwatched != nil {                                   // a copy of the cached view's Files: the cache itself is untouched
 			v.Files.Unwatched = d.Unwatched(store.SessionIdent{Principal: who.principal, Client: who.client, Key: who.name})
 		}
 	}

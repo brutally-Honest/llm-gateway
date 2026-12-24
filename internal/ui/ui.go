@@ -64,6 +64,9 @@ type Deps struct {
 	// AttributionSkew widens each tool call's span when effects are labelled
 	// (effects.attribution.skew, spec 015).
 	AttributionSkew time.Duration
+	// Accounts and OrgLabel label a session's account (spec 064); see ViewSettings.
+	Accounts map[string]string
+	OrgLabel func(protocol string, response http.Header) string
 	// Ctx is the server's lifetime: digest and timeline builds started by a request run
 	// on it, so they finish after the request times out. Nil is context.Background.
 	Ctx context.Context
