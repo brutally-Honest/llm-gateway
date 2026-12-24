@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -34,6 +35,8 @@ const (
 	maxUngroupedLimit = 200
 	// maxSearchLen is the longest q, in bytes after trimming.
 	maxSearchLen = 200
+	// maxAccountLen is the longest account filter, in bytes: it can be a whole folder path.
+	maxAccountLen = 4096
 
 	listSessions  = "s"
 	listUngrouped = "u"
@@ -159,6 +162,7 @@ type listJSON struct {
 	FolderFull string              `json:"folder_full,omitempty"`
 	NeedsLook  int                 `json:"needs_look"`
 	LookKinds  []timeline.LookKind `json:"look_kinds"`
+	Account    timeline.Account    `json:"account"`
 }
 
 // listToJSON is a row's list facts. While the session is active its last turn may still be
@@ -175,7 +179,7 @@ func listToJSON(f rowFacts, active bool) *listJSON {
 		kinds = []timeline.LookKind{}
 	}
 	return &listJSON{Prompts: f.prompts, MainCalls: f.mainCalls, SideCalls: f.sideCalls, Commands: f.commands,
-		ClockMS: f.clockMS, Folder: f.folder, FolderFull: f.folderFull, NeedsLook: f.look, LookKinds: kinds}
+		ClockMS: f.clockMS, Folder: f.folder, FolderFull: f.folderFull, NeedsLook: f.look, LookKinds: kinds, Account: f.account}
 }
 
 type listPage struct {
@@ -190,7 +194,7 @@ type listPage struct {
 type sessionsPage struct {
 	Items     []sessionSummary `json:"items"`
 	NextAfter *string          `json:"next_after"`
-	// Total counts every session, ignoring kind and q.
+	// Total counts every session, ignoring kind, q and account.
 	Total int `json:"total"`
 	// Scanned is how many rows this request tested.
 	Scanned int `json:"scanned"`
@@ -198,6 +202,9 @@ type sessionsPage struct {
 	// are not built; their builds are queued (spec 043 AC4). Always present.
 	Checking              int `json:"checking"`
 	UnassignedConnections int `json:"unassigned_connections,omitempty"`
+	// Accounts are the labels the account filter offers: the accounts named in the config
+	// and those of the sessions read since the start, sorted, "unknown" last (spec 064).
+	Accounts []string `json:"accounts"`
 }
 
 func usageToJSON(s timeline.Summary) usageJSON {
@@ -477,6 +484,7 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 			sum.Title = memo.row.title
 		}
 		sum.List = listToJSON(memo.row, sum.Active)
+		sum.List.Account = sum.List.Account.Named(d.Accounts)
 		full := folders[idents[i]]
 		sum.List.FolderFull, sum.List.Folder = full, timeline.FolderDisplay(full, home)
 		vj, pj := versionToJSON(ver), positionOf(ver)
@@ -593,6 +601,7 @@ func (d Deps) summarizeRowsNoWait(ctx context.Context, c *store.CtxReader, ids [
 			sum.Title = memo.row.title
 		}
 		sum.List = listToJSON(memo.row, sum.Active)
+		sum.List.Account = sum.List.Account.Named(d.Accounts)
 		sum.List.FolderFull, sum.List.Folder = full, timeline.FolderDisplay(full, home)
 		vj, pj := versionToJSON(memoVer), positionOf(memoVer)
 		sum.Version, sum.EventPosition, sum.RowVersion = &vj, &pj, &rv
@@ -759,7 +768,7 @@ func (d Deps) prefillOne(ctx context.Context, row store.SessionRow, ver store.Ve
 // It tests a built summary against the list filter and search text; q is
 // already lowercased and trimmed.
 func sessionMatches(s sessionSummary, kind, q string) bool {
-	return sessionVerdict(s, kind, q) == verdictYes
+	return sessionVerdict(s, listFilter{kind: kind, q: q}) == verdictYes
 }
 
 // verdict is what a filter says of a row: it matches, it does not, or its facts are not
@@ -772,14 +781,21 @@ const (
 	verdictMaybe
 )
 
-// sessionVerdict tests a summary, pending or built, against kind and q (lowercased,
-// trimmed). Active and hooks are decided from the cheap fields; look needs the facts; q
+// listFilter is what the sessions list is narrowed by: a kind ("" and "all" are every
+// session), search text (lowercased, trimmed; "" is none) and an account ("" is every one).
+type listFilter struct{ kind, q, account string }
+
+func (f listFilter) none() bool {
+	return (f.kind == "" || f.kind == "all") && f.q == "" && f.account == ""
+}
+
+// sessionVerdict tests a summary, pending or built, against f. Active and hooks are decided from the cheap fields; look needs the facts; q
 // first tries the cheap fields (client, key, id, folder), and a row with facts then its
 // whole text. The row matches when both parts match, and is undecided when a part is and
 // none is a definite no.
-func sessionVerdict(s sessionSummary, kind, q string) verdict {
+func sessionVerdict(s sessionSummary, f listFilter) verdict {
 	kv := verdictYes
-	switch kind {
+	switch f.kind {
 	case "look":
 		switch {
 		case s.Pending:
@@ -799,13 +815,21 @@ func sessionVerdict(s sessionSummary, kind, q string) verdict {
 		}
 	}
 	qv := verdictYes
-	if q != "" {
-		qv = searchVerdict(s, q)
+	if f.q != "" {
+		qv = searchVerdict(s, f.q)
+	}
+	av := verdictYes
+	switch {
+	case f.account == "":
+	case s.Pending:
+		av = verdictMaybe // the account is read from a hook payload, with the row's facts
+	case s.List == nil || !s.List.Account.Is(f.account):
+		av = verdictNo
 	}
 	switch {
-	case kv == verdictNo || qv == verdictNo:
+	case kv == verdictNo || qv == verdictNo || av == verdictNo:
 		return verdictNo
-	case kv == verdictMaybe || qv == verdictMaybe:
+	case kv == verdictMaybe || qv == verdictMaybe || av == verdictMaybe:
 		return verdictMaybe
 	}
 	return verdictYes
@@ -867,7 +891,7 @@ var (
 // last batch's duration would pass scanBudget, so no new batch starts (the first batch
 // always runs, so every request progresses). Or the rows run out. next is the after token
 // of the last tested row when an untested row remains.
-func (d Deps) scanSessions(ctx context.Context, c *store.CtxReader, after *store.SessionAfter, limit int, kind, q string) (items []sessionSummary, next *string, scanned, checking, total int, err error) {
+func (d Deps) scanSessions(ctx context.Context, c *store.CtxReader, after *store.SessionAfter, limit int, f listFilter) (items []sessionSummary, next *string, scanned, checking, total int, err error) {
 	items = []sessionSummary{}
 	now := d.now()
 	start := scanNow()
@@ -906,7 +930,7 @@ func (d Deps) scanSessions(ctx context.Context, c *store.CtxReader, after *store
 			return items, next, scanned, checking, total, nil
 		}
 		batch := rows[off:min(off+defaultListLimit+1, len(rows))]
-		sums, und, err := d.scanBatch(ctx, c, batch, off, kind, q, now, rank, limit-len(items))
+		sums, und, err := d.scanBatch(ctx, c, batch, off, f, now, rank, limit-len(items))
 		if err != nil {
 			return nil, nil, 0, 0, 0, err
 		}
@@ -914,7 +938,7 @@ func (d Deps) scanSessions(ctx context.Context, c *store.CtxReader, after *store
 		last = scanNow().Sub(batchStart)
 		for i, row := range batch {
 			scanned++
-			switch sessionVerdict(sums[i], kind, q) {
+			switch sessionVerdict(sums[i], f) {
 			case verdictYes:
 				items = append(items, sums[i])
 			case verdictMaybe:
@@ -950,11 +974,11 @@ type deferredRow struct {
 // are read in groups, only while the rows still to come could reach room (spec 043 D18).
 // Rows after the room-th match are neither read nor queued (AC7). Undecided rows are counted
 // in checking, and only those up to the scan's stop row are handed back to be queued.
-func (d Deps) scanBatch(ctx context.Context, c *store.CtxReader, batch []store.SessionRow, off int, kind, q string, now time.Time, rank listRank, room int) ([]sessionSummary, []deferredRow, error) {
+func (d Deps) scanBatch(ctx context.Context, c *store.CtxReader, batch []store.SessionRow, off int, f listFilter, now time.Time, rank listRank, room int) ([]sessionSummary, []deferredRow, error) {
 	out := make([]sessionSummary, len(batch))
 	var cand []int // the rows kind does not rule out
 	for i, row := range batch {
-		if (kind == "active" && !isActive(row.Last, row.EndOnly, now)) || (kind == "hooks" && !row.HooksOnly) {
+		if (f.kind == "active" && !isActive(row.Last, row.EndOnly, now)) || (f.kind == "hooks" && !row.HooksOnly) {
 			out[i] = sessionSummary{Pending: true} // decided "no" by the kind; no fact is read
 			continue
 		}
@@ -1013,7 +1037,7 @@ func (d Deps) scanBatch(ctx context.Context, c *store.CtxReader, batch []store.S
 			return err
 		}
 		for _, i := range unsure {
-			if sessionVerdict(out[i], kind, q) == verdictYes {
+			if sessionVerdict(out[i], f) == verdictYes {
 				matched++
 			}
 		}
@@ -1028,7 +1052,7 @@ func (d Deps) scanBatch(ctx context.Context, c *store.CtxReader, batch []store.S
 			continue // after the stop row
 		}
 		switch {
-		case sessionVerdict(cheap, kind, q) == verdictYes:
+		case sessionVerdict(cheap, f) == verdictYes:
 			matched++
 			pending = append(pending, i)
 		default:
@@ -1051,7 +1075,7 @@ func (d Deps) scanBatch(ctx context.Context, c *store.CtxReader, batch []store.S
 	// the stop row: the room-th row the scan returns; undecided rows after it are dropped
 	stop, n := len(batch), 0
 	for i := range batch {
-		if sessionVerdict(out[i], kind, q) == verdictYes {
+		if sessionVerdict(out[i], f) == verdictYes {
 			if n++; n >= room {
 				stop = i
 				break
@@ -1120,7 +1144,12 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "q must be at most 200 bytes")
 		return
 	}
-	q = strings.ToLower(q)
+	account := strings.TrimSpace(query.Get("account"))
+	if len(account) > maxAccountLen {
+		writeErr(w, http.StatusBadRequest, "bad_request", "account must be at most 4096 bytes")
+		return
+	}
+	filter := listFilter{kind: kind, q: strings.ToLower(q), account: account}
 	var after *store.SessionAfter
 	if query.Has("after") {
 		t, ok := decodeAfter(query.Get("after"), listSessions)
@@ -1137,8 +1166,8 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "bad_request", "offset must be an integer, 0 or more")
 			return
 		}
-		if after != nil || kind != "all" || q != "" {
-			writeErr(w, http.StatusBadRequest, "bad_request", "offset cannot be combined with after, kind or q")
+		if after != nil || !filter.none() {
+			writeErr(w, http.StatusBadRequest, "bad_request", "offset cannot be combined with after, kind, q or account")
 			return
 		}
 		offset = n
@@ -1154,7 +1183,7 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 	page := sessionsPage{}
-	if kind == "all" && q == "" {
+	if filter.none() {
 		var rows []store.SessionRow
 		var err error
 		if query.Has("offset") {
@@ -1184,7 +1213,7 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 			page.NextAfter = sessionAfter(rows[len(rows)-1])
 		}
 	} else {
-		items, next, scanned, checking, total, err := d.scanSessions(ctx, c, after, limit, kind, q)
+		items, next, scanned, checking, total, err := d.scanSessions(ctx, c, after, limit, filter)
 		if err != nil {
 			writeStoreErr(w, err)
 			return
@@ -1200,7 +1229,30 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page.UnassignedConnections = unassigned
+	page.Accounts = d.accountLabels()
 	writeJSON(w, page)
+}
+
+// accountLabels are the labels the account filter offers, sorted, "unknown" last.
+func (d Deps) accountLabels() []string {
+	out := []string{}
+	for _, name := range d.Accounts {
+		out = append(out, name)
+	}
+	unknown := false
+	for _, a := range d.Digests.seenAccounts() {
+		if a.FolderFull == "" {
+			unknown = true
+			continue
+		}
+		out = append(out, a.Named(d.Accounts).Label)
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if unknown {
+		out = append(out, timeline.UnknownAccount)
+	}
+	return out
 }
 
 func (d Deps) listUngrouped(w http.ResponseWriter, r *http.Request) {

@@ -61,6 +61,37 @@ secret; the gateway strips it before forwarding and never stores it. A request w
 known key gets a 403 when limiting is on, and a call over a limit gets a 429 with
 `retry-after`, which Claude Code backs off and retries.
 
+### More than one account
+
+Claude Code keeps one config folder per account: `~/.claude`, or the folder that
+`CLAUDE_CONFIG_DIR` names. The gateway labels each session with that folder. It reads it from
+the transcript path (`<config folder>/projects/…`) that Claude Code sends with its hook
+events, so [harness hooks](#5-harness-hooks) must be on. `gateway install` turns them on in
+the gateway's own settings file. If you added the hooks by hand, add them to each account's
+`settings.json`.
+
+To show a name instead of the folder, set it in the gateway's config file and restart. There
+is no environment variable for it.
+
+```yaml
+ui:
+  accounts:
+    ~/.claude: work
+    ~/.claude-personal: personal
+```
+
+A folder is absolute or starts with `~/`. A name is at most 40 characters and not "unknown".
+A new name applies to old sessions too. Two folders with the same name count as one account.
+
+A session may also show an **org** label, such as `org 3fa2c1`. It stands for the organisation
+Anthropic billed, taken from the response's `Anthropic-Organization-Id` header. It is six
+digits of a hash of that id, so it never shows the id or a part of it. The same organisation
+always gets the same label. A session billed to two organisations shows both. (The header
+itself is still stored and shown with the call's other headers, as sent.)
+
+The account is "unknown" when the gateway has no hook event that names a folder for the
+session: hooks are off, or none arrived. The org label still shows.
+
 ## 2. Known limits
 
 Some Claude Code traffic never reaches the gateway, by design of the client, not as a

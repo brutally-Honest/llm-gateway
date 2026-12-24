@@ -56,6 +56,7 @@ func sessionViewAt(ctx context.Context, r *store.Reader, vs ViewSettings, id str
 	}
 	active := isActive(lastActivity(bs, hooks), endOnlyHooks(bs, hooks), now)
 	v, degraded, partial, err := vs.sessionViewPartial(c, who, bs, hooks, active, "")
+	v.Overview.Account = v.Overview.Account.Named(vs.Accounts)
 	return v, degraded || partial, err
 }
 

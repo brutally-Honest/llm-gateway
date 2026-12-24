@@ -71,6 +71,8 @@ type ViewInput struct {
 	Background core.BackgroundPromptReader
 	// Secrets are the rules for secret files and values (spec 063); nil points out none.
 	Secrets SecretRules
+	// Orgs are the labels of the organisations the session's responses named (spec 064).
+	Orgs []string
 	// Content reads stored content by hash (hook tool inputs and prompt payloads); nil
 	// reads nothing.
 	Content func(hash string) []byte
@@ -126,6 +128,7 @@ type Overview struct {
 	To          string     `json:"to,omitempty"`
 	Folder      string     `json:"folder,omitempty"`
 	FolderFull  string     `json:"folder_full,omitempty"`
+	Account     Account    `json:"account"`
 	Models      []string   `json:"models"`
 	Client      string     `json:"client"`
 	Key         string     `json:"key"`

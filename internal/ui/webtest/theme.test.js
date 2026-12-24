@@ -72,9 +72,21 @@ test("bootAppliesTheStoredThemeAndStyleBeforePaint", async () => {
   for (const init of cases) {
     const storage = init ? memory(init) : broken;
     const r = root();
-    vm.runInNewContext(src, { document: { documentElement: r }, window: { localStorage: storage } });
+    vm.runInNewContext(src, { document: { documentElement: r }, window: { localStorage: storage, location: { hash: "#/sessions/x" } } });
     assert.equal(r.attrs["data-theme"], loadTheme(storage), `theme for ${JSON.stringify(init)}`);
     assert.equal(r.attrs["data-style"], loadStyle(storage), `style for ${JSON.stringify(init)}`);
+  }
+  // spec 064 AC11: the sessions list alone holds its first paint back, and not for long
+  for (const [hash, held] of [["", true], ["#", true], ["#/", true], ["#/?account=work", true], ["#/sessions/x", false], ["#/ungrouped", false]]) {
+    const r = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
+    const timers = [];
+    vm.runInNewContext(src, { document: { documentElement: r }, window: { localStorage: memory({}), location: { hash } }, setTimeout: (fn, ms) => timers.push([fn, ms]) });
+    assert.equal(r.attrs["data-boot"], held ? "list" : undefined, `boot for ${hash}`);
+    assert.equal(timers.length, held ? 1 : 0);
+    if (!held) continue;
+    assert.ok(timers[0][1] <= 500);
+    timers[0][0]();
+    assert.equal(r.attrs["data-boot"], undefined, "shown without an answer too");
   }
   const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
   const head = html.split("</head>")[0];

@@ -58,7 +58,7 @@ const shell = mountShell({
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedGroups: null, showHarness: false });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -66,7 +66,7 @@ let tpage = null; // the session page and its call dialog while a session is sho
 let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
-let list = { kind: "all", q: "" }; // the query the shown list is for
+let list = { kind: "all", q: "", account: "" }; // the query the shown list is for
 let listGen = 0; // bumps on every query change and page request; an older response is dropped (E7)
 let curPage = 1; // the page the list shows or is loading
 let starts = [undefined]; // filtered lists: starts[k-1] is the position (after) page k starts at
@@ -110,15 +110,16 @@ async function load(kind, after) {
   }
 }
 
-const filtering = () => list.kind !== "all" || list.q !== "";
+const filtering = () => list.kind !== "all" || list.q !== "" || list.account !== "";
 
-// sessionParams is the server's query for page n of the list: kind and q are left out when
-// not set. An unfiltered page is asked for by offset (page 1 sends none); a filtered one by
+// sessionParams is the server's query for page n of the list: kind, q and account are left
+// out when not set. An unfiltered page is asked for by offset (page 1 sends none); a filtered one by
 // the position (after) its previous page ended at.
 function sessionParams(n, after) {
   const p = {};
   if (list.kind !== "all") p.kind = list.kind;
   if (list.q) p.q = list.q;
+  if (list.account) p.account = list.account;
   if (filtering()) {
     if (after) p.after = after;
   } else if (n > 1) {
@@ -130,7 +131,7 @@ function sessionParams(n, after) {
 // fixURL says in the address bar which page is really shown (a page past the end, a filtered
 // walk that ran out), without a history entry.
 function fixURL(n) {
-  history.replaceState(history.state, "", buildRoute({ name: "sessions", kind: list.kind, q: list.q, page: n }));
+  history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, page: n }));
 }
 
 // walkFiltered reads a filtered list from page `from` up to page n, as the pages are reached
@@ -156,8 +157,10 @@ async function walkFiltered(n, from, stale) {
   return { p, k, checking: sum(checkingAt), scanned: sum(scannedAt) };
 }
 
-// loadPage shows page n of the list for the current kind and q: the rows are dropped (a
-// skeleton shows in the box) unless keep is set, and the page is read. Every call bumps
+// loadPage shows page n of the list for the current kind, q and account: the rows are dropped (a
+// skeleton shows in the box) unless keep is set, and the page is read. While
+// sessionsSwitching is on, the kept rows are another account's: the page leaves everything
+// as it is until the answer replaces them, and an error drops them. Every call bumps
 // listGen and fetchSeq, so an answer to an older request (another page, another query) is
 // dropped, and it ends the follow-up fetches of the page before it (they start again from
 // this answer, with their time spent reset). Rows replace the held ones without the merge
@@ -168,6 +171,7 @@ async function walkFiltered(n, from, stale) {
 //   is not known is reached by walking from the furthest known start; if the pages run out
 //   first, the last page reached is shown, and the URL says so unless rows are still being
 //   checked (spec 043 D13: the requested page stays the target, so a later answer can reach it).
+const NO_ROWS = { sessions: [], sessionsLoaded: false, sessionsSwitching: false };
 async function loadPage(n, keep = false) {
   const gen = ++listGen;
   const seq = ++fetchSeq;
@@ -176,7 +180,7 @@ async function loadPage(n, keep = false) {
   cancelFollow();
   pageLoading = true;
   const head = { sessionsPage: n, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false };
-  store.set(keep ? head : { ...head, sessions: [], sessionsLoaded: false, sessionsError: "" });
+  store.set(keep ? head : { ...head, ...NO_ROWS, sessionsError: "" });
   const stale = () => gen !== listGen || seq !== fetchSeq;
   try {
     let p;
@@ -217,8 +221,10 @@ async function loadPage(n, keep = false) {
       sessionsChecking: checking,
       sessionsWant: checking && k !== n ? n : 0,
       sessionsPage: k,
+      sessionsAccounts: p.accounts || [],
       sessionsError: "",
       sessionsLoaded: true,
+      sessionsSwitching: false,
       unassigned: p.unassigned_connections || 0,
     });
     // the section is read for page 1, or when the count moved; a page change alone keeps it
@@ -232,8 +238,9 @@ async function loadPage(n, keep = false) {
   } catch (e) {
     if (stale()) return;
     pageLoading = false;
-    store.set({ sessionsError: e.message });
+    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message });
   }
+  root.removeAttribute("data-boot"); // the first paint waited for this (boot.js)
 }
 
 // outstanding is how much of the shown page is still to be filled in: its pending rows and
@@ -319,6 +326,7 @@ async function fireFollow() {
       sessionsChecking: checking,
       sessionsWant: checking && k !== n ? n : 0,
       sessionsPage: k,
+      sessionsAccounts: p.accounts || [],
       sessionsError: "",
     });
     followDelay = outstanding() < before ? FOLLOW_MS : Math.min(followDelay * 2, FOLLOW_MAX_MS);
@@ -383,7 +391,7 @@ async function refetchHead() {
       // only the total is wanted: one row is enough to get it
       const t = await getJSON("sessions", { ...sessionParams(n), limit: 1 });
       if (stale()) return;
-      store.set({ sessionsTotal: t.total || 0, sessionsError: "" });
+      store.set({ sessionsTotal: t.total || 0, sessionsAccounts: t.accounts || [], sessionsError: "" });
       armFollow();
       return;
     }
@@ -393,7 +401,7 @@ async function refetchHead() {
     noteNext(1, p.next_after);
     scannedAt[0] = p.scanned || 0;
     checkingAt[0] = p.checking || 0;
-    store.set({ sessions: mergeRows(store.get().sessions, p.items), sessionsNext: p.next_after, sessionsTotal: p.total || 0, sessionsChecking: p.checking || 0, sessionsError: "" });
+    store.set({ sessions: mergeRows(store.get().sessions, p.items), sessionsNext: p.next_after, sessionsTotal: p.total || 0, sessionsChecking: p.checking || 0, sessionsAccounts: p.accounts || [], sessionsError: "" });
     armFollow();
   } catch {
     // the rows shown stay; the next event tries again. This fetch superseded a follow-up
@@ -403,16 +411,19 @@ async function refetchHead() {
   }
 }
 
-// applyList makes kind and q the list's query and shows page n of it (1 unless the URL
+// applyList makes kind, q and account the list's query and shows page n of it (1 unless the URL
 // names another): the rows are dropped (a skeleton shows) and the page positions forgotten.
-// loadPage ends any follow-up fetches of the old query.
-function applyList(kind, q, n = 1) {
-  list = { kind, q };
+// When only the account changed (hold), the rows on screen stay until the answer replaces
+// them (spec 064 AC11). loadPage ends any follow-up fetches of the old query.
+function applyList({ kind, q, account }, n = 1, hold = false) {
+  list = { kind, q, account };
   starts = [undefined];
   scannedAt = [];
   checkingAt = [];
-  store.set({ sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0,sessionsKind: kind, sessionsQ: q });
-  loadPage(n);
+  const s = store.get();
+  const keep = hold && s.sessionsLoaded && !s.sessionsError;
+  store.set({ ...(keep ? { sessionsSwitching: true } : { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 }), sessionsKind: kind, sessionsQ: q, sessionsAccount: account });
+  loadPage(n, keep);
 }
 
 // onSession folds a live session event into the list (E10). A session the page holds is
@@ -884,7 +895,7 @@ function showSessions() {
     // a page click is a history entry; the hashchange loads it (see listSync)
     onPage: (n) => {
       cancelTyping();
-      location.hash = buildRoute({ name: "sessions", kind: list.kind, q: list.q, page: n });
+      location.hash = buildRoute({ name: "sessions", ...list, page: n });
     },
     // Retry asks for the same page again; the URL stays, and listGen drops an older answer (spec 042 AC2, E3)
     onRetry: () => loadPage(curPage),
@@ -894,7 +905,12 @@ function showSessions() {
     // back to page 1
     onKind: (kind) => {
       cancelTyping();
-      location.hash = buildRoute({ name: "sessions", kind, q: capQuery(pg.query()).trimEnd() });
+      location.hash = buildRoute({ name: "sessions", kind, q: capQuery(pg.query()).trimEnd(), account: pg.account() });
+    },
+    // a picked account is a history entry too, and goes back to page 1
+    onAccount: (account) => {
+      cancelTyping();
+      location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account });
     },
     // typing settles, then the current history entry is replaced (Back steps through filter
     // changes, not keystrokes); Esc and a cleared box do not wait
@@ -907,8 +923,8 @@ function showSessions() {
         const q = capQuery(text.trim()).trimEnd();
         pg.setQuery(q); // the box shows what is sent
         if (q === list.q) return;
-        history.replaceState(history.state, "", buildRoute({ name: "sessions", kind: list.kind, q }));
-        applyList(list.kind, q);
+        history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, q }));
+        applyList({ ...list, q });
       };
       if (now) go();
       else queryTimer = setTimeout(go, TYPING_MS);
@@ -923,7 +939,8 @@ function showSessions() {
     apply: (next) => {
       cancelTyping();
       pg.setQuery(next.q);
-      if (next.kind !== list.kind || next.q !== list.q) applyList(next.kind, next.q, next.page);
+      if (next.kind !== list.kind || next.q !== list.q) applyList(next, next.page);
+      else if (next.account !== list.account) applyList(next, next.page, true);
       else if (next.page !== curPage) loadPage(next.page);
     },
   };
@@ -933,8 +950,11 @@ function showSessions() {
       next_after: s.sessionsNext,
       error: s.sessionsError,
       loaded: Boolean(s.sessionsLoaded),
+      switching: s.sessionsSwitching,
       kind: s.sessionsKind,
       q: s.sessionsQ,
+      account: s.sessionsAccount,
+      accounts: s.sessionsAccounts,
       total: s.sessionsTotal,
       scanned: s.sessionsScanned,
       checking: s.sessionsChecking,
@@ -955,11 +975,12 @@ function showSessions() {
   // rows held for another query or page are dropped; the same ones are kept while the page
   // is read again
   const held = store.get();
-  list = { kind: r.kind, q: r.q };
+  list = { kind: r.kind, q: r.q, account: r.account };
   const forced = forceList;
   forceList = false;
-  if (forced || held.sessionsKind !== r.kind || held.sessionsQ !== r.q) {
-    applyList(r.kind, r.q, r.page);
+  // rows held from a switch that never got its answer are another account's
+  if (forced || held.sessionsSwitching || held.sessionsKind !== r.kind || held.sessionsQ !== r.q || held.sessionsAccount !== r.account) {
+    applyList(r, r.page);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
   } else {
@@ -988,6 +1009,7 @@ function route() {
     listSync.apply(next);
     return;
   }
+  if (next.name !== "sessions") root.removeAttribute("data-boot");
   sessionSync = null;
   listSync = null;
   cancelTyping();

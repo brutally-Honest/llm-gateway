@@ -302,6 +302,8 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 /* the runs that missed the gateway (051 #24): a full-width line under the tiles */
 .sp-head .today .uncaptured { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--warn, var(--muted)); }
 .today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: 12px; color: var(--muted); }
+/* the place of the bars while there are none (spec 064 AC11) */
+.today .stat.bars:not(:has(.spark))::before { content: ""; height: 18px; margin-top: 4px; }
 /* sparkline under a tile's number: one thin bar per hour, height = --v / --peak of the row's
    height (both the server's numbers); a zero hour keeps a 1px stub. */
 .today .spark { display: flex; align-items: flex-end; gap: 1px; height: 18px; margin-top: 4px; }
@@ -318,6 +320,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .tokseg-cache { background: var(--tok-cache); }
 .sessions-page .filter-bar { align-items: center; gap: 10px; padding: 0; }
 .sessions-page .filter-bar input { width: 18rem; max-width: 100%; padding: 6px 10px; }
+/* the account filter (spec 064): a fixed width, so its options arriving move nothing */
+.sp-account { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); }
+.sp-account select { font: inherit; width: 11rem; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px; }
+.sp-account select:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
 .seg-group .seg, .range-group .seg { all: unset;
   cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 5px 12px; }
@@ -332,6 +338,8 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    2,560x1,265: box top 263px + 14px gap + 27px pager + 16px below the pager. The height does
    not depend on the rows, a loading skeleton, an empty state or the page, so the pager never moves. */
 .sessions-page > .sp-list { height: calc(100vh - 320px); min-height: 360px; overflow: auto; }
+/* another account's rows stay until the picked one's are here; they fade only when that is slow */
+.sessions-page > .sp-list[aria-busy="true"] > table { opacity: .55; transition: opacity .15s linear .4s; }
 .sp-pager { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
 .sp-pager .btn:disabled { opacity: .45; }
 /* the label is as wide as "Page 999 of 999" (15 characters, 17ch with room for letters wider
@@ -418,13 +426,11 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    not in the DOM, so a row going from pending to filled writes only its cells' text. Nothing
    may move when the facts arrive: the columns are fixed (above), so the bars cannot change a
    width; the title link keeps its line (its text is transparent, so its height is the real
-   one), and the place line keeps its line only when it has text, as a filled one does (an
-   empty one is hidden, so a row with no folder yet grows when its model arrives, never
-   shrinks). No animation. */
+   one), and the place line is always one line, since a filled one always names the account
+   (spec 064), even for a row with no folder yet. No animation. */
 .sp-list tr.pending a.stitle { color: transparent; width: min(16rem, 70%); background: var(--panel2); border-radius: var(--radius-xs); user-select: none; }
-.sp-list tr.pending .splace { display: block; min-height: 1.3em; }
+.sp-list tr.pending .splace { display: block; min-height: 1lh; }
 .sp-list tr.pending .splace::after { content: ""; display: inline-block; width: 6rem; height: .8em; margin-left: .5rem; vertical-align: middle; background: var(--panel2); border-radius: var(--radius-xs); }
-.sp-list tr.pending .splace:empty { display: none; }
 .sp-list tr.pending td.work::before, .sp-list tr.pending td.changes::before, .sp-list tr.pending td.dur::before, .sp-list tr.pending td.tokens::before { content: ""; display: block; max-width: 100%; height: 1em; background: var(--panel2); border-radius: var(--radius-xs); }
 .sp-list tr.pending td.work::before { width: 9rem; margin-bottom: calc(1lh - 1em); }
 .sp-list tr.pending td.changes::before { width: 7rem; margin-bottom: calc(1lh - 1em); }
@@ -564,7 +570,12 @@ body[data-page="session"] main#app { padding: 0; }
 .status-pill { display: inline-flex; align-self: flex-start; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 1px 10px; }
 .status-pill.active { color: var(--ok); }
 .hero h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; color: var(--hi); overflow-wrap: anywhere; }
-.hero .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.hero .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* the session's facts, each its own item with a quiet label (spec 064 AC12). Plain text and
+   smaller than a .btn: a tint is the same grey as a button's fill in the dark theme. A long
+   folder wraps inside its item. */
+.fact { min-width: 0; color: var(--hi); font-size: 11.5px; overflow-wrap: anywhere; }
+.fact .l { color: var(--muted); }
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .kpi { all: unset; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--card); min-width: 0; }
 button.kpi {
@@ -633,6 +644,8 @@ details.side ul { list-style: none; margin: 6px 0 2px; padding: 0; display: flex
 .reminders { grid-column: 1; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .tb { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
 .sum { display: flex; flex-wrap: wrap; gap: 6px; }
+/* the first paint of the sessions list waits for its rows, for a moment at most (boot.js) */
+:root[data-boot] body { visibility: hidden; }
 .pill { font-size: 12px; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 1px 9px; }
 .pill.bad { color: var(--bad); background: var(--bad-bg); }
 /* a turn's chips open their panels, one at a time (017 AC14–AC16) */

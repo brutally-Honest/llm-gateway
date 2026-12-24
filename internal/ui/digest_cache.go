@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -61,6 +63,8 @@ type rowFacts struct {
 	lookKinds  []timeline.LookKind
 	// heldLook is what a live view holds back while the last turn runs (051 D39)
 	heldLook []timeline.LookKind
+	// account is not named: a row gets the user's name for it when it is served (spec 064)
+	account timeline.Account
 }
 
 // rowFactsOf reads a row's facts off a session view.
@@ -71,6 +75,7 @@ func rowFactsOf(v timeline.View) rowFacts {
 		prompts: o.Turns, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
 		commands: o.Commands.Count, clockMS: o.Time.ClockMS,
 		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds, heldLook: o.HeldLook,
+		account: o.Account,
 	}
 }
 
@@ -123,6 +128,9 @@ type DigestCache struct {
 	// minGen is the prune generation the cache was last emptied at; store refuses older memos.
 	minGen   int64
 	computes atomic.Int64
+	// accounts are the accounts of the memos seen since the start, by folder ("" is
+	// unknown): what the list's account filter offers (spec 064).
+	accounts map[string]timeline.Account
 
 	base context.Context
 	log  *zap.Logger
@@ -189,6 +197,7 @@ func cloneMemo(m digestMemo) digestMemo {
 	m.digest = cloneDigest(m.digest)
 	m.row.lookKinds = append([]timeline.LookKind(nil), m.row.lookKinds...)
 	m.row.heldLook = append([]timeline.LookKind(nil), m.row.heldLook...)
+	m.row.account.Orgs = slices.Clone(m.row.account.Orgs)
 	return m
 }
 
@@ -237,6 +246,13 @@ func (c *DigestCache) store(e *digestEntry) {
 	if e.ver.Gen < c.minGen {
 		return
 	}
+	if a := e.memo.row.account; a.Label != "" && len(c.accounts) < maxSeenAccounts {
+		if c.accounts == nil {
+			c.accounts = map[string]timeline.Account{}
+		}
+		a.Orgs = nil
+		c.accounts[a.FolderFull] = a
+	}
 	if el, ok := c.items[e.id]; ok {
 		old := el.Value.(*digestEntry)
 		if !versionAfter(e.ver, old.ver) && (!old.memo.degraded || e.memo.degraded || e.ver != old.ver) {
@@ -250,6 +266,19 @@ func (c *DigestCache) store(e *digestEntry) {
 		c.ll.Remove(last)
 		delete(c.items, last.Value.(*digestEntry).id)
 	}
+}
+
+// maxSeenAccounts bounds the accounts the filter offers; a user has a few.
+const maxSeenAccounts = 100
+
+// seenAccounts are the accounts of the memos seen since the start.
+func (c *DigestCache) seenAccounts() []timeline.Account {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Collect(maps.Values(c.accounts))
 }
 
 // get returns the session's memo at ver, waiting for its compute if need be. The compute

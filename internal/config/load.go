@@ -57,6 +57,7 @@ type captureFile struct {
 type fileMaps struct {
 	keys     map[string]keyFile // ratelimit.keys
 	patterns map[string]string  // capture.secret_alerts.extra_patterns
+	accounts map[string]string  // ui.accounts
 }
 
 // yamlKey is the yaml key of a struct field.
@@ -152,6 +153,13 @@ func Load(opts Options) (Config, Source, error) {
 			return Config{}, Source{}, err
 		}
 		if err := applySecretPatterns(&cfg, path, named.patterns, lines); err != nil {
+			return Config{}, Source{}, err
+		}
+		home := ""
+		if opts.LookupEnv != nil {
+			home, _ = opts.LookupEnv("HOME")
+		}
+		if err := applyAccounts(&cfg, path, home, named.accounts, lines); err != nil {
 			return Config{}, Source{}, err
 		}
 		src.File = path
@@ -380,11 +388,6 @@ func (w *fileWalker) walkHooks(k, v *yaml.Node) error {
 	return w.walkFlatBlock(k, v, hooksKey, stringFields(&hooksFile{}))
 }
 
-// walkUI checks the block under `ui`.
-func (w *fileWalker) walkUI(k, v *yaml.Node) error {
-	return w.walkFlatBlock(k, v, uiKey, stringFields(&uiFile{}))
-}
-
 // walkTracing checks the block under `tracing`.
 func (w *fileWalker) walkTracing(k, v *yaml.Node) error {
 	return w.walkFlatBlock(k, v, tracingKey, stringFields(&tracingFile{}))
@@ -512,7 +515,7 @@ func (w *fileWalker) decodeValues(data []byte) (map[string]*string, fileMaps, er
 	if err := dec.Decode(&next); !errors.Is(err, io.EOF) {
 		return nil, fileMaps{}, w.fail("", reasonMultipleDocuments, next.Line)
 	}
-	return fileValues(&f), fileMaps{f.RateLimit.Keys, f.Capture.SecretAlerts.ExtraPatterns}, nil
+	return fileValues(&f), fileMaps{f.RateLimit.Keys, f.Capture.SecretAlerts.ExtraPatterns, f.UI.Accounts}, nil
 }
 
 // documentRoot is the document's top node, or nil for an empty document: an empty

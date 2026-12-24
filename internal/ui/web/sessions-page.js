@@ -144,7 +144,12 @@ export function rowCells(s) {
   const toolText = nonZero(tools.total, "tool call");
   const changes = [nonZero(e.changed ?? 0, "file changed", "files changed"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")].filter(Boolean).join(" · ");
   const work = [prompts, hooksOnly ? "no model calls captured" : calls, toolText].filter(Boolean).join(" · ");
+  // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
+  // folder alone would not say that it is the account
+  const acct = (!pending && l.account) || {};
   return {
+    account: acct.label ? `account ${acct.label}` : "",
+    orgs: (acct.orgs || []).join(", "),
     hooksOnly,
     pending,
     work: work || (tools.failed ? "" : DASH),
@@ -474,8 +479,8 @@ function fillRow(parts, s, selected) {
   }
   setText(a, c.title);
   setTitle(a, c.key ? `session key ${c.key}` : "");
-  setText(place, [c.folder, c.model].filter(Boolean).join(" · "));
-  setTitle(place, c.folderFull);
+  setText(place, [c.folder, c.account, c.model].filter(Boolean).join(" · "));
+  setTitle(place, [c.folderFull, c.orgs].filter(Boolean).join(" · "));
   setText(look, c.look);
   setTitle(look, c.look);
   if (key.status !== c.status.key) {
@@ -608,11 +613,11 @@ function loader() {
 
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
 // totals and the notes without touching the filter input, so typing keeps its focus.
-// state = { items, next_after, error, loaded, kind, q, total, scanned, checking, stalled, page, today,
+// state = { items, next_after, error, loaded, switching, kind, q, account, accounts, total, scanned, checking, stalled, page, today,
 // ungrouped: { items, next_after }, unassigned, unassignedGroups, showHarness }; page is the page shown (or
 // being loaded). Until the
 // page has loaded the box shows a loader. The rows are shown as given: the server filtered them.
-// handlers = { onPage(n), onKind(kind), onQuery(text, now), onRetry() }.
+// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRetry() }.
 export function createSessionsPage(handlers) {
   const el = document.createElement("section");
   el.className = "sessions-page";
@@ -667,7 +672,14 @@ export function createSessionsPage(handlers) {
     kinds.set(k, b);
     picker.append(b);
   }
-  bar.append(input, picker);
+  // The account filter (spec 064) is always shown, and the stylesheet fixes its width, so
+  // nothing moves when its options arrive.
+  const accountBox = document.createElement("label");
+  accountBox.className = "sp-account";
+  const accountSel = document.createElement("select");
+  accountSel.addEventListener("change", () => handlers.onAccount && handlers.onAccount(accountSel.value));
+  accountBox.append(span("", "Account"), accountSel);
+  bar.append(input, picker, accountBox);
   const list = document.createElement("div");
   list.className = "sp-list";
   // the pager sits right under the fixed-height box, so a page change never moves it
@@ -719,8 +731,32 @@ export function createSessionsPage(handlers) {
   // A button that has just become disabled cannot keep focus: the other arrow takes it, else
   // the list box (a pager with no enabled button leaves nowhere else to go).
   list.tabIndex = -1;
+  // narrowed says whether a filter or the search is on
+  const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
+
+  // drawAccounts rebuilds the options only when the answer's labels changed, so an open list
+  // is left alone. A picked label the answer does not have (yet) stays as an option.
+  let builtAccounts = "";
+  function drawAccounts() {
+    const value = state.account || "";
+    const names = [...(state.accounts || [])];
+    if (value && !names.includes(value)) names.push(value);
+    const key = JSON.stringify(names);
+    if (key !== builtAccounts) {
+      builtAccounts = key;
+      const options = [["", "All accounts"], ...names.map((n) => [n, n])].map(([v, text]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = text;
+        return o;
+      });
+      accountSel.replaceChildren(...options);
+    }
+    if (accountSel.value !== value) accountSel.value = value;
+  }
+
   function drawPager() {
-    const filtering = kind !== "all" || (state.q || "") !== "";
+    const filtering = narrowed();
     const page = state.page || 1;
     // an unknown total (a failed cold load) reads "Page N", not "Page N of 1" (spec 042)
     const unknownTotal = !filtering && !(state.total > 0);
@@ -903,6 +939,7 @@ export function createSessionsPage(handlers) {
     const parts = [];
     if (kind !== "all") parts.push(`the filter "${FILTER_LABELS[kind]}"`);
     if ((state.q || "") !== "") parts.push(`the search "${state.q}"`);
+    if ((state.account || "") !== "") parts.push(`the account "${state.account}"`);
     const text = `No sessions match ${parts.join(" and ")}.`;
     if (text !== builtEmpty) {
       builtEmpty = text;
@@ -914,6 +951,7 @@ export function createSessionsPage(handlers) {
       clear.textContent = "Clear";
       clear.addEventListener("click", () => {
         input.value = "";
+        accountSel.value = "";
         if (handlers.onKind) handlers.onKind("all");
         input.focus({ preventScroll: true }); // the redraw removes this button; keep focus in the list
       });
@@ -998,9 +1036,11 @@ export function createSessionsPage(handlers) {
     builtToday = key;
     const t = todayCells(loading ? null : state.today);
     today.replaceChildren();
+    // a tile that may have bars (spark given, null for none now) keeps their place, so the list
+    // below does not move when they arrive (spec 064 AC11)
     const stat = (value, label, exact, spark) => {
       const sp = document.createElement("span");
-      sp.className = loading ? "stat loading" : "stat";
+      sp.className = ["stat", spark !== undefined && "bars", loading && "loading"].filter(Boolean).join(" ");
       if (loading) {
         value = "…";
         exact = undefined;
@@ -1034,7 +1074,7 @@ export function createSessionsPage(handlers) {
 
   // drawStatus writes the status line; each part only when it changed (spec 042 AC3)
   function drawStatus() {
-    const filtering = kind !== "all" || (state.q || "") !== "";
+    const filtering = narrowed();
     const shownList = state.loaded && !state.error;
     const n = filtering && shownList ? state.checking || 0 : 0;
     // a requested page the walk has not reached keeps the URL (spec 043 AC6, D13): say so, so the pager's page and the URL's are not a silent mismatch
@@ -1046,7 +1086,19 @@ export function createSessionsPage(handlers) {
     setHidden(stalledRetry, !stalled);
   }
 
+  let switching = false; // another account was picked and its rows are not here yet
+
   function redraw() {
+    drawAccounts();
+    if (Boolean(state.switching) !== switching) {
+      switching = Boolean(state.switching);
+      list.setAttribute("aria-busy", String(switching));
+      if (!switching) list.scrollTop = 0; // other rows start at the top of the box
+    }
+    if (switching) {
+      drawToday();
+      return; // the rows, the pager and the notes change together, with the answer (AC11)
+    }
     drawStatus();
     for (const [k, b] of kinds) {
       const on = String(k === kind);
@@ -1105,12 +1157,11 @@ export function createSessionsPage(handlers) {
     // the server has filtered and searched: every row held is a row shown
     shown = state.items;
     if (!shown.some((s) => s.id === selected)) selected = "";
-    const filtering = kind !== "all" || (state.q || "") !== "";
     if (shown.length === 0) {
       selected = "";
       if (!(state.total > 0)) drawGuide();
       else if (state.next_after) list.replaceChildren(note("muted", `No matches in the newest ${plural(state.scanned || 0, "session")} yet`));
-      else if (filtering) drawNoMatch();
+      else if (narrowed()) drawNoMatch();
       else drawGuide();
       if (list.children[0] !== guideBox) guideBox = null;
     } else {
@@ -1160,6 +1211,7 @@ export function createSessionsPage(handlers) {
       if (input.value.trim() !== q) input.value = q;
     },
     query: () => input.value.trim(),
+    account: () => accountSel.value,
     // position is the key bar's session n/total, or null when nothing is selected.
     position() {
       const i = shown.findIndex((s) => s.id === selected);

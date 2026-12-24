@@ -69,7 +69,7 @@ One row per session, newest activity first. The columns are:
 |---|---|
 | (status icon) | `●` active, `✗` failed, `◇` hooks only. An ordinary ended session shows none. |
 | **Last active** | When the session last did something. Hover for its start. |
-| **Session** | The title (the first real prompt), the folder and model, and, when there are any, the kinds of thing that need a look. |
+| **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look: "~/shop-api · account ~/.claude · claude-sonnet-5". Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". |
 | **Work** | Prompts, calls and tool calls. |
 | **Changes** | Files changed, commands and sites. |
 | **Time** | How long the session took. |
@@ -79,14 +79,14 @@ The table header stays in view while the list scrolls. Click a row to open the s
 keys are the up and down arrows to select, Enter to open, and `/` to jump to the filter.
 
 **Paging.** The server pages the list, 50 rows at a time. The pager under the table has
-**‹ Previous** and **Next ›**, and reads "Page N of M". The page, the filter and the search
-are in the URL, so a link or a reload comes back to the same view.
+**‹ Previous** and **Next ›**, and reads "Page N of M". The page, the filter, the account and
+the search are in the URL, so a link or a reload comes back to the same view.
 
 **Rows appear first, details fill in after.** The list shows each session at once with its
 time, folder and status. The title, work, changes, time and tokens show as grey bars, and
 the title reads "Details loading", until they are built. Then they fill in without the rows
-changing height. If a filter or search is on, a line under the pager says how many sessions
-are "still being checked". If the details do not arrive, it says "Details are not available
+changing height. If a filter, account or search is on, a line under the pager says how many
+sessions are "still being checked". If the details do not arrive, it says "Details are not available
 yet" and offers **Retry**.
 
 ### Filter and search
@@ -102,8 +102,22 @@ The box **Filter sessions** searches the client, session key, id, folder, title 
 names. It is case-insensitive and keeps the first 200 bytes you type. Esc clears it. The
 server does the filtering and searching.
 
+The **Account** list shows "All accounts" or the sessions of one account. It combines with
+**Show** and the search, and picking one goes back to page 1. The rows on screen stay until the
+picked account's rows are read, then all change at once. It offers the accounts named in
+`ui.accounts` and those of the sessions read since the gateway started, with "unknown" last.
+What an account is and how to name one:
+[claude-code.md](clients/claude-code.md#more-than-one-account).
+
+The API behind it: `GET /api/sessions` takes `account`, which is a label, or the account's
+folder (whole or from `~`). A value that matches nothing gives an empty list. Like `kind` and
+`q`, it cannot be combined with `offset`. The answer's `accounts` holds the labels the list
+offers. Each item's `list.account`, and `overview.account` in a session's view, hold `label`,
+`name`, `folder`, `folder_full` and `orgs`.
+
 If nothing matches, the list says `No sessions match the filter "Needs a look" and the
-search "..."` (it names whichever applies) and shows a **Clear** button that resets both.
+search "..." and the account "..."` (it names whichever applies) and shows a **Clear** button
+that resets them all.
 With no sessions at all the page says "No sessions captured yet." and guides the first run:
 three steps (open a new terminal, run your LLM client after `gateway install` points it here, reload this page), a live line from
 `/api/health` ("Gateway up since 14:02 · capture ok", or "capture degraded: N lost since
@@ -278,7 +292,12 @@ skips these and takes the first real prompt. A turn titled this way is still a t
 
 At the top of the page:
 
-- The status ("active" shows a pill), the time span, the folder, the models and the client.
+- The status ("active" shows a pill), then the facts as plain text, each with a quiet label:
+  the time span, the folder, the account, each organisation, the models (when there are
+  several) and the client. They are not buttons; hover one for its full folder. The account
+  reads "Account work · ~/.claude-work" (the name, then its folder), "Account ~/.claude" when
+  the folder has no name, or "Account unknown". An organisation reads "Org 3fa2c1".
+  See [More than one account](clients/claude-code.md#more-than-one-account).
 - **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
   and the turn's own clock tick once a second, even when nothing new has been stored.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
@@ -348,6 +367,9 @@ The name holds only letters, digits, `_` and `-`, and is at most 100 bytes. The 
 `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. A bad `format` or `diffs`
 gets 400, even for an unknown session. An unknown session gets 404. Like the rest of the UI
 API, the route accepts GET only.
+
+Both formats carry the account: Markdown has an **Account** row in its overview, and JSON has
+`session.overview.account`.
 
 The command line gives the same bytes for the same session and options (see
 [capture.md](capture.md#gateway-export-to-share-one-session)). The page and the command share

@@ -833,7 +833,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: c.view.Rules, Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
-		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Metrics: c.metrics, Pruner: c.pruner,
+		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
 
@@ -895,7 +895,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		digests = ui.NewDigestCache(ctx, log).WithDisk(disk)
 		views = ui.NewViewCache()
 		hub = ui.NewHub(ui.Deps{Ctx: ctx, Log: log, Reader: reader, Rules: view.Rules, Timelines: timelines, Digests: digests,
-			Views: views, Disk: disk, AttributionSkew: view.Skew, Secrets: view.Secrets, Metrics: m, Unwatched: ref.unwatched})
+			Views: views, Disk: disk, AttributionSkew: view.Skew, Secrets: view.Secrets, Accounts: view.Accounts, OrgLabel: view.OrgLabel, Metrics: m, Unwatched: ref.unwatched})
 		cfg.OnCommit = hub.Publish
 	}
 	sink := capture.NewSink(cfg, st, log)
@@ -1371,10 +1371,31 @@ func uiRules() map[string]ui.ClientRules {
 	return map[string]ui.ClientRules{claudecode.Name: claudecode.Profile{}}
 }
 
+// orgLabeler is an adapter whose responses name the organisation a call was billed to, and
+// that makes a short label of it (spec 064).
+type orgLabeler interface {
+	OrgLabel(response http.Header) string
+}
+
+// orgLabel is the organisation label of one call's response headers, "" for a protocol
+// that has none.
+func orgLabel(protocol string, response http.Header) string {
+	adapters, _ := registered()
+	for _, a := range adapters {
+		if l, ok := a.(orgLabeler); ok && a.Name() == protocol {
+			return l.OrgLabel(response)
+		}
+	}
+	return ""
+}
+
 // viewSettings is what every session view is built with for cfg: the page's and an export's.
 func viewSettings(cfg config.Config) ui.ViewSettings {
 	home, _ := os.UserHomeDir()
-	return ui.ViewSettings{Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew, Secrets: cfg.SecretAlerts.Rules(home)}
+	return ui.ViewSettings{
+		Rules: uiRules(), Skew: cfg.Effects.Attribution.Skew, Secrets: cfg.SecretAlerts.Rules(home),
+		Accounts: cfg.Accounts, OrgLabel: orgLabel,
+	}
 }
 
 // runnerRef is the checkpoint runner, once it exists. The UI hub is built before the

@@ -68,6 +68,9 @@ type Deps struct {
 	// Secrets are the rules for the secret files and values a session page points out (spec
 	// 063); nil points out none.
 	Secrets *secretscan.Rules
+	// Accounts and OrgLabel label a session's account (spec 064); see ViewSettings.
+	Accounts map[string]string
+	OrgLabel func(protocol string, response http.Header) string
 	// Ctx is the server's lifetime: digest and timeline builds started by a request run
 	// on it, so they finish after the request times out. Nil is context.Background.
 	Ctx context.Context
