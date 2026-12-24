@@ -57,6 +57,9 @@ var defaultRateLimitWant = RateLimit{Strategy: "fixed_window_memory"}
 // defaultHooksWant is the hooks block with no file and no env (spec 010, Config).
 var defaultHooksWant = Hooks{QueueSize: 256, Workers: 1, MemoryLimit: 32 << 20}
 
+// defaultSecretAlertsWant is capture.secret_alerts with no file and no env (spec 063 AC8).
+var defaultSecretAlertsWant = SecretAlerts{Enabled: true, ExtraPaths: []string{}, IgnorePaths: []string{}}
+
 // defaultUIWant is the ui block with no file and no env (spec 009, Config).
 var defaultUIWant = UI{Enabled: true, ListenAddr: "127.0.0.1:7199"}
 
@@ -69,7 +72,7 @@ func defaultTracingWant() Tracing {
 
 // AC5: with no config, the listen address is loopback on 7197.
 func TestDefaults(t *testing.T) {
-	want := Config{ListenAddr: "127.0.0.1:7197", LogLevel: "info", ShutdownTimeout: 10 * time.Second, Capture: defaultCaptureWant, Hooks: defaultHooksWant, RateLimit: defaultRateLimitWant, UI: defaultUIWant, Effects: defaultEffects(), Tracing: defaultTracingWant()}
+	want := Config{ListenAddr: "127.0.0.1:7197", LogLevel: "info", ShutdownTimeout: 10 * time.Second, Capture: defaultCaptureWant, SecretAlerts: defaultSecretAlertsWant, Hooks: defaultHooksWant, RateLimit: defaultRateLimitWant, UI: defaultUIWant, Effects: defaultEffects(), Tracing: defaultTracingWant()}
 	if got := Defaults(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Defaults() = %+v, want %+v", got, want)
 	}
@@ -145,7 +148,7 @@ func TestLoad_Precedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Config{ListenAddr: "127.0.0.1:2", LogLevel: "warn", ShutdownTimeout: 7 * time.Second, Capture: defaultCaptureWant, Hooks: defaultHooksWant, RateLimit: defaultRateLimitWant, UI: defaultUIWant, Effects: defaultEffects(), Tracing: defaultTracingWant()}
+	want := Config{ListenAddr: "127.0.0.1:2", LogLevel: "warn", ShutdownTimeout: 7 * time.Second, Capture: defaultCaptureWant, SecretAlerts: defaultSecretAlertsWant, Hooks: defaultHooksWant, RateLimit: defaultRateLimitWant, UI: defaultUIWant, Effects: defaultEffects(), Tracing: defaultTracingWant()}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() = %+v, want %+v", cfg, want)
 	}

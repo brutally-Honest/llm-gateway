@@ -69,6 +69,8 @@ type ViewInput struct {
 	// Background tells a background task's prompt from a typed one; nil reads every
 	// prompt as typed.
 	Background core.BackgroundPromptReader
+	// Secrets are the rules for secret files and values (spec 063); nil points out none.
+	Secrets SecretRules
 	// Content reads stored content by hash (hook tool inputs and prompt payloads); nil
 	// reads nothing.
 	Content func(hash string) []byte
@@ -97,15 +99,21 @@ type Mark struct {
 
 // View is one session's page.
 type View struct {
-	Version   string       `json:"version"`
-	Overview  Overview     `json:"overview"`
-	SideCalls []SideCall   `json:"side_calls"`
-	Turns     []Turn       `json:"turns"`
-	Between   []Between    `json:"between"`
-	Files     FilesList    `json:"files"`
-	Commands  CommandsList `json:"commands"`
-	Sites     SitesList    `json:"sites"`
-	Context   ContextView  `json:"context"`
+	Version   string     `json:"version"`
+	Overview  Overview   `json:"overview"`
+	SideCalls []SideCall `json:"side_calls"`
+	// Secrets is every secret the session touched (spec 063), also the ones past the eight
+	// items "Needs a look" shows; it names files and kinds of key, never a value.
+	Secrets []SecretTouch `json:"secrets"`
+	// SecretAttempts is every tool call that named a secret file and was blocked, failed or
+	// has no result yet; none of them is in Secrets.
+	SecretAttempts []SecretTouch `json:"secret_attempts"`
+	Turns          []Turn        `json:"turns"`
+	Between        []Between     `json:"between"`
+	Files          FilesList     `json:"files"`
+	Commands       CommandsList  `json:"commands"`
+	Sites          SitesList     `json:"sites"`
+	Context        ContextView   `json:"context"`
 }
 
 // Overview is the top of the page (AC2).
@@ -206,6 +214,8 @@ type LookItem struct {
 
 // The kinds of "Needs a look" item, in the order the list and LookKinds show them.
 const (
+	LookSecret     = "secret_touched" // a secret file touched, or a secret in a prompt or tool output
+	LookSecretTry  = "secret_attempt" // a tool call on a secret file that did not go through
 	LookFailedTool = "failed_tool"    // a tool call that failed
 	LookFailedCall = "failed_call"    // a model call outside side calls that errored
 	LookOutside    = "outside_change" // a file changed with no tool running
@@ -216,6 +226,8 @@ const (
 
 // lookOrder is the fixed order of the kinds, with the words for one and for several.
 var lookOrder = []struct{ kind, one, many string }{
+	{LookSecret, "secret touched", "secrets touched"},
+	{LookSecretTry, "secret attempt", "secret attempts"},
 	{LookFailedTool, "failed tool call", "failed tool calls"},
 	{LookFailedCall, "failed model call", "failed model calls"},
 	{LookOutside, "change with no tool running", "changes with no tool running"},

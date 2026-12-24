@@ -23,7 +23,7 @@ func (e *apiEnv) exportMany(t *testing.T, ids []string, opts export.Options) (Ex
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Close() }()
-	return exportManyAt(t.Context(), r, nil, 0, ids, opts, baseTime.Add(100*time.Second))
+	return exportManyAt(t.Context(), r, ViewSettings{}, ids, opts, baseTime.Add(100*time.Second))
 }
 
 func manyQuery(ids []string, extra string) string {

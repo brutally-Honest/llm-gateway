@@ -340,7 +340,7 @@ func sessionIdent(row store.SessionRow) store.SessionIdent {
 // looks for the memo on disk at (ver, that effect version); a hit is returned as it is.
 // ver is the store version the caller asked for.
 func (d Deps) digestCompute(row store.SessionRow, ver store.Version) func(context.Context) (digestMemo, error) {
-	vd := d.viewDeps()
+	vd := d.viewSettings()
 	return func(bctx context.Context) (digestMemo, error) {
 		c := d.Reader.WithContext(bctx)
 		var eff store.EffectVersion
@@ -376,10 +376,10 @@ type memoSource interface {
 // computeMemo computes a session's stats, digest and list-row facts from one read of its
 // exchanges, with each exchange's events loaded once for all three. The row facts come
 // from the session's view, so the list counts in the session page's terms (spec 017 AC1).
-func computeMemo(base memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+func computeMemo(base memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 	seen := &absentSource{memoSource: base}
 	var src memoSource = seen
-	rules := vd.rules[row.Client]
+	rules := vd.Rules[row.Client]
 	exs, err := src.SessionExchanges(row.PrincipalID, row.Client, row.SessionKey)
 	if err != nil {
 		return digestMemo{}, err
@@ -394,7 +394,7 @@ func computeMemo(base memoSource, vd viewDeps, row store.SessionRow) (digestMemo
 		return digestMemo{}, err
 	}
 	who := sessIdent{row.PrincipalID, row.Client, row.SessionKey}
-	bs, err := buildFrom(once, who, exs, rules, entryCut)
+	bs, err := buildFrom(once, who, exs, rules, vd.buildOptions())
 	if err != nil {
 		return digestMemo{}, err
 	}
@@ -468,7 +468,7 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 				stale = append(stale, idents[i])
 				ver = hit.ver
 			}
-		} else if memo, err = computeMemo(c, d.viewDeps(), row); err != nil {
+		} else if memo, err = computeMemo(c, d.viewSettings(), row); err != nil {
 			return nil, nil, err
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)

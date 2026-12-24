@@ -310,7 +310,7 @@ func TestExport_MatchesTheSessionView(t *testing.T) { // AC7
 		t.Fatal(err)
 	}
 	defer func() { _ = r.Close() }()
-	view, incomplete, err := ui.SessionView(t.Context(), r, uiRules(), 0, id)
+	view, incomplete, err := ui.SessionView(t.Context(), r, ui.ViewSettings{Rules: uiRules()}, id)
 	if err != nil {
 		t.Fatal(err)
 	}

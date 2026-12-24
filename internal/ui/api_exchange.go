@@ -215,7 +215,7 @@ func (d Deps) getBody(w http.ResponseWriter, r *http.Request) {
 func (d Deps) drawerBuild(ctx context.Context, c *store.CtxReader, who sessIdent, id string) (builtSession, error) {
 	rules := d.Rules[who.client]
 	if d.Timelines == nil {
-		return buildSessionFn(c, who, rules, 1)
+		return buildSessionFn(c, who, rules, buildOptions{cut: 1})
 	}
 	ident := store.SessionIdent{Principal: who.principal, Client: who.client, Key: who.name}
 	vers, err := c.SessionVersions([]store.SessionIdent{ident})

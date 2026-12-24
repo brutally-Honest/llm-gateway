@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/observability"
+	"github.com/brutally-honest/llm-gateway/internal/secretscan"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
@@ -64,6 +65,9 @@ type Deps struct {
 	// AttributionSkew widens each tool call's span when effects are labelled
 	// (effects.attribution.skew, spec 015).
 	AttributionSkew time.Duration
+	// Secrets are the rules for the secret files and values a session page points out (spec
+	// 063); nil points out none.
+	Secrets *secretscan.Rules
 	// Ctx is the server's lifetime: digest and timeline builds started by a request run
 	// on it, so they finish after the request times out. Nil is context.Background.
 	Ctx context.Context

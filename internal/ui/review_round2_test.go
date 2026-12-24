@@ -130,7 +130,7 @@ func TestReview_DegradedMemoServedThenReplaced(t *testing.T) {
 	var degrade atomic.Bool
 	degrade.Store(true)
 	real := computeMemoFn
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		m, err := real(src, vd, row)
 		m.row.title = "title-" + row.SessionKey
 		m.degraded = degrade.Load()
@@ -280,7 +280,7 @@ func TestReview_OlderMemoChecksDiskBeforeQueueing(t *testing.T) {
 	e.restart("v1")
 	var n atomic.Int32
 	real := computeMemoFn
-	computeMemoFn = func(src memoSource, vd viewDeps, row store.SessionRow) (digestMemo, error) {
+	computeMemoFn = func(src memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
 		n.Add(1)
 		return real(src, vd, row)
 	}
