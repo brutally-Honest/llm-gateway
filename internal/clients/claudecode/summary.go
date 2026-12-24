@@ -139,3 +139,45 @@ func editLines(oldS, newS string) (added, removed int) {
 }
 
 var _ core.ToolSummarizer = Profile{}
+
+// ToolTargets lists the files a Claude Code tool call names, as its input writes them, and
+// the whole command of a Bash call (spec 063): the file of Read, Write, Edit, MultiEdit and
+// NotebookEdit; the folder and the file filter of Grep; the pattern and folder of Glob.
+func (Profile) ToolTargets(name string, input []byte) (paths []string, command string) {
+	var in struct {
+		toolInput
+		Glob string `json:"glob"`
+	}
+	if json.Unmarshal(input, &in) != nil {
+		return nil, ""
+	}
+	switch name {
+	case "Bash":
+		return nil, in.Command
+	case "Read", "Write", "Edit", "MultiEdit":
+		return nonEmpty(in.FilePath), ""
+	case "NotebookEdit":
+		return nonEmpty(in.NotebookPath), ""
+	case "Grep":
+		return nonEmpty(in.Path, in.Glob), ""
+	case "Glob":
+		return nonEmpty(in.Pattern, in.Path), ""
+	}
+	return nil, ""
+}
+
+// ToolOutputOf reads a tool's output from a PostToolUse payload: its tool_response, as text
+// when it is a string, else as the JSON sent.
+func (Profile) ToolOutputOf(payload []byte) (string, bool) {
+	var v struct {
+		Response json.RawMessage `json:"tool_response"`
+	}
+	if json.Unmarshal(payload, &v) != nil || len(v.Response) == 0 {
+		return "", false
+	}
+	var s string
+	if json.Unmarshal(v.Response, &s) == nil {
+		return s, true
+	}
+	return string(v.Response), true
+}
