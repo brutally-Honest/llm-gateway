@@ -192,8 +192,10 @@ Decided in `PLAN.md` §8. Adding a dependency is under "Always stop and ask firs
 - Do not add suppressions, skip tests, or delete assertions.
 - Never get around a guard, hook or check by splitting, quoting, encoding or renaming
   strings, or by using another tool to perform the action that was blocked. Reading or
-  editing a file with Read/Edit/Write is fine when only a Bash command naming it was
-  blocked.
+  editing a file with Read/Edit/Write is fine when only a repo hook blocked a Bash command
+  naming it.
+- If a permission rule or a tool denial blocks an action, never work around it with another
+  tool or the shell. Stop and ask the human.
 - When unsure, record the call as a D-entry in research.md and continue (Workflow step 3
   says when it also gets an ADR). If it cannot be decided safely, or it is listed under
   "Always stop and ask first", stop and ask.
