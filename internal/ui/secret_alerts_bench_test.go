@@ -15,11 +15,14 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/secretscan"
+	"github.com/brutally-honest/llm-gateway/internal/secretscan/secretscantest"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
-// The store of BenchmarkSecretAlerts500: every call answers a tool call of the one before
-// with secretBenchResult bytes of text, and one session in ten reads a .env file.
+// The store of BenchmarkSecretAlerts500: every request sends the whole history again, as a
+// client does, and every call answers the tool call of the one before with
+// secretBenchResult bytes of text. One session in ten reads a .env file, and one in ten has
+// an AWS key at the end of a result.
 const (
 	secretBenchCalls  = 20
 	secretBenchResult = 8 << 10
@@ -37,17 +40,18 @@ func seedSecretBench(b *testing.B, s *store.Store) {
 		}
 		return sb.String()
 	}
+	key := secretscantest.Value(awsKeyFormat, 63)
 	for si := range benchSessions {
-		key := fmt.Sprintf("s%03d", si)
+		sess := fmt.Sprintf("s%03d", si)
+		var history []core.StoredEvent
 		for i := range secretBenchCalls {
 			start := baseTime.Add(time.Duration(si*secretBenchCalls+i) * time.Second)
-			ex := &core.Exchange{RequestID: fmt.Sprintf("%s-%02d", key, i), PrincipalID: core.PrincipalLocal, Protocol: "test",
+			ex := &core.Exchange{RequestID: fmt.Sprintf("%s-%02d", sess, i), PrincipalID: core.PrincipalLocal, Protocol: "test",
 				Client: oracleClient, Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/messages", Status: 200,
-				SessionKey: key, Start: start, End: start.Add(500 * time.Millisecond)}
+				SessionKey: sess, Start: start, End: start.Add(500 * time.Millisecond)}
 			if err := s.SaveExchange(b.Context(), ex); err != nil {
 				b.Fatal(err)
 			}
-			evs := []core.StoredEvent{{Seq: 0, Kind: core.KindRequest, Payload: []byte(`{"model":"m1"}`)}}
 			var contents []core.Content
 			keep := func(v any) string {
 				raw, _ := json.Marshal(v)
@@ -56,28 +60,41 @@ func seedSecretBench(b *testing.B, s *store.Store) {
 				return h
 			}
 			add := func(e core.StoredEvent, payload any) {
-				e.Seq = len(evs)
 				e.Payload, _ = json.Marshal(payload)
-				evs = append(evs, e)
+				history = append(history, e)
 			}
-			say := func(role, text string) {
-				h := keep(map[string]string{"type": "text", "text": text})
-				add(core.StoredEvent{Kind: core.KindMessage, ContentHash: keep([]string{role, h})},
-					map[string]any{"role": role, "blocks": []map[string]string{{"hash": h, "type": "text"}}})
+			say := func(role string, blocks ...map[string]string) {
+				add(core.StoredEvent{Kind: core.KindMessage, ContentHash: keep([]any{role, blocks})}, map[string]any{"role": role, "blocks": blocks})
 			}
-			say("user", fmt.Sprintf("Prompt %d of %s.", i/5, key))
+			said := func(text string) map[string]string {
+				return map[string]string{"type": "text", "hash": keep(map[string]string{"type": "text", "text": text})}
+			}
 			if i > 0 {
-				add(core.StoredEvent{Kind: core.KindToolResult, ToolCallID: fmt.Sprintf("%s-t%02d", key, i-1), ContentHash: keep(text(secretBenchResult))},
-					map[string]bool{"is_error": false})
+				out := text(secretBenchResult)
+				if i == 5 && si%10 == 5 {
+					out += "\nid " + key
+				}
+				id := fmt.Sprintf("%s-t%02d", sess, i-1)
+				h := keep(out)
+				say("user", map[string]string{"type": "tool_result", "tool_call_id": id, "hash": h})
+				add(core.StoredEvent{Kind: core.KindToolResult, ToolCallID: id, ContentHash: h}, map[string]bool{"is_error": false})
 			}
-			say("assistant", fmt.Sprintf("Reply %d.", i))
+			if i%5 == 0 {
+				say("user", said(fmt.Sprintf("Prompt %d of %s.", i/5, sess)))
+			}
 			file := fmt.Sprintf("/w/src/file%02d.go", i)
 			if i == 3 && si%10 == 0 {
 				file = "/w/.env"
 			}
-			id := fmt.Sprintf("%s-t%02d", key, i)
-			add(core.StoredEvent{Kind: core.KindToolCall, ToolCallID: id, ContentHash: keep(map[string]string{"file_path": file})},
-				map[string]string{"name": "Read", "id": id})
+			id := fmt.Sprintf("%s-t%02d", sess, i)
+			h := keep(map[string]string{"file_path": file})
+			say("assistant", said(fmt.Sprintf("Reply %d.", i)), map[string]string{"type": "tool_call", "tool_call_id": id, "hash": h})
+			add(core.StoredEvent{Kind: core.KindToolCall, ToolCallID: id, ContentHash: h}, map[string]string{"name": "Read", "id": id})
+
+			evs := append([]core.StoredEvent{{Kind: core.KindRequest, Payload: []byte(`{"model":"m1"}`)}}, history...)
+			for n := range evs {
+				evs[n].Seq = n
+			}
 			if err := s.SaveParse(b.Context(), ex.RequestID, core.PrincipalLocal, core.ParseOK, evs, contents); err != nil {
 				b.Fatal(err)
 			}
@@ -143,8 +160,13 @@ func BenchmarkSecretAlerts500(b *testing.B) {
 			for strings.Contains(get(h, list), `"pending":true`) {
 				time.Sleep(20 * time.Millisecond)
 			}
-			if want, got := mode.rules != nil, strings.Contains(get(h, list), `secret touched`); got != want {
-				b.Fatalf("the list names a secret: %v, want %v", got, want)
+			// of the 50 newest sessions five read .env and five have a key in a result
+			want := 0
+			if mode.rules != nil {
+				want = 10
+			}
+			if got := strings.Count(get(h, list), `"1 secret touched"`); got != want {
+				b.Fatalf("%d rows name a secret, want %d", got, want)
 			}
 			b.ResetTimer()
 			for range b.N {
