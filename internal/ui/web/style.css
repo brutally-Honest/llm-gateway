@@ -318,6 +318,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .tokseg-cache { background: var(--tok-cache); }
 .sessions-page .filter-bar { align-items: center; gap: 10px; padding: 0; }
 .sessions-page .filter-bar input { width: 18rem; max-width: 100%; padding: 6px 10px; }
+/* the account filter (spec 064): a fixed width, so its options arriving move nothing */
+.sp-account { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); }
+.sp-account select { font: inherit; width: 11rem; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px; }
+.sp-account select:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
 .seg-group .seg, .range-group .seg { all: unset;
   cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 5px 12px; }
@@ -418,13 +422,11 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    not in the DOM, so a row going from pending to filled writes only its cells' text. Nothing
    may move when the facts arrive: the columns are fixed (above), so the bars cannot change a
    width; the title link keeps its line (its text is transparent, so its height is the real
-   one), and the place line keeps its line only when it has text, as a filled one does (an
-   empty one is hidden, so a row with no folder yet grows when its model arrives, never
-   shrinks). No animation. */
+   one), and the place line is always one line, since a filled one always names the account
+   (spec 064), even for a row with no folder yet. No animation. */
 .sp-list tr.pending a.stitle { color: transparent; width: min(16rem, 70%); background: var(--panel2); border-radius: var(--radius-xs); user-select: none; }
-.sp-list tr.pending .splace { display: block; min-height: 1.3em; }
+.sp-list tr.pending .splace { display: block; min-height: 1lh; }
 .sp-list tr.pending .splace::after { content: ""; display: inline-block; width: 6rem; height: .8em; margin-left: .5rem; vertical-align: middle; background: var(--panel2); border-radius: var(--radius-xs); }
-.sp-list tr.pending .splace:empty { display: none; }
 .sp-list tr.pending td.work::before, .sp-list tr.pending td.changes::before, .sp-list tr.pending td.dur::before, .sp-list tr.pending td.tokens::before { content: ""; display: block; max-width: 100%; height: 1em; background: var(--panel2); border-radius: var(--radius-xs); }
 .sp-list tr.pending td.work::before { width: 9rem; margin-bottom: calc(1lh - 1em); }
 .sp-list tr.pending td.changes::before { width: 7rem; margin-bottom: calc(1lh - 1em); }
@@ -565,6 +567,8 @@ body[data-page="session"] main#app { padding: 0; }
 .status-pill.active { color: var(--ok); }
 .hero h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; color: var(--hi); overflow-wrap: anywhere; }
 .hero .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+/* a config folder path can be long: it wraps inside a narrow window (spec 064) */
+.hero .meta > span { min-width: 0; overflow-wrap: anywhere; }
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .kpi { all: unset; box-sizing: border-box; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--card); min-width: 0; }
 button.kpi {

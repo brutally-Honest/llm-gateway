@@ -270,6 +270,8 @@ export function createSessionPage(ctx = {}) {
     const meta = el("div", "meta");
     const mTime = el("span");
     const mFolder = el("span");
+    const mAccount = el("span");
+    const orgSpans = new Map(); // organisation label -> its span
     const mModels = el("span");
     const mClient = el("span");
 
@@ -395,6 +397,17 @@ export function createSessionPage(ctx = {}) {
         setText(mFolder, o.folder);
         mFolder.title = o.folder_full || o.folder;
         spans.push(mFolder);
+      }
+      // the account (spec 064): a named folder stays visible beside its name (AC2)
+      const acct = o.account;
+      if (acct && acct.label) {
+        setText(mAccount, [`Account ${acct.label}`, acct.name ? acct.folder : ""].filter(Boolean).join(" · "));
+        mAccount.title = acct.folder_full || acct.folder || "";
+        spans.push(mAccount);
+        for (const org of acct.orgs || []) {
+          if (!orgSpans.has(org)) orgSpans.set(org, el("span", "", org));
+          spans.push(orgSpans.get(org));
+        }
       }
       // each turn carries its model chip; the summary names models only when there were several
       if ((o.models || []).length > 1) {
