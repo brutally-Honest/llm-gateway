@@ -613,7 +613,7 @@ function loader() {
 
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
 // totals and the notes without touching the filter input, so typing keeps its focus.
-// state = { items, next_after, error, loaded, kind, q, account, accounts, total, scanned, checking, stalled, page, today,
+// state = { items, next_after, error, loaded, switching, kind, q, account, accounts, total, scanned, checking, stalled, page, today,
 // ungrouped: { items, next_after }, unassigned, unassignedGroups, showHarness }; page is the page shown (or
 // being loaded). Until the
 // page has loaded the box shows a loader. The rows are shown as given: the server filtered them.
@@ -1036,9 +1036,11 @@ export function createSessionsPage(handlers) {
     builtToday = key;
     const t = todayCells(loading ? null : state.today);
     today.replaceChildren();
+    // a tile that may have bars (spark given, null for none now) keeps their place, so the list
+    // below does not move when they arrive (spec 064 AC11)
     const stat = (value, label, exact, spark) => {
       const sp = document.createElement("span");
-      sp.className = loading ? "stat loading" : "stat";
+      sp.className = ["stat", spark !== undefined && "bars", loading && "loading"].filter(Boolean).join(" ");
       if (loading) {
         value = "…";
         exact = undefined;
@@ -1084,9 +1086,20 @@ export function createSessionsPage(handlers) {
     setHidden(stalledRetry, !stalled);
   }
 
+  let switching = false; // another account was picked and its rows are not here yet
+
   function redraw() {
-    drawStatus();
     drawAccounts();
+    if (Boolean(state.switching) !== switching) {
+      switching = Boolean(state.switching);
+      list.setAttribute("aria-busy", String(switching));
+      if (!switching) list.scrollTop = 0; // other rows start at the top of the box
+    }
+    if (switching) {
+      drawToday();
+      return; // the rows, the pager and the notes change together, with the answer (AC11)
+    }
+    drawStatus();
     for (const [k, b] of kinds) {
       const on = String(k === kind);
       if (pressed.get(k) === on) continue;

@@ -103,7 +103,8 @@ names. It is case-insensitive and keeps the first 200 bytes you type. Esc clears
 server does the filtering and searching.
 
 The **Account** list shows "All accounts" or the sessions of one account. It combines with
-**Show** and the search, and picking one goes back to page 1. It offers the accounts named in
+**Show** and the search, and picking one goes back to page 1. The rows on screen stay until the
+picked account's rows are read, then all change at once. It offers the accounts named in
 `ui.accounts` and those of the sessions read since the gateway started, with "unknown" last.
 What an account is and how to name one:
 [claude-code.md](clients/claude-code.md#more-than-one-account).

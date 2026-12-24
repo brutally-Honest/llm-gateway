@@ -121,3 +121,13 @@ test("aLiveUpdateKeepsTheAccountSpans", () => {
   assert.equal(meta()[1], acct);
   assert.equal(meta()[2], org);
 });
+
+// AC11: the tiles that may have bars keep their place, so the list below stays where it is.
+test("theTilesWithBarsAreMarkedWhileTheyLoadAndWithoutBars", () => {
+  const p = listPage();
+  const marked = () => withClass(withClass(p.page.el, "today")[0], "bars").length;
+  p.page.update({ todayLoading: true });
+  assert.equal(marked(), 2);
+  p.page.update({ todayLoading: false, today: { sessions: 0 } });
+  assert.equal(marked(), 2);
+});

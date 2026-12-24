@@ -6,7 +6,7 @@ Each session is labelled with the Claude account it came from (spec [064](specs/
 - **Name.** `ui.accounts` in the config file maps a folder to a name you choose. Old sessions show a new name after a restart, without being rebuilt.
 - **Organisation.** A short label such as `org 3fa2c1`, also for sessions with no hook data.
 - **Where.** In the line under the title on the sessions list and the session page, in the Markdown and JSON exports, and in the API (`overview.account`, `list.account`).
-- **Filter.** An **Account** list next to the other filters. It combines with them and the search, and is kept in the URL. `GET /api/sessions` takes `account` and answers with the known `accounts`.
+- **Filter.** An **Account** list next to the other filters. It combines with them and the search, and is kept in the URL. The rows on screen stay until the picked account's rows are read, then change in one step. `GET /api/sessions` takes `account` and answers with the known `accounts`.
 - `internal/core/` is unchanged. No new dependency, no store change. The folder is read in the Claude Code profile and the organisation in the Anthropic adapter.
 
 ## What a real call showed
@@ -32,6 +32,7 @@ The label is made from the header: "org " and six hex digits of a SHA-256 of the
 | AC8 new name, no rebuild | `TestAccounts_RenameNeedsNoRebuild`, `TestAccounts_ServingDoesNotChangeTheCache` |
 | AC9 config checks | `TestLoad_AccountsErrors`, `TestLoad_AccountsHomeFolder` |
 | AC10 no store change, list speed | the table below |
+| AC11 rows stay while another account is read | `webtest/app-list.test.js` (`aPickedAccountKeepsTheRowsUntilItsAnswerReplacesThemAtOnce`, `theLastOfTwoQuickPicksWins`, `aFailedPickShowsTheErrorAndRetryReadsThePickedAccount`, `theFirstAnswerOrAnotherPageEndsTheHeldFirstPaint`), `webtest/theme.test.js`, the page check below |
 
 **Deviation, AC10:** the list is about 1% slower. 500 sessions of 20 calls and 20 hook events each, medians of 3 runs:
 
@@ -45,7 +46,7 @@ The label is made from the header: "org " and six hex digits of a SHA-256 of the
 
 Headless Chrome at 1400, 760 and 420 px, dark and light, on seeded data. Nothing covers the sticky header, the page does not scroll sideways, and picking an account moves nothing.
 
-The list moves on load as on main. The session page already moves on load on main, when its overview arrives. At 1400 and 760 px that is unchanged; at 420 px it is slightly more (0.32 to 0.34 and 0.33 to 0.37), because the line under the title wraps to more lines.
+Recorded frame by frame with a delay on every request: picking an account keeps the old rows until the new ones replace them, and a reload with the account in the URL goes from the page's plain background straight to the rows, with no loader between. That background still shows for a moment (about 50 to 70 ms locally, as before), since a reload starts the page again. The list no longer moves on load (layout shift 0.013 to 0.018 on main, 0 here). The session page already moves on load on main, when its overview arrives. At 1400 and 760 px that is unchanged; at 420 px it is slightly more (0.32 to 0.34 and 0.33 to 0.37), because the line under the title wraps to more lines.
 
 One existing web test changed: `pending-rows.test.js` pinned that an empty line under the title is hidden while a row loads. Every loaded row now has that line, so it keeps its height instead.
 

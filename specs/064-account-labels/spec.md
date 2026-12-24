@@ -56,6 +56,10 @@ made from the header.
   not start, with an error that names the key and the line, never the value.
 - **AC10** — The store shall not change, and the sessions list shall not get slower on 500
   sessions (measured before and after).
+- **AC11** — When another account is picked, the rows on screen shall stay until the new ones are
+  read and then change in one step, and nothing around them shall move. A reload with an account
+  in the URL shall show the list with its rows, not a loader first, unless reading them takes
+  longer than a moment (0.4 s).
 
 ## Edge cases
 - **E1** — The project's own path holds `/projects/` → the last one counts (AC1).
@@ -66,3 +70,5 @@ made from the header.
   seen (AC4).
 - **E5** — Hooks off, but calls captured → "unknown" and the organisation's label (AC3, AC4).
 - **E6** — `account` names nothing known → an empty list, not an error (AC6).
+- **E7** — Two accounts are picked quickly → the rows stay until the last pick's answer (AC11).
+- **E8** — The picked account cannot be read → the error replaces the old rows (AC11).
