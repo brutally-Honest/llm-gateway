@@ -8,6 +8,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- [More than one account](docs/clients/claude-code.md#more-than-one-account): each session is
+  labelled with the Claude config folder it came from, under a name you can choose, and with a
+  short label of the organisation billed. The sessions list shows it and can be filtered by
+  it, and the session page and both export formats carry it.
 - [Back up the store](docs/capture.md#7-back-up-the-store): how to stop the gateway, wait until
   it has really exited (on macOS the stop command returns earlier), copy `capture.dir` and
   check the copy.
