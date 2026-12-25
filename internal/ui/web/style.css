@@ -1157,3 +1157,12 @@ dialog.export-dialog a.btn { text-decoration: none;
 .cleanup-step h2:focus { outline: none; }
 .btn[aria-disabled="true"] { opacity: .55;
   cursor: progress; }
+
+/* ==== spec 070, lane 1: the Files page and "All history" ==== */
+/* ==== end of lane 1 ==== */
+
+/* ==== spec 070, lane 2: the tool and cost cards ==== */
+/* ==== end of lane 2 ==== */
+
+/* ==== spec 070, lane 3: agents, ! commands and the Tools tab ==== */
+/* ==== end of lane 3 ==== */

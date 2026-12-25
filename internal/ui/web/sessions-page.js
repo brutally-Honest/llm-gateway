@@ -6,6 +6,8 @@ import { termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
+import { createToolsCard } from "./tools-card.js";
+import { createCostsCard } from "./costs-card.js";
 
 export const NO_TITLE = "no prompt captured";
 // PENDING_TITLE is the title link's text while a row's facts are built: the placeholder bar
@@ -725,7 +727,9 @@ export function createSessionsPage(handlers) {
   stalledRetry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
   for (const e of [checkingMsg, stalledMsg, stalledRetry]) e.hidden = true;
   status.append(checkingMsg, stalledMsg, stalledRetry);
-  el.append(head, bar, list, pager, status, foot, unassigned);
+  // the tool and cost cards of the range (spec 070), under the rows they load after
+  const cards = [createToolsCard(), createCostsCard()].map((c) => c.el).filter(Boolean);
+  el.append(head, bar, list, pager, status, foot, ...cards, unassigned);
 
   let kind = "all";
   let lastPage = 1;

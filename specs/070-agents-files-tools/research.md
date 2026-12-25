@@ -21,6 +21,10 @@
   it is not counted twice.
 - **D7** (2026-12-25) — Files are listed by absolute path. Two project folders with the same
   relative path are two files.
+- **D8** (2026-12-25) — `--since 7d` counts days as the page's ranges do: from local midnight,
+  today being the first — a command and the page then show the same numbers.
+- **D9** (2026-12-25) — The slots answer nothing until built: a route is not mounted, a command's
+  function is nil and falls through to today's handling, a page module returns no element.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
@@ -51,10 +55,10 @@ A lane edits only its own files, and reports a change it needs elsewhere.
 - **Lane 0 (core):** `internal/clients/claudecode/` except `snippet.go`, `merge.go`, `install.go`;
   `internal/core/`; `internal/timeline/`; `internal/store/` except the reader files below;
   `internal/ui/` files not listed below, `view.go`, `stream.go`, `disk_cache.go`,
-  `digest_cache.go`, `api_sessions.go`, `export.go` among them; `web/app.js`, `web/route.js`,
-  `web/shell.js`; `cmd/gateway/run.go`, `cmd/gateway/read_cmd.go`.
+  `digest_cache.go`, `api_sessions.go`, `export.go`, `reads.go` among them; `web/app.js`;
+  `cmd/gateway/run.go`, `cmd/gateway/read_cmd.go`.
 - **Lane 1 (files):** `internal/store/reader_files.go`, `internal/ui/api_files.go`,
-  `web/files-page.js`, `web/all-history.js`, `cmd/gateway/files.go`, their tests, and the lane 1
+  `web/files-page.js`, `web/all-history.js`, `web/route.js`, `web/shell.js`, `cmd/gateway/files.go`, their tests, and the lane 1
   section of `style.css`.
 - **Lane 2 (tools, costs):** `internal/store/reader_tools.go`, `internal/ui/api_tools.go`,
   `internal/ui/api_costs.go`, `internal/ui/api_today.go`, `web/tools-card.js`,
