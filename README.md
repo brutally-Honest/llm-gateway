@@ -18,9 +18,9 @@ protocol. Other clients and providers are designed for, not built
 Someone who runs Claude Code on their own Linux or macOS machine and wants to see what it
 does and what it would cost. New to this? Start with [docs/getting-started.md](docs/getting-started.md).
 
-The sessions list, one session's page, and one turn of a session in full (demo data, made
-by `docs/manual-checks/demo-screenshots.sh`; GitHub shows the light or dark one to match
-your theme):
+The sessions list, one session's page, one turn of a session in full, and what each subagent
+of a session did (demo data, made by `docs/manual-checks/demo-screenshots.sh`; GitHub shows
+the light or dark one to match your theme):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
@@ -37,10 +37,16 @@ your theme):
   <img alt="One turn of a session: the prompt, the commands, the page fetched, the files edited and the answer" src="docs/images/session-turn-light.png" width="720">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-agents-dark.png">
+  <img alt="The Agents view of a session: three subagents, one nested under another, each with its state, model, calls, times, cost and a bar that shows when it ran" src="docs/images/session-agents-light.png" width="720">
+</picture>
+
 ## What you see in the UI
 
-- A list of sessions, with turns, tokens and API-equivalent cost.
-- Each session's tool calls, file changes and network connections.
+- A list of sessions, with prompts, subagents, tokens and API-equivalent cost.
+- Each session's tool calls, file changes and network connections, and which subagent did what.
+- Every file's changes across sessions, and how long each tool takes and what each model costs.
 - A "needs a look" list of failures and effects that cannot be pinned to a tool call.
 - Live updates while a session runs, and a banner when capture is degraded.
 
