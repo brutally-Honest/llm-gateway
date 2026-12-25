@@ -522,6 +522,17 @@ test("backgroundTurnIsMarkedAndNotCountedAsAPrompt", () => {
   assert.equal(withClass(page.el, "sub").find((e) => /prompt/.test(e.textContent)).textContent, "1 prompt");
 });
 
+// spec 068: the turn list shows one line of a prompt; the rest is in its hover text.
+test("aTurnInTheListHasItsWholePromptAsHoverText", () => {
+  const v = fixture();
+  const long = "Find out why the checkout retry charges a customer twice when the provider times out, then fix it";
+  v.turns = [turn(1, { prompt: long, title: long })];
+  const { page } = mount(v);
+  const p = withClass(withClass(page.el, "toc-item")[0], "p")[0];
+  assert.equal(p.textContent, long);
+  assert.equal(p.title, long);
+});
+
 // spec 027 C4: a prompt and an answer each have a copy icon, last in their header row, that
 // copies the text as it was stored, says so for a moment, and says when the browser refuses.
 test("promptAndAnswerCopyTheirText", async () => {
