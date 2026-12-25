@@ -76,3 +76,20 @@ func ValidSessionKey(key string) (reason string) {
 	}
 	return ""
 }
+
+// CallAgent is what a request's headers say about the agent that sent it. The zero value is
+// a request that says nothing.
+type CallAgent struct {
+	ID       string // the agent's id; "" for the main agent, or when the client does not say
+	ParentID string // the agent that started it; "" when that is the main agent
+	// Side says whether the client made this call on its own behalf (a title, a progress
+	// label, a compaction) and Known whether the headers say so at all; SideName names it.
+	Side, Known bool
+	SideName    string
+}
+
+// CallAgentReader is an optional Profile capability: it reads the agent out of a request's
+// headers, live or stored. The header names live only in the profile.
+type CallAgentReader interface {
+	CallAgent(h http.Header) CallAgent
+}
