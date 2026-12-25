@@ -280,7 +280,7 @@ agent "Count the routes" type=Explore depth=0 turn=1 guessed=false done calls=3 
   run 2 message turn=2 at=303000 for=2000 "Count the POST routes too." => "3 POST routes."
     #6 reported back to the main agent
 
-=== unanswered_commands: "Add a test.", 7 prompts, 2 commands
+=== unanswered_commands: "Add a test.", 8 prompts, 2 commands
 turn 1 command "ls" out="api.go" err="" waited=true replied=false
 turn 2 "Add a test."
   #1 failed
@@ -298,4 +298,7 @@ turn 8 "Fix"
   #7 failed
 turn 9 "Fix the names in api.go."
   #8 wrote the answer
+  #9 failed [Read the result of a background command]
+turn 10 "What did the check say?"
+  #10 wrote the answer [Read the result of a background command]
 

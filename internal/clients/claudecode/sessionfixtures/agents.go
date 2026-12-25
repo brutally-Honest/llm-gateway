@@ -673,5 +673,8 @@ func UnansweredCommands(t testing.TB, s *store.Store) string {
 	m.say("Fix\nthe names in api.go.")
 	m.call(190, 2, text("Fixed."))
 	ss.hook(193, "Stop", nil)
+	// a notice whose call failed, then a prompt behind it: the call that answered read both
+	ss.prompt(250, "What did the check say?")
+	again(240, []obj{text(notice + TaskNotice(bashTask, ss.tid("t2"), "check", "ok"))}, []obj{text("What did the check say?")}, "It passed.")
 	return ss.id()
 }

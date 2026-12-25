@@ -170,7 +170,8 @@ func guessedID(exchange string) string { return guessedPrefix + exchange }
 // readMessages splits the messages each call was newly sent into their parts. Only what came
 // after the model's last reply is new: a request that starts a thread again (after a
 // compaction, or an edited history) carries old prompts too. What a call that failed was sent
-// comes again, in one message with what follows it: only what follows is read again.
+// comes again, in one message with what follows it: only what follows can start a row. The
+// reports in it count for each call that was sent them.
 func (b *builder) readMessages() {
 	failed := map[*vagent]string{} // the last user message of an agent's call that failed, whole
 	for _, c := range b.calls {
@@ -178,17 +179,18 @@ func (b *builder) readMessages() {
 			continue
 		}
 		last := failed[c.owner]
+		var again []MessagePart
 		for _, e := range c.msgs[c.fresh:] {
 			x := *e
 			if t, ok := b.whole(c, e); ok && last != "" && e.Role == "user" {
 				// the client joins the two at a line's end, so a prompt that only begins with the same
 				// letters is another one; so is one the user typed whole, after going back
-				if rest, again := strings.CutPrefix(t, last); again && (rest == "" || rest[0] == '\n') {
-					if rest = strings.TrimSpace(rest); rest == "" {
+				rest, ok := strings.CutPrefix(t, last)
+				if ok && (rest == "" || rest[0] == '\n') && !b.promptedWhole(t, last) {
+					x.Text, x.Omitted = last, 0
+					again = append(again, b.partsOf(c, &x)...)
+					if x.Text = strings.TrimSpace(rest); x.Text == "" {
 						continue
-					}
-					if !b.promptedWhole(t, last) {
-						x.Text, x.Omitted = rest, 0
 					}
 				}
 			}
@@ -200,7 +202,7 @@ func (b *builder) readMessages() {
 		if failed[c.owner] = last; !c.errored {
 			failed[c.owner] = ""
 		}
-		for _, p := range c.parts {
+		for _, p := range append(again, c.parts...) {
 			if p.Kind == PartReport || p.Kind == PartMessage && b.agents[p.Agent] != nil && b.agents[p.Agent] != c.owner {
 				c.reads = append(c.reads, p)
 			}
