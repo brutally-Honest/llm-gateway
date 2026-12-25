@@ -32,6 +32,46 @@ type ViewCache struct {
 	minGen int64
 	// jobs runs the background full builds that write disk views (040 D20)
 	jobs viewJobs
+	// building counts the views being built for a request; idle, set while there is one, is
+	// closed when the last of them ends.
+	building int
+	idle     chan struct{}
+}
+
+// build counts one view built for a request until the function it returns is called.
+func (c *ViewCache) build() (done func()) {
+	if c == nil {
+		return func() {}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.building++; c.building == 1 {
+		c.idle = make(chan struct{})
+	}
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.building--; c.building == 0 {
+			close(c.idle)
+		}
+	}
+}
+
+// waitIdle returns when no view is being built for a request, or ctx ends.
+func (c *ViewCache) waitIdle(ctx context.Context) {
+	for c != nil {
+		c.mu.Lock()
+		busy, ch := c.building > 0, c.idle
+		c.mu.Unlock()
+		if !busy {
+			return
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 type viewEntry struct {
@@ -265,6 +305,9 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	// a view at exactly the current version, from memory or disk, needs no build at all
 	if v, ok := d.viewHit(ctx, c, ident, ver, ev, now, true); ok {
 		return v, true, nil
+	}
+	if !isBackground(ctx) {
+		defer d.Views.build()()
 	}
 	get := d.Timelines.latest
 	if fresh {
