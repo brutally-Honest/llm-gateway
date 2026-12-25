@@ -300,12 +300,17 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    numbers as the inline line they replace. */
 .sessions-page .sp-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
 .sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; align-items: stretch; }
-.sp-head h1 .sp-when { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+/* the range's words: as wide as the longest of them, so the picker beside them stays on its
+   line, or on its own line in a narrow window, whatever range is shown (spec 066 AC9) */
+.sp-head h1 .sp-when { display: inline-block; min-width: 10ch; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
 /* the title row: the heading and the range picker for the tiles (spec 051) */
 .sp-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
 .sp-head .today .stat.loading b { color: var(--muted); }
-/* the runs that missed the gateway (051 #24): a full-width line under the tiles */
-.sp-head .today .uncaptured { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--warn, var(--muted)); }
+/* the picked range's numbers are slow to come: the ones on screen fade, as the rows do */
+.sessions-page .sp-head .today[aria-busy="true"] { opacity: .55; transition: opacity .15s linear .4s; }
+/* the runs that missed the gateway (051 #24): one line under the tiles, whose place is kept
+   when there are none (spec 066 AC10) */
+.sp-head .uncaptured { margin: 0; min-height: 18px; font-size: 12.5px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--muted)); }
 .today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: 12px; color: var(--muted); }
 /* the place of the bars while there are none (spec 064 AC11) */
 .today .stat.bars:not(:has(.spark))::before { content: ""; height: 18px; margin-top: 4px; }

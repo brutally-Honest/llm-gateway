@@ -1595,13 +1595,21 @@ test("filteredWalkThatEndsEarlyCorrectsTheUrlOnceNothingIsBeingChecked", async (
 const rangeBtn = (label) => byTag(withClass(page(), "range-group")[0], "button").find((b) => b.textContent === label);
 const todayText = () => textOf(withClass(page(), "today")[0]).replace(/\s+/g, " ");
 
-test("pickingARangeAsksForItsSinceAndDailyBucketsAndShowsLoadingUntilItArrives", async (t) => {
+// spec 066 AC9: a picked range leaves the numbers, their label and the rows on screen until its
+// answer is here; then the tiles, the label and the line change at once.
+test("pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArrives", async (t) => {
   t.after(() => {
     todayServe = null;
   });
-  await todayStart(t);
+  await fresh(t, "#/", () => ({ items: [sess("a", "alpha", stamp(2)), sess("b", "beta", stamp(1))], next_after: null, total: 2, scanned: 2 }));
+  todayReqs.length = 0;
+  const label = () => textOf(byTag(page(), "h1")[0]).replace(/\s+/g, " ").trim();
+  const before = { text: todayText(), label: label(), rows: ids(), tiles: withClass(page(), "stat") };
+  assert.match(before.text, /\d/, "there are numbers to keep");
+  assert.deepEqual(before.rows, ["a", "b"]);
+  assert.equal(before.label, "Sessions today");
   const gate = deferred();
-  todayServe = (n) => (n === 1 ? gate.promise : { sessions: 4, calls: 9 });
+  todayServe = (n) => (n === 1 ? gate.promise : { sessions: 1, calls: 2 });
   rangeBtn("7 days").fire("click");
   await settle();
   const q = new URLSearchParams(todayReqs.at(-1).split("?")[1]);
@@ -1613,11 +1621,20 @@ test("pickingARangeAsksForItsSinceAndDailyBucketsAndShowsLoadingUntilItArrives",
   assert.equal(rangeBtn("7 days").attrs["aria-pressed"], "true");
   const today = withClass(page(), "today")[0];
   assert.equal(today.attrs["aria-busy"], "true", "loading while the range is fetched");
-  assert.doesNotMatch(todayText(), /\d/, "no numbers under the new label");
+  assert.equal(todayText(), before.text, "the old numbers stay");
+  assert.equal(label(), before.label, "under the label of their own range");
+  assert.deepEqual(withClass(page(), "stat"), before.tiles, "nothing is rebuilt");
+  assert.deepEqual(ids(), before.rows, "the rows stay");
+  // the list left and opened again meanwhile still names the range its numbers are for
+  await go("#/ungrouped");
+  await go("#/");
+  assert.equal(label(), before.label);
+  assert.equal(todayText(), before.text);
   gate.resolve({ sessions: 1, calls: 2 }); // the answer the picker waits for
   await settle();
-  assert.equal(today.attrs["aria-busy"], "false");
+  assert.equal(withClass(page(), "today")[0].attrs["aria-busy"], "false");
   assert.match(todayText(), /1 session 2 model calls/);
+  assert.equal(label(), "Sessions last 7 days", "numbers and label change together");
   // Today again: no bucket, today's midnight
   todayServe = null;
   rangeBtn("Today").fire("click");

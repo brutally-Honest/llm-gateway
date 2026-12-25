@@ -43,8 +43,10 @@ one bar per hour for Today, one per day for the longer ranges.
 A picker beside the title chooses the range: **Today**, **7 days** or **30 days**. A range
 starts at local midnight in the browser: today, 6 days ago, or 29 days ago, so 7 days is the
 sum of those 7 local days, today included. The pick is kept in the browser's storage like the
-theme, so a reload keeps it. While a range loads the tiles show "…" instead of numbers, never
-the old range's figures under the new name. A model with no price is left out of the cost
+theme, so a reload keeps it. While a range you pick loads, the page stays as it is: the old
+numbers, under the name of their own range, and the rows. Then the numbers and the name change
+in one step, and nothing moves. A page opened on a stored range shows "…" until its first
+numbers are here. A model with no price is left out of the cost
 and named in its hover; the cost reads "—" when nothing was priced, and is never an error.
 
 The browser asks `GET /api/today?since=<RFC 3339>`. A range over two days adds
@@ -54,7 +56,7 @@ of the gateway process's time zone. Each day starts at local midnight, so a day 
 daylight-saving change is 23 or 25 hours long. At most 366 days are returned.
 
 If you ran `claude` while the gateway was down, a line under the tiles says so: "2 runs not
-captured: the gateway was down". It counts only runs inside the picked range. The browser reads
+captured: the gateway was down". The line has its own place, empty or not. It counts only runs inside the picked range. The browser reads
 the count from `GET /api/uncaptured?since=<RFC 3339>`, which answers
 `{"known": true, "count": 2}`. If you installed before this feature, or started the gateway by
 hand, the gateway doesn't know where the record is. It then answers `"known": false` and the

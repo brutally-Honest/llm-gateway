@@ -49,13 +49,37 @@ test("headingNamesTheRange", () => {
   assert.equal(when(page).title, "since local midnight");
 });
 
-// While a range loads the tiles show their loading state: no numbers, so never the old
-// range's under the new label.
-test("tilesShowALoadingStateWhileARangeLoads", () => {
+// spec 066 AC9: while a range loads, the numbers on screen stay under the words of their own
+// range; tiles, words and the line below them change in one step.
+test("aRangeSwitchKeepsNumbersAndWordsUntilTheAnswer", () => {
   const page = mount();
-  page.update({ range: "30d", today: totals(), todayLoading: false });
-  assert.match(tileTexts(page)[1], /^5 model calls/);
+  page.update({ range: "30d", today: totals({ range: "30d", uncaptured: { known: true, count: 2 } }), todayLoading: false });
+  const line = withClass(page.el, "uncaptured")[0];
+  const shown = () => ({ tiles: tileTexts(page), words: when(page).textContent, hover: when(page).title, line: line.textContent });
+  const before = shown();
+  assert.equal(before.words, "last 30 days");
+  assert.match(before.line, /^2 runs/);
+  page.update({ range: "7d", todayLoading: true });
+  assert.deepEqual(shown(), before);
+  assert.deepEqual(buttons(page).map((b) => b.attrs["aria-pressed"]), ["false", "true", "false"], "the button answers at once");
+  assert.equal(todayEl(page).attrs["aria-busy"], "true");
+  // picked back before the answer: still the same numbers under the same words
+  page.update({ range: "30d", todayLoading: true });
+  assert.deepEqual(shown(), before);
+  page.update({ range: "7d", todayLoading: true });
+  page.update({ today: totals({ range: "7d", sessions: 9 }), todayLoading: false });
+  assert.match(tileTexts(page)[0], /^9 sessions/);
+  assert.equal(when(page).textContent, "last 7 days");
+  assert.equal(line.textContent, "");
+  assert.equal(withClass(page.el, "uncaptured")[0], line, "the line is kept, not rebuilt");
+  assert.equal(todayEl(page).attrs["aria-busy"], "false");
+});
+
+// With nothing to keep (a page opened on a stored range) the tiles show their loading state.
+test("tilesShowALoadingStateWhileTheFirstRangeLoads", () => {
+  const page = mount();
   page.update({ range: "7d", today: null, todayLoading: true });
+  assert.equal(when(page).textContent, "last 7 days");
   const today = todayEl(page);
   assert.equal(today.attrs["aria-busy"], "true");
   const tiles = withClass(today, "stat");
