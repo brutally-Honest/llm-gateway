@@ -5,7 +5,12 @@ connections. You run it yourself: it installs this version over your gateway, an
 short real calls with your login. About 20 minutes. Your captured data and your config are kept.
 
 No command here uses a shell variable, so each can be pasted as it is. Everything the check
-makes is in `/tmp/llmgw-065`, except step 9, which says what it moves.
+makes is in `/tmp/llmgw-065`, except step 9, which says what it moves. Run every `claude`
+command from that folder: it has no settings of its own, so nothing of a project's mixes in.
+
+**If you stopped at step 5 on 2026-12-25** (both sessions sandboxed, `SessionEnd hook … HTTP
+403`): run `git pull` in the checkout, then redo steps **4 and 5** and go on with **6 to 11**.
+Steps 1 to 3 stay done, except step 1 if your Mac restarted since: that empties `/tmp`.
 
 You need `node` 22.21 or later (or 24 or later) and `git`, and a clean checkout of this branch
 (or of main, once it is merged). Commands marked **repo** run in that checkout.
@@ -57,15 +62,23 @@ make build
 ## 4. Install (**repo**)
 
 ```sh
+make build
 ./bin/gateway install --dry-run
 ./bin/gateway install
 ```
 
-- [ ] The dry run shows the new `claude` function, with `launch-settings` in it, and changes
-      nothing else you did not expect.
+- [ ] The dry run shows what changes: in the settings file, `127.0.0.1:7197` under
+      `allowedDomains`; and the first time the new `claude` function, with `launch-settings` in
+      it. Nothing else you did not expect.
 - [ ] Install finishes and the gateway answers.
 
-Open two new terminals, **A** and **B**. In A:
+Open two new terminals, **A** and **B**. In both:
+
+```sh
+cd /tmp/llmgw-065
+```
+
+In A:
 
 ```sh
 typeset -f claude | grep -c launch-settings
@@ -73,7 +86,7 @@ typeset -f claude | grep -c launch-settings
 ```
 
 - [ ] The first prints `2`. In doctor, **Launch tags** passes, and so does everything that passed
-      before.
+      before. **Sandbox setting** may warn; the next step is about that.
 
 ## 5. Sandbox off, two sessions at once
 
@@ -82,7 +95,35 @@ Open `~/.config/llm-gateway/config.yaml` and set `sandbox: false` under `effects
 
 ```sh
 ~/.local/bin/gateway install --yes
+~/.local/bin/gateway doctor
+grep -n -A 8 '"sandbox"' ~/.claude/settings.json
 ```
+
+The last command shows the sandbox setting of your own. Claude Code adds it to the gateway's, so
+`"enabled": true` there keeps the sandbox on whatever the gateway's config says. If it prints
+nothing, or `"enabled": false`, go on at "Both sandboxes are off". If it shows `"enabled": true`:
+
+- [ ] Install printed a warning that the sandbox is on in `~/.claude/settings.json`, and doctor
+      says the same under **Sandbox setting**.
+
+While it is still on, in A:
+
+```sh
+claude -p "say hi"
+```
+
+- [ ] It answers, with no line `SessionEnd hook … failed`.
+
+Then turn it off: open `~/.claude/settings.json` and change `"enabled": true` under `"sandbox"`
+to `"enabled": false`. Leave the rest as it is. Step 6 says when to change it back.
+
+**Both sandboxes are off.** In A:
+
+```sh
+~/.local/bin/gateway doctor
+```
+
+- [ ] **Sandbox setting** passes. If it still warns, it names the file that turns the sandbox on.
 
 Now start both within a few seconds. In A:
 
@@ -103,6 +144,8 @@ ls -l ~/.local/state/llm-gateway/launches
 ```
 
 - [ ] Two files, each `-rw-------`.
+- [ ] Both sessions report `curl 200`, `node 200` and a commit id from git, and no line
+      `SessionEnd hook … failed`.
 
 When both are done, run the same `ls` again and open <http://127.0.0.1:7199>.
 
@@ -115,7 +158,7 @@ When both are done, run the same `ls` again and open <http://127.0.0.1:7199>.
 
 ## 6. The old function
 
-In **Old** and in B, again within a few seconds. In Old:
+In **Old** and in B, again within a few seconds. In Old, first `cd /tmp/llmgw-065`, then:
 
 ```sh
 claude -p "Run this with Bash and tell me what it printed: sh /tmp/llmgw-065/a.sh" --allowedTools Bash
@@ -127,6 +170,12 @@ In B:
 claude -p "Run this with Bash and tell me what it printed: sh /tmp/llmgw-065/b.sh" --allowedTools Bash
 ```
 
+If you closed Old, its function is gone. This does what it did, in any terminal:
+
+```sh
+command claude --settings ~/.config/llm-gateway/claude-settings.json -p "Run this with Bash and tell me what it printed: sh /tmp/llmgw-065/a.sh" --allowedTools Bash
+```
+
 - [ ] Both answer. Nothing about tags is printed in Old.
 - [ ] B's new session has its own sites. Old's hosts are under **Unassigned connections**, as in
       earlier versions.
@@ -136,22 +185,30 @@ Now, with no other `claude` session running, run the Old command alone.
 - [ ] Its hosts, SOCKS included, are on its own session page: with one active session the old
       rule finds it.
 
+**Your own sandbox back on:** if you changed `~/.claude/settings.json` in step 5, change
+`"enabled"` back to `true` now.
+
 ## 7. Sandbox on, two sessions at once
 
 Set `sandbox: true` in the config, run `~/.local/bin/gateway install --yes`, and repeat the two
 commands of step 5.
 
-- [ ] Both sessions answer, with `curl 200` and `node 200` in what they printed.
+- [ ] Both sessions answer, with `curl 200` and `node 200` in what they printed, and no line
+      `SessionEnd hook … failed`.
+- [ ] Doctor's **Sandbox setting** passes, with your own sandbox on as well.
 - [ ] Neither page shows the other's hosts.
 - [ ] **Write down** where `example.com`, `www.iana.org` and `github.com` are: on A's page, or
       under Unassigned. This could not be tested on the build machine. Unassigned is what the
       docs say; on A's page would be better, and the docs then need a change.
 
-Set `sandbox` back to what it was and run `~/.local/bin/gateway install --yes` once more.
+If your own sandbox is on, leave `sandbox: true`: with `false`, commands' network traffic is
+blocked or not seen, and doctor says so. Else set it back to what it was and run
+`~/.local/bin/gateway install --yes` once more.
 
 ## 8. Suspend, resume, close
 
-In A, start `claude`, type `say hi`, and wait for the answer. Press **Ctrl-Z**, run the `ls` of
+In A, start `claude` (it may ask whether you trust the folder: yes), type `say hi`, and wait
+for the answer. Press **Ctrl-Z**, run the `ls` of
 step 5, then `fg`.
 
 - [ ] The file is still there while `claude` is suspended, and `claude` goes on after `fg`.

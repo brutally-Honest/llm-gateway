@@ -28,6 +28,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Claude Code's sandbox and SOCKS connections are linked as before.
 
 ### Fixed
+- With Claude Code's sandbox turned on in your own settings, its network filter refused all of
+  the gateway's hooks, so file changes and network connections missed their session, and `claude -p`
+  ended with `SessionEnd hook … failed: HTTP 403`. Run `gateway install` to get the fix: the
+  settings file now allows the gateway's own address and port there. `gateway doctor` and
+  `gateway install` also warn when your sandbox is on and the gateway's
+  [`sandbox` setting](docs/install.md#check-user-sandbox) is off, because commands' network
+  traffic is then blocked or not seen.
 - The hand-made login service in [claude-code.md](docs/clients/claude-code.md) now passes
   `-token-file`. Without it the `claude` function always started plain Claude Code. Its stop
   limit, restart rule and log path now match what `gateway install` writes.

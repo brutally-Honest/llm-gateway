@@ -43,6 +43,20 @@ when `claude` ends, launches that no longer run are swept at the start, a failed
 - **D9** (2026-12-24) — Only a proxy URL on this machine without a user name is tagged. A proxy
   set by hand, a company's say, never gets credentials it does not expect.
 
+- **D10** (2026-12-25) — The gateway's settings allow `<listen_addr>` in
+  `sandbox.network.allowedDomains`, host and port. Claude Code joins these lists over all its
+  files, so it works beside the user's own list, and it does nothing while no sandbox is on.
+  What it opens: a sandboxed command can also reach the gateway's API port, which gives it no
+  key. Rejected: always writing `httpProxyPort`, which would switch off the user's own list of
+  allowed hosts without asking, and `127.0.0.1` without a port, which would open the web page
+  and every other local service too.
+- **D11** (2026-12-25) — Doctor and install only warn about the user's sandbox; they never edit
+  the user's file, nor turn the gateway's sandbox on. With it on, the gateway's proxy lets every
+  host through, and that is the user's choice.
+- **D12** (2026-12-25) — Which files count follows Claude Code's order. Doctor looks at the home
+  folder and the folder it runs in, so a sandbox turned on with `/sandbox` in another project is
+  not seen, nor are policies from an MDM profile or from Anthropic's console.
+
 ## What works
 
 | Question | Result |
@@ -137,3 +151,15 @@ proxy only gets a function that turns a user name into a session.
 - (2026-12-24) Limit: a permission rule you added to the installed settings file that starts
   with a single `/` may be read relative to the file's folder, which differs for the copy. Not
   tested; use `//` for an absolute path or `~/`.
+- (2026-12-25) From the first Mac check, step 5: both sessions were sandboxed although the
+  gateway's sandbox was off, and each ended with `SessionEnd hook … failed: HTTP 403`. The
+  user's own `~/.claude/settings.json` had the sandbox on. Reproduced on Linux with Claude Code
+  2.1.358, a stub provider and a made-up key: with a sandbox on, Claude Code sends each http
+  hook through the sandbox's own proxy ("via sandbox proxy" in its debug log), and that proxy
+  answers 403 for a host nobody allowed. So **every** hook was lost, not only SessionEnd; that
+  one is the only one whose failure `claude -p` prints. The gateway saw none of them.
+  Hooks that arrived, of 3: without a sandbox 3, on v1.1.0 and on 065; with the user's sandbox
+  on 0, on both; with `127.0.0.1:<port>` allowed 3, launch header included; with another port
+  allowed 0.
+  Without hooks no launch is linked either, so 065 could not have worked there. With the
+  gateway's sandbox on (`httpProxyPort`) the hooks go through the gateway's proxy and arrive.
