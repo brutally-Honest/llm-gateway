@@ -71,7 +71,7 @@ One row per session, newest activity first. The columns are:
 |---|---|
 | (status icon) | `●` active, `✗` failed, `◇` hooks only. An ordinary ended session shows none. |
 | **Last active** | When the session last did something. Hover for its start. |
-| **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look: "~/shop-api · account ~/.claude · claude-sonnet-5". Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". |
+| **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look: "~/shop-api · account ~/.claude · claude-sonnet-5". Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". Hover a line that is cut for all of it. |
 | **Work** | Prompts, calls and tool calls. |
 | **Changes** | Files changed, commands and sites. |
 | **Time** | How long the session took. |
