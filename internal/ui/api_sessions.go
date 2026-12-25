@@ -719,7 +719,7 @@ const warmSlice = 250
 // offers can ask for (30 days, from midnight), so the first request of a range reads only
 // what is new. The wait leaves the moment after a start, when open pages come back, to their
 // requests. It goes from the newest call back in small slices, one read at a time, and lets
-// list work go first. It stops when ctx ends.
+// list work and sessions being opened go first. It stops when ctx ends.
 func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
 	if d.Reader == nil || d.Calls == nil || d.Digests == nil {
 		return
@@ -740,6 +740,7 @@ func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
 	exs = exs[max(0, len(exs)-callMemoMax/4*3):]
 	for len(exs) > 0 && err == nil {
 		d.Digests.waitListIdle(ctx)
+		d.Views.waitIdle(ctx)
 		from := max(0, len(exs)-warmSlice)
 		if _, err = d.callUsages(ctx, c, exs[from:]); err == nil {
 			_, err = d.subagentCalls(c, exs[from:])

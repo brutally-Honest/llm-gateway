@@ -166,6 +166,25 @@ func TestWarmCalls_ReadsTheCallsForTheCards(t *testing.T) {
 	}
 }
 
+// The read-ahead waits while a session is being opened, so that it slows none.
+func TestWarmCalls_WaitsForASessionBeingOpened(t *testing.T) {
+	read := 0
+	d := newDigestEnv(t, map[string]ClientRules{"cc": countingRules{n: &read}})
+	d.agentCall("a", "k", "ag1", "m1", 10, 3)
+	d.d.Calls, d.d.Digests, d.d.Views = NewCallMemo(), NewDigestCache(t.Context(), nil), NewViewCache()
+	first, second := d.d.Views.build(), d.d.Views.build()
+	first()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if WarmCalls(ctx, d.d, 0); read != 0 {
+		t.Fatalf("it read %d calls while a session was being opened", read)
+	}
+	second()
+	if WarmCalls(t.Context(), d.d, 0); read == 0 {
+		t.Fatal("it read no call after the session was open")
+	}
+}
+
 type countingRules struct {
 	splitRules
 	n *int
