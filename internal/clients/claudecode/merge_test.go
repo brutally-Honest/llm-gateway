@@ -67,8 +67,44 @@ func TestMergeKeepsAllowAllUnixSocketsSandboxOnAndOff(t *testing.T) {
 
 func TestMergeDropsEmptiedSandbox(t *testing.T) {
 	doc, _ := mergeOK(t, `{"sandbox":{"enabled":true,"network":{"httpProxyPort":1,"socksProxyPort":2}}}`, settingsWith(netOn(false)))
-	if _, ok := doc["sandbox"]; ok {
-		t.Fatalf("sandbox left behind empty: %v", doc["sandbox"])
+	if got, _ := json.Marshal(doc["sandbox"]); string(got) != `{"network":{"allowedDomains":["`+addr+`"]}}` {
+		t.Fatalf("sandbox %s, want only the hooks' address", got)
+	}
+}
+
+// Spec 065 AC15: the hooks' address is the gateway's own entry among the hosts the sandbox
+// lets through. A new address takes the place of the old one, the user's hosts stay, and only
+// the gateway's entry is shown.
+func TestMergeAllowsTheHooksAddress(t *testing.T) {
+	const moved = "127.0.0.1:7297"
+	old := `{"sandbox":{"network":{"allowedDomains":["github.com"]}}}`
+	first, _, err := MergeSettings([]byte(old), settingsWith(netOn(false)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosts := func(data []byte) string {
+		var doc map[string]any
+		_ = json.Unmarshal(data, &doc)
+		out, _ := json.Marshal(allowed(doc))
+		return string(out)
+	}
+	if got := hosts(first); got != `["github.com","`+addr+`"]` {
+		t.Fatalf("allowed hosts %s", got)
+	}
+	again, _, _ := MergeSettings(first, settingsWith(netOn(false)))
+	if string(again) != string(first) {
+		t.Fatalf("a second install changes the file:\n%s", again)
+	}
+	next, _, _ := MergeSettings(first, InstallSettings(moved, "http://"+moved+"/anthropic", nil))
+	if got := hosts(next); got != `["github.com","`+moved+`"]` {
+		t.Fatalf("after listen_addr moved: %s", got)
+	}
+	if own := string(OwnedSettings(first)); strings.Contains(own, "github.com") || !strings.Contains(own, `"allowedDomains": [`) {
+		t.Fatalf("the part install shows:\n%s", own)
+	}
+	kept, _, _ := MergeSettings([]byte(`{"sandbox":{"network":{"allowedDomains":[]}},"hooks":{}}`), []byte(`{}`))
+	if !strings.Contains(string(kept), `"allowedDomains": []`) {
+		t.Fatalf("the user's empty list is gone:\n%s", kept)
 	}
 }
 
