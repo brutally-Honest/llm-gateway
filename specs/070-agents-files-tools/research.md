@@ -93,6 +93,10 @@
 - **D33** (2026-12-25) — What a failed call was sent is cut from the start of the next message, before
   that message is split, so commands and notices behind it are read too. It is not cut when a prompt
   hook holds the whole text: then the user went back and edited the prompt.
+- **D34** (2026-12-25) — A session page whose texts could not all be read in the request's 5 seconds
+  answers 504, which the page asks again after, and the build of a session at rest goes on in the
+  background. Before, also on main, it was served as if whole, and each unread prompt was one more
+  row with no text (corrects 030 D16 for a passed deadline only).
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
