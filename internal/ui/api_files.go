@@ -256,7 +256,7 @@ func (d Deps) Files(ctx context.Context, q FilesQuery) (FilesPage, error) {
 	}
 	order := func(a, b FileRow) int { return cmp.Or(cmp.Compare(b.lastNS, a.lastNS), cmp.Compare(a.Path, b.Path)) }
 	slices.SortFunc(all, order)
-	page := FilesPage{Since: q.Since.UTC().Format(time.RFC3339Nano), Items: []FileRow{}, Total: len(all)}
+	page := FilesPage{Since: sinceText(q.Since), Items: []FileRow{}, Total: len(all)}
 	if after != nil {
 		last := FileRow{lastNS: after.At, Path: after.Key}
 		i := 0
@@ -749,9 +749,9 @@ func filesParams(w http.ResponseWriter, r *http.Request, optional bool) (since t
 	if optional && !r.URL.Query().Has("since") {
 		return time.Time{}, limit, true
 	}
-	since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+	since, err := ParseSince(r.URL.Query().Get("since"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be an RFC 3339 time")
+		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
 		return time.Time{}, 0, false
 	}
 	return since, limit, true

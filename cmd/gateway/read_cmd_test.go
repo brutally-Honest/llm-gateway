@@ -14,12 +14,35 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/ui"
 )
+
+// 070 AC17: a stored character that acts on a terminal, or changes the reading order, is an
+// escape in the document and reads back as itself.
+func TestReadDoc_EscapesTerminalControls(t *testing.T) {
+	const title = "a\u202eb\u2066c\u009bd\u007fe\x1bf é 🙂"
+	got, err := readDoc("f", map[string]string{"title": title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range string(bytes.TrimSuffix(got, []byte("\n"))) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			t.Errorf("the document holds %U", r)
+		}
+	}
+	var back struct{ Title string }
+	if err := json.Unmarshal(got, &back); err != nil || back.Title != title {
+		t.Errorf("read back %q, %v; want %q", back.Title, err, title)
+	}
+	if !bytes.Contains(got, []byte("é 🙂")) {
+		t.Errorf("plain text is escaped too: %s", got)
+	}
+}
 
 // 070 AC17: every read command's document starts with its format and version, whatever its
 // body is, and stays one valid JSON object.

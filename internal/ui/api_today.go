@@ -309,9 +309,9 @@ func (d Deps) callsSince(ctx context.Context, c *store.CtxReader, since time.Tim
 func mountToday(api chi.Router, d Deps) { api.Get("/today", d.getToday) }
 
 func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
-	since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+	since, err := ParseSince(r.URL.Query().Get("since"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be an RFC 3339 time")
+		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
 		return
 	}
 	bucket := r.URL.Query().Get("bucket")
