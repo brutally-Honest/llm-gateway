@@ -119,3 +119,21 @@ test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   assert.equal(dlg.attrs["aria-labelledby"], "settings-title");
   assert.equal(shell.modalOpen(), false);
 });
+
+// spec 070: every page's header links to the Files page, and marks it while it is shown.
+test("headerLinksToFiles", async () => {
+  const { StubElement, all, installDom } = await import("./dom-stub.js");
+  installDom();
+  const { mountShell } = await import("../web/shell.js");
+  const head = new StubElement("header");
+  const storage = { getItem: () => null, setItem: () => {} };
+  globalThis.document.createDocumentFragment = () => new StubElement("#fragment");
+  const shell = mountShell({ head, storage, root: new StubElement("html"), theme: "dark" });
+  const link = all(head).find((e) => e.className === "nav-files");
+  assert.equal(link.href, "#/files");
+  assert.equal(link.textContent, "Files");
+  shell.setRoute({ name: "files", path: "" }, "");
+  assert.equal(link.attrs["aria-current"], "page");
+  shell.setRoute({ name: "sessions" }, "");
+  assert.equal(link.attrs["aria-current"], undefined);
+});

@@ -1063,16 +1063,16 @@ pre, .mb pre { --fade-bg: var(--bg); }
 .md pre { --fade-bg: var(--panel2); }
 .reminder-list pre { --fade-bg: var(--panel); }
 .diff { --fade-bg: var(--bg); }
-.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list { --fade-bg: var(--card); }
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box { --fade-bg: var(--card); }
 pre, .mb pre { padding-bottom: 10px; --pad-b: 10px; }
 .reminder-list pre { padding-bottom: 8px; --pad-b: 8px; }
 .md pre, .sessions-page > .sp-list { padding-bottom: 4px; --pad-b: 4px; }
 .chapter .tx > .tx-b { padding-bottom: 14px; --pad-b: 14px; }
-.call-reply.is-capped .tx-b, .diff { padding-bottom: 0px; --pad-b: 0px; }
-pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after {
+.call-reply.is-capped .tx-b, .diff, .files-box { padding-bottom: 0px; --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after {
   content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: 2.4em; margin-top: -2.4em; opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after { opacity: 1; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after { opacity: 1; }
 /* a box that drops the cap never scrolls on its own: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
 
@@ -1159,6 +1159,63 @@ dialog.export-dialog a.btn { text-decoration: none;
   cursor: progress; }
 
 /* ==== spec 070, lane 1: the Files page and "All history" ==== */
+a.nav-files { font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+a.nav-files:hover, a.nav-files[aria-current="page"] { color: var(--hi); }
+a.nav-files[aria-current="page"] { font-weight: 600; }
+.files-view { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.files-view[hidden] { display: none; }
+.files-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.files-title h1 { margin: 0; min-width: 0; font-size: 20px; font-weight: 700; color: var(--hi); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-search { align-self: flex-start; width: 24rem; max-width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; }
+.files-back { align-self: flex-start; font-size: 13px; }
+.files-folder { margin: -10px 0 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a box of fixed height that scrolls inside, so loading, empty, error and rows are one size */
+.files-box { height: calc(100vh - 260px); min-height: 320px; overflow: auto; scrollbar-gutter: stable; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.files-box[aria-busy="true"] > ul { opacity: .55; transition: opacity .15s linear .4s; }
+.files-box > .loading { padding: 12px 16px; }
+.files-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 1.5rem 1.25rem; }
+.files-note > .error { padding: 0; }
+/* the messages give way, the buttons keep their places */
+.files-foot { display: flex; align-items: center; gap: 12px; height: 32px; font-size: 13px; }
+.files-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-status:empty { flex-grow: 0; }
+.files-slot { flex: none; display: flex; justify-content: flex-end; width: 7rem; }
+.files-rows { list-style: none; margin: 0; padding: 0; }
+.files-rows > li { border-bottom: 1px solid var(--line); }
+.files-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 10rem 5rem 9rem; gap: 12px; align-items: center; height: 40px; padding: 0 14px; font-size: 13px; color: var(--text); text-decoration: none; }
+.files-row:hover { background: var(--panel); }
+.files-row:focus-visible, .files-toggle:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.files-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-name b { color: var(--hi); font-weight: 600; }
+.files-n, .files-when { font-variant-numeric: tabular-nums; color: var(--muted); }
+.files-kind { color: var(--muted); }
+/* one change: its button and who made it on one line of a fixed height */
+.files-line { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; font-size: 13px; }
+.files-toggle { flex: none; display: grid; grid-template-columns: 1rem 9rem 5rem 5rem; gap: 8px; align-items: center; text-align: left; border-color: transparent; background: transparent; padding: 4px 6px; }
+.files-toggle .chev { color: var(--muted); font-size: 11px; }
+.files-toggle[aria-expanded="true"] .chev { display: inline-block; transform: rotate(90deg); }
+.files-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-body { padding: 4px 14px 14px 36px; }
+.files-body[hidden] { display: none; }
+/* one height for the loader and the diff: what arrives scrolls inside and pushes nothing */
+.files-body.sized { display: flex; flex-direction: column; gap: 4px; height: 20rem; }
+.files-body.sized > .diff, .files-body.sized > pre.content { flex: 0 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.files-body.sized > p { margin: 0; }
+.files-body > .muted-note { margin: 4px 0; }
+@media (max-width: 760px) {
+  .files-row { grid-template-columns: minmax(0, 1fr) 6rem 9rem; }
+  .files-sessions, .files-row > .files-kind { display: none; }
+  .files-line { flex-direction: column; align-items: stretch; gap: 0; height: 62px; padding: 4px 8px; }
+  .files-toggle { grid-template-columns: 1rem 9rem 5rem 1fr; }
+  .files-who { flex: none; padding-left: 30px; }
+  .files-body { padding-left: 14px; }
+}
+/* very narrow: the name and folder get a line of their own */
+@media (max-width: 500px) {
+  .files-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; height: 52px; align-content: center; }
+  .files-row > .files-name { grid-column: 1 / -1; }
+  .files-toggle { grid-template-columns: 1rem 8.5rem 4.5rem 1fr; }
+}
 /* ==== end of lane 1 ==== */
 
 /* ==== spec 070, lane 2: the tool and cost cards ==== */

@@ -263,7 +263,10 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  head.replaceChildren(brand, crumbs, liveSlot, liveNote, legendOpen, open, settings, help.dlg, legend, health);
+  // the Files page (spec 070), one click from every page
+  const filesLink = el("a", "Files", "nav-files");
+  filesLink.href = "#/files";
+  head.replaceChildren(brand, crumbs, filesLink, liveSlot, liveNote, legendOpen, open, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -286,6 +289,8 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
     closeSettings: () => sv.close(),
     openHelp: showHelp,
     setRoute(route, title, trail = null) {
+      if (route.name === "files") filesLink.setAttribute("aria-current", "page");
+      else filesLink.removeAttribute("aria-current");
       const frag = document.createDocumentFragment();
       const parts = breadcrumb(route, title, trail);
       parts.forEach((p, i) => {
