@@ -209,8 +209,17 @@ func claudeClient() install.Client {
 		OwnedSettings: claudecode.OwnedSettings,
 		ShellFunc:     claudecode.ShellFunc,
 		TagsLaunches:  claudecode.TagsLaunches,
-		NetworkNote:   claudecode.NodeNote,
-		HooksPath:     claudecode.HooksPath(),
+		SandboxOn: func(e *install.Env) []install.UserSetting {
+			var out []install.UserSetting
+			for _, f := range claudecode.SandboxOn(claudecode.SandboxPlaces{
+				Home: e.Home, ConfigDir: e.Getenv("CLAUDE_CONFIG_DIR"), Dir: e.Dir, System: e.System, GOOS: e.GOOS,
+			}) {
+				out = append(out, install.UserSetting(f))
+			}
+			return out
+		},
+		NetworkNote: claudecode.NodeNote,
+		HooksPath:   claudecode.HooksPath(),
 		Routed: func(getenv func(string) string, cfg config.Config) string {
 			return claudecode.Routed(getenv, baseURL(cfg))
 		},
