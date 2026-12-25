@@ -17,10 +17,11 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same PR cancels the run it supersedes. Runs on main are not
-# cancelled, so every commit on main gets both verify results (release checklist step 1).
+# A newer push to the same PR cancels the run it supersedes. Every run on main has a group
+# of its own: in a shared one a run waits for the one before it, and a third cancels the
+# one that waits.
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
