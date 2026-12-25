@@ -28,6 +28,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Claude Code's sandbox and SOCKS connections are linked as before.
 
 ### Fixed
+- In a wide window the sessions list wrote long values over the next column ("25 failed" over
+  "790 commands"). Text now wraps inside its column at every width, a cut title, folder line or
+  prompt in the turn list has its full text as a tooltip, and on a phone a turn's times are no
+  longer cut off.
 - With Claude Code's sandbox turned on in your own settings, its network filter refused all of
   the gateway's hooks, so file changes and network connections missed their session, and `claude -p`
   ended with `SessionEnd hook … failed: HTTP 403`. Run `gateway install` to get the fix: the
