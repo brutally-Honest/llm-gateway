@@ -550,7 +550,8 @@ yourself (a permission, a model, an extra env variable, the `allowAllUnixSockets
 the Ubuntu 24.04 workaround) are ignored, and their values are never printed. With a config
 that does not load, the check is skipped until you fix the config. **Fix:** `gateway
 install` rewrites the gateway's part from your config, for example after you change
-`listen_addr`.
+`listen_addr`. A file written by 1.1.0 or earlier has no
+`sandbox.network.allowedDomains` entry, and doctor says so.
 
 ### Check: function
 The `claude` function is in your shell's startup file, in the managed block, exactly once.
@@ -569,6 +570,23 @@ function tags launches but the folder for their settings files,
 `~/.local/state/llm-gateway/launches`, cannot be written, with the reason. Claude Code then
 starts untagged, with one line saying so. **Fix:** make it a folder you own and can write.
 Doctor reads the startup file, not the function an open terminal holds.
+
+### Check: user-sandbox
+Whether your own Claude Code settings turn its Bash sandbox on while `effects.network.sandbox`
+is `false`. Claude Code joins your settings with the gateway's, so the sandbox then runs with a
+network filter of its own: a command's request to a host you did not allow is blocked, and one
+that gets through does not pass the gateway. **Warn** names the file: your user settings
+(`~/.claude/settings.json`, or the folder in `CLAUDE_CONFIG_DIR`), the settings of the folder
+doctor runs in or of your home folder (`.claude/settings.json`, `.claude/settings.local.json`,
+which is where `/sandbox` writes), or your organization's `managed-settings.json`. **Fix:**
+either set `effects.network.sandbox: true` and run `gateway install`, or turn the sandbox off
+in the file named. With the first, sandboxed commands use the gateway's proxy, which lets every
+host through and records it: Claude Code's own list of allowed hosts no longer applies. The
+sandbox's limits on files stay. `gateway install` prints the same warning. Doctor does not see
+a sandbox turned on in another project, or by a policy from an MDM profile or Anthropic's console.
+If your organization sets `allowManagedDomainsOnly`, Claude Code takes neither the gateway's
+proxy nor its allowed address, and only your administrator can add them. The hooks arrive
+either way in all other cases ([why](clients/claude-code.md#the-sandbox-optional)).
 
 ### Check: identity
 The program on the API address proves it is the gateway: doctor runs the check the `claude`

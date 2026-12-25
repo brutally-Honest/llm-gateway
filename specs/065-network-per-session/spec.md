@@ -54,6 +54,12 @@ shell function, stays in its profile; the proxy and the hook route only know a l
 - **AC13** — The launch id and the proxy credentials shall be in no log line, no stored record
   and no forwarded request.
 - **AC14** — A function from an earlier install shall work unchanged with the new gateway.
+- **AC15** — When the user's own settings turn Claude Code's sandbox on, the gateway's hooks
+  shall still arrive: the settings the gateway writes shall allow its own address and port in the
+  sandbox's network filter, and nothing else, and shall not turn a sandbox on.
+- **AC16** — When a settings file of the user's or their organization's turns the sandbox on
+  while `effects.network.sandbox` is false, `gateway doctor` and `gateway install` shall warn,
+  naming the file and what to set. The other way round is no conflict.
 
 ## Edge cases
 - **E1** — Network effects are off, so the installed settings name no proxy → no copy is made;
@@ -73,3 +79,9 @@ shell function, stays in its profile; the proxy and the hook route only know a l
 - **E9** — `claude` is suspended (Ctrl-Z) → its file stays. In bash the function is over then, so
   the file of a launch that ends after `fg` goes with the next launch or gateway start (AC10).
 - **E10** — The terminal is closed, or `claude` is killed → the same (AC10).
+- **E11** — `listen_addr` moves → the next install puts the new address in place of the old one
+  and keeps the hosts the user allowed (AC15).
+- **E12** — The user's file turns the sandbox on, the organization's managed file turns it off →
+  no warning: the managed one decides (AC16).
+- **E13** — A settings file is missing or not valid JSON → it turns nothing on, as in Claude Code
+  (AC16).
