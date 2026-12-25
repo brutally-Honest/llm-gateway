@@ -19,7 +19,7 @@ func shellBlock(e *Env, c Client, p Paths, apiURL string) string {
 	b.WriteString(markBegin + "\n")
 	b.WriteString("# " + managedMark + "; `gateway uninstall` removes it. Edits here are overwritten.\n")
 	b.WriteString(`case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac` + "\n")
-	b.WriteString(strings.TrimRight(c.ShellFunc(apiURL, p.shellPath(p.Settings), p.Uncaptured, p.shellPath(p.Binary), p.Token), "\n") + "\n")
+	b.WriteString(strings.TrimRight(c.ShellFunc(apiURL, p.shellPath(p.Settings), p.Uncaptured, p.shellPath(p.Binary), p.Token, p.Launches), "\n") + "\n")
 	b.WriteString(markEnd + "\n")
 	return b.String()
 }

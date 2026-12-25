@@ -14,6 +14,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
@@ -229,8 +230,18 @@ func Diagnose(e *Env, c Client) []Result {
 		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" matches what this config and machine give (points at "+cfg.ListenAddr+")", "")
 	}
 
+	// A sandbox the user turned on themselves (spec 065 AC16).
+	if cfgOK {
+		if r, found := userSandboxCheck(e, c, p, cfg); found {
+			out = append(out, r)
+		}
+	}
+
 	// The shell function.
 	out = append(out, functionChecks(e, c, p, st)...)
+	if r, found := launchCheck(e, c, p, cfg); found {
+		out = append(out, r)
+	}
 
 	// Hooks.
 	hooks := "http://" + cfg.ListenAddr + c.HooksPath
@@ -559,6 +570,82 @@ func functionChecks(e *Env, c Client, p Paths, st *State) []Result {
 		}
 	}
 	return []Result{r}
+}
+
+// sandboxConflict says why commands' network traffic does not reach the gateway although
+// network effects are on, and what to do: a settings file the gateway does not write turns
+// the client's sandbox on, and the gateway's config leaves it off, so the sandbox runs with a
+// network filter of its own. "" when there is no such file. The other way round, the config
+// on and the user's settings silent, is what the gateway's settings file is for.
+func sandboxConflict(e *Env, c Client, p Paths, cfg config.Config) (why, fix string) {
+	if c.SandboxOn == nil || !config.ProxiesServed(cfg) || cfg.Effects.Network.Sandbox {
+		return "", ""
+	}
+	var files []string
+	for _, f := range c.SandboxOn(e) {
+		s := p.tilde(f.Path)
+		if f.Dir != "" {
+			s += " (for sessions started in " + p.tilde(f.Dir) + ")"
+		}
+		files = append(files, s)
+	}
+	if len(files) == 0 {
+		return "", ""
+	}
+	return "the sandbox is on in " + strings.Join(files, " and in ") + ", but the gateway's sandbox setting is off, so commands' network traffic is blocked or not seen",
+		"set effects.network.sandbox: true in " + p.tilde(p.Config) + " and run gateway install (the gateway's proxy then lets every host through), or turn the sandbox off in the file named"
+}
+
+// userSandboxCheck is sandboxConflict as a check. found is false when network effects are
+// off: then nothing of a command's traffic is expected here.
+func userSandboxCheck(e *Env, c Client, p Paths, cfg config.Config) (Result, bool) {
+	if c.SandboxOn == nil || !config.ProxiesServed(cfg) {
+		return Result{}, false
+	}
+	r := Result{ID: "user-sandbox", Name: "Sandbox setting", Link: anchor("user-sandbox"), Level: Pass}
+	why, fix := sandboxConflict(e, c, p, cfg)
+	switch {
+	case why != "":
+		r.Level, r.Detail, r.Fix = Warn, why, fix
+	case cfg.Effects.Network.Sandbox:
+		r.Detail = "effects.network.sandbox is true: the gateway's settings file sets the sandbox up"
+	default:
+		r.Detail = "off in the gateway's config, and no settings file of yours turns it on"
+	}
+	return r, true
+}
+
+// launchCheck says whether the installed function tags each launch, so that a connection
+// goes to its own session however many run at once (spec 065). found is false when there is
+// no function to look at: the function check says so.
+func launchCheck(e *Env, c Client, p Paths, cfg config.Config) (Result, bool) {
+	_, rc := shellRC(e)
+	if rc == "" || c.TagsLaunches == nil {
+		return Result{}, false
+	}
+	f := readRC(rc, c.Binary)
+	at := f.block
+	if at == nil && len(f.defs) > 0 {
+		at = &f.defs[0]
+	}
+	if at == nil {
+		return Result{}, false
+	}
+	r := Result{ID: "launches", Name: "Launch tags", Link: anchor("launches")}
+	tags := c.TagsLaunches(f.text(*at))
+	switch err := launch.Check(p.Launches); {
+	case !tags && !config.ProxiesServed(cfg):
+		r.Level, r.Detail = Pass, "the "+c.Binary+" function does not tag launches; not needed while network effects are off"
+	case !tags:
+		r.Level, r.Detail = Warn, "the "+c.Binary+" function does not tag launches: with two or more sessions at once, their network connections are listed as unassigned"
+		r.Fix = "run gateway install, then open a new terminal"
+	case err != nil:
+		r.Level, r.Detail = Warn, "the "+c.Binary+" function tags launches, but their settings files cannot be written: "+launch.Reason(err)
+		r.Fix = "make " + p.tilde(p.Launches) + " a folder that you own and can write"
+	default:
+		r.Level, r.Detail = Pass, "the "+c.Binary+" function tags each launch, so its network connections go to its own session"
+	}
+	return r, true
 }
 
 func storeCheck(e *Env, p Paths, cfg config.Config) Result {
