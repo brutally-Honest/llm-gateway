@@ -509,8 +509,9 @@ const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 
 // The range the tiles total over (spec 051), kept in storage like the theme. An answer for a
 // range that is no longer the picked one is dropped. While the picked range has no answer the
-// store says todayLoading, so the page shows no numbers under the new label. A page loaded
-// with a stored 7 or 30 days starts in that state.
+// store says todayLoading, and today still holds the totals shown before, which say what range
+// they are for (spec 066 AC9). A page loaded with a stored 7 or 30 days starts in that state,
+// with no totals to show yet.
 async function loadToday() {
   const range = store.get().range;
   try {
@@ -518,20 +519,20 @@ async function loadToday() {
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
-    if (store.get().range === range) store.set({ today: { ...today, uncaptured }, todayLoading: false });
+    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false });
   } catch {
     // totals stay as they were (the picked range's, or none); the list itself still works
     if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
   }
 }
 
-// pickTodayRange stores the pick and fetches its totals at once: the old range's numbers go,
-// a fetch in flight for the old range is dropped when it lands, and the next fetch is not
-// held back by the spacing window.
+// pickTodayRange stores the pick and fetches its totals at once: the old range's numbers stay,
+// under their own label, until the new ones are here; a fetch in flight for the old range is
+// dropped when it lands, and the next fetch is not held back by the spacing window.
 function pickTodayRange(r) {
   const range = pickRange(storage, r);
   if (range === store.get().range) return;
-  store.set({ range, today: null, todayLoading: true });
+  store.set({ range, todayLoading: true });
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
