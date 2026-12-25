@@ -285,7 +285,9 @@ export function createSessionPage(ctx = {}) {
       };
       if (c.failed) mark("bad", "✗", `${c.failed} failed`);
       if (t.end) mark(t.end.word === "ended by error" ? "bad" : "", t.end.glyph, t.end.word);
-      b.append(el("span", "n", t.n ? String(t.n) : "·"), el("span", "p clamp", t.title || t.prompt || "(no prompt text)"), meta);
+      const prompt = el("span", "p clamp", t.title || t.prompt || "(no prompt text)");
+      prompt.title = prompt.textContent; // the line is cut where the list is narrow (spec 068)
+      b.append(el("span", "n", t.n ? String(t.n) : "·"), prompt, meta);
     }
     entries = next;
     tocList.replaceChildren(...items);

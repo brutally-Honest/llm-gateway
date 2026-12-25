@@ -521,9 +521,9 @@ test("listFormatsForReading", () => {
   assert.deepEqual(toks.map((t) => t.textContent), ["3.7k in", "— out", "0 cache write", "15.1M cache read"]);
   assert.equal(toks[0].title, "in: 3707", "the exact value is kept");
   assert.equal(toks[1].title, "out: not reported");
-  assert.equal(p.link("s1").title, "session key k-123", "the key shows on hover only");
+  assert.equal(p.link("s1").title, "Fix it\nsession key k-123", "the whole title, and the key, which shows on hover only");
   assert.equal(withClass(tds[2], "splace")[0].textContent, "~/work/proj · m1 +1");
-  assert.equal(withClass(tds[2], "splace")[0].title, "/home/u/work/proj");
+  assert.equal(withClass(tds[2], "splace")[0].title, "~/work/proj · m1 +1\n/home/u/work/proj", "the whole line, then the full folder");
   // 027: Work and Tools are one cell, every part a segment, failures standing out
   assert.equal(p.cell("s1", 3), "2 prompts · 3 calls · 1 side · 8 tool calls · 1 failed");
   assert.deepEqual(withClass(tds[3], "seg").map((x) => x.textContent), ["2 prompts", "3 calls", "1 side", "8 tool calls", "1 failed"], "it wraps only at the dots (D49)");

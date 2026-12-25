@@ -478,9 +478,12 @@ function fillRow(parts, s, selected) {
     cells[1].replaceChildren(t);
   }
   setText(a, c.title);
-  setTitle(a, c.key ? `session key ${c.key}` : "");
-  setText(place, [c.folder, c.account, c.model].filter(Boolean).join(" · "));
-  setTitle(place, [c.folderFull, c.orgs].filter(Boolean).join(" · "));
+  // both lines are cut where the column is narrow, so their hover text starts with all of the
+  // line (spec 068); a pending row's title is a placeholder and is not repeated
+  setTitle(a, [c.pending ? "" : c.title, c.key ? `session key ${c.key}` : ""].filter(Boolean).join("\n"));
+  const where = [c.folder, c.account, c.model].filter(Boolean).join(" · ");
+  setText(place, where);
+  setTitle(place, [where, c.folderFull === c.folder ? "" : c.folderFull, c.orgs].filter(Boolean).join("\n"));
   setText(look, c.look);
   setTitle(look, c.look);
   if (key.status !== c.status.key) {
