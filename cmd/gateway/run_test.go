@@ -69,8 +69,8 @@ type options struct {
 	sleep func(ctx context.Context, d time.Duration)
 	// rateClock, if set, replaces the rate limiter's clock.
 	rateClock func() time.Time
-	// bound, if set, gets every listener run binds, keyed by the address run asked for.
-	bound func(addr string, ln net.Listener)
+	// held, if set, is what run gets when it asks for held's address (heldListener).
+	held net.Listener
 	// acceptErr, if set, replaces the API listener's Accept: it blocks until an error is
 	// sent here and returns it, so a test can make Serve fail.
 	acceptErr <-chan error
@@ -146,6 +146,25 @@ func (l signalListener) Accept() (net.Conn, error) {
 	return c, err
 }
 
+// heldListener is an open listener on a free 127.0.0.1 port, for a test that must know a
+// listener's address before the gateway starts: options.held hands it over still open, so no
+// other test or process can take the port in between. Any other test sets "127.0.0.1:0" and
+// reads the address from the gateway's own log line.
+func heldListener(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln
+}
+
+// refusedAddr is a loopback address where nothing listens, so a dial to it is refused, on
+// Linux and on macOS. Port 1 is never given to a listener that asks for any free port, unlike
+// one that a test opened and closed.
+const refusedAddr = "127.0.0.1:1"
+
 func startGateway(t *testing.T, o options) *gateway {
 	t.Helper()
 	// First, so its cleanup is registered first and runs last: a hang in any later
@@ -174,16 +193,15 @@ func startGateway(t *testing.T, o options) *gateway {
 			if o.listenErr != nil {
 				return nil, o.listenErr
 			}
-			asked := addr
 			// The default UI and proxy addresses are never bound for real, so no test
 			// needs 7199, 7198 or 7195 free.
 			if !o.realListen || isDefaultSide(addr) {
 				addr = "127.0.0.1:0"
 			}
-			ln, err := net.Listen(network, addr)
-			if err == nil && o.bound != nil {
-				o.bound(asked, ln)
+			if o.held != nil && addr == o.held.Addr().String() {
+				return o.held, nil
 			}
+			ln, err := net.Listen(network, addr)
 			if err == nil && first && o.acceptErr != nil {
 				fl := &failingListener{Listener: ln, errs: o.acceptErr, done: make(chan struct{})}
 				if o.acceptWhileOK {

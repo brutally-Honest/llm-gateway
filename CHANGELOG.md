@@ -65,6 +65,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   file or a site ignored a click outside, and Settings, the Legend and the shortcuts had no ×.
 - Docs that still described the old health check of the `claude` function, a web UI that only
   reads, and prices in the config file.
+- Every listen address can be set to port 0, "any free port". The second one used to be refused as
+  "same as listen_addr", though each listener gets a port of its own.
 
 ### Removed
 - Code, styles and tests nothing used, and the manual checks of finished features. The gateway

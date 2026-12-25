@@ -20,17 +20,10 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
-// deadAddr is a loopback address nothing listens on, so a dial to it is refused.
-func deadAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
-}
+// deadAddr is a loopback address where nothing listens, so a dial to it is refused, on Linux
+// and on macOS. Port 1 is never given to a listener that asks for any free port, unlike one
+// that a test opened and closed.
+const deadAddr = "127.0.0.1:1"
 
 // A target that refuses the dial gets a 502 from the proxy, for a CONNECT tunnel and for a
 // plain-HTTP forward, and the effect is recorded as refused.
@@ -71,7 +64,7 @@ func TestNetProxy_FailedDialAnswers502(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			st, httpAddr, _ := start(t)
-			if got := tc.do(t, httpAddr, deadAddr(t)); got != http.StatusBadGateway {
+			if got := tc.do(t, httpAddr, deadAddr); got != http.StatusBadGateway {
 				t.Fatalf("status = %d, want 502", got)
 			}
 			e := st.next(t)

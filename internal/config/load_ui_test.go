@@ -105,6 +105,21 @@ func TestLoad_UIListenAddrMustBeLoopbackAndDistinct(t *testing.T) {
 		})
 	}
 
+	// Port 0 is any free port, so every listener may ask for it and gets its own.
+	t.Run("every_listener_on_port_0", func(t *testing.T) {
+		const any0 = "127.0.0.1:0"
+		cfg, _, err := config.Load(config.Options{Upstreams: specs, LookupEnv: envOf(
+			"GATEWAY_LISTEN_ADDR", any0, "GATEWAY_UI_LISTEN_ADDR", any0,
+			"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR", any0, "GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR", "localhost:0",
+		)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.ListenAddr != any0 || cfg.UI.ListenAddr != any0 || cfg.Effects.Network.HTTPProxyAddr != any0 || cfg.Effects.Network.SocksProxyAddr != "localhost:0" {
+			t.Errorf("addresses = %q, %q, %+v", cfg.ListenAddr, cfg.UI.ListenAddr, cfg.Effects.Network)
+		}
+	})
+
 	// The loopback and distinct rules apply only when the UI is on.
 	if _, _, err := config.Load(config.Options{Upstreams: specs, LookupEnv: envOf(
 		"GATEWAY_UI_ENABLED", "false",

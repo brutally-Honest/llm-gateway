@@ -957,15 +957,7 @@ func TestCapture_AbortedExchangesRecorded(t *testing.T) {
 
 	t.Run("gateway_502", func(t *testing.T) {
 		dir := t.TempDir()
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		refused := "http://" + ln.Addr().String()
-		if err := ln.Close(); err != nil {
-			t.Fatal(err)
-		}
-		g, url := servedAgainst(t, dir, refused, nil)
+		g, url := servedAgainst(t, dir, "http://"+refusedAddr, nil)
 
 		res, err := http.Post(url+path, "application/json", strings.NewReader(`{}`))
 		if err != nil {

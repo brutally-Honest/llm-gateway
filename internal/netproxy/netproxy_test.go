@@ -138,9 +138,6 @@ func TestNetProxy_ConnectCountsBytes(t *testing.T) {
 	}
 
 	// An unreachable target is a 502 and a refused effect (E12).
-	dead, _ := net.Listen("tcp", "127.0.0.1:0")
-	deadAddr := dead.Addr().String()
-	_ = dead.Close()
 	c2, err := net.Dial("tcp", httpAddr)
 	if err != nil {
 		t.Fatal(err)

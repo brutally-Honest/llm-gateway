@@ -269,11 +269,7 @@ try {
   console.log(`plain HTTP:  ${await plainHTTP("/docs/page?token=should-not-be-stored")}`);
   console.log(`CONNECT:     ${await connectTo(targetPort)}`);
   console.log(`SOCKS5:      ${await socksTo(targetPort)}`);
-  const closed = createServer();
-  await new Promise((r) => closed.listen(0, "127.0.0.1", r));
-  const closedPort = closed.address().port;
-  await new Promise((r) => closed.close(r));
-  console.log(`CONNECT to a closed port: ${await connectTo(closedPort)}`);
+  console.log(`CONNECT to a closed port: ${await connectTo(1)}`); // nothing listens on port 1
   await tool("Bash", { command: "curl https://example.com" }, { stdout: "", stderr: "", interrupted: false });
   await stop();
   await sleep(pause);
