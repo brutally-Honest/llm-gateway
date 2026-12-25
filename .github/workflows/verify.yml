@@ -70,10 +70,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The Go version comes from go.mod, so there is no second pin to drift (ADR 0019).
-      # The action caches the module and build caches, keyed on go.sum.
+      # The action caches the module and build caches, keyed on the files below. A key that
+      # exists is never saved again, so the test flags are part of it: with go.mod alone, the
+      # packages the flags change (SQLite) would compile again on every run.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            .github/scripts/go-test-flags
 
       # Fails the job on a reachable known vulnerability in the Go modules (spec 050 AC10).
       # govulncheck is pinned to an exact version that builds with go.mod's Go.
@@ -140,9 +145,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The cache key is as in verify-linux.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            .github/scripts/go-test-flags
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
