@@ -10,11 +10,11 @@ status: done
 
 A session page draws its tabs and a loader at the top at once, and the overview above them only when the session's data arrives. The overview then pushes everything down by 300 to 1,000 pixels. Measured as layout shift, on every session page: about 0.14 to 0.20 at 1400 px, 0.26 to 0.42 at 760 px and 0.34 to 0.37 at 420 px, where 0 is no movement and 0.1 is the usual limit for a good page. It happens on each reload and each time a session is opened from the list, and it was there before specs 063 and 064.
 
-Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px.
+Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px. With that line on screen the seven cards are 123 px wide and leave 400 px empty on the right at 1400 px, the cost breaks onto two lines, and the space around the filter row is 44 px above and 14 px below it (61 px below at 760 px, 87 px at 420 px).
 
 ## Goal
 
-Every dialog closes the same three ways. A switch of the range moves nothing on the sessions list. Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 420 px, dark and light, Lean and Stark, whether the answer is fast, slow, or late because a large session is still being built.
+Every dialog closes the same three ways. A switch of the range moves nothing on the sessions list, and its cards, filter row and table are evenly spaced. Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 420 px, dark and light, Lean and Stark, whether the answer is fast, slow, or late because a large session is still being built.
 
 ## Non-goals
 
@@ -36,6 +36,8 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **AC8** — When a person clicks inside a dialog, or drags from inside it to outside or from outside to inside, the system shall keep it open.
 - **AC9** — When a person picks another range, the system shall mark its button at once and keep the rows, the numbers and the words that name their range as they are until the new numbers arrive, then change numbers and words in one step. Layout shift is 0.
 - **AC10** — The line "N runs not captured: the gateway was down" shall have a fixed place under the cards, whether it says something or not.
+- **AC11** — The seven cards shall fill the whole width evenly, with the same padding in each: seven in a row from 1280 px, four and three below it, and two in a row with the cost across at 640 px and less. The system shall never break a card's value onto a second line.
+- **AC12** — The space between the cards and the filter row and between the filter row and the table shall be the same, at every width, with and without the "runs not captured" line, and with and without selected rows.
 
 ## Edge cases
 
@@ -49,3 +51,5 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **E8** — A page opened on a stored 7 or 30 days has no numbers to keep → the cards show "…" in their places until the first answer (AC9).
 - **E9** — The list is left and opened again, or the range is picked back, while the numbers are on their way → the words still name the range the numbers on screen are for (AC9).
 - **E10** — The new numbers cannot be read → the cards show no totals under the new range's words, as before (AC9).
+- **E11** — A value wider than its card ("≥ $123,456.78" in a 1280 px window) → its card grows a little and the others give way; it still does not break (AC11).
+- **E12** — Rows are selected in a window of 740 px or less, where the selection bar has no room beside the account → it stands at the window's bottom edge, and the page can be scrolled clear of it (AC12).

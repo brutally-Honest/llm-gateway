@@ -44,7 +44,7 @@ test("theUncapturedLineSaysSoOnlyWhenThereAreRunsAndKeepsItsPlace", () => {
   assert.equal(line(page), first, "one line, never rebuilt");
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   const [, body] = css.match(/\n\.sp-head \.uncaptured \{([^}]*)\}/);
-  assert.match(body, /min-height: 18px/, "empty, it is as high as with text");
-  assert.match(body, /line-height: 18px/);
+  assert.match(body, /[^-]height: 24px/, "empty, it is as high as with text");
+  assert.match(body, /line-height: 24px/);
   assert.match(body, /white-space: nowrap/, "and it never takes a second line");
 });

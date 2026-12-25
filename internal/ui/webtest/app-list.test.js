@@ -1036,7 +1036,11 @@ test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   const m = css.match(/(^|\n)\.sessions-page > \.sp-list\s*\{([^}]*)\}/);
   assert.ok(m, "a rule for the sessions list box");
   const d = Object.fromEntries(m[2].split(";").filter((x) => x.includes(":")).map((x) => [x.slice(0, x.indexOf(":")).trim(), x.slice(x.indexOf(":") + 1).trim()]));
-  assert.equal(d.height, "calc(100vh - 320px)", "the window less what sits above and below (measured)");
+  // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
+  // a second filter row), so the measured number is one per width, never one per content
+  assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
+  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "344"], ["1279", "423"], ["1179", "468"]], "measured at each step");
+  assert.equal((css.match(/--around:/g) || []).length, 3, "and set nowhere else");
   assert.equal(d["min-height"], "360px");
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
