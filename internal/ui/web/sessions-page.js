@@ -144,8 +144,11 @@ export function rowCells(s) {
   const calls = [nonZero(mainCalls, "call"), l.side_calls ? `${l.side_calls} side` : ""].filter(Boolean).join(" · ");
   const prompts = nonZero(l.prompts ?? 0, "prompt");
   const toolText = nonZero(tools.total, "tool call");
+  // "!" commands and subagents (spec 070), each counted apart from the prompts and calls
+  const commands = nonZero(l.user_commands ?? 0, "! command");
+  const subagents = nonZero(l.subagents ?? 0, "subagent");
   const changes = [nonZero(e.changed ?? 0, "file changed", "files changed"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")].filter(Boolean).join(" · ");
-  const work = [prompts, hooksOnly ? "no model calls captured" : calls, toolText].filter(Boolean).join(" · ");
+  const work = [prompts, commands, hooksOnly ? "no model calls captured" : calls, toolText, subagents].filter(Boolean).join(" · ");
   // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
   // folder alone would not say that it is the account
   const acct = (!pending && l.account) || {};
@@ -165,6 +168,8 @@ export function rowCells(s) {
     model: models.length ? models[0] + (models.length > 1 ? ` +${models.length - 1}` : "") : "",
     status: statusOf(s),
     prompts,
+    commands,
+    subagents,
     calls: hooksOnly ? "no model calls captured" : calls,
     tools: toolText,
     failed: tools.failed,
@@ -307,6 +312,21 @@ const FILTER_LABELS = { all: "All", look: "Needs a look", active: "Active", hook
 
 // PAGE_SIZE is the rows of one page; the server's default and maximum limit.
 export const PAGE_SIZE = 50;
+
+// CARDS_EVERY_MS is the least time between two live reads of the range's cards (spec 070).
+export const CARDS_EVERY_MS = 30000;
+
+// timesHidden counts how often the tab was hidden. A tab seen again reads its rows and totals
+// at once, so its cards are read with their first new totals, not CARDS_EVERY_MS later.
+let timesHidden = 0;
+let watched = null; // the document listened to
+function watchHidden() {
+  if (watched === document || typeof document.addEventListener !== "function") return;
+  watched = document;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) timesHidden++;
+  });
+}
 
 // pageCount is the pages an unfiltered list of total sessions has; an empty list has one.
 export function pageCount(total) {
@@ -727,9 +747,14 @@ export function createSessionsPage(handlers) {
   stalledRetry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
   for (const e of [checkingMsg, stalledMsg, stalledRetry]) e.hidden = true;
   status.append(checkingMsg, stalledMsg, stalledRetry);
-  // the tool and cost cards of the range (spec 070), under the rows they load after
-  const cards = [createToolsCard(), createCostsCard()].map((c) => c.el).filter(Boolean);
-  el.append(head, bar, list, pager, status, foot, ...cards, unassigned);
+  // the tool and cost cards of the range (spec 070), under the rows they load after. The
+  // status line's height is fixed and a hidden pager keeps its place, so neither moves them;
+  // they are not seen until the rows are here
+  const cards = [createToolsCard(handlers.getJSON), createCostsCard(handlers.getJSON)];
+  const cardBox = document.createElement("div");
+  cardBox.className = "sp-cards off";
+  cardBox.append(...cards.map((c) => c.el));
+  el.append(head, bar, list, pager, status, cardBox, foot, unassigned);
 
   let kind = "all";
   let lastPage = 1;
@@ -1201,6 +1226,50 @@ export function createSessionsPage(handlers) {
     }
   }
 
+  // loadCards reads the cards once the rows are here and at once for another range. Each new
+  // totals object is a session event the app has seen, a hook event with no new call too, so
+  // the cards are read again, at most once per CARDS_EVERY_MS with one trailing read.
+  let cardRange = "";
+  let cardTotals = null; // the last totals of cardRange seen
+  let cardRead = 0; // when the cards were last read
+  let cardTimer = null;
+  let cardHidden = 0; // timesHidden at the last read
+  watchHidden();
+  function readCards() {
+    clearTimeout(cardTimer);
+    cardTimer = null;
+    cardHidden = timesHidden;
+    cardRead = Date.now();
+    cardBox.className = "sp-cards";
+    for (const c of cards) c.load(cardRange);
+  }
+  function loadCards() {
+    if (!state.loaded) return;
+    const range = RANGES.includes(state.range) ? state.range : "today";
+    const t = state.today && (state.today.range ?? range) === range ? state.today : null;
+    if (range !== cardRange) {
+      cardRange = range;
+      cardTotals = t;
+      readCards();
+      return;
+    }
+    if (!t || t === cardTotals) return;
+    const first = cardTotals === null; // they cover what the cards have just read
+    cardTotals = t;
+    if (first) return;
+    const wait = cardRead + CARDS_EVERY_MS - Date.now();
+    if (wait <= 0 || cardHidden !== timesHidden) {
+      readCards();
+      return;
+    }
+    if (cardTimer !== null) return;
+    cardTimer = setTimeout(() => {
+      cardTimer = null;
+      // a hidden tab reads nothing (it is read again when seen), nor does a page left behind
+      if (!document.hidden && el.isConnected !== false) readCards();
+    }, wait);
+  }
+
   redraw();
   return {
     el,
@@ -1209,6 +1278,7 @@ export function createSessionsPage(handlers) {
       if (next.kind !== undefined) kind = next.kind;
       redraw();
       drawSelection();
+      loadCards();
     },
     // the export dialog is open: the page's shortcuts are off
     dialogOpen: () => exporter.isOpen(),
