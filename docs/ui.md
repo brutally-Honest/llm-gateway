@@ -485,6 +485,13 @@ retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s"
 rebuild the session for an update, it closes the page's live connection instead of leaving it
 stale, and the reconnect brings the current view. Ended sessions have no live connection.
 
+When you leave the page for another address, its live connection closes, so a tab can be used
+for as long as you like. If the Back button shows the page again, it connects again and reads
+what it missed; what you saw stays in place until then.
+
+A browser allows six connections to one address, over all its tabs. Each open tab with a live
+page uses one, so a seventh such tab waits until you close another.
+
 ## When something fails
 
 - **The gateway is not answering.** If the gateway stops, or a reply is cut off, the page says

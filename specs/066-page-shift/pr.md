@@ -1,6 +1,6 @@
 ## What
 
-Session pages no longer move while they load, and four fixes from a check on a Mac (spec [066](specs/066-page-shift/spec.md)): how dialogs close, the range switch, the spacing of the sessions page, and the live dot in Stark.
+Session pages no longer move while they load, four fixes from a check on a Mac (spec [066](specs/066-page-shift/spec.md)): how dialogs close, the range switch, the spacing of the sessions page, and the live dot in Stark; and one older bug, a tab that stops loading.
 
 ### Session pages
 
@@ -24,6 +24,18 @@ Every dialog now closes on its ×, on Esc and on a click outside it, and never o
 - **Cards.** That line kept empty columns open beside the cards, so on a machine with such runs they were 123 px wide with 400 px empty on the right, and "≥ $157.33" broke onto two lines. They now fill the width evenly: seven from 1280 px, 4 + 3 below, two in a row on a phone. A value never breaks.
 - **Spacing.** 24 px above and below the filter row at every width. The invisible selection bar had a row of its own below about 1,320 px; it now fits on the filter row, and on a phone it stands at the window's bottom edge while something is selected.
 - **Live dot.** Green in Stark too, the same as in Lean.
+
+### A tab that stops loading
+
+After the page was left and opened again about ten times in one tab, every request waited for good. The browser keeps a page you leave for its Back button, with its live connection open, and allows six connections to one address. v1.1.0 has this too.
+
+The page now closes its live connection when it is left. If Back shows it again, it connects again and reads its rows and numbers again, with the old ones on screen until then: a cleanup may have deleted some meanwhile, and no live event says so afterwards.
+
+| One tab in a real Chrome | Before | After |
+|---|---|---|
+| 30 reloads | all requests finish | all requests finish |
+| 30 times away and back | hangs at the 5th to 12th | all requests finish |
+| 30 moves in the page | hangs after the above | all requests finish |
 
 Only the page changes: no API, store or `internal/core/` change, no new dependency.
 
@@ -61,8 +73,10 @@ Also 0: opened from the list, a session still being built (504, then the answer)
 | AC11 cards | `theSevenCardsFillTheirRowsEvenly`; measured at eleven widths |
 | AC12 spacing | `theSpaceAroundTheFilterRowIsEven`, `theListBoxHasAFixedHeightThatDoesNotDependOnItsContent`; ticking a row moves nothing at seven widths |
 | AC13 live dot | `aRunningSessionsDotIsTheSameGreenInEveryStyle`, `allTextPairsMeet4_5InBothThemes` |
+| AC14 one tab | `everyRequestFinishesAfterThirtyLoadsAndThirtyMovesInOneTab` (a model of a browser with six connections; the old code hangs in it at load 6), `aPausedStreamHoldsNothingAndOpensAgainOnce`; `docs/manual-checks/one-tab.mjs` in a real Chrome: 2,928 requests, all finished |
+| AC15 Back | `aPageBroughtBackIsLiveAndReadsItsRowsAgain`, `aListShownAgainByBackKeepsItsRowsUntilTheNewOnesArrive`; in Chrome the scroll place stays and the shift is 0 |
 
-Each test was checked against a planted mistake (tabs not hidden, a note on its own line, the card left after an error, no delay, the taller row) and failed as it should; the tests of AC7 to AC13 caught all 13 planted in them.
+Each test was checked against a planted mistake (tabs not hidden, a note on its own line, the card left after an error, no delay, the taller row) and failed as it should; the tests of AC7 to AC13 caught all 13 planted in them, and those of AC14 and AC15 all 12.
 
 `sessionPageShowsLoadersUntilItsView` now expects "building session…" instead of, not above, "Loading the session…" (AC4).
 
@@ -71,5 +85,7 @@ Each test was checked against a planted mistake (tabs not hidden, a note on its 
 - When the answer takes longer than 0.2 s, the overview's lower edge changes once as the content comes: 107 px shorter with nothing to look at, taller with several items. Nothing else is on screen below it, so nothing is pushed.
 - The shift is measured by hand with headless Chrome. CI has no browser, so the web tests guard the causes, not the number.
 - With scroll bars that are always shown, the 15 px strip at the window's edge beside a model call's panel does not close it. Esc, the × and the rest of the page do.
+- A browser's six connections are shared by all its tabs, so a seventh tab with a live page open at the same time still waits. As before; now said in `docs/ui.md`.
+- `make verify` and CI have no browser, so AC14 is checked there against a model of one; the real Chrome check is a script run by hand.
 - In Stark, the word "active" on a session page is still plain ink; only the list's dot was changed.
 - Measured in Chrome only.

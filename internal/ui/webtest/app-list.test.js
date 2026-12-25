@@ -784,6 +784,41 @@ test("keysWorkOverTheRowsShown", async (t) => {
   assert.equal(document.activeElement, input(), "/ focuses the search box");
 });
 
+// spec 066 AC15: the Back button shows the page Chrome kept. A cleanup may have deleted
+// sessions meanwhile, which no stream says afterwards, so the rows are read again.
+test("aListShownAgainByBackKeepsItsRowsUntilTheNewOnesArrive", async (t) => {
+  let items = [sess("a", "alpha", stamp(5)), sess("b", "beta", stamp(4))];
+  let hold = null;
+  await fresh(t, "#/", async () => {
+    const answer = { items, next_after: null, total: items.length, scanned: items.length };
+    if (hold) await hold;
+    return answer;
+  });
+  assert.deepEqual(ids(), ["a", "b"]);
+  const stream = streams.at(-1);
+  for (const fn of listeners.pagehide) fn({ persisted: true });
+  assert.equal(stream.readyState, FakeEventSource.CLOSED, "the page that is left gives its connection back");
+  const made = streams.length;
+  sessionReqs.length = 0;
+  for (const fn of listeners.pageshow) fn({ persisted: false });
+  await settle();
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "an ordinary load is not a return");
+
+  items = [sess("c", "gamma", stamp(6)), sess("b", "beta", stamp(4))];
+  let release;
+  hold = new Promise((r) => (release = r));
+  for (const fn of listeners.pageshow) fn({ persisted: true });
+  await settle();
+  assert.equal(streams.length, made + 1);
+  assert.equal(streams.at(-1).url, "/api/stream");
+  assert.equal(sessionReqs.length, 1);
+  assert.deepEqual(ids(), ["a", "b"], "the old rows stay while the server is asked");
+  release();
+  await settle();
+  await settle();
+  assert.deepEqual(ids(), ["c", "b"], "the deleted session is gone, the new one is there");
+});
+
 test("liveEventInAFilteredListUpdatesInPlaceAndRefetchesPageOneForANewSession", async (t) => {
   const rowA = sess("a", "alpha", stamp(5), { active: true });
   const rowB = sess("b", "beta", stamp(4), { active: true });
