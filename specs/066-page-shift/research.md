@@ -15,6 +15,7 @@
 - **D11** (2026-12-25) — The cards use fixed steps (7, 4 + 3, 2 + 2 + 2 + 1) instead of `auto-fit`. `auto-fit` closes only columns that nothing uses, and the "runs not captured" line spans all of them, so the empty ones stayed open; it showed only on a machine that has such runs. `auto-fit` also leaves a hole after the last card whenever seven does not divide. The step at 1280 px is the narrowest window where a seventh of the width holds "≥ $12,345.67" (133 px).
 - **D12** (2026-12-25) — The "runs not captured" line stands inside the space between the cards and the filter row, which is as high as the line. A reserved row of its own would have kept the page still too, but left 44 px above the filter row and 14 px below it.
 - **D13** (2026-12-25) — The selection bar kept a row of its own below about 1,320 px, invisible until a row is ticked: that was the uneven space below the filter row. Its "Select at most 20" note now stands in the space under the bar, so the bar fits on the filter row from 741 px. Below that it is fixed to the window's bottom edge. Alternative: show the bar only when something is picked; rejected, ticking the first row would move the list (060).
+- **D14** (2026-12-25) — A running session's dot has its own colour, `--active`, with Lean's green. Stark's `--ok` is plain ink on purpose (027), so changing that would have turned every "ok" green. The word "active" beside the title of a session page still uses `--ok`, so it stays ink in Stark: it is text, and only the list's dot was asked for.
 
 ## Notes
 

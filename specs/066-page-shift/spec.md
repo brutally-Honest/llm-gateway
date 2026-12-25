@@ -10,7 +10,7 @@ status: done
 
 A session page draws its tabs and a loader at the top at once, and the overview above them only when the session's data arrives. The overview then pushes everything down by 300 to 1,000 pixels. Measured as layout shift, on every session page: about 0.14 to 0.20 at 1400 px, 0.26 to 0.42 at 760 px and 0.34 to 0.37 at 420 px, where 0 is no movement and 0.1 is the usual limit for a good page. It happens on each reload and each time a session is opened from the list, and it was there before specs 063 and 064.
 
-Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px. With that line on screen the seven cards are 123 px wide and leave 400 px empty on the right at 1400 px, the cost breaks onto two lines, and the space around the filter row is 44 px above and 14 px below it (61 px below at 760 px, 87 px at 420 px).
+Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px. With that line on screen the seven cards are 123 px wide and leave 400 px empty on the right at 1400 px, the cost breaks onto two lines, and the space around the filter row is 44 px above and 14 px below it (61 px below at 760 px, 87 px at 420 px). In the Stark style the dot of a running session in the list is black in light and white in dark, so it does not look live.
 
 ## Goal
 
@@ -38,6 +38,7 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **AC10** — The line "N runs not captured: the gateway was down" shall have a fixed place under the cards, whether it says something or not.
 - **AC11** — The seven cards shall fill the whole width evenly, with the same padding in each: seven in a row from 1280 px, four and three below it, and two in a row with the cost across at 640 px and less. The system shall never break a card's value onto a second line.
 - **AC12** — The space between the cards and the filter row and between the filter row and the table shall be the same, at every width, with and without the "runs not captured" line, and with and without selected rows.
+- **AC13** — The dot of a running session in the sessions list shall be the same green in Stark as in Lean, in dark and in light.
 
 ## Edge cases
 

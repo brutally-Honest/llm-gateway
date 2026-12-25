@@ -13,6 +13,7 @@
   --scrim: #000000c0;
   --gutter-dim: #020203;
   --live-on: #34d399; --live-off: #f87171;
+  --active: #4ade80; /* the dot of a session that is running: one green in every style */
   --card-solid: #0e0e0f; --tok-in: #92c0ee; --tok-out: #a594f9; --tok-cache: #525257;
   --shadow: 0 1px 0 #ffffff0a inset, 0 1px 2px #00000099, 0 8px 24px #00000080;
   --shadow-lg: 0 1px 0 #ffffff0d inset, 0 4px 12px #00000099, 0 24px 64px #000000cc;
@@ -27,12 +28,13 @@
   --scrim: #11121566;
   --gutter-dim: #9b9b9d;
   --live-on: #059669; --live-off: #dc2626;
+  --active: #166534;
   --card-solid: #ffffff; --tok-in: #1f5aa6; --tok-out: #5b4fd6; --tok-cache: #b4b3bc;
   --shadow: 0 0 0 1px #1012180a, 0 1px 2px #10121814, 0 4px 14px #1012180f;
   --shadow-lg: 0 0 0 1px #1012180d, 0 2px 6px #1012181a, 0 24px 56px #10121829;
 }
-/* Stark keeps to black, white, violet and light blue, with red only for failures: success
-   is plain ink, and warnings and added lines are light blue. Lean has its own blocks below. */
+/* Stark keeps to black, white, violet and light blue, with red only for failures and green
+   only for what is live (the header's dot, a running session's): success is plain ink, and warnings and added lines are light blue. Lean has its own blocks below. */
 :root[data-style="stark"][data-theme="dark"] {
   --ok: #e6e6e6; --ok-bg: #151516; --warn: #92c0ee; --warn-bg: #0d1a2b; --add: #92c0ee; --add-bg: #0d1a2b; --toolc: #a594f9;
 }
@@ -443,7 +445,7 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sessions-page > .sp-list th.tokens { width: 231px; }
 }
 .sicon { display: inline-block; font-size: 13px; line-height: 1; color: var(--muted); }
-.sicon-active { color: var(--ok); }
+.sicon-active { color: var(--active); }
 .sicon-hooks-only { color: var(--accent); }
 .sicon-failed { color: var(--bad); }
 /* a row's counts each carry their label in words (017 AC1); the title cell adds the folder
