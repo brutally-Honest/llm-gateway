@@ -1,4 +1,4 @@
-import { getJSON, openStream, postJSON } from "./api.js";
+import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./api.js";
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
@@ -338,11 +338,30 @@ async function fireFollow() {
   armFollow();
 }
 
-// A tab that is hidden makes no follow-up fetches; showing it again carries on.
+// A tab that is hidden makes no follow-up fetches; showing it again carries on. Its live
+// connection closes too, after HIDDEN_MS, so a quick look at another tab costs nothing; shown
+// again, the page connects and reads what it missed (spec 066 AC16).
+const HIDDEN_MS = 3000;
+let hiddenTimer = null;
+function seenAgain() {
+  if (hiddenTimer) clearTimeout(hiddenTimer);
+  hiddenTimer = null;
+  resumeStreams();
+}
 if (typeof document.addEventListener === "function") {
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pauseFollow();
-    else armFollow();
+    if (!document.hidden) {
+      seenAgain();
+      armFollow();
+      return;
+    }
+    pauseFollow();
+    if (!hiddenTimer) {
+      hiddenTimer = setTimeout(() => {
+        hiddenTimer = null;
+        pauseStreams();
+      }, HIDDEN_MS);
+    }
   });
 }
 
@@ -509,8 +528,9 @@ const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 
 // The range the tiles total over (spec 051), kept in storage like the theme. An answer for a
 // range that is no longer the picked one is dropped. While the picked range has no answer the
-// store says todayLoading, so the page shows no numbers under the new label. A page loaded
-// with a stored 7 or 30 days starts in that state.
+// store says todayLoading, and today still holds the totals shown before, which say what range
+// they are for (spec 066 AC9). A page loaded with a stored 7 or 30 days starts in that state,
+// with no totals to show yet.
 async function loadToday() {
   const range = store.get().range;
   try {
@@ -518,20 +538,20 @@ async function loadToday() {
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
-    if (store.get().range === range) store.set({ today: { ...today, uncaptured }, todayLoading: false });
+    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false });
   } catch {
     // totals stay as they were (the picked range's, or none); the list itself still works
     if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
   }
 }
 
-// pickTodayRange stores the pick and fetches its totals at once: the old range's numbers go,
-// a fetch in flight for the old range is dropped when it lands, and the next fetch is not
-// held back by the spacing window.
+// pickTodayRange stores the pick and fetches its totals at once: the old range's numbers stay,
+// under their own label, until the new ones are here; a fetch in flight for the old range is
+// dropped when it lands, and the next fetch is not held back by the spacing window.
 function pickTodayRange(r) {
   const range = pickRange(storage, r);
   if (range === store.get().range) return;
-  store.set({ range, today: null, todayLoading: true });
+  store.set({ range, todayLoading: true });
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
@@ -631,6 +651,13 @@ function startStream() {
     },
     (st) => {
       shell.setLive(...liveText(st));
+    },
+    "stream",
+    // the page is seen again: its rows and numbers stay until the new ones are here
+    () => {
+      loadPage(curPage, true);
+      loadUngroupedHead();
+      loadTodayNow();
     },
   );
 }
@@ -749,6 +776,10 @@ async function showSession(id) {
       }
       if (name === "snapshot_error") {
         page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
+        // a cleanup may have deleted the session while the page had no stream to hear it on
+        getJSON(`sessions/${enc(id)}`).catch((e) => {
+          if (e.status === 404 && mine === seq) reloadAll();
+        });
         return;
       }
       if (name !== "view") return;
@@ -795,19 +826,16 @@ async function showUnassigned() {
     }
   });
   const readGroups = () => getJSON("effects/unassigned/groups");
-  try {
+  const readFiles = async () => {
     let files = [];
-    const [groups] = await Promise.all([
-      readGroups(),
-      (async () => {
-        for (;;) {
-          const p = await getJSON("effects/unassigned", { kind: "file", after: lastID(files), limit: 5000 });
-          if (mine !== seq) return;
-          files = files.concat(p.effects);
-          if (p.effects.length < 5000) break;
-        }
-      })(),
-    ]);
+    for (;;) {
+      const p = await getJSON("effects/unassigned", { kind: "file", after: lastID(files), limit: 5000 });
+      files = files.concat(p.effects);
+      if (p.effects.length < 5000 || mine !== seq) return files;
+    }
+  };
+  try {
+    const [groups, files] = await Promise.all([readGroups(), readFiles()]);
     if (mine !== seq) return;
     state = { groups, files, loading: false, error: "" };
   } catch (e) {
@@ -820,36 +848,49 @@ async function showUnassigned() {
   // change is never dropped.
   let reading = false;
   let again = false;
+  let filesToo = false; // the files have no event of their own: they are read when the page is seen again
+  const refresh = async () => {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        again = false;
+        const both = filesToo;
+        filesToo = false;
+        try {
+          const [groups, files] = await Promise.all([readGroups(), both ? readFiles() : state.files]);
+          if (mine !== seq) return;
+          // nothing new: what is on screen stays, with the groups that are open
+          if (!state.error && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
+          state = { ...state, groups, files, error: "" };
+          draw();
+        } catch {
+          filesToo ||= both; // the page keeps what it shows; the next read asks again
+        }
+      } while (again && mine === seq);
+    } finally {
+      reading = false;
+    }
+  };
   closeStream = openStream(
-    async (name, data) => {
+    (name, data) => {
       if (name === "pruned" && mine === seq) {
         reloadAll();
         return;
       }
       if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
-      if (reading) {
-        again = true;
-        return;
-      }
-      reading = true;
-      try {
-        do {
-          again = false;
-          try {
-            const groups = await readGroups();
-            if (mine !== seq) return;
-            state = { ...state, groups };
-            draw();
-          } catch {
-            // the page keeps what it shows
-          }
-        } while (again && mine === seq);
-      } finally {
-        reading = false;
-      }
+      refresh();
     },
     () => {},
+    "stream",
+    () => {
+      filesToo = true;
+      refresh();
+    },
   );
 }
 
@@ -1104,6 +1145,14 @@ function reloadAll() {
   forceReload = true;
   route();
 }
+
+// A page that is left gives its live connection back at once; the Back button may show the same
+// page again. A tab opened in the background connects when it is first seen.
+window.addEventListener("pagehide", pauseStreams);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && !document.hidden) seenAgain();
+});
+if (document.hidden) pauseStreams();
 
 window.addEventListener("hashchange", route);
 route();

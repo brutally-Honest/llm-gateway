@@ -1,4 +1,5 @@
 import { button, clock, dur, el, num, signed, skeleton } from "./fmt.js";
+import { closable } from "./modal.js";
 import { textBlock, toolNode } from "./story.js";
 import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
 
@@ -73,21 +74,16 @@ export function createCallDialog(ctx = {}) {
   tx.append(kick, title, subt);
   const prev = button("btn sm", "↑ Previous", () => step(-1));
   const next = button("btn sm", "↓ Next", () => step(1));
-  const x = button("x", "×", () => close());
-  x.setAttribute("aria-label", "Close call");
+  // its ways out (modal.js) close it through the URL. The scrim they come with also dims the
+  // page: it covers the window below the header, under the panel's content. The panel is not a
+  // browser modal (027 C7a): the header above stays usable, and the page behind is made inert
+  // instead (ctx.behind). So Esc reaches it as a page key (keys.js).
+  const { x } = closable(root, { close: () => close(), name: "Close call" });
   head.append(tx, prev, next, x);
   // the top (one line of facts, the section links) stays; the sections scroll under it
   const top = el("div", "call-top");
   const body = el("div", "mb");
-  // the dimmed page behind is one button that closes the dialog: it covers the window below
-  // the header, under the dialog's content, dims it, and is out of the Tab order. The panel
-  // is not a browser modal (027 C7a): the header above stays usable, and the page behind is
-  // made inert instead (ctx.behind)
-  const scrim = el("button", "call-scrim");
-  scrim.type = "button";
-  scrim.setAttribute("aria-label", "Close call");
-  scrim.setAttribute("tabindex", "-1");
-  root.append(scrim, head, top, body);
+  root.append(head, top, body);
 
   let sessionId = "";
   let current = ""; // the open call's exchange id, or ""
@@ -100,13 +96,6 @@ export function createCallDialog(ctx = {}) {
   let stacked = false; // another call was opened while one was open: Back would land on it
   let replyAll = false; // the open call's reply is shown whole ("Show all")
   let replyFit = () => {};
-
-  scrim.addEventListener("click", () => close());
-  // Esc: the browser would close the <dialog> on its own; the URL closes it instead
-  root.addEventListener("cancel", (e) => {
-    if (e && typeof e.preventDefault === "function") e.preventDefault();
-    close();
-  });
 
   function step(delta) {
     const n = got.data ? got.data.nav : null;

@@ -186,6 +186,27 @@ test("showsBuildingSessionWhileWaitingToRetry", async () => {
 
 // a session the server does not have: the story says so, the rail stops loading, and the
 // page offers a way back to the list
+// spec 066 E18: a cleanup deleted the session while its tab was hidden, so the page heard nothing
+test("aSessionDeletedWhileItsTabWasHiddenSaysNotFound", async () => {
+  replies["/api/sessions/old/view"] = viewOf("Old one", true);
+  plans["/api/sessions/old"] = [{ status: 500, statusText: "Internal Server Error", code: "store_error" }];
+  location.hash = "#/sessions/old";
+  for (const fn of listeners.hashchange) fn();
+  await settle();
+  await settle();
+  const failed = { error: { code: "store_error", message: "the store could not be read" } };
+  streams.at(-1).emit("snapshot_error", failed);
+  await settle();
+  await settle();
+  assert.match(textOf(byId("app")), /Live snapshot failed: the store could not be read/);
+  assert.match(textOf(byId("app")), /Old one/, "a store that cannot be read is not a deleted session: the page stays");
+  delete replies["/api/sessions/old/view"];
+  streams.at(-1).emit("snapshot_error", failed);
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(textOf(byId("app")), /Session not found\./);
+  assert.doesNotMatch(textOf(byId("app")), /Old one/);
+});
+
 test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
   const path = "/api/sessions/gone/view";
   plans[path] = [{ status: 404, statusText: "Not Found", code: "not_found", message: "no such session" }];

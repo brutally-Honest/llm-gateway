@@ -43,8 +43,10 @@ one bar per hour for Today, one per day for the longer ranges.
 A picker beside the title chooses the range: **Today**, **7 days** or **30 days**. A range
 starts at local midnight in the browser: today, 6 days ago, or 29 days ago, so 7 days is the
 sum of those 7 local days, today included. The pick is kept in the browser's storage like the
-theme, so a reload keeps it. While a range loads the tiles show "…" instead of numbers, never
-the old range's figures under the new name. A model with no price is left out of the cost
+theme, so a reload keeps it. While a range you pick loads, the page stays as it is: the old
+numbers, under the name of their own range, and the rows. Then the numbers and the name change
+in one step, and nothing moves. A page opened on a stored range shows "…" until its first
+numbers are here. A model with no price is left out of the cost
 and named in its hover; the cost reads "—" when nothing was priced, and is never an error.
 
 The browser asks `GET /api/today?since=<RFC 3339>`. A range over two days adds
@@ -54,7 +56,7 @@ of the gateway process's time zone. Each day starts at local midnight, so a day 
 daylight-saving change is 23 or 25 hours long. At most 366 days are returned.
 
 If you ran `claude` while the gateway was down, a line under the tiles says so: "2 runs not
-captured: the gateway was down". It counts only runs inside the picked range. The browser reads
+captured: the gateway was down". The line has its own place, empty or not. It counts only runs inside the picked range. The browser reads
 the count from `GET /api/uncaptured?since=<RFC 3339>`, which answers
 `{"known": true, "count": 2}`. If you installed before this feature, or started the gateway by
 hand, the gateway doesn't know where the record is. It then answers `"known": false` and the
@@ -132,7 +134,7 @@ Hover **hooks only** (the list's status mark and filter, and a turn's label in t
 page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
 **Unassigned connections** for a one-line explanation. The **?** button in the header (named
 **Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the
-same words, on every page; Esc, Close or a click outside shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
+same words, on every page. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
 
@@ -191,13 +193,13 @@ To delete old data:
    - or what went wrong (a number that is not 1 to 36,500, a preview that failed), with only
      **Back**.
 3. **Back** has the focus, so Enter does nothing harmful at first. **Back** returns to the
-   main Settings view with your number of days kept. **Cancel**, Escape or a click outside
-   the dialog closes Settings. To delete, press Tab to **Delete**, then Enter.
+   main Settings view with your number of days kept. **Cancel** closes Settings, as every
+   [way out](#dialogs) does. To delete, press Tab to **Delete**, then Enter.
 
 If the gateway refuses the deletion (the preview expired or was used, a cleanup is already
 running), the step stays and says why in the warning's place; **Delete** stays disabled.
 Nothing in the step moves. While the Delete request is on its way, nothing closes the
-dialog: **Back**, **Cancel**, Escape and a click outside all wait.
+dialog: **Back**, **Cancel** and every [way out](#dialogs) wait.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
 several minutes. Settings returns to its main view at once, and the Storage section shows how
@@ -260,6 +262,10 @@ The page's **Export** changes nothing, but its command follows the same rule:
 A session page has three parts: the turns on the left, an overview on top, and tabs below.
 For a session that does not exist, the page says **Session not found** with a link back to
 the sessions list.
+
+Nothing on the page moves while it loads. A card shaped like the overview holds its place, and
+the tabs and the story show together with the real one. When the answer comes within 0.2
+seconds, the card is not drawn at all.
 
 ### Turns
 
@@ -356,8 +362,7 @@ The **Export** button under the session title opens a dialog. Choose the format:
 download, the dialog shows this warning: "The file holds prompts, replies and tool output as
 sent, secrets included. Nothing is redacted." Read it first. The same is in
 [capture.md](capture.md#3-what-is-redacted-and-what-isnt). **Download** is a plain download
-link. **Cancel** closes the dialog. Esc or a click outside it closes it too, and focus goes back
-to the button.
+link. **Cancel** closes the dialog, as every [way out](#dialogs) does.
 
 The download comes from `GET /api/sessions/{id}/export?format=markdown|json&diffs=0|1`. Both
 parameters are optional; the defaults are `markdown` and `0`. The answer is an attachment:
@@ -378,7 +383,8 @@ one rendering path.
 **From the sessions list.** A checkbox at the start of each row, and one in the header for
 every row on the page, picks sessions. A bar above the list says how many are picked, with
 **Export selected** and **Clear**. While nothing is picked the bar is invisible but keeps its
-space, so ticking a row never moves the list. **Export selected** opens the same dialog: one
+space on the filter row, so ticking a row never moves the list. In a very narrow window the bar
+stands at the bottom edge instead, while something is picked. **Export selected** opens the same dialog: one
 picked session gives that session's own file, several give one combined file. The pick stays
 while you page, filter, or the list updates live, until you clear it. One file holds at most
 20 sessions: past 20 the export is off and the bar says so.
@@ -479,13 +485,28 @@ retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s"
 rebuild the session for an update, it closes the page's live connection instead of leaving it
 stale, and the reconnect brings the current view. Ended sessions have no live connection.
 
+When you leave the page for another address, its live connection closes, so a tab can be used
+for as long as you like. If the Back button shows the page again, it connects again and reads
+what it missed; what you saw stays in place until then.
+
+A tab you cannot see (another tab is in front, or the window is minimised) closes its live
+connection after 3 seconds, so a quick look at another tab changes nothing. When you see it
+again, it connects again and reads its rows and numbers again. The old ones stay on screen until
+the new ones arrive, and the page stays where you had scrolled to. A tab opened in the background
+connects when you first look at it. If a cleanup deleted the session meanwhile, its page says so.
+
+This is why you can keep any number of tabs open. A browser allows six connections to one
+address, over all its tabs, and each live connection uses one. Two cases remain. If you go
+through more than six tabs within 3 seconds, the next one waits until the first has closed its
+connection. And seven live pages in windows side by side, all in view, are one too many.
+
 ## When something fails
 
 - **The gateway is not answering.** If the gateway stops, or a reply is cut off, the page says
   "The gateway is not answering." instead of a browser error. On the sessions list there is a
   **Retry** button. It asks for the same page again.
-- **Session page.** While a large session builds, the page says "building session…" and tries
-  again once by itself. If the load fails for another reason, the page shows the message and
+- **Session page.** While a large session builds, the page says "building session…" where
+  "Loading the session…" was, and tries again once by itself. If the load fails for another reason, the page shows the message and
   "Turns not loaded." in the rail. Reload the page to try again.
 - **A call that is not in the session.** The page says "No such call in this session."
 - **Details.** A dialog that cannot load shows, for example, "Call details unavailable:"
@@ -514,8 +535,17 @@ once. It is saved in the browser's local storage, under the keys `theme` and `st
 applied before the page first paints. It is per browser and per address. If storage is
 blocked, the choice still works until you reload.
 
-**Close**, Esc or a click outside the dialog closes Settings, from its main view or from the
-cleanup's step, except while a Delete request is on its way.
+Settings closes from its main view and from the cleanup's step, except while a Delete request
+is on its way.
+
+## Dialogs
+
+Every dialog (the details of a tool call, a file or a site, a model call, Settings with its
+cleanup step, both exports, the Legend and the shortcuts) closes in the same three ways: its
+**×**, Esc, or a click outside it. The focus goes back to what opened it. A click inside never
+closes it, and neither does a drag, such as selecting text, that starts inside and ends
+outside. When one dialog is open over another, only the top one closes. The three ways are
+written once, in `internal/ui/web/modal.js`.
 
 ## Keyboard shortcuts
 

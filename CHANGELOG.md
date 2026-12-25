@@ -40,6 +40,25 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   limit, restart rule and log path now match what `gateway install` writes.
 - After a cleanup, a page that was still loading could put a deleted session back into the
   gateway's memory, where it stayed until the next cleanup or a restart. No page showed it.
+- Session pages no longer jump while they load: the tabs and the story used to show at the top
+  and were pushed down by the overview. The first item under "Needs a look" of a running session
+  no longer moves the page by 12 pixels either.
+- Picking Today, 7 days or 30 days no longer moves the sessions page: the old numbers stay, under
+  their own range's name, until the new ones are here, and the "runs not captured" line has a
+  fixed place.
+- A tab no longer stops loading after the page was left and opened again about ten times. The
+  browser keeps such pages for its Back button, and each kept its live connection, until all six
+  that a browser allows were taken. Versions up to 1.1.0 have this too.
+- Any number of tabs can be open. A tab you cannot see closes its live connection after 3 seconds,
+  and connects and refreshes in place when you see it again. Before, the seventh tab with a live
+  page did not load.
+- The cards on the sessions page always fill the width evenly and never break a value onto two
+  lines. With the "runs not captured" line they used to leave a gap on the right. The space above
+  and below the filter row is now the same at every width.
+- In the Stark style, the dot of a running session in the sessions list is green, as in Lean. It
+  was plain ink, so it did not look live.
+- Every dialog closes on a click outside it, on Esc and on an ×. The details of a tool call, a
+  file or a site ignored a click outside, and Settings, the Legend and the shortcuts had no ×.
 - Docs that still described the old health check of the `claude` function, a web UI that only
   reads, and prices in the config file.
 
