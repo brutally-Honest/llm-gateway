@@ -28,9 +28,14 @@ type shellRun struct {
 	marker string // written by the fake claude with its arguments
 	gwArgs string // written by the fake installed gateway with its arguments
 	token  string // the token path the function was generated with
-	stderr string
-	status int // the status the call of claude returned
-	err    error
+	// launchRuns are the arguments of each `gateway launch-settings` the function ran, in
+	// order; tagged is the path the fake one prints for a launch.
+	launchRuns []string
+	launches   string // the folder the function was generated with
+	tagged     string
+	stderr     string
+	status     int // the status the call of claude returned
+	err        error
 }
 
 // runFunc sources ShellFunc(record) in shell (bash or zsh) and calls claude. The fake
@@ -47,12 +52,21 @@ func runFunc(t *testing.T, shell string, record string, probeExit int, setE bool
 // exits claudeExit. status is the exit status the call of claude left.
 func runFuncSays(t *testing.T, shell string, record string, probeExit int, setE bool, says string, claudeExit int) shellRun {
 	t.Helper()
+	return runFuncLaunch(t, shell, record, probeExit, setE, says, claudeExit, `echo "$HOME/tagged.json"`)
+}
+
+// runFuncLaunch is runFuncSays with a fake gateway that runs the shell code launch when it
+// is asked for a launch's settings file.
+func runFuncLaunch(t *testing.T, shell string, record string, probeExit int, setE bool, says string, claudeExit int, launch string) shellRun {
+	t.Helper()
 	bin := t.TempDir()
 	home := t.TempDir()
 	scratch := t.TempDir()
 	marker := filepath.Join(scratch, "marker")
 	gwArgs := filepath.Join(scratch, "gwargs")
 	token := filepath.Join(scratch, "it's a dir", "gateway-token")
+	launches := filepath.Join(scratch, "it's a dir", "launches")
+	launchArgs := filepath.Join(scratch, "launchargs")
 	script := func(dir, name, body string) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -64,10 +78,16 @@ func runFuncSays(t *testing.T, shell string, record string, probeExit int, setE 
 	script(bin, "gateway", "exit 0")
 	script(bin, "claude", `echo "$@" >`+"'"+marker+"'; exit "+strconv.Itoa(claudeExit))
 	if probeExit != missingBinary {
-		script(filepath.Join(home, ".local", "bin"), "gateway", `echo "$@" >`+"'"+gwArgs+"'; echo '"+says+"' >&2; exit "+strconv.Itoa(probeExit))
+		script(filepath.Join(home, ".local", "bin"), "gateway", `case "$1" in launch-settings)
+  echo "$@" >>'`+launchArgs+`'
+  case "$*" in *-sweep) exit 0 ;; esac
+  `+launch+`
+  exit ;;
+esac
+echo "$@" >`+"'"+gwArgs+"'; echo '"+says+"' >&2; exit "+strconv.Itoa(probeExit))
 	}
 	fn := filepath.Join(t.TempDir(), "fn.sh")
-	if err := os.WriteFile(fn, []byte(ShellFunc("http://127.0.0.1:7197", "$HOME/s.json", record, "$HOME/.local/bin/gateway", token)), 0o600); err != nil {
+	if err := os.WriteFile(fn, []byte(ShellFunc("http://127.0.0.1:7197", "$HOME/s.json", record, "$HOME/.local/bin/gateway", token, launches)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	prefix := ""
@@ -90,7 +110,12 @@ func runFuncSays(t *testing.T, shell string, record string, probeExit int, setE 
 	if i := strings.Index(string(out), "reached-end "); i >= 0 {
 		status, _ = strconv.Atoi(strings.TrimSpace(string(out)[i+len("reached-end "):]))
 	}
-	return shellRun{marker: marker, gwArgs: gwArgs, token: token, stderr: errb.String(), err: err, status: status}
+	var runs []string
+	if data, err := os.ReadFile(launchArgs); err == nil {
+		runs = strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+	return shellRun{marker: marker, gwArgs: gwArgs, token: token, stderr: errb.String(), err: err, status: status,
+		launchRuns: runs, launches: launches, tagged: filepath.Join(home, "tagged.json")}
 }
 
 func needShell(t *testing.T, shell string) {
@@ -256,7 +281,7 @@ func TestShellFuncProbeFailureFallsBack(t *testing.T) {
 
 // With no record path the function is the old one: nothing is recorded, nothing breaks.
 func TestShellFuncNoRecordPath(t *testing.T) {
-	if strings.Contains(ShellFunc("http://x", "$HOME/s.json", "", "$HOME/.local/bin/gateway", "/t"), "date") {
+	if strings.Contains(ShellFunc("http://x", "$HOME/s.json", "", "$HOME/.local/bin/gateway", "/t", ""), "date") {
 		t.Fatal("a function with no record path still records")
 	}
 }

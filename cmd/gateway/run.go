@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/hooks"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/install"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/netproxy"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
@@ -185,6 +187,9 @@ func run(ctx context.Context, d deps) int {
 	if len(d.args) > 0 && d.args[0] == "probe" {
 		return runProbe(d)
 	}
+	if len(d.args) > 0 && d.args[0] == claudecode.LaunchCommand {
+		return runLaunchSettings(d)
+	}
 	if len(d.args) > 0 && d.args[0] == "hooks" {
 		return runHooks(d)
 	}
@@ -272,6 +277,11 @@ func serve(ctx context.Context, d deps) int {
 	mounts := append([]func(chi.Router){registry.Mount, hookHandler.Mount, identity.Mount(startToken(log, flags.tokenFile), cfg.ListenAddr)}, d.mount...)
 	capt.observe(metrics, log)
 	health := capt.health(started)
+	if flags.tokenFile != "" {
+		// The launches' settings files are in the token's folder; the ones a crash or a
+		// closed terminal left behind go now, or at the next launch (spec 065).
+		launch.Sweep(filepath.Join(filepath.Dir(flags.tokenFile), launch.DirName))
+	}
 	srv := server.NewWithHealth(log, metrics, health, mounts...)
 	serveErr := logging.Go(log, "serve", func() error { return srv.Serve(ln) })
 
@@ -954,6 +964,8 @@ type effectsRun struct {
 	runner *effects.Runner
 	saved  effects.Saved
 	store  effectsStore
+	// launches links a tagged connection to its own session (spec 065).
+	launches *launch.Tracker
 	// proxy and rec are set once the proxy listeners are bound; nil with the network
 	// sensor off.
 	proxy *netproxy.Proxy
@@ -978,6 +990,8 @@ func startEffects(e config.Effects, st capture.Store, hub *ui.Hub, profiles []co
 		runner: effects.NewRunner(e, es, rules, saved, log),
 		saved:  saved,
 		store:  es,
+
+		launches: launch.NewTracker(launch.Wait),
 	}
 	run.runner.Start()
 	return run
@@ -988,14 +1002,28 @@ func (e *effectsRun) callbacks() []func(hooks.HookStored) {
 	if e == nil {
 		return nil
 	}
-	return []func(hooks.HookStored){e.reads.OnStored, e.runner.OnStored}
+	return []func(hooks.HookStored){e.reads.OnStored, e.runner.OnStored, e.noteLaunch}
+}
+
+// noteLaunch tells the launches which session a stored hook event's launch is in.
+func (e *effectsRun) noteLaunch(h hooks.HookStored) {
+	e.launches.Seen(h.Launch, store.SessionIdent{Principal: h.Principal, Client: h.Client, Key: h.SessionKey}, h.At)
+}
+
+// claim is a proxied connection's own word for its session, by its proxy user name; nil when
+// that is not a launch id.
+func (e *effectsRun) claim(user string) netproxy.Claim {
+	if c := e.launches.Open(user); c != nil {
+		return c
+	}
+	return nil
 }
 
 // startProxy binds the HTTP proxy listener and, when set, the SOCKS5 one, then serves
-// them; it links each connection to the runner's one active session (AC10). With effects
-// or the network sensor off it does nothing. A bind failure logs one line and closes
-// what was bound. Connections to own (the API and UI listeners) or to the proxies
-// themselves are forwarded but not recorded (spec 024 AC4).
+// them; it links each connection to its launch's session (spec 065), else to the runner's
+// one active session (AC10). With effects or the network sensor off it does nothing. A bind
+// failure logs one line and closes what was bound. Connections to own (the API and UI
+// listeners) or to the proxies themselves are forwarded but not recorded (spec 024 AC4).
 func (c *captureRun) startProxy(e config.Effects, listen func(network, addr string) (net.Listener, error), own []string, log *zap.Logger) int {
 	if c == nil || c.effects == nil || !e.Network.Enabled {
 		return exitOK
@@ -1034,6 +1062,7 @@ func (c *captureRun) startProxy(e config.Effects, listen func(network, addr stri
 	own = append(own, e.Network.HTTPProxyAddr, e.Network.SocksProxyAddr)
 	run.rec.SkipTargets(own...)
 	run.proxy = netproxy.New(run.rec, log)
+	run.proxy.SetClaims(run.claim)
 	for _, b := range lns {
 		if b.key == "effects.network.http_proxy_addr" {
 			run.proxy.ListenHTTP(b.ln)
@@ -1072,6 +1101,7 @@ func (e *effectsRun) close(ctx context.Context) {
 	}
 	if e.proxy != nil {
 		e.proxy.Shutdown(ctx)
+		e.launches.Close() // the connections still waiting for a session are recorded now
 		e.rec.Close(ctx)
 	}
 	e.runner.Close(ctx)

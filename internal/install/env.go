@@ -17,6 +17,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
@@ -41,6 +42,7 @@ type Env struct {
 	verbatim     map[string]bool
 	GOOS, GOARCH string
 	Home         string
+	Dir          string // the folder the command runs in; "" when it is not known
 	User         string
 	UID          int
 	Root         bool // running as root: package commands get no sudo
@@ -66,9 +68,11 @@ type Env struct {
 	// AppArmorRestrict is the path of kernel.apparmor_restrict_unprivileged_userns and
 	// AppArmorDir where profiles live; "" means the real ones.
 	AppArmorRestrict, AppArmorDir string
-	In                            io.Reader
-	Out                           io.Writer
-	Interactive                   bool // In is a terminal a person answers on
+	// System is put before the path of a system file of the client's; "" outside tests.
+	System      string
+	In          io.Reader
+	Out         io.Writer
+	Interactive bool // In is a terminal a person answers on
 	// Style says colour, bold, boxes and the spinner are used: Out is a terminal and
 	// NO_COLOR is unset or empty (spec 053 F). Off, the output is plain text.
 	Style bool
@@ -114,9 +118,17 @@ type Client struct {
 	// ShellFunc is the shell function, given the API listener's base URL, the settings
 	// file as written in the shell (with $HOME), the absolute path of the record of runs
 	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written
-	// in the shell (with $HOME) and the absolute path of the identity token file (spec 052
-	// #29).
-	ShellFunc func(apiURL, settingsPath, record, binary, tokenFile string) string
+	// in the shell (with $HOME), the absolute path of the identity token file (spec 052
+	// #29) and the absolute path of the folder for the launches' settings files ("" for
+	// none; spec 065).
+	ShellFunc func(apiURL, settingsPath, record, binary, tokenFile, launches string) string
+	// TagsLaunches says whether the text of a shell function gives each launch a settings
+	// file of its own, so its connections name their session (spec 065).
+	TagsLaunches func(fn string) bool
+	// SandboxOn names the client's settings files, written by the user or an organization,
+	// that turn its sandbox on whatever the gateway's own settings say (spec 065 AC16). Nil
+	// for a client without one.
+	SandboxOn func(e *Env) []UserSetting
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -125,6 +137,12 @@ type Client struct {
 	// Routed says why the process running the installer is itself a client session
 	// routed through the gateway in cfg (so stopping the gateway cuts it off), or "".
 	Routed func(getenv func(string) string, cfg config.Config) string
+}
+
+// UserSetting is a settings file of the client's that the gateway does not write.
+type UserSetting struct {
+	Path string
+	Dir  string // the one folder it counts for, "" when it counts everywhere
 }
 
 // Paths are where the installer reads and writes, the same on both OSes but for the
@@ -149,6 +167,9 @@ type Paths struct {
 	// once here and written into the shell block, the service's command line and
 	// install-state.json (spec 052 #29, ADR 0024); "" when no HOME places it.
 	Token string
+	// Launches is the folder of the launches' settings files, resolved once here and
+	// written into the shell block (spec 065); "" when no HOME places it.
+	Launches string
 	// StopTimeoutS is the service's stop limit in seconds, worked out at install from the
 	// config's shutdown_timeout (spec 052 D2); 0 means the default config's.
 	StopTimeoutS int
@@ -167,10 +188,12 @@ func paths(e *Env, c Client) Paths {
 	startErr, _ := startup.Path(lookup)
 	record, _ := uncaptured.Path(lookup)
 	token, _ := identity.Path(lookup)
+	launches, _ := launch.Dir(lookup)
 	return Paths{
 		StartupError: startErr,
 		Uncaptured:   record,
 		Token:        token,
+		Launches:     launches,
 		Home:         e.Home,
 		BinDir:       filepath.Join(e.Home, ".local", "bin"),
 		Binary:       filepath.Join(e.Home, ".local", "bin", "gateway"),

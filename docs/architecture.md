@@ -38,7 +38,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 
 | Part | Package | What it does |
 |---|---|---|
-| Startup, wiring, shutdown | `cmd/gateway` (`run.go`) | Reads the config, opens the store, builds every part below, binds the listeners, and stops them in order. Other commands (`install`, `uninstall`, `doctor`, `dump`, `export`, `prune`, `hooks`) are in the same folder. |
+| Startup, wiring, shutdown | `cmd/gateway` (`run.go`) | Reads the config, opens the store, builds every part below, binds the listeners, and stops them in order. Other commands (`install`, `uninstall`, `doctor`, `dump`, `export`, `prune`, `hooks`, `launch-settings`) are in the same folder. |
 | Config | `internal/config` | Defaults, file and environment values, and the loopback-only check on every listener (`listen.go`). |
 | Core proxy | `internal/core` | One `httputil.ReverseProxy` per protocol adapter. `Rewrite` builds the upstream request, and tees copy the request body and the response as they pass. It knows no provider and no client. |
 | Protocol adapter | `internal/protocols/anthropic` | Provider-specific parts: the URL prefix (`/anthropic`), the parser from raw bodies to canonical events, usage and cost rules. |
@@ -50,6 +50,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 | Cost | `internal/cost` | API-equivalent cost from captured usage and a price table shipped with the adapter. |
 | Effects | `internal/effects`, `internal/netproxy` | File changes at checkpoints, files Claude's tools read, and network connections made through the gateway's own HTTP and SOCKS proxies. |
 | Hooks endpoint | `internal/hooks` | Takes Claude Code's hook events and hands them to their own queue and sink. |
+| Launches | `internal/launch` | The launch id, the settings file of each launch, and the map in memory from launch to session that gives a connection its session ([ADR 0030](decisions/0030-launch-tags.md)). |
 | Rate limiter | `internal/ratelimit` | Per gateway key, fixed window, counts in memory. It is mounted only when `ratelimit.enabled` is true. |
 | UI | `internal/ui` (`web/` is the page) | JSON API (GET only, except the cleanup route `POST /api/prune`, ADR 0028), live streams, the view cache, and the static page. |
 | Observability | `internal/observability`, `internal/logging` | Prometheus metrics, capture health, traces, shutdown record, logs. |
