@@ -22,7 +22,7 @@ about. Each topic has one owning page; this one only points to it.
   subagent, and a subagent's calls are kept apart from the turns you typed. A subagent's
   report or message to the main agent is a step in the turn that was open when it arrived,
   not a turn of its own. A `!` command you ran is a turn of its own, with its output and
-  Claude's reply. The exit code, start time and duration of a `!` command are never sent, so
+  the reply. The exit code, start time and duration of a `!` command are never sent, so
   they are never stored; the pages and the commands say "not reported". Detail:
   [capture.md](capture.md#2-what-is-in-it).
 - **"Needs a look".** A list on the session page of things worth a second look. An item
