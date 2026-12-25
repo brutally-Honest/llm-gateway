@@ -79,6 +79,15 @@
 - **D28** (2026-12-25) — The month's calls are read ahead 3 seconds after a start, not at once:
   reading them during the first requests made the first sessions list 157 → 242 ms, and 178 ms in
   small slices. A 30-day cost card asked within those 3 seconds reads them itself (313 ms).
+- **D29** (2026-12-25) — In a thread that has calls with an agent id, a call without one is the main
+  agent's, whatever its tool hooks say. A subagent that starts as a copy of the main conversation
+  shares its thread, and guessing gave the main agent's later calls to it.
+- **D30** (2026-12-25) — A report or message ends at the last closing tag that begins a line, as the
+  client writes it, so typed text that names the tag keeps its beginning.
+- **D31** (2026-12-25) — A finished subagent starts a new run with whatever reaches it next: the same
+  words again, a report, or a message from a session the gateway does not know.
+- **D32** (2026-12-25) — The Files page has no live rows. It is read again after a cleanup, and when
+  its tab is seen again and the answer is another one, so an open change stays open.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
@@ -166,3 +175,9 @@ A lane edits only its own files, and reports a change it needs elsewhere.
   `cmd/gateway/turns.go`, `cmd/gateway/agents.go`, their tests.
 - **Lane 5 (small tasks):** `internal/clients/claudecode/snippet.go`, `merge.go`, `install.go`,
   `internal/install/`, `docs/`, `CHANGELOG.md`, `README.md`, `AGENTS.md`, `test/`.
+- 2026-12-25: splitting a message made of many `!` blocks or notices took memory and time with the
+  square of its size: 384 MB for 256 KB. A review test at 1 MB ran the machine out of memory. Each
+  message is now scanned once (`TestReadMessage_MemoryGrowsWithTheText`).
+- 2026-12-25: a stored tool result is JSON, so the line break before `agentId:` is the two characters
+  `\n` and a word boundary never matches there. All 415 such results on the store copy are like
+  that: until then only the finish notice and the prompt linked a subagent.
