@@ -81,7 +81,10 @@ test("theSwitchChangesTheListAndTheStory", () => {
 test("anAgentCallIsOneLineThatOpensItsGroup", () => {
   const page = mount();
   const line = byId(page, "tool-t1");
-  assert.match(textOf(line).replace(/\s+/g, " "), /Agent .*Map the API routes .*claude-sonnet-5-6 · 3 calls · 2m 30s · \$0\.03/);
+  const said = textOf(line).replace(/\s+/g, " ");
+  const model = view().agents[0].models[0];
+  assert.match(said, /Agent .*Map the API routes .* · 3 calls · 2m 30s · \$0\.03/);
+  assert.ok(model && said.includes(`${model} · 3 calls`), `the line names the model: ${said}`);
   withClass(line, "agent-link")[0].fire("click");
   assert.equal(story(page).className, "story on-agents");
   assert.equal(byId(page, "agent-body-a1f0c2d3").hidden, false, "its group is open");
@@ -176,9 +179,9 @@ test("aCommandRowHasItsOwnMarkAndSaysWhatIsNotReported", () => {
   const text = textOf(turn).replace(/\s+/g, " ");
   assert.match(text, /! your command/);
   assert.match(text, /! git status --short .*M api\.go/);
-  assert.match(text, /Exit code: not reported · Time: not reported · It reached Claude together with your next prompt/);
+  assert.match(text, /Exit code: not reported · Time: not reported · It reached the agent together with your next prompt/);
   assert.equal(withClass(turn, "answer").length, 0, "no answer");
-  assert.match(textOf(byId(page, "turn-5")), /Claude’s reply/);
+  assert.match(textOf(byId(page, "turn-5")), /The reply/);
   const item = rail(page).find((b) => b.className.includes("command") && textOf(b).includes("git status"));
   assert.equal(withClass(item, "cmd-sign")[0].attrs["aria-label"], "Your ! command");
   assert.match(textOf(item), /not reported/);
@@ -360,6 +363,6 @@ test("whatIsNotKnownIsSaidSo", () => {
 test("onlyYourCommandsAreCountedAndSaid", () => {
   const page = mount();
   assert.match(textOf(byId(page, "tab-commands")), /2/);
-  assert.match(textOf(byId(page, "tp-commands")), /Claude ran no commands\./);
+  assert.match(textOf(byId(page, "tp-commands")), /The agent ran no commands\./);
   assert.doesNotMatch(textOf(byId(page, "tp-commands")), /No command ran/);
 });

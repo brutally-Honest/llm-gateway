@@ -219,15 +219,15 @@ function commandsPanel(c, ctx) {
     if (c.sum.longest) longest.title = c.sum.longest;
     out.push(sumLine(longest));
   }
-  // the ! commands the user ran are listed apart from the ones Claude ran (spec 070)
+  // the ! commands the user ran are listed apart from the ones the agent ran (spec 070)
   const yours = c.yours || [];
   if (yours.length) out.push(...yoursNodes(yours, ctx.showTurn));
   if (c.empty) {
     // the server's note says no command was seen at all, which yours would contradict
-    out.push(el("p", "muted-note pad", yours.length ? "Claude ran no commands." : c.empty));
+    out.push(el("p", "muted-note pad", yours.length ? "The agent ran no commands." : c.empty));
     return out;
   }
-  if (yours.length) out.push(el("h3", "", `Claude ran · ${(c.items || []).length}`));
+  if (yours.length) out.push(el("h3", "", `The agent ran · ${(c.items || []).length}`));
   out.push(rows((c.items || []).map((it) => {
     const ok = it.chip === "ok";
     const ic = el("span", `ic ${ok ? "ok" : it.chip === "failed" ? "bad" : ""}`.trim(), it.state.glyph);

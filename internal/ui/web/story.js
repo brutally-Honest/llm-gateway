@@ -695,7 +695,7 @@ function bodySlots(st, t, ctx) {
   // the chips show everything but the header's and the text blocks' own fields
   const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, title, ...rest } = t;
   slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
-  const answered = t.kind === "command" ? "Claude’s reply" : "Final answer";
+  const answered = t.kind === "command" ? "The reply" : "Final answer";
   if (t.answer) slot("answer", t.answer, () => textBlock("answer", answered, t.answer, [], null, { shared: true }));
   else st.slots.delete("answer");
   return want;
