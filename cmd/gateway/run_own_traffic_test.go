@@ -19,9 +19,9 @@ func TestRun_OwnListenerTrafficNotRecorded(t *testing.T) {
 	dir := t.TempDir()
 	up := jsonUpstream(t)
 	g, api := startCapturing(t, captureEnv(dir, up, map[string]string{
-		"GATEWAY_UI_LISTEN_ADDR":                   freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": freeAddr(t),
+		"GATEWAY_UI_LISTEN_ADDR":                   "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": "127.0.0.1:0",
 	}), nil)
 	proxy := proxyAddr(g)
 
