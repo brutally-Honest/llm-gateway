@@ -58,11 +58,12 @@ func TestClaudeClientSettings(t *testing.T) {
 	if why := c.CheckSettings(c.Settings(cfg, true), c.Settings(cfg, true), cfg); why != "" {
 		t.Fatal(why)
 	}
-	if bytes.Contains(c.Settings(cfg, true), []byte(`"sandbox"`)) {
+	on := []byte(`"enabled": true`)
+	if bytes.Contains(c.Settings(cfg, true), on) {
 		t.Fatal("sandbox with effects.network.sandbox false")
 	}
 	cfg.Effects.Network.Sandbox = true
-	if !bytes.Contains(c.Settings(cfg, true), []byte(`"sandbox"`)) || bytes.Contains(c.Settings(cfg, false), []byte(`"sandbox"`)) {
+	if !bytes.Contains(c.Settings(cfg, true), on) || bytes.Contains(c.Settings(cfg, false), on) {
 		t.Fatal("sandbox not gated on preflight")
 	}
 }

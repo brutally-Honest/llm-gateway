@@ -12,8 +12,9 @@ import (
 // MergeSettings puts want, the settings document install writes, into old, the file
 // already on disk, and keeps everything of the user's. Install owns only the keys it
 // writes: ANTHROPIC_BASE_URL and the env variables in ownedEnv, the hook entries whose URL
-// path is HooksPath (at any host and port, so an old address is still its own), and the
-// sandbox leaves enabled, network.httpProxyPort and network.socksProxyPort. Those are
+// path is HooksPath (at any host and port, so an old address is still its own), those
+// hooks' addresses in sandbox.network.allowedDomains, and the sandbox leaves enabled,
+// network.httpProxyPort and network.socksProxyPort. Those are
 // removed from old and written again from want, so an owned key the new document no longer
 // has is gone and a value the user changed is put back. Every other key, at any depth,
 // stays. A user hook in the same matcher or event as a gateway hook stays too.
@@ -68,6 +69,7 @@ func encodeSettings(doc map[string]any) ([]byte, error) {
 
 // stripOwned removes from doc what install writes.
 func stripOwned(doc map[string]any) {
+	hosts := hookHosts(doc) // before the hooks go
 	if env, ok := doc["env"].(map[string]any); ok {
 		delete(env, "ANTHROPIC_BASE_URL")
 		for _, k := range ownedEnv {
@@ -96,6 +98,15 @@ func stripOwned(doc map[string]any) {
 		if nw, ok := sb["network"].(map[string]any); ok {
 			c := delOwned(nw, "httpProxyPort")
 			c = delOwned(nw, "socksProxyPort") || c
+			if l, ok := nw[allowedDomains].([]any); ok {
+				rest := slices.DeleteFunc(slices.Clone(l), func(h any) bool { return slices.Contains(hosts, h) })
+				if len(rest) < len(l) {
+					c, nw[allowedDomains] = true, rest
+					if len(rest) == 0 {
+						delete(nw, allowedDomains)
+					}
+				}
+			}
 			if c && len(nw) == 0 {
 				delete(sb, "network")
 				changed = true
@@ -144,8 +155,32 @@ func isGatewayHook(h any) bool {
 	return err == nil && u.Path == HooksPath()
 }
 
+// hookHosts are the addresses, host:port, of the gateway's hooks in doc.
+func hookHosts(doc map[string]any) []any {
+	var out []any
+	hooks, _ := doc["hooks"].(map[string]any)
+	for _, v := range hooks {
+		entries, _ := v.([]any)
+		for _, e := range entries {
+			m, _ := e.(map[string]any)
+			hs, _ := m["hooks"].([]any)
+			for _, h := range hs {
+				if !isGatewayHook(h) {
+					continue
+				}
+				u, _ := url.Parse(h.(map[string]any)["url"].(string))
+				if !slices.Contains(out, any(u.Host)) {
+					out = append(out, u.Host)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // overlay merges src into dst: objects recursively, any other value replaces. Under the
-// top-level hooks, src's matcher entries are appended after the ones dst keeps.
+// top-level hooks, src's matcher entries are appended after the ones dst keeps, and so are
+// its allowed hosts that dst does not have.
 func overlay(dst, src map[string]any, top bool) {
 	for k, v := range src {
 		sm, sok := v.(map[string]any)
@@ -157,6 +192,15 @@ func overlay(dst, src map[string]any, top bool) {
 				have, _ := dm[ev].([]any)
 				dm[ev] = append(have, add...)
 			}
+		case k == allowedDomains:
+			add, _ := v.([]any)
+			have, _ := dst[k].([]any)
+			for _, h := range add {
+				if !slices.Contains(have, h) {
+					have = append(have, h)
+				}
+			}
+			dst[k] = have
 		case sok && dok:
 			overlay(dm, sm, false)
 		default:
@@ -167,7 +211,8 @@ func overlay(dst, src map[string]any, top bool) {
 
 // OwnedSettings is the part of a settings document that install owns, encoded as
 // MergeSettings does: the owned env variables, the gateway's hooks (each matcher entry
-// keeps only its gateway hooks) and the owned sandbox leaves. Nothing else is in it, so
+// keeps only its gateway hooks), those hooks' addresses among the sandbox's allowed hosts
+// and the owned sandbox leaves. Nothing else is in it, so
 // it is safe to print. Invalid JSON gives nil.
 func OwnedSettings(doc []byte) []byte {
 	src, err := decodeObject(doc)
@@ -228,6 +273,11 @@ func OwnedSettings(doc []byte) []byte {
 				if v, ok := nw[k]; ok {
 					n[k] = v
 				}
+			}
+			hosts := hookHosts(src)
+			l, _ := nw[allowedDomains].([]any)
+			if own := slices.DeleteFunc(slices.Clone(l), func(h any) bool { return !slices.Contains(hosts, h) }); len(own) > 0 {
+				n[allowedDomains] = own
 			}
 			if len(n) > 0 {
 				o["network"] = n

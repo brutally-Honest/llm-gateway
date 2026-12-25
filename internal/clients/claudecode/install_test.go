@@ -39,7 +39,8 @@ func TestCheckSettings(t *testing.T) {
 		"no env.ANTHROPIC_BASE_URL":              []byte(`{"hooks":{}}`),
 		"env.ANTHROPIC_BASE_URL is http:/":       InstallSettings(addr, "http://127.0.0.1:9/anthropic", nil),
 		"a hook points at http://127.0.0.1:8197": []byte(strings.ReplaceAll(string(good), "7197/_gateway", "8197/_gateway")),
-		"no hooks":                               []byte(`{"env":{"ANTHROPIC_BASE_URL":"` + base + `"}}`),
+		"sandbox.network.allowedDomains has no " + addr + ", so a sandbox of your own stops": []byte(strings.Replace(string(good), "\""+addr+"\"", "\"127.0.0.1:1\"", 1)),
+		"no hooks": []byte(`{"env":{"ANTHROPIC_BASE_URL":"` + base + `"}}`),
 	}
 	for want, data := range cases {
 		if why := CheckSettings(data, good, addr, base); !strings.HasPrefix(why, want) {

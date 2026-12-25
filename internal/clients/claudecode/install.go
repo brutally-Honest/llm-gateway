@@ -87,12 +87,17 @@ func diffSettings(got, exp map[string]any) string {
 			}
 		}
 	}
+	for _, h := range allowed(exp) {
+		if !slices.Contains(allowed(got), h) {
+			return fmt.Sprintf("sandbox.network.%s has no %v, so a sandbox of your own stops the gateway's hooks", allowedDomains, h)
+		}
+	}
 	for _, k := range slices.Sorted(maps.Keys(exp)) {
 		if k != "env" && !contains(exp[k], got[k]) {
 			return k + " differs"
 		}
 	}
-	if _, ok := exp["sandbox"]; !ok && ownsSandbox(got["sandbox"]) {
+	if !ownsSandbox(exp["sandbox"]) && ownsSandbox(got["sandbox"]) {
 		return "sandbox is set up for the gateway's proxy, the config gives none"
 	}
 	if en, _ := exp["sandbox"].(map[string]any); en != nil {
@@ -108,8 +113,16 @@ func diffSettings(got, exp map[string]any) string {
 	return ""
 }
 
-// ownsSandbox says whether a sandbox block carries what SettingsDoc writes: enabled, or a
-// proxy port.
+// allowed is the document's list of hosts the sandbox lets through, nil without one.
+func allowed(doc map[string]any) []any {
+	sb, _ := doc["sandbox"].(map[string]any)
+	nw, _ := sb["network"].(map[string]any)
+	l, _ := nw[allowedDomains].([]any)
+	return l
+}
+
+// ownsSandbox says whether a sandbox block carries what SettingsDoc writes to turn the
+// sandbox on for the gateway's proxy: enabled, or a proxy port.
 func ownsSandbox(v any) bool {
 	sb, _ := v.(map[string]any)
 	net, _ := sb["network"].(map[string]any)
