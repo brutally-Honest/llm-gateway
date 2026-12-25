@@ -31,6 +31,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Session pages no longer jump while they load: the tabs and the story used to show at the top
   and were pushed down by the overview. The first item under "Needs a look" of a running session
   no longer moves the page by 12 pixels either.
+- Every dialog closes on a click outside it, on Esc and on an ×. The details of a tool call, a
+  file or a site ignored a click outside, and Settings, the Legend and the shortcuts had no ×.
 - Docs that still described the old health check of the `claude` function, a web UI that only
   reads, and prices in the config file.
 

@@ -206,10 +206,15 @@ dialog.settings::backdrop { background: var(--scrim); }
 /* the dialog takes focus on open so no option looks chosen; it shows no ring itself (Tab
    moves on to its options, which do) */
 dialog.settings:focus, dialog.settings:focus-visible { outline: none; }
-/* the scrim inside covers the window, the dialog's own box included: the dialog covers it
-   again within its box, so a click on its blank space does not close it */
-dialog.settings::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
-dialog.settings h2 { margin: 0 0 14px; font-size: 15px; color: var(--hi); }
+/* the scrim inside every dialog (modal.js) covers the window, the dialog's own box included, in
+   the dialog's layer (z-index -1): the dialog repaints its background above it, within its own
+   box and under its content, so it is never dimmed by it and its blank space is its own */
+dialog.settings::after, dialog.details::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
+/* room for the × beside the heading */
+dialog.settings h2 { margin: 0 0 14px; padding-right: 28px; font-size: 15px; color: var(--hi); }
+/* the × of a header dialog: in its top right corner, there also when the dialog scrolls; its
+   margins add up to minus its height, so it takes no place of its own */
+dialog.settings > .x { position: sticky; top: 0; z-index: 1; margin: -5px -8px -23px auto; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .setting-name { font-size: 12px; font-weight: 600; color: var(--muted); }
 .settings-foot { display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -871,8 +876,8 @@ dialog.details::backdrop { background: var(--scrim); }
 .mh .kick { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
 .mh h2 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 700; color: var(--hi); overflow-wrap: anywhere; }
 .mh .subt { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.mh .x { width: 28px; height: 28px; padding: 0; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); font-size: 18px; border: 0; background: none; }
-.mh .x:hover { background: var(--panel); color: var(--hi); }
+.mh .x, dialog.settings > .x { width: 28px; height: 28px; padding: 0; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); font-size: 18px; border: 0; background: none; }
+.mh .x:hover, dialog.settings > .x:hover { background: var(--panel); color: var(--hi); }
 .mb { overflow: auto; scrollbar-gutter: stable; padding: 4px 20px 18px; display: flex; flex-direction: column; }
 .ms { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .ms:last-child { border-bottom: 0; }
@@ -909,12 +914,9 @@ dialog.call-details { position: fixed; inset: 0; z-index: 15; width: min(52rem, 
 /* the scrim dims the page below the header and takes a click outside the panel; it sits
    under the panel's content (z-index -1 in the panel's layer) and never over the header */
 .call-scrim { all: unset; position: fixed; inset: 0; top: var(--head-h); z-index: -1; }
-/* the scrim sits in the panel's own layer, so it would paint over the panel's background:
-   the panel repaints its background above the scrim and under its content */
-dialog.call-details::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
 .call-scrim, .call-scrim:hover { background: var(--scrim); }
-/* the settings and shortcuts dialogs are browser modals: their ::backdrop dims, the scrim
-   inside them only takes the click */
+/* every other dialog is a browser modal: its ::backdrop dims, the scrim inside it only takes
+   the click */
 dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: transparent; }
 .call-top { padding: 10px 20px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; background: var(--card); }
 .call-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -1026,9 +1028,6 @@ pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b
 /* spec 060: export dialog */
 .export-bar { display: flex; }
 dialog.export-dialog { width: min(30rem, 94vw); }
-/* the click-outside scrim sits in the dialog's layer (z-index -1): the dialog repaints its
-   background above it, within its own box, so a click on its blank space does not close it */
-dialog.export-dialog::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
 .export-body { gap: 12px; padding-top: 14px; }
 .export-formats { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .export-formats legend { padding: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
