@@ -11,12 +11,14 @@ config or its store. "mac" installs this checkout after it has backed the store 
 import datetime
 import json
 import os
+import re
 import select
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -51,19 +53,21 @@ def own_env():
 
 
 def run_claude(c, args, **kw):
-    """Runs the one Claude session and checks that it ended well. It and what it started are
-    ended after 150 s."""
-    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, start_new_session=True, **kw)
-    try:
-        out, err = p.communicate(timeout=150)
-        why = "" if p.returncode == 0 else ": " + (err or out).strip()[-300:]
-    except subprocess.TimeoutExpired:
-        why = ": no answer after 150 s"
-    finally:
-        if p.poll() is None:
-            os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
+    """Runs the one Claude session and checks that it ended well. After 150 s it is ended, with
+    what it started. Its output goes to a file: a helper that a shell's startup files leave
+    running would keep a pipe open."""
+    with tempfile.TemporaryFile("w+", errors="replace") as out:
+        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, **kw)
+        try:
+            p.wait(150)
+            out.seek(0)
+            why = "" if p.returncode == 0 else ": " + out.read().strip()[-300:]
+        except subprocess.TimeoutExpired:
+            why = ": no answer after 150 s"
+        finally:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
     return c.line(why == "", "claude ended well" + why)
 
 
@@ -189,10 +193,11 @@ def linux():
         json.dump(doc, f)
     with open(os.path.join(work, "gateway.log"), "w") as log:
         proc = subprocess.Popen([gateway], env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # not through the shell's proxy
     try:
         for _ in range(120):
             try:
-                urllib.request.urlopen("http://127.0.0.1:%d/healthz" % api, timeout=2).close()
+                direct.open("http://127.0.0.1:%d/healthz" % api, timeout=2).close()
                 break
             except OSError:
                 if proc.poll() is not None:
@@ -224,29 +229,36 @@ def linux():
 # --- Mac, after the merge ----------------------------------------------------------------
 
 def store_dir(config):
-    """capture.dir as the installed gateway reads it: from its config, never from this shell."""
-    inside = False
+    """capture.dir as the installed gateway reads it: from its config, never from this shell.
+    "gateway install" writes it there as a plain block. Any other way to write it ends the check,
+    since backing up another folder than the one that is upgraded would be worse than none."""
     try:
         with open(config) as f:
-            lines = f.read().splitlines()
+            lines = [line.rstrip() for line in f if line.strip() and not line.lstrip().startswith("#")]
     except OSError:
         lines = []
+    if not any("capture" in line for line in lines):
+        return os.path.realpath(os.path.join(HOME, ".local", "share", "llm-gateway"))
+    indent = None  # of the keys right under "capture:"; None outside that block
     for line in lines:
-        text = line.split(" #")[0].rstrip()
-        if text and not text.startswith((" ", "#")):
-            inside = text == "capture:"
-        elif inside and text.strip().startswith("dir:"):
-            value = text.strip()[4:].strip().strip("'\"")
-            if value:
-                return os.path.realpath(os.path.expanduser(value))
-    return os.path.realpath(os.path.join(HOME, ".local", "share", "llm-gateway"))
+        depth = len(line) - len(line.lstrip())
+        if depth == 0:
+            indent = 0 if line.split(" #")[0].rstrip() == "capture:" else None
+            continue
+        if indent is None:
+            continue
+        indent = indent or depth
+        key = re.match(r"""dir:\s+(?:"([^"\\]+)"|'([^']+)'|([^\s"'#&*!|>{\[][^#]*?))\s*(?:\s#.*)?$""", line.strip())
+        if depth == indent and key:
+            return os.path.realpath(os.path.expanduser(key.group(1) or key.group(2) or key.group(3)))
+    stop("capture.dir could not be read from " + config + "; nothing was changed")
 
 
 def backup(store, label):
     """docs/capture.md, "Back up the store", steps 1 to 4. Ends the check unless the copy is ok."""
     run(["launchctl", "bootout", label])
     for _ in range(60):
-        if run(["pgrep", "-u", str(os.getuid()), "-x", "gateway"]).returncode:
+        if run(["pgrep", "-u", str(os.getuid()), "-x", "gateway"]).returncode == 1:  # none; 2 and 3 are errors
             break
         time.sleep(1)
     else:
@@ -255,8 +267,29 @@ def backup(store, label):
     copied = run(["cp", "-Rp", store, copy])
     said = run(["sqlite3", os.path.join(copy, "gateway.db"), "PRAGMA integrity_check"]).stdout.strip()
     if copied.returncode or said != "ok":
-        stop("the copy at " + copy + " is not ok, so nothing was installed and the old gateway runs again")
+        stop("the copy at " + copy + " is not ok, so nothing was installed")
     print("backup ok: " + copy)
+
+
+def start_again(domain, label, plist):
+    """Starts the installed gateway again after a stop that was not planned. Nothing may end this
+    half way: not a second Ctrl-C, and not the terminal being closed, so it prints last."""
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_IGN)
+    command = ["launchctl", "bootstrap", domain, plist]
+    up = False
+    for _ in range(60):  # launchd refuses while it is still removing the old job
+        if run(command).returncode == 0:
+            up = True
+            break
+        time.sleep(1)
+    # an install that failed late may have started it already
+    up = up or "state = running" in run(["launchctl", "print", label]).stdout
+    try:
+        print("the installed gateway runs again" if up else
+              "THE GATEWAY IS STILL STOPPED. Start it with: " + " ".join(command), flush=True)
+    except OSError:
+        pass  # the terminal is gone
 
 
 def mac():
@@ -279,9 +312,6 @@ def mac():
     if subprocess.run(["make", "build"], cwd=REPO, stdout=subprocess.DEVNULL).returncode:
         stop("the build failed; nothing was changed")
 
-    def start_again():
-        run(["launchctl", "bootstrap", domain, plist])
-
     env = own_env()
     try:
         backup(store, label)
@@ -290,7 +320,7 @@ def mac():
             print((p.stdout + p.stderr)[-2000:])
             stop("gateway install failed; the backup above is whole. Send the lines above")
     except BaseException:  # Ctrl-C too: Claude Code cannot work while the gateway is stopped
-        start_again()
+        start_again(domain, label, plist)
         raise
     c = Checks()
     for _ in range(30):
