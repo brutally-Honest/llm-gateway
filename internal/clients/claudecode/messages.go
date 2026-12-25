@@ -184,7 +184,11 @@ func (c *scan) at(p int) (seg segment, ok bool) {
 	if i == len(c.starts) || c.starts[i].from != p {
 		if st, found := startAt(rest); found {
 			st.from, st.body = st.from+p, st.body+p
-			c.starts = slices.Insert(c.starts, i, st)
+			j := i // it takes the place of one that newScan found inside its opening
+			for j < len(c.starts) && c.starts[j].from < st.body {
+				j++
+			}
+			c.starts = slices.Replace(c.starts, i, j, st)
 		}
 	}
 	if k := c.headAfter(p); strings.HasPrefix(rest, systemNotice) && (k == len(c.heads) || c.heads[k][0] != p) {

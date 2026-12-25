@@ -49,6 +49,8 @@ func TestReadMessage(t *testing.T) {
 			[]string{"report a1 t1 completed", "typed Why do I see </task-notification> in the log?"}},
 		{"typed text that names a message's end", "user", fromAgent + "\nWhat does </agent-message> mean?",
 			[]string{"message a1 The build is green.", "typed What does </agent-message> mean?"}},
+		{"a message on a command's line", "user", "<bash-input>ls</bash-input>" + fromAgent, []string{"command ls |  | ", "message a1 The build is green."}},
+		{"a message on a message's line", "user", fromAgent + fromAgent + "\nGo on", []string{"message a1 The build is green.", "message a1 The build is green.", "typed Go on"}},
 		{"two headed notices, then typed text", "user", noticeTop + notice("a1", "t1", "completed", "x") + "\n\n" + noticeTop + notice("a2", "t2", "stopped", "y") + "\nGo on",
 			[]string{"report a1 t1 completed", "report a2 t2 stopped", "typed Go on"}},
 		{"a subagent's message", "user", fromAgent + underIt, []string{"message a1 The build is green."}},
