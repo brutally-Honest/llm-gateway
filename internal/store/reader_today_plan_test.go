@@ -23,6 +23,8 @@ func TestTodayQueries_UseIndexes(t *testing.T) {
 	for _, c := range []struct{ name, sql, want string }{
 		{"stubs", exchangeStubsSinceSQL, "SEARCH exchanges USING INDEX exchanges_started_at"},
 		{"call events", callEventsSQL, "SEARCH ev USING PRIMARY KEY (request_id=?)"},
+		// by primary key, so a request's messages are not read
+		{"call events since", callEventsSinceSQL, "SEARCH ev USING PRIMARY KEY (request_id=? AND seq=?)"},
 	} {
 		rows, err := r.db.Query("EXPLAIN QUERY PLAN "+c.sql, 0)
 		if err != nil {

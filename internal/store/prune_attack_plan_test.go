@@ -46,6 +46,16 @@ func TestPruneAttack_HiddenPredicateKeepsIndexSearches(t *testing.T) {
 		{"EffectTotalsSince", `SELECT COUNT(*) FROM effects WHERE session_key IS NOT NULL AND at >= ? AND ` + liveEffect("effects"),
 			`SELECT COUNT(*) FROM effects WHERE session_key IS NOT NULL AND at >= ?`},
 		{"CallEvents", callEventsSQL, `SELECT seq FROM events ev WHERE ev.request_id = ? AND ev.kind IN ('request', 'usage') ORDER BY ev.seq`},
+		{"ToolHooksSince", toolHooksSinceSQL, `SELECT id FROM hook_events WHERE received_at >= ?`},
+		{"CallSessionsSince", callSessionsSinceSQL, `SELECT DISTINCT principal_id, client, session_key FROM exchanges WHERE started_at >= ? AND session_key IS NOT NULL`},
+		{"CallEventsSince", callEventsSinceSQL, `SELECT ev.seq FROM exchanges e CROSS JOIN events ev ON ev.request_id = e.request_id AND ev.seq IN (
+			(SELECT a.seq FROM events a WHERE a.request_id = e.request_id AND a.kind = 'request' ORDER BY a.seq LIMIT 1),
+			(SELECT b.seq FROM events b WHERE b.request_id = e.request_id AND b.kind = 'usage' ORDER BY b.seq DESC LIMIT 1)) WHERE e.started_at >= ?`},
+		{"EachRequestHeader", headersSinceSQL, `SELECT request_id FROM exchanges WHERE started_at >= ?`},
+		{"CapturedTools", capturedToolsSQL, `SELECT ev.seq FROM exchanges e JOIN events ev ON ev.request_id = e.request_id
+			WHERE e.principal_id = ? AND e.client = ? AND e.session_key = ? AND ev.kind IN ('tool_call', 'tool_result')`},
+		{"HookedSessions", hookedSessionsSQL(2), `WITH s(p, c, k) AS (VALUES (?, ?, ?), (?, ?, ?)) SELECT p FROM s WHERE EXISTS (
+			SELECT 1 FROM hook_events h WHERE h.principal_id = s.p AND h.client = s.c AND h.session_key = s.k)`},
 	}
 	plan := func(sql string) string {
 		n := strings.Count(sql, "?")
