@@ -949,3 +949,26 @@ func addedBy(p, c *vcall) []string {
 	}
 	return out
 }
+
+// AgentRef names a sub-agent.
+type AgentRef struct{ ID, Name string }
+
+// ToolAgents maps the id of each tool call a sub-agent made to that sub-agent. A tool call
+// that is not in it is the main agent's.
+func (v View) ToolAgents() map[string]AgentRef {
+	out := map[string]AgentRef{}
+	for _, a := range v.Agents {
+		ref := AgentRef{a.ID, a.Name}
+		for _, r := range a.Runs {
+			for _, s := range r.Steps {
+				for _, l := range s.Tools {
+					out[l.ID] = ref
+				}
+			}
+		}
+		for _, l := range a.HookTools {
+			out[l.ID] = ref
+		}
+	}
+	return out
+}
