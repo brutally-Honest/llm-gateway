@@ -431,7 +431,10 @@ type Run struct {
 	Failed    int    `json:"failed"`
 	Prompt    string `json:"prompt,omitempty"`
 	Answer    string `json:"answer,omitempty"`
-	Steps     []Step `json:"steps,omitempty"`
+	// PromptOmitted and AnswerOmitted are the bytes cut off the two; the stored call has all.
+	PromptOmitted int    `json:"prompt_omitted_bytes,omitempty"`
+	AnswerOmitted int    `json:"answer_omitted_bytes,omitempty"`
+	Steps         []Step `json:"steps,omitempty"`
 }
 
 // Spawned is the sub-agent an Agent call started, on the call's line.

@@ -19,6 +19,14 @@ import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, turnTi
 export const turnId = (n) => `turn-${n}`;
 export const betweenId = (after) => `between-${after}`;
 
+// promptSentWith is the typed prompt a waiting ! command reached the agent with, or null:
+// the rows of one message share their time.
+function promptSentWith(t, turns) {
+  if (!t.command || !t.command.waited) return null;
+  const next = (turns || []).find((x) => x.n > t.n && x.kind !== "command");
+  return next && next.at === t.at ? next : null;
+}
+
 // mergeView applies a live view event to the view held: its turns replace those with the
 // same number, the turns it does not carry are kept, and only the turns its order names
 // stay (AC12). Everything else in the event replaces what was held.
@@ -365,7 +373,9 @@ export function createSessionPage(ctx = {}) {
       const meta = el("span", "m");
       if (t.background) meta.append(el("span", "", "background task"));
       const unknown = command && !(t.steps || []).length;
-      const turnTime = el("span", "", t.hooks_only ? "hooks only" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
+      const sentWith = promptSentWith(t, view.turns);
+      const turnTime = el("span", "", t.hooks_only ? "hooks only" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
+      if (sentWith) turnTime.title = `It reached the agent together with turn ${sentWith.n}`;
       if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
       else if (t.running) railClocks.set(t.n, turnTime);
       meta.append(turnTime);
