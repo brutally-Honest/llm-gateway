@@ -150,17 +150,19 @@ func fileHistory(ctx context.Context, x *readRun, path string, since time.Time, 
 	room := filesDiffBudget
 	for i := range doc.Items {
 		c := &doc.Items[i]
+		id, has := c.EffectID, c.HasDiff
 		if b, ok := told[c.EffectID]; ok {
 			c.By = &b
+			id, has = b.CreditID, b.HasDiff // the diff its line counts are of
 		}
-		if !diffs || !c.HasDiff {
+		if !diffs || !has {
 			continue
 		}
 		if room <= 0 {
 			c.DiffTruncated = true
 			continue
 		}
-		text, truncated, ok, err := x.ui.FileDiff(ctx, c.EffectID)
+		text, truncated, ok, err := x.ui.FileDiff(ctx, id)
 		if err != nil {
 			return fail(err)
 		}
