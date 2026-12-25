@@ -121,7 +121,11 @@ jobs:
     name: verify (macos-latest)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
-    runs-on: macos-latest
+    # A fixed version, so GitHub moving macos-latest never changes what is tested; the name
+    # above stays, branch protection requires it. Arm64, like macos-latest.
+    runs-on: macos-26
+    # Counts from the moment a machine starts the job. The wait for one is not in it: GitHub
+    # ends that after 15 minutes, which no setting changes (spec 067).
     timeout-minutes: 20
     env:
       # As in verify-linux.
