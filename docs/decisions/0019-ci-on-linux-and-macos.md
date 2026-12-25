@@ -50,3 +50,8 @@ removed in 031. It still installs shellcheck, which `TestInstallShShellcheck` ne
 other code runs Linux, and Go, go.mod, go.sum, install.sh, the Makefile, testdata or
 `.github/` also runs macOS. A push to main still runs both (054 D1-D8;
 `docs/release-checklist.md`, "Which jobs CI runs").
+
+2026-12-25: A push to main also runs macOS only when its files need it, and macOS runs once a
+night on main. The macOS version is fixed (`macos-26`). A second workflow,
+`verify-retry.yml`, restarts a macOS job that GitHub had no machine for; it is the only one
+with a write permission, `actions: write` (067 D1-D10).
