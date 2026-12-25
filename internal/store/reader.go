@@ -109,6 +109,10 @@ func readerDSN(path string) string {
 	return u.String()
 }
 
+// ErrOldSchema is OpenReader's error for a store an older gateway wrote and this one has not
+// upgraded yet.
+var ErrOldSchema = errors.New("schema older than gateway")
+
 // checkSchema refuses a database this binary can't read: one never migrated, or
 // one migrated by a newer gateway. A reader never migrates.
 func (r *Reader) checkSchema() error {
@@ -121,8 +125,8 @@ func (r *Reader) checkSchema() error {
 		return fmt.Errorf("schema newer than gateway (database version %d, gateway knows %d)",
 			version, len(migrations))
 	case version < len(migrations):
-		return fmt.Errorf("schema older than gateway (database version %d, gateway knows %d); "+
-			"start the gateway once to migrate it", version, len(migrations))
+		return fmt.Errorf("%w (database version %d, gateway knows %d); "+
+			"start the gateway once to migrate it", ErrOldSchema, version, len(migrations))
 	}
 	return nil
 }

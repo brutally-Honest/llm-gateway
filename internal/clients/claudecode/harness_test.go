@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 )
@@ -30,6 +31,30 @@ func TestMapHarness_EachInScopeEvent(t *testing.T) {
 			ev.ToolName != "Bash" || ev.AgentID != "a1" || ev.AgentType != "Explore" ||
 			string(ev.ToolInput) != `{"command":"ls"}` {
 			t.Errorf("%s: got %+v", name, ev)
+		}
+	}
+}
+
+// 070 AC18: the tool's own run time is read from the hooks that carry it; a missing, negative
+// or absurd figure is unknown, never 0.
+func TestMapHarness_Duration(t *testing.T) {
+	for _, c := range []struct {
+		name, body string
+		want       time.Duration
+		known      bool
+	}{
+		{"post", `{"hook_event_name":"PostToolUse","duration_ms":1234}`, 1234 * time.Millisecond, true},
+		{"failure", `{"hook_event_name":"PostToolUseFailure","duration_ms":0}`, 0, true},
+		{"fraction", `{"hook_event_name":"PostToolUse","duration_ms":12.5}`, 12500 * time.Microsecond, true},
+		{"missing", `{"hook_event_name":"PreToolUse"}`, 0, false},
+		{"null", `{"hook_event_name":"PostToolUse","duration_ms":null}`, 0, false},
+		{"text", `{"hook_event_name":"PostToolUse","duration_ms":"9"}`, 0, false},
+		{"negative", `{"hook_event_name":"PostToolUse","duration_ms":-1}`, 0, false},
+		{"absurd", `{"hook_event_name":"PostToolUse","duration_ms":1e30}`, 0, false},
+	} {
+		got := Profile{}.MapHarness([]byte(c.body)).Duration
+		if (got != nil) != c.known || (got != nil && *got != c.want) {
+			t.Errorf("%s: duration = %v, want %v (known %v)", c.name, got, c.want, c.known)
 		}
 	}
 }

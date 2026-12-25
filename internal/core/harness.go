@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 // HarnessEvent is a lifecycle event a client's harness reports beside the exchanges:
 // a tool about to run, a permission asked, a turn ended. It is not a StoredEvent of an
 // exchange; it is stored in its own table (ADR 0012). Every field is harness-neutral.
@@ -17,6 +19,9 @@ type HarnessEvent struct {
 	// WorkDir is the folder the harness says the session is working in; "" when the
 	// event does not say.
 	WorkDir string
+	// Duration is how long the harness says the tool ran, the wait for an approval left
+	// out; nil when the event does not say.
+	Duration *time.Duration
 }
 
 // HarnessPhase is what a harness event means, in words no client owns.
