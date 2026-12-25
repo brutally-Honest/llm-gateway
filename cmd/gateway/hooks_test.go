@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -102,8 +103,9 @@ func TestHooksPrint_SnippetIsValidJSONNoDecision(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &generic); err != nil {
 		t.Fatal(err)
 	}
-	if len(generic) != 1 {
-		t.Errorf("top-level keys = %v, want only hooks", generic)
+	sandbox, _ := json.Marshal(generic["sandbox"])
+	if len(generic) != 2 || generic["hooks"] == nil || string(sandbox) != `{"network":{"allowedDomains":["127.0.0.1:7197"]}}` {
+		t.Errorf("top-level keys = %v, want the hooks and their address among the sandbox's allowed hosts", generic)
 	}
 	for _, bad := range []string{"decision", "permissionDecision", "\"continue\"", "\"command\""} {
 		if strings.Contains(out, bad) {
@@ -149,13 +151,14 @@ func TestHooksPrint_WritesNoFileExitsZero(t *testing.T) {
 	}
 }
 
-// AC12: with network effects off, hooks print is byte for byte the hooks document of
-// 010; with them on it adds the env block and, only when sandbox is true (off by default),
-// a sandbox block pointing at the proxy ports, without socksProxyPort when SOCKS5 is off.
+// AC12: with network effects off, hooks print is byte for byte the hooks document; with
+// them on it adds the env block and, only when sandbox is true (off by default), turns the
+// sandbox on for the proxy ports, without socksProxyPort when SOCKS5 is off. The hooks'
+// address is an allowed host each time (spec 065 AC15).
 func TestHooksPrint_SettingsDoc(t *testing.T) {
 	_, off := hooksPrint(t, nil)
 	if want := string(claudecode.HookSnippet("127.0.0.1:7197")); off != want {
-		t.Errorf("network off: output differs from the 010 hooks document\n%s", off)
+		t.Errorf("network off: output differs from the hooks document\n%s", off)
 	}
 
 	type doc struct {
@@ -163,7 +166,7 @@ func TestHooksPrint_SettingsDoc(t *testing.T) {
 		Env     map[string]string `json:"env"`
 		Sandbox *struct {
 			Enabled bool           `json:"enabled"`
-			Network map[string]int `json:"network"`
+			Network map[string]any `json:"network"`
 		} `json:"sandbox"`
 	}
 	parse := func(env map[string]string) doc {
@@ -190,12 +193,13 @@ func TestHooksPrint_SettingsDoc(t *testing.T) {
 	if len(on.Hooks) == 0 || !maps.Equal(on.Env, wantEnv) {
 		t.Errorf("network on: hooks %d, env %v; want the hooks and %v", len(on.Hooks), on.Env, wantEnv)
 	}
-	if on.Sandbox != nil {
-		t.Errorf("network on, sandbox default: sandbox = %+v, want no sandbox block", on.Sandbox)
+	hooksHost := []any{"127.0.0.1:7197"}
+	if on.Sandbox == nil || on.Sandbox.Enabled || !reflect.DeepEqual(on.Sandbox.Network, map[string]any{"allowedDomains": hooksHost}) {
+		t.Errorf("network on, sandbox default: sandbox = %+v, want it not turned on", on.Sandbox)
 	}
 
 	sb := parse(map[string]string{"GATEWAY_EFFECTS_NETWORK_SANDBOX": "true"})
-	if sb.Sandbox == nil || !sb.Sandbox.Enabled || !maps.Equal(sb.Sandbox.Network, map[string]int{"httpProxyPort": 7198, "socksProxyPort": 7195}) || !maps.Equal(sb.Env, wantEnv) {
+	if sb.Sandbox == nil || !sb.Sandbox.Enabled || !reflect.DeepEqual(sb.Sandbox.Network, map[string]any{"httpProxyPort": 7198.0, "socksProxyPort": 7195.0, "allowedDomains": hooksHost}) || !maps.Equal(sb.Env, wantEnv) {
 		t.Errorf("sandbox on: sandbox %+v, env %v; want the sandbox block with both ports and the env block", sb.Sandbox, sb.Env)
 	}
 
@@ -210,7 +214,7 @@ func TestHooksPrint_SettingsDoc(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &d) != nil {
 		t.Fatalf("SOCKS5 off: exit %d\n%s", code, out)
 	}
-	if d.Sandbox == nil || !maps.Equal(d.Sandbox.Network, map[string]int{"httpProxyPort": 7198}) {
+	if d.Sandbox == nil || !reflect.DeepEqual(d.Sandbox.Network, map[string]any{"httpProxyPort": 7198.0, "allowedDomains": hooksHost}) {
 		t.Errorf("SOCKS5 off: sandbox = %+v, want httpProxyPort only", d.Sandbox)
 	}
 }

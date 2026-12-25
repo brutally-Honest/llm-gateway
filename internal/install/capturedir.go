@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 )
 
 // The folder the login service stores captures in, and writing it into the config
@@ -118,7 +120,8 @@ func stateMade(name string) bool {
 
 // stateVerdict says whether --purge may delete the state folder dir, under the same rules
 // as purgeVerdict: a real folder named llm-gateway whose every entry is one the gateway
-// makes. why is the keep-list text after its path; "" for a folder that does not exist.
+// makes, the launches folder and what is in it included. why is the keep-list text after its
+// path; "" for a folder that does not exist.
 func stateVerdict(dir string) (del bool, why string) {
 	st, err := os.Lstat(dir)
 	if err != nil {
@@ -137,11 +140,27 @@ func stateVerdict(dir string) (del bool, why string) {
 		return false, "unreadable; not deleted"
 	}
 	for _, en := range entries {
+		if en.Name() == launch.DirName && en.IsDir() && launchesMade(filepath.Join(dir, en.Name())) {
+			continue
+		}
 		if !stateMade(en.Name()) || en.Type()&os.ModeSymlink != 0 {
 			return false, "holds files the gateway did not make; delete it by hand"
 		}
 	}
 	return true, ""
+}
+
+// launchesMade says whether dir is a real folder that holds nothing but the launches'
+// settings files (spec 065).
+func launchesMade(dir string) bool {
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && !slices.ContainsFunc(entries, func(en os.DirEntry) bool {
+		return !launch.Made(en.Name()) || !en.Type().IsRegular()
+	})
 }
 
 // safeToDelete says dir is an absolute folder that is neither the root nor the home

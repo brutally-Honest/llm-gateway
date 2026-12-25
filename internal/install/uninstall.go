@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 )
 
 // UninstallOptions are `gateway uninstall`'s flags.
@@ -26,6 +27,7 @@ type removal struct {
 	restore string // a .bak to move back into place after the removal
 	rewrite []byte // instead of removing: the file's new content (the shell file)
 	remove  bool
+	folder  bool // path is the launches folder: removed with the files in it
 	viaLink bool // the file may be the user's symlink: written through it, never removed
 	// blockLines is the marker block's length, for the shell row (spec 053 F4); putBack says
 	// the function it replaced is put back.
@@ -71,6 +73,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	u.planService()
 	u.planShell()
 	u.planToken()
+	u.planLaunches()
 	u.planSettings()
 	u.planKeep()
 
@@ -195,6 +198,26 @@ func (u *uninstaller) planToken() {
 		return
 	}
 	u.steps = append(u.steps, removal{label: "token", path: tok, remove: true})
+}
+
+// planLaunches queues the removal of the folder of the launches' settings files, copies of the
+// settings file uninstall removes. It stays, and is named, when it holds anything else.
+func (u *uninstaller) planLaunches() {
+	if u.stateDir == "" {
+		return
+	}
+	if fi, err := os.Lstat(u.stateDir); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	dir := filepath.Join(u.stateDir, launch.DirName)
+	if _, err := os.Lstat(dir); err != nil {
+		return
+	}
+	if launchesMade(dir) {
+		u.steps = append(u.steps, removal{label: "launches", path: dir, folder: true})
+	} else if !u.o.Purge { // purge keeps the whole state folder then, and says so
+		u.keep = append(u.keep, u.p.tilde(dir)+" (holds files the gateway did not make)")
+	}
 }
 
 // planService queues the removal of the service file, only when install made it.
@@ -595,6 +618,13 @@ func doRemoval(s removal) error {
 			return writeThrough(s.path, s.rewrite, 0o644)
 		}
 		return writeAtomic(s.path, s.rewrite, 0o644)
+	}
+	if s.folder {
+		// Looked at again just before deleting: a file put there since is not taken with it.
+		if !launchesMade(s.path) {
+			return errors.New("holds files the gateway did not make; not deleted")
+		}
+		return os.RemoveAll(s.path)
 	}
 	if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

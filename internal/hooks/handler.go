@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/server"
 )
 
@@ -80,7 +81,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.sink.RecordOversize(client, h.maxBody)
 	default:
 		seq, at := h.stamp()
-		h.sink.Submit(client, seq, at, body)
+		id := r.Header.Get(launch.Header)
+		if !launch.Valid(id) {
+			id = ""
+		}
+		h.sink.SubmitFrom(client, id, seq, at, body)
 	}
 	w.WriteHeader(http.StatusOK)
 }

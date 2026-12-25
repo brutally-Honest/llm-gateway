@@ -400,6 +400,9 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	} else if !cfg.Effects.Network.Sandbox {
 		pl.off = append(pl.off, "network effects, sandbox part: effects.network.sandbox is false in your config")
 	}
+	if why, fix := sandboxConflict(e, c, p, cfg); why != "" {
+		pl.notes = append(pl.notes, "Warning: "+why+". To fix it, "+fix+".")
+	}
 	settings := c.Settings(cfg, sandbox)
 	pl.changes = append(pl.changes, settingsChange(c, prev, p, settings, &pl))
 	pl.state.Files = append(pl.state.Files, p.Settings)

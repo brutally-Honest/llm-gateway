@@ -35,6 +35,17 @@ type Store interface {
 // unassigned (AC10).
 type Linker func() (store.SessionIdent, bool)
 
+// Claim is what a connection's own proxy user name says about its session. End is called
+// once, when the connection ends, and calls done once, at once or later: with the session,
+// or with false when the user name leads to none.
+type Claim interface {
+	End(done func(session store.SessionIdent, ok bool))
+}
+
+// Claims turns the proxy user name of a connection that opens now into its Claim; nil when
+// the name is not one it knows (spec 065).
+type Claims func(user string) Claim
+
 // Saved is told the session whose effects were stored; an empty key is unassigned.
 type Saved func(principal, client, sessionKey string)
 
@@ -67,7 +78,11 @@ func NewRecorder(st Store, link Linker, onSaved Saved, log *zap.Logger) *Recorde
 }
 
 // Record links e to the active session, or none, and queues it.
-func (r *Recorder) Record(e core.Effect) {
+func (r *Recorder) Record(e core.Effect) { r.record(e, nil) }
+
+// record links e to the session claim leads to and queues it. With no claim, or one that
+// leads to none, e belongs to the session that is the only active one as it ends, or none.
+func (r *Recorder) record(e core.Effect, claim Claim) {
 	if r.isOwn(e.Host, e.Port) {
 		return
 	}
@@ -77,6 +92,20 @@ func (r *Recorder) Record(e core.Effect) {
 			id = s
 		}
 	}
+	if claim == nil {
+		r.queue(e, id)
+		return
+	}
+	claim.End(func(s store.SessionIdent, ok bool) {
+		if !ok {
+			s = id
+		}
+		r.queue(e, s)
+	})
+}
+
+// queue hands e, of session id, to the store worker; a full queue drops it.
+func (r *Recorder) queue(e core.Effect, id store.SessionIdent) {
 	e.Kind = core.EffectNetConn
 	e.Principal, e.Client, e.SessionKey = id.Principal, id.Client, id.Key
 	r.mu.RLock()
