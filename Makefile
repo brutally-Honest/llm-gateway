@@ -112,10 +112,14 @@ observability-up:
 observability-down:
 	$(OBS_COMPOSE) down
 
-# The flags, with the reason for each, are in go-test-flags, which CI reads too.
+# The flags, with the reason for each, are in go-test-flags, which CI reads too. For related
+# tests only, name the packages: make test PKGS="./internal/store ./internal/ui". Set with :=
+# so a PKGS in the environment cannot narrow make verify.
+PKGS := ./...
+
 test:
 	@flags=$$(grep -v '^#' .github/scripts/go-test-flags) || { echo 'make test: no flags in .github/scripts/go-test-flags' >&2; exit 1; }; \
-	set -x; go test $$flags ./...
+	set -x; go test $$flags $(PKGS)
 
 # The web client's tests run on node's built-in runner (ADR 0013). The glob is quoted so
 # node expands it: the directory form exits 1 on node v25.
