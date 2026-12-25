@@ -154,6 +154,8 @@ func (s sessionSummary) MarshalJSON() ([]byte, error) {
 // look, by kind.
 type listJSON struct {
 	Prompts    int                 `json:"prompts"`
+	UserCmds   int                 `json:"user_commands,omitempty"`
+	Subagents  int                 `json:"subagents,omitempty"`
 	MainCalls  int                 `json:"main_calls"`
 	SideCalls  int                 `json:"side_calls"`
 	Commands   int                 `json:"commands"`
@@ -178,7 +180,7 @@ func listToJSON(f rowFacts, active bool) *listJSON {
 	if kinds == nil {
 		kinds = []timeline.LookKind{}
 	}
-	return &listJSON{Prompts: f.prompts, MainCalls: f.mainCalls, SideCalls: f.sideCalls, Commands: f.commands,
+	return &listJSON{Prompts: f.prompts, UserCmds: f.ran, Subagents: f.agents, MainCalls: f.mainCalls, SideCalls: f.sideCalls, Commands: f.commands,
 		ClockMS: f.clockMS, Folder: f.folder, FolderFull: f.folderFull, NeedsLook: f.look, LookKinds: kinds, Account: f.account}
 }
 

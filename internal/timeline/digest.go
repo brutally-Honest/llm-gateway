@@ -66,6 +66,7 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 	// agentInputs is the whole input of each agent tool call, by request id and tool call
 	// id: the build below cuts entry texts, and the call facts match a sub-agent by it.
 	agentInputs := map[string]string{}
+	agentCalls := map[string]bool{} // the calls whose request names a sub-agent
 	for _, ex := range exchanges {
 		evs, err := loadEvents(src, ex)
 		if err != nil {
@@ -112,11 +113,11 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 			return Digest{}, err
 		}
 		allShapes[ex.RequestID] = shape
-		side := false
-		if rules != nil {
-			side, _ = sideCallOf(rules, shape)
+		owner := ownerByShape(rules, ex.RequestHeaders, shape)
+		if owner.id != "" {
+			agentCalls[ex.RequestID] = true
 		}
-		if side {
+		if owner.side {
 			d.SideErrors += errs
 			if title, ok, err := generatedTitle(src, rules, last, failed || ex.Status >= 400); err != nil {
 				return Digest{}, err
@@ -155,35 +156,41 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 		if err != nil {
 			return Digest{}, err
 		}
-		pt, _ := rules.(PromptTitler)
 		first, firstSynthetic := "", false
+		// take keeps the first title, and lets a typed one replace a synthetic one
+		take := func(title string, synthetic bool) {
+			if title != "" && (first == "" || firstSynthetic && !synthetic) {
+				first, firstSynthetic = title, synthetic
+			}
+		}
 		for _, e := range entries {
 			f := facts[e.RequestID]
-			if e.Kind != KindExchange || e.Call == nil || f == nil || !f.Main {
+			if e.Kind != KindExchange || e.Call == nil || f == nil || !f.Prompted || f.Guess || agentCalls[e.RequestID] {
 				continue
 			}
 			for _, u := range recs[e.RequestID] {
 				if u.idx < e.Carried {
 					continue // carried from the call before, not new
 				}
-				// the first new user message with text starts the turn, as the view reads it
-				if strings.TrimSpace(u.text) == "" {
+				mr, ok := rules.(MessageReader)
+				if !ok {
+					// the first new user message with text starts the turn, as the view reads it
+					if t := strings.TrimSpace(u.text); t != "" {
+						take(titleOfPrompt(rules, t))
+						break
+					}
 					continue
 				}
-				t := strings.TrimSpace(rules.StripReminders(u.text))
-				title, synthetic := t, false
-				if pt != nil {
-					title, synthetic = pt.PromptTitle(t)
+				for _, p := range mr.ReadMessage("user", u.text) {
+					switch p.Kind {
+					case PartTyped:
+						take(titleOfPrompt(rules, p.Text))
+					case PartCommand:
+						take("! "+strings.Join(strings.Fields(p.Text), " "), true)
+					case PartMessage:
+						take(titleOfPrompt(rules, p.Raw))
+					}
 				}
-				if title = strings.Join(strings.Fields(title), " "); title == "" {
-					break
-				}
-				if !synthetic {
-					first, firstSynthetic = title, false
-				} else if first == "" {
-					first, firstSynthetic = title, true
-				}
-				break
 			}
 			if first != "" && !firstSynthetic {
 				break
@@ -214,6 +221,15 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 		d.HasHooks = len(hooks) > 0
 	}
 	return d, nil
+}
+
+// titleOfPrompt is the title a prompt's text gives, uncut, and whether the client wrote it.
+func titleOfPrompt(rules DigestRules, text string) (string, bool) {
+	title, synthetic := strings.TrimSpace(rules.StripReminders(text)), false
+	if pt, ok := rules.(PromptTitler); ok {
+		title, synthetic = pt.PromptTitle(title)
+	}
+	return strings.Join(strings.Fields(title), " "), synthetic
 }
 
 // noAgentTools makes DigestRules the FactRules of a client that names no agent tool.

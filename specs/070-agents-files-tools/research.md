@@ -25,6 +25,30 @@
   today being the first — a command and the page then show the same numbers.
 - **D9** (2026-12-25) — The slots answer nothing until built: a route is not mounted, a command's
   function is nil and falls through to today's handling, a page module returns no element.
+- **D10** (2026-12-25) — The human's change to the parallel rule: at most 3 subagents run at once,
+  reviewers and helpers included. A free slot goes first to a waiting review, then to the lane
+  just reviewed, then to the next lane.
+- **D11** (2026-12-25) — A text Claude Code wrote itself (a loaded tool, a skill, a continued
+  session, a limit reset) starts no turn: only typed prompts and `!` commands do. Its call joins
+  the open turn, or the calls before the first prompt.
+- **D12** (2026-12-25) — Without a request class header, more side calls are known by their
+  opening text: a subagent's progress label (two wordings), a compaction, a web search, the
+  reading of a web page and a state summary. The JSON export does not use these rules, so
+  version 1 stays as it is.
+- **D13** (2026-12-25) — A prompt that failed and was sent again, in one message with the next
+  one, is shown once. If only Claude Code's own text is left of the message, it is no turn.
+- **D14** (2026-12-25) — A message whose end was cut off and cannot be read back counts as typed,
+  as Claude Code puts the typed text last; the prompt then comes from the hook when there is one.
+- **D15** (2026-12-25) — A linked subagent whose call gives no description is named by its type.
+  A subagent that no call names by id gets an id made from its first call.
+- **D16** (2026-12-25) — Subagents have a fourth state, `stopped`. Model time leaves side calls
+  out, as a turn's does, while the number of calls counts them. The subagents' running time is
+  the sum of each one's own, so parallel ones count twice there.
+- **D17** (2026-12-25) — Run time comes from `duration_ms` when a hook reported it. Older rows use
+  the gap between hooks and are marked approximate in the page, not in the JSON export.
+- **D18** (2026-12-25) — After an uninstall with purge, the shared folders (`~/.config`, `~/.local`
+  and the ones under them) may stay behind empty. They belong to the user, not to the gateway, so
+  the container test fails on anything of the gateway's and only lists those.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
@@ -35,6 +59,16 @@
 - The finish notice is seen both inside `<system-reminder>` and bare after "[SYSTEM NOTIFICATION -
   NOT USER INPUT]", and once in the same message as an `<agent-message>`. `<bash-input>` and
   `<bash-stdout>` with `<bash-stderr>` arrive as separate text blocks.
+
+### The new grouping on the store copy (2026-12-25)
+Every one of the 125 sessions was built by main and by this branch.
+- Main plus subagents equals the session total in all 125, for calls, tool calls, tokens and cost;
+  the totals equal main's.
+- The JSON export is byte-identical to main's in all 125.
+- 158 subagents in 18 sessions, every one linked to its Agent call and named, none guessed.
+- Rows with an empty title: 79 on main, none now.
+- A wrong first count led to D12: 713 of 956 runs were progress labels in a wording the facts did
+  not list.
 
 ### Baseline: main at c05e4b7, store copy, median of 5 rounds
 Fresh process each time, effects off, every listener on port 0. Each figure is one request over

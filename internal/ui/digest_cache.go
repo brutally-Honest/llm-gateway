@@ -54,7 +54,9 @@ type rowFacts struct {
 	title      string
 	folder     string
 	folderFull string
-	prompts    int
+	prompts    int // typed prompts only (spec 070)
+	ran        int // "!" commands the user ran
+	agents     int // sub-agents
 	mainCalls  int
 	sideCalls  int
 	commands   int
@@ -69,10 +71,13 @@ type rowFacts struct {
 
 // rowFactsOf reads a row's facts off a session view.
 func rowFactsOf(v timeline.View) rowFacts {
-	o := v.Overview
+	o, agents := v.Overview, 0
+	if o.Split != nil {
+		agents = o.Split.Agents
+	}
 	return rowFacts{
 		title: o.Title, folder: o.Folder, folderFull: o.FolderFull,
-		prompts: o.Turns, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
+		prompts: o.Prompts, ran: o.UserCommands, agents: agents, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
 		commands: o.Commands.Count, clockMS: o.Time.ClockMS,
 		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds, heldLook: o.HeldLook,
 		account: o.Account,

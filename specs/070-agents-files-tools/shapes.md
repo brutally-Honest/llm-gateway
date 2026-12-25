@@ -30,10 +30,13 @@ message; none for a typed prompt), `command?: UserCommand`, `agents?: string[]` 
 agents started in it). Steps and counts of a turn are the main agent's only.
 
 `UserCommand`: `text`, `stdout?`, `stderr?`, `waited?` (it reached Claude with the next prompt:
-"before this prompt"), `replied?` (Claude answered it). There is no exit code or time: the page
+"before this prompt"), `replied?` (Claude answered it), `omitted_bytes?` (output the page leaves
+out). There is no exit code or time: the page
 says "not reported".
 
 `Step.reads?: { kind: "report" | "message", agent, name, text }[]`; `text` is the line to show.
+`agent` is "" for the notice of a background command. `SideCall.agent?` is the name of the
+subagent the call was made for.
 
 `ToolLine.spawned?`: `{ id, name, model?, calls, tool_calls, run_ms, state, cost }` on an Agent
 call whose subagent is known. `ToolLine.sub` is no longer set in the view.
