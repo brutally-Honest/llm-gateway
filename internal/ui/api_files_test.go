@@ -476,6 +476,22 @@ func TestFilesAPI_DiffIsOfTheCreditedChange(t *testing.T) {
 	}
 }
 
+// One session deletes a file and makes it again; an idle one saw a single change over both. The
+// change is described as the first saw it, not by the wider diff of the other.
+func TestFilesAPI_ARecreatedFileIsCreated(t *testing.T) {
+	e := newFilesEnv(t)
+	e.change("maker", "/w", "/w/f", core.FileDeleted, 9, 10, "a\n", "")
+	e.change("maker", "/w", "/w/f", core.FileCreated, 19, 20, "", "b\n")
+	e.change("watcher", "/w", "/w/f", core.FileModified, 1, 21, "a\n", "b\n")
+	items := getInto[FileHistory](e, historyURL("/w/f", "")).Items
+	if len(items) != 2 || items[0].Change != "created" || items[0].HasDiff || items[1].Change != "deleted" {
+		t.Errorf("changes = %+v", items)
+	}
+	if by := e.by("/w/f").Items[0]; by.CreditID != items[0].EffectID || by.HasDiff {
+		t.Errorf("credited to %+v, shown as %+v", by, items[0])
+	}
+}
+
 // A cached view that names no call for a labelled change is built again.
 func TestFilesAPI_ByRebuildsAViewThatCannotPlaceTheCall(t *testing.T) {
 	e := newFilesEnv(t)

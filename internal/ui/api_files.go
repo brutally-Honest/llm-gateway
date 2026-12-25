@@ -187,12 +187,12 @@ func sameChange(ev fileEvent, r store.FileChangeRow) bool {
 }
 
 // shown is the record a change is described by: the one with an earlier version whose session
-// looked at the file last before the change, so that its diff holds this change alone. With no
-// earlier version anywhere it is the first record.
+// looked at the file last before the change, so that its diff holds this change alone. A record
+// that spans more than the first one does not describe it.
 func (ev fileEvent) shown() store.FileChangeRow {
 	best := ev[0]
 	for _, r := range ev[1:] {
-		if rowHasDiff(r) && (!rowHasDiff(best) || r.WindowFrom > best.WindowFrom) {
+		if rowHasDiff(r) && (r.WindowFrom > best.WindowFrom || r.WindowFrom == best.WindowFrom && !rowHasDiff(best)) {
 			best = r
 		}
 	}
