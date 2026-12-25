@@ -79,7 +79,7 @@ func (b *builder) shortName(t *vtool) string {
 		head = "#" + strconv.Itoa(t.call.n) + " "
 	}
 	head += t.name
-	if t.agentID != "" || (t.call != nil && t.call.subOf != nil) {
+	if t.owner != nil || b.in.OldGrouping && (t.agentID != "" || (t.call != nil && t.call.subOf != nil)) {
 		head += " (agent)"
 	}
 	words := strings.Fields(b.summaryText(t.sum))
@@ -134,7 +134,7 @@ func (b *builder) place(e *vEffect) {
 		if tool, ok := b.tools[t.ID]; ok && tool.turn != nil {
 			e.tool, e.turn = tool, tool.turn
 			tool.effects = append(tool.effects, e)
-			e.line.Tool = tool.id
+			e.line.Tool, e.line.Agent = tool.id, tool.owner.nameOf()
 			return
 		}
 	}

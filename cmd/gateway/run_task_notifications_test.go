@@ -144,8 +144,8 @@ func TestRun_TaskNotificationsStayWithTheirCalls(t *testing.T) {
 		got = append(got, turn{p, len(x.Steps), x.HooksOnly, x.Background})
 	}
 	want := []turn{
-		{"Run the slow check in the background, then read the config.", 2, false, false},
-		{"<task-notification>", 1, false, true},
+		// the call that read the task's notice is a step of the open turn (spec 070 AC7)
+		{"Run the slow check in the background, then read the config.", 3, false, false},
 		{"Commit this.", 0, true, false},
 	}
 	if !slices.Equal(got, want) {
@@ -154,20 +154,20 @@ func TestRun_TaskNotificationsStayWithTheirCalls(t *testing.T) {
 	if v.Overview.Turns != 2 {
 		t.Errorf("overview turns (prompts) = %d, want 2", v.Overview.Turns)
 	}
-	if l := v.Overview.NeedsLook; len(l) != 1 || l[0].Kind != "hooks_only_turn" || !strings.HasPrefix(l[0].Title, "Turn 3 ") {
-		t.Errorf("needs a look = %+v, want only turn 3's hooks-only item", l)
+	if l := v.Overview.NeedsLook; len(l) != 1 || l[0].Kind != "hooks_only_turn" || !strings.HasPrefix(l[0].Title, "Turn 2 ") {
+		t.Errorf("needs a look = %+v, want only turn 2's hooks-only item", l)
 	}
 	if l := page.Items[0].List; l.Prompts != 2 || l.MainCalls != 3 || l.NeedsLook != 1 {
 		t.Errorf("row list = %+v, want 2 prompts, 3 main calls, 1 needs a look", l)
 	}
 
-	// 051 #31 (AC23, E19): read while the session is still active, turn 3 is the running
+	// 051 #31 (AC23, E19): read while the session is still active, turn 2 is the running
 	// turn whose call may not be stored yet, so the page raises no item for it.
 	var live taskNoticeView
 	hLive := ui.Handler(ui.Deps{Addr: "127.0.0.1:7199", Reader: r, Rules: uiRules()})
 	getJSON(t, hLive, "/api/sessions/"+page.Items[0].ID+"/view", &live)
 	if l := live.Overview.NeedsLook; len(l) != 0 {
-		t.Errorf("needs a look while active = %+v, want none: turn 3 is still running", l)
+		t.Errorf("needs a look while active = %+v, want none: turn 2 is still running", l)
 	}
 	// 051 (D39): the sessions list counts what the live page shows
 	var livePage struct {

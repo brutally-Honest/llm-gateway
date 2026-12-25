@@ -84,6 +84,10 @@ type ViewInput struct {
 	// Home is the gateway user's home folder, shown as "~"; "" shows paths whole.
 	Home    string
 	Version string
+	// OldGrouping builds the turns as version 1 of the JSON export knows them: a sub-agent's
+	// steps nested in its Agent call, reports and "!" messages as turns of their own, and none
+	// of the fields spec 070 added. Only the JSON export sets it, and no cache keeps such a view.
+	OldGrouping bool
 	// TextLimit is the most bytes of text the page shows for one entry (the timeline's
 	// cut); a turn's typed prompt is never cut, its reminders share what is left. 0 means
 	// DefaultEntryLimit.
@@ -111,36 +115,43 @@ type View struct {
 	// has no result yet; none of them is in Secrets.
 	SecretAttempts []SecretTouch `json:"secret_attempts"`
 	Turns          []Turn        `json:"turns"`
-	Between        []Between     `json:"between"`
-	Files          FilesList     `json:"files"`
-	Commands       CommandsList  `json:"commands"`
-	Sites          SitesList     `json:"sites"`
-	Context        ContextView   `json:"context"`
+	// Agents are the session's sub-agents (spec 070), in the order of their first calls, a
+	// parent before its children.
+	Agents   []Agent      `json:"agents,omitempty"`
+	Between  []Between    `json:"between"`
+	Files    FilesList    `json:"files"`
+	Commands CommandsList `json:"commands"`
+	Sites    SitesList    `json:"sites"`
+	Context  ContextView  `json:"context"`
 }
 
 // Overview is the top of the page (AC2).
 type Overview struct {
-	Title       string     `json:"title"`
-	TitleSource string     `json:"title_source"` // generated, prompt, hooks_only, no_prompt
-	TitleCall   int        `json:"title_call,omitempty"`
-	Status      Mark       `json:"status"`
-	From        string     `json:"from,omitempty"`
-	To          string     `json:"to,omitempty"`
-	Folder      string     `json:"folder,omitempty"`
-	FolderFull  string     `json:"folder_full,omitempty"`
-	Account     Account    `json:"account"`
-	Models      []string   `json:"models"`
-	Client      string     `json:"client"`
-	Key         string     `json:"key"`
-	Turns       int        `json:"turns"`
-	Calls       int        `json:"calls"`
-	Time        TimeCard   `json:"time"`
-	Files       FilesCard  `json:"files"`
-	Commands    CmdCard    `json:"commands"`
-	Sites       SitesCard  `json:"sites"`
-	Context     CtxCard    `json:"context"`
-	NeedsLook   []LookItem `json:"needs_look"`
-	MoreLook    int        `json:"more_look"`
+	Title       string   `json:"title"`
+	TitleSource string   `json:"title_source"` // generated, prompt, hooks_only, no_prompt
+	TitleCall   int      `json:"title_call,omitempty"`
+	Status      Mark     `json:"status"`
+	From        string   `json:"from,omitempty"`
+	To          string   `json:"to,omitempty"`
+	Folder      string   `json:"folder,omitempty"`
+	FolderFull  string   `json:"folder_full,omitempty"`
+	Account     Account  `json:"account"`
+	Models      []string `json:"models"`
+	Client      string   `json:"client"`
+	Key         string   `json:"key"`
+	// Turns counts what the user typed: prompts and "!" commands together.
+	Turns        int        `json:"turns"`
+	Prompts      int        `json:"prompts,omitempty"`
+	UserCommands int        `json:"user_commands,omitempty"`
+	Split        *Split     `json:"split,omitempty"` // set when the session has sub-agents
+	Calls        int        `json:"calls"`
+	Time         TimeCard   `json:"time"`
+	Files        FilesCard  `json:"files"`
+	Commands     CmdCard    `json:"commands"`
+	Sites        SitesCard  `json:"sites"`
+	Context      CtxCard    `json:"context"`
+	NeedsLook    []LookItem `json:"needs_look"`
+	MoreLook     int        `json:"more_look"`
 	// LookKinds counts every "Needs a look" item by kind, the ones past maxLook included,
 	// in a fixed order; empty when nothing needs a look (017 AC2).
 	LookKinds []LookKind `json:"look_kinds"`
@@ -278,13 +289,21 @@ type SideCall struct {
 	At         string `json:"at"`
 	DurMS      int64  `json:"dur_ms"`
 	Status     string `json:"status"`
+	Agent      string `json:"agent,omitempty"` // the sub-agent it was made for, by name
 }
 
 // Turn is one prompt and what followed it (AC4).
 type Turn struct {
-	N      int    `json:"n"`
-	Hash   string `json:"hash"`
-	Prompt string `json:"prompt"`
+	N    int    `json:"n"`
+	Hash string `json:"hash"`
+	// Kind is TurnCommand or TurnMessage; "" is a typed prompt.
+	Kind string `json:"kind,omitempty"`
+	// Command is the "!" command of a TurnCommand.
+	Command *UserCommand `json:"command,omitempty"`
+	// Agents are the ids of the sub-agents started in the turn. The turn's steps and counts are
+	// the main agent's only; its times cover the sub-agents it started too.
+	Agents []string `json:"agents,omitempty"`
+	Prompt string   `json:"prompt"`
 	// Title is the prompt as a heading: wrappers taken off, whitespace collapsed, cut to
 	// titleRunes (046). Prompt stays the full text.
 	Title string `json:"title"`
@@ -328,6 +347,120 @@ type Turn struct {
 	synthetic bool
 }
 
+// The turn kinds other than a typed prompt.
+const (
+	TurnCommand = "command" // a "!" command the user ran
+	TurnMessage = "message" // a message from a separate session
+)
+
+// UserCommand is a command the user ran themselves. The client never says how it ended or
+// how long it took.
+type UserCommand struct {
+	Text   string `json:"text"`
+	Stdout string `json:"stdout,omitempty"`
+	Stderr string `json:"stderr,omitempty"`
+	// Omitted is how many bytes of output this page leaves out; the stored request has all.
+	Omitted int `json:"omitted_bytes,omitempty"`
+	// Waited: it reached the model together with what the user typed next. Replied: the model
+	// answered it.
+	Waited  bool `json:"waited,omitempty"`
+	Replied bool `json:"replied,omitempty"`
+}
+
+// Split is the session's figures as the main agent's and all sub-agents', which add up to
+// the session's.
+type Split struct {
+	Main      Totals `json:"main"`
+	Subagents Totals `json:"subagents"`
+	Agents    int    `json:"agents"`
+}
+
+// Totals are one agent's figures. Calls counts its side calls too. RunMS is its running time,
+// the gaps between its runs left out; for the main agent that is its turns' clock.
+type Totals struct {
+	Calls     int       `json:"calls"`
+	ToolCalls int       `json:"tool_calls"`
+	Failed    int       `json:"failed"`
+	RunMS     int64     `json:"run_ms"`
+	ModelMS   int64     `json:"model_ms"`
+	ToolMS    int64     `json:"tool_ms"`
+	Tokens    TokenLine `json:"tokens"`
+}
+
+// Agent is one sub-agent of the session.
+type Agent struct {
+	ID     string   `json:"id"`
+	Hash   string   `json:"hash"`
+	Name   string   `json:"name"`
+	Type   string   `json:"type,omitempty"`
+	Models []string `json:"models,omitempty"`
+	Parent string   `json:"parent,omitempty"` // the agent that started it; "" is the main agent
+	Depth  int      `json:"depth"`            // 0 for one the main agent started
+	// Guessed: no call of it carried its id, so today's text rules placed them.
+	Guessed bool `json:"guessed,omitempty"`
+	// ToolID is the Agent call that started it, Turn the turn that call is in.
+	ToolID    string     `json:"tool_id,omitempty"`
+	Turn      int        `json:"turn,omitempty"`
+	State     Mark       `json:"state"`
+	From      string     `json:"from"`
+	To        string     `json:"to"`
+	Totals    Totals     `json:"totals"`
+	Runs      []Run      `json:"runs"`
+	HookTools []ToolLine `json:"hook_tools,omitempty"` // tool calls only the hooks saw
+}
+
+// The run kinds.
+const (
+	RunTask    = "task"    // the task it was started with
+	RunMessage = "message" // a message it was sent later
+)
+
+// Run is one stretch of a sub-agent's work: its task, or a later message to it.
+type Run struct {
+	N         int    `json:"n"`
+	Kind      string `json:"kind"`
+	Turn      int    `json:"turn,omitempty"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	OffsetMS  int64  `json:"offset_ms"` // from the session's start
+	RunMS     int64  `json:"run_ms"`
+	ModelMS   int64  `json:"model_ms"`
+	ToolMS    int64  `json:"tool_ms"`
+	Calls     int    `json:"calls"` // side calls left out
+	ToolCalls int    `json:"tool_calls"`
+	Failed    int    `json:"failed"`
+	Prompt    string `json:"prompt,omitempty"`
+	Answer    string `json:"answer,omitempty"`
+	Steps     []Step `json:"steps,omitempty"`
+}
+
+// Spawned is the sub-agent an Agent call started, on the call's line.
+type Spawned struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Model     string         `json:"model,omitempty"`
+	Calls     int            `json:"calls"`
+	ToolCalls int            `json:"tool_calls"`
+	RunMS     int64          `json:"run_ms"`
+	State     Mark           `json:"state"`
+	Cost      cost.TotalJSON `json:"cost"`
+}
+
+// The kinds of Read.
+const (
+	ReadReport  = "report"
+	ReadMessage = "message"
+)
+
+// Read is a report or a message a model call was given: from a sub-agent, or the notice of a
+// finished background command (Agent "").
+type Read struct {
+	Kind  string `json:"kind"`
+	Agent string `json:"agent"`
+	Name  string `json:"name"`
+	Text  string `json:"text"`
+}
+
 // The turn figures, and the most a turn may hold and still be drawn as boxes.
 const (
 	FigureBoxes   = "boxes"
@@ -359,6 +492,7 @@ type Step struct {
 	Status       string       `json:"status,omitempty"`
 	Thinking     bool         `json:"thinking,omitempty"`
 	Agent        string       `json:"agent,omitempty"`
+	Reads        []Read       `json:"reads,omitempty"`
 	Tools        []ToolLine   `json:"tools,omitempty"`
 	Several      []EffectLine `json:"several,omitempty"`
 	SeveralNames []string     `json:"several_names,omitempty"`
@@ -383,7 +517,10 @@ type ToolLine struct {
 	Short      string       `json:"short,omitempty"`
 	Turn       int          `json:"turn,omitempty"`
 	Effects    []EffectLine `json:"effects,omitempty"`
-	Sub        *SubAgent    `json:"sub,omitempty"`
+	// Spawned is the sub-agent this Agent call started. Sub is set in its place by the old
+	// grouping only (ViewInput.OldGrouping).
+	Spawned *Spawned  `json:"spawned,omitempty"`
+	Sub     *SubAgent `json:"sub,omitempty"`
 }
 
 // SubAgent is the sub-agent an agent tool call spawned: its model and tool calls.
@@ -418,6 +555,7 @@ type EffectLine struct {
 	Label      string   `json:"label,omitempty"`
 	Mark       *Mark    `json:"mark,omitempty"`
 	Tool       string   `json:"tool,omitempty"`
+	Agent      string   `json:"agent,omitempty"` // the sub-agent whose tool made it, by name
 	By         string   `json:"by,omitempty"`
 	Why        string   `json:"why,omitempty"`
 	During     string   `json:"during,omitempty"`
@@ -490,9 +628,19 @@ type SearchItem struct {
 
 // CommandsList is the Commands tab: every shell command in order.
 type CommandsList struct {
-	Items    []CommandItem `json:"items"`
+	Items []CommandItem `json:"items"`
+	// Yours are the "!" commands the user ran themselves.
+	Yours    []YourCommand `json:"yours,omitempty"`
 	Coverage string        `json:"coverage"`
 	Empty    string        `json:"empty,omitempty"`
+}
+
+// YourCommand is one "!" command in the Commands tab.
+type YourCommand struct {
+	Turn   int    `json:"turn"`
+	Text   string `json:"text"`
+	Stdout string `json:"stdout,omitempty"`
+	Stderr string `json:"stderr,omitempty"`
 }
 
 // CommandItem is one shell command.

@@ -139,7 +139,7 @@ func (b *builder) secretTouches() (touched, tried []SecretTouch) {
 	for _, t := range b.turns {
 		var found []string
 		for _, c := range t.calls {
-			if c.fact.Main { // a sub-agent's prompt is the model's text, not the user's
+			if c.main { // a sub-agent's prompt is the model's text, not the user's
 				for _, k := range c.secrets {
 					found = appendNew(found, k)
 				}

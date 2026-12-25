@@ -131,6 +131,9 @@ func (b *builder) filesList(v *View) {
 			continue
 		}
 		s := SearchItem{ToolID: t.id, Name: t.name, Summary: b.summaryText(t.sum), Agent: t.agentType}
+		if !b.in.OldGrouping {
+			s.Agent = t.owner.nameOf()
+		}
 		if t.turn != nil && t.turn.t.N > 0 {
 			s.Where = "turn " + strconv.Itoa(t.turn.t.N)
 		}
@@ -184,6 +187,11 @@ func (b *builder) commandsList(v *View) {
 			it.Did = "nothing changed"
 		}
 		c.Items = append(c.Items, it)
+	}
+	for _, t := range v.Turns {
+		if t.Command != nil {
+			c.Yours = append(c.Yours, YourCommand{Turn: t.N, Text: t.Command.Text, Stdout: t.Command.Stdout, Stderr: t.Command.Stderr})
+		}
 	}
 	if len(c.Items) == 0 {
 		c.Empty = "No shell commands were seen in this session."
@@ -321,10 +329,10 @@ func (b *builder) contextView(v *View) {
 	var subOrder []int
 	for _, c := range b.calls {
 		switch {
-		case c.fact.SideCall:
-		case c.fact.Main:
+		case c.side, c.owner != nil:
+		case c.main:
 			mains = append(mains, c)
-		case c.fact.Sub:
+		case c.fact.Sub && b.in.OldGrouping:
 			if _, ok := subs[c.fact.Thread]; !ok {
 				subOrder = append(subOrder, c.fact.Thread)
 			}
@@ -351,6 +359,11 @@ func (b *builder) contextView(v *View) {
 			label = "Sub-agent " + calls[0].subOf.agentLabel()
 		}
 		cv.Subs = append(cv.Subs, CtxThread{Label: label, Rows: b.ctxRows(calls, "first call of the sub-agent: its instructions and task")})
+	}
+	for _, a := range b.agentList {
+		if len(a.work) > 0 {
+			cv.Subs = append(cv.Subs, CtxThread{Label: a.label, Rows: b.ctxRows(a.work, "first call of the sub-agent: its instructions and task")})
+		}
 	}
 	var notes []string
 	for _, t := range b.turns {
@@ -408,7 +421,10 @@ func (b *builder) ctxRows(calls []*vcall, first string) []CtxRow {
 			}
 			parts = append(parts, plural(len(p.tools), "tool result", "tool results")+" ("+strings.Join(names, ", ")+")")
 		}
-		if p.turn != c.turn {
+		switch {
+		case !b.in.OldGrouping:
+			parts = append(parts, addedBy(p, c)...)
+		case p.turn != c.turn:
 			parts = append(parts, "your next prompt")
 		}
 		r.Why = "added " + strings.Join(parts, ", ")
@@ -421,13 +437,19 @@ func (b *builder) ctxRows(calls []*vcall, first string) []CtxRow {
 	return rows
 }
 
-// hashTurns sets each turn's content hash, so a live update resends only the turns that
-// changed (AC12).
+// hashTurns sets each turn's and each agent's content hash, so a live update resends only
+// those that changed (AC12).
 func hashTurns(v *View) {
 	for i := range v.Turns {
 		v.Turns[i].Hash = ""
 		raw, _ := json.Marshal(v.Turns[i])
 		sum := sha256.Sum256(raw)
 		v.Turns[i].Hash = hex.EncodeToString(sum[:8])
+	}
+	for i := range v.Agents {
+		v.Agents[i].Hash = ""
+		raw, _ := json.Marshal(v.Agents[i])
+		sum := sha256.Sum256(raw)
+		v.Agents[i].Hash = hex.EncodeToString(sum[:8])
 	}
 }

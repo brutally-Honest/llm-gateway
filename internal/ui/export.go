@@ -91,6 +91,7 @@ func exportAt(ctx context.Context, r *store.Reader, vs ViewSettings, id string, 
 	if err != nil {
 		return ExportFile{}, err
 	}
+	vs.oldGrouping = format == export.FormatJSON
 	v, incomplete, err := sessionViewAt(ctx, r, vs, id, now)
 	if err != nil {
 		return ExportFile{}, err
@@ -154,6 +155,7 @@ func exportManyAt(ctx context.Context, r *store.Reader, vs ViewSettings, ids []s
 	if err != nil {
 		return ExportFile{}, err
 	}
+	vs.oldGrouping = format == export.FormatJSON
 	ids = DistinctIDs(ids)
 	if len(ids) == 0 || len(ids) > export.MaxSessions {
 		return ExportFile{}, ErrTooManySessions
