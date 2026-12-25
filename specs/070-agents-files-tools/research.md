@@ -49,6 +49,31 @@
 - **D18** (2026-12-25) — After an uninstall with purge, the shared folders (`~/.config`, `~/.local`
   and the ones under them) may stay behind empty. They belong to the user, not to the gateway, so
   the container test fails on anything of the gateway's and only lists those.
+- **D19** (2026-12-25) — Tool figures: an even number of times takes the mean of the middle two; a
+  denied or still running call counts and has no time; a hook without a tool use id is no call.
+  A session's figures are split by the agents its view names, so the Tools tab and the Agents
+  view cannot disagree.
+- **D20** (2026-12-25) — Range costs give a call to a subagent by its agent id header alone, since
+  building every session's view would break the 300 ms limit. A subagent found by the older text
+  rules counts as main there, and the card says so.
+- **D21** (2026-12-25) — The two cards stand between the list and the ungrouped link. They are read
+  again at most every 30 s while sessions run, and their column widths are fixed, so nothing moves.
+- **D22** (2026-12-25) — The file list reads back 7 more days, to merge two sessions' records of one
+  change that lie on both sides of the range's start. `/api/files/by` answers within about 4 s and
+  names the ids still `pending`; the page asks again, and offers Retry after 10 empty answers.
+- **D23** (2026-12-25) — `gateway files <path> --diffs` stops at 256 KiB a diff and 4 MiB in all, and
+  marks what it cut (`diff_truncated`) and what is no longer stored (`diff_unavailable`).
+- **D24** (2026-12-25) — On the session page the switch stands in place of the list's heading, which
+  stays for screen readers. Below 760 px a second switch stands above the Story. Groups indent
+  four levels and then say how deep they are. Main and subagents are one extra tile.
+- **D25** (2026-12-25) — A `!` command that reached the agent with what was typed next has no end
+  mark. Its row says "before this prompt" when a prompt came in the same message, else "not
+  reported".
+- **D26** (2026-12-25) — `gateway sessions` lists at most 500 rows, which is what the row cache holds,
+  and builds them side by side. A session that cannot be read keeps its row, marked `pending`.
+  One parser reads every range's start and refuses years the store's nanoseconds cannot hold.
+- **D27** (2026-12-25) — The Markdown export gives no running time for the whole session: the main
+  agent's time already covers waiting for its subagents.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
