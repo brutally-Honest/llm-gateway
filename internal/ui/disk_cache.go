@@ -36,8 +36,9 @@ const (
 	// prompt fields changed (spec 056: prompt_source, reminders_omitted_bytes,
 	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
 	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a view lists
-	// the secrets the session touched (spec 063). 5: a session's account (spec 064).
-	diskFormat = 5
+	// the secrets the session touched (spec 063). 5: a session's account (spec 064). 6: a view
+	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070).
+	diskFormat = 6
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
@@ -935,6 +936,8 @@ type rowFactsDTO struct {
 	Folder     string              `json:"folder"`
 	FolderFull string              `json:"folder_full"`
 	Prompts    int                 `json:"prompts"`
+	Ran        int                 `json:"ran,omitempty"`
+	Agents     int                 `json:"agents,omitempty"`
 	MainCalls  int                 `json:"main_calls"`
 	SideCalls  int                 `json:"side_calls"`
 	Commands   int                 `json:"commands"`
@@ -952,7 +955,7 @@ func encodeMemo(m digestMemo) ([]byte, error) {
 	}
 	r := m.row
 	return json.Marshal(memoDTO{Digest: m.digest, Stats: m.stats, Seen: seen, Row: rowFactsDTO{
-		Title: r.title, Folder: r.folder, FolderFull: r.folderFull, Prompts: r.prompts, MainCalls: r.mainCalls,
+		Title: r.title, Folder: r.folder, FolderFull: r.folderFull, Prompts: r.prompts, Ran: r.ran, Agents: r.agents, MainCalls: r.mainCalls,
 		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook, Account: r.account}})
 }
 
@@ -970,6 +973,6 @@ func decodeMemo(b []byte) (digestMemo, error) {
 	}
 	r := d.Row
 	return digestMemo{digest: d.Digest, stats: d.Stats, row: rowFacts{
-		title: r.Title, folder: r.Folder, folderFull: r.FolderFull, prompts: r.Prompts, mainCalls: r.MainCalls,
+		title: r.Title, folder: r.Folder, folderFull: r.FolderFull, prompts: r.Prompts, ran: r.Ran, agents: r.Agents, mainCalls: r.MainCalls,
 		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook, account: r.Account}}, nil
 }

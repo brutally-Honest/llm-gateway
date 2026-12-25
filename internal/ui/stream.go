@@ -294,7 +294,19 @@ type viewEventJSON struct {
 	Commands  timeline.CommandsList `json:"commands"`
 	Sites     timeline.SitesList    `json:"sites"`
 	Context   timeline.ContextView  `json:"context"`
+	// AgentsOrder and Agents are the sub-agents in the same way: every id the view has now,
+	// and those that changed (spec 070).
+	AgentsOrder []string         `json:"agents_order,omitempty"`
+	Agents      []timeline.Agent `json:"agents,omitempty"`
 }
+
+// sentParts are the hashes one stream sent last, by turn number and by sub-agent id.
+type sentParts struct {
+	turns  map[int]string
+	agents map[string]string
+}
+
+func newSentParts() sentParts { return sentParts{map[int]string{}, map[string]string{}} }
 
 // serveView runs one session view stream: the whole view on open, then, a debounce after
 // each burst of changes, a view event with the turns that changed. It never reads entries.
@@ -315,7 +327,7 @@ func (h *Hub) serveView(w http.ResponseWriter, r *http.Request, session string) 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
-	sent := map[int]string{} // turn number -> hash last sent
+	sent := newSentParts()
 	send := func(full bool) error {
 		ctx, cancel := context.WithTimeout(r.Context(), buildTimeout)
 		v, err := h.viewOf(ctx, who)
@@ -386,25 +398,40 @@ func (h *Hub) serveView(w http.ResponseWriter, r *http.Request, session string) 
 // errViewFailed ends a view stream whose build failed; the browser reopens it.
 var errViewFailed = errors.New("ui: view build failed")
 
-// viewEvent is v as a live event: every turn when full, else only those whose hash
-// differs from what sent holds. sent is updated to what this event carries.
-func viewEvent(v timeline.View, sent map[int]string, full bool) viewEventJSON {
+// viewEvent is v as a live event: every turn and sub-agent when full, else only those whose
+// hash differs from what sent holds. sent is updated to what this event carries.
+func viewEvent(v timeline.View, sent sentParts, full bool) viewEventJSON {
 	ev := viewEventJSON{Version: v.Version, Full: full, Order: make([]int, 0, len(v.Turns)), Turns: []timeline.Turn{},
 		Overview: v.Overview, SideCalls: v.SideCalls, Between: v.Between, Files: v.Files, Commands: v.Commands,
 		Sites: v.Sites, Context: v.Context}
-	have := make(map[int]bool, len(v.Turns))
 	for _, t := range v.Turns {
 		ev.Order = append(ev.Order, t.N)
-		have[t.N] = true
-		if full || sent[t.N] != t.Hash {
+		if full || sent.turns[t.N] != t.Hash {
 			ev.Turns = append(ev.Turns, t)
-			sent[t.N] = t.Hash
+			sent.turns[t.N] = t.Hash
 		}
 	}
-	for n := range sent {
-		if !have[n] {
-			delete(sent, n)
+	for _, a := range v.Agents {
+		ev.AgentsOrder = append(ev.AgentsOrder, a.ID)
+		if full || sent.agents[a.ID] != a.Hash {
+			ev.Agents = append(ev.Agents, a)
+			sent.agents[a.ID] = a.Hash
 		}
 	}
+	forget(sent.turns, ev.Order)
+	forget(sent.agents, ev.AgentsOrder)
 	return ev
+}
+
+// forget drops from sent what the view no longer has.
+func forget[K comparable](sent map[K]string, have []K) {
+	keep := make(map[K]bool, len(have))
+	for _, k := range have {
+		keep[k] = true
+	}
+	for k := range sent {
+		if !keep[k] {
+			delete(sent, k)
+		}
+	}
 }
