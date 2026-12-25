@@ -1273,7 +1273,7 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 .story.on-agents > .turn, .story.on-agents > .btwentry { display: none; }
 .agents[hidden] { display: none; }
 .agents { display: flex; flex-direction: column; gap: 12px; }
-.agent-group { margin-left: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + 3rem); }
+.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + 3rem); }
 .agent-head { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; background: var(--panel); }
 .agent-head h2 { margin: 0; font-size: 14px; color: var(--hi); }
 .agent-head .fold { text-align: left; overflow-wrap: anywhere; }
@@ -1282,6 +1282,9 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 .agent-state.bad { color: var(--bad); }
 .guess-mark { border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 0 6px; color: var(--muted); }
 .agent-guess { padding: 8px 16px 0; }
+/* a nested agent's words are indented and its bars are not: every track is one clock */
+.agent-head > :not(.track), .agent-group > .fold-body { margin-left: var(--in); }
+.agent-none { margin: 0; padding: 12px 16px; }
 /* one bar per run, placed on the session's clock, so agents that ran at once line up */
 .track { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--panel2); }
 .bar-run { position: absolute; top: 0; bottom: 0; left: min(calc(var(--at) / var(--all) * 100%), calc(100% - 2px)); width: max(calc(var(--len) / var(--all) * 100%), 2px); background: var(--accent); border-radius: var(--radius-pill); }
@@ -1324,6 +1327,6 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
   .story-bar .agent-switch:not([hidden]) { display: inline-flex; }
   .story-bar.has-agents .muted-note { display: none; }
   .kpi.split { display: none; }
-  .agent-group { margin-left: calc(var(--depth, 0) * 8px); }
+  .agent-group { --in: calc(var(--depth, 0) * 8px); }
 }
 /* ==== end of lane 3 ==== */

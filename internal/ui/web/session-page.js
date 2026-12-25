@@ -23,7 +23,7 @@ export const betweenId = (after) => `between-${after}`;
 // the rows of one message share their time.
 function promptSentWith(t, turns) {
   if (!t.command || !t.command.waited) return null;
-  const next = (turns || []).find((x) => x.n > t.n && x.kind !== "command");
+  const next = (turns || []).find((x) => x.n > t.n && !x.kind);
   return next && next.at === t.at ? next : null;
 }
 

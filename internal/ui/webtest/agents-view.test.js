@@ -185,11 +185,18 @@ test("aCommandRowHasItsOwnMarkAndSaysWhatIsNotReported", () => {
   const item = rail(page).find((b) => b.className.includes("command") && textOf(b).includes("git status"));
   assert.equal(withClass(item, "cmd-sign")[0].attrs["aria-label"], "Your ! command");
   assert.match(textOf(item), /before this prompt/);
-  const next = view();
-  next.turns.find((t) => t.n === 4).at = "2026-12-20T10:09:00Z"; // no prompt came with it
-  const alone = rail(mount(next)).find((b) => textOf(b).includes("git status"));
-  assert.match(textOf(alone), /not reported/);
-  assert.doesNotMatch(textOf(alone), /before this prompt/);
+  const words = (change) => {
+    const v = view();
+    change(v.turns.find((t) => t.n === 4));
+    return textOf(rail(mount(v)).find((b) => textOf(b).includes("git status")));
+  };
+  for (const change of [
+    (t) => (t.at = "2026-12-20T10:09:00Z"), // no prompt came with it
+    (t) => (t.kind = "message"), // what came with it is another session's message, which nobody typed here
+  ]) {
+    assert.match(words(change), /not reported/);
+    assert.doesNotMatch(words(change), /before this prompt/);
+  }
 });
 
 test("aRunSaysHowMuchOfALongTextIsNotShown", () => {
@@ -291,6 +298,17 @@ test("aGroupsRunsAreBuiltWhenItFirstOpens", () => {
   assert.equal(withClass(page.el, "run").length, 0, "folded groups build nothing");
   openGroup(page, "a1f0c2d3");
   assert.equal(withClass(page.el, "run").length, 2);
+});
+
+test("anAgentWithOnlySideCallsSaysSo", () => {
+  const v = view();
+  const a = v.agents.find((x) => x.id === "a1f0c2d3");
+  a.runs = [];
+  a.hook_tools = [];
+  const page = mount(v);
+  press(headSwitch(page), 1);
+  openGroup(page, a.id);
+  assert.match(textOf(byId(page, `agent-${a.id}`)), /Only side calls/);
 });
 
 test("aRedrawnStepKeepsTheFocus", () => {

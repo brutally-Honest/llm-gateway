@@ -408,7 +408,7 @@ shows:
   time between runs is not counted. Each run lists its steps, as the Story does, and the tool
   calls that only hooks saw.
 - **A bar track** on the session's clock, one bar per run. Subagents that ran together show
-  bars in the same place.
+  bars in the same place, nested ones too: only the words are indented.
 
 The main agent and the subagents add up to the session for calls, tool calls, tokens and cost.
 Running time does not add up: subagents run beside each other and beside the main agent.
@@ -427,7 +427,7 @@ header. The turn shows:
   agent together with what you typed next, a third fact says so, and its row in the list says
   "before this prompt".
 
-The turn header says "time not reported". Several commands and a prompt in one message show one
+With no reply the turn header says "time not reported"; with one it shows the reply's own time. Several commands and a prompt in one message show one
 row per command, then the prompt's turn.
 
 ### Content that is not there
