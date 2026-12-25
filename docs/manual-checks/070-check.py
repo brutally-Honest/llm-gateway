@@ -1,0 +1,298 @@
+"""The two checks of docs/manual-checks/070-agents-files-tools.md.
+
+    python3 docs/manual-checks/070-check.py linux   before the merge, on the store copy
+    python3 docs/manual-checks/070-check.py mac     after the merge, on the installed gateway
+
+Run it from the repository root. Both run one short real Claude session with one subagent and
+print PASS or FAIL as their last result line. "linux" never touches the installed gateway, its
+config or its store. "mac" installs this checkout after it has backed the store up.
+"""
+
+import datetime
+import json
+import os
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+HOME = os.path.expanduser("~")
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# The subagent runs one shell command, so a tool other than Agent has a time.
+PROMPT = (
+    "Use the Agent tool exactly once, in the foreground, with the description 'Count to two' and "
+    "this prompt: Run the shell command 'echo two' with the Bash tool and reply with its output. "
+    "When it returns, reply with the word done and nothing else."
+)
+CLAUDE_FLAGS = ["--model", "haiku", "--allowedTools", "Agent", "Bash(echo:*)"]
+
+
+def stop(msg):
+    """Ends the check before anything was tested."""
+    print("STOPPED: " + msg)
+    sys.exit(2)
+
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+
+
+class Checks:
+    """Prints one line per check and remembers whether one failed."""
+
+    def __init__(self):
+        self.failed = 0
+
+    def line(self, ok, text):
+        self.failed += not ok
+        print(("ok    " if ok else "FAIL  ") + text)
+        return ok
+
+    def result(self):
+        print("\nPASS" if self.failed == 0 else "\nFAIL: %d of the lines above" % self.failed)
+        return self.failed == 0
+
+
+def read(gateway, env, *args):
+    """One read command's JSON document, or an exception with its reason."""
+    p = run([gateway] + list(args) + ["--json"], env=env, timeout=120)
+    doc = json.loads(p.stdout)
+    if "error" in doc:
+        raise RuntimeError(args[0] + ": " + doc["error"]["message"])
+    return doc
+
+
+def newest(gateway, env, folder):
+    rows = read(gateway, env, "sessions", "--since", "1d", "--limit", "20")["items"]
+    here = [r for r in rows if os.path.realpath((r.get("list") or {}).get("folder_full") or "/") == folder]
+    if not here:
+        raise RuntimeError("no session of " + folder + " yet")
+    return max(here, key=lambda r: r["last_at"])
+
+
+def check_session(c, gateway, env, folder):
+    """Checks the newest session of folder and returns its id, or "" when there is none."""
+    folder = os.path.realpath(folder)
+    row = agents = tools = None
+    why = "no answer"
+    for _ in range(30):  # the last hooks may land a moment after claude has ended
+        try:
+            row = newest(gateway, env, folder)
+            agents = read(gateway, env, "agents", row["id"])
+            tools = read(gateway, env, "tools", "--session", row["id"])
+            timed = [t for t in tools["items"] if t["name"] != "Agent" and t["timed"]]
+            if agents["split"] and timed:
+                break
+            why = "no subagent or no tool time yet"
+        except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
+            why = str(e)
+        time.sleep(1)
+    if row is None or agents is None or tools is None:
+        c.line(False, "the session was captured: " + why)
+        return ""
+    subs, split = agents["items"], agents["split"]
+    if not c.line(bool(split) and len(subs) == 1, "it has exactly one subagent (found %d)" % len(subs)):
+        return row["id"]
+    m, s, u = split["main"], split["subagents"], row["usage"]
+    c.line(subs[0]["totals"]["calls"] > 0, "the subagent '%s' has %d calls" % (subs[0]["name"], subs[0]["totals"]["calls"]))
+    c.line(not subs[0].get("guessed"), "its calls name their agent (the header, not a guess)")
+    c.line(m["calls"] + s["calls"] == u["calls"], "calls add up: main %d + subagent %d = %d" % (m["calls"], s["calls"], u["calls"]))
+    c.line(m["tool_calls"] + s["tool_calls"] == row["tool_calls"],
+           "tool calls add up: main %d + subagent %d = %d" % (m["tool_calls"], s["tool_calls"], row["tool_calls"]))
+    for k in ("input", "output", "cache_write", "cache_read"):
+        whole = u[k]["value"] or 0
+        c.line(m["tokens"][k] + s["tokens"][k] == whole, k + " tokens add up to %d" % whole)
+    timed = [t for t in tools["items"] if t["name"] != "Agent" and t["timed"]]
+    c.line(bool(timed), "a tool has a run time" + (": %s, %d ms" % (timed[0]["name"], timed[0]["median_ms"]) if timed else ""))
+    c.line(bool(timed) and timed[0]["approx"] == 0, "that time came from the hook itself, not from a gap")
+    return row["id"]
+
+
+def look(ui, sid):
+    print("\nOpen " + ui + "/#/sessions/" + sid + " and look at 3 things:")
+    print("1. Above the turns list: Main agent | Agents 1. Agents 1 shows 'Count to two' with one run.")
+    print("2. The Tools tab: Bash has a time, the Agent tool has none.")
+    print("3. " + ui + "/ : the newest row says 1 prompt and 1 subagent, and the two cards below the list are filled.")
+
+
+# --- Linux, before the merge -------------------------------------------------------------
+
+def linux():
+    base = os.path.join(HOME, ".cache", "llmgw-070")
+    store, work = os.path.join(base, "store"), os.path.join(base, "check")
+    gateway, folder = os.path.join(work, "gateway"), os.path.join(work, "project")
+    api, ui = 17397, 17399
+    if not os.path.isfile(os.path.join(store, "gateway.db")):
+        stop("there is no store copy at " + store)
+    for port in (api, ui):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                stop("port %d is in use" % port)
+    claude = shutil.which("claude")
+    if not claude:
+        stop("claude is not on the PATH")
+    os.makedirs(folder, exist_ok=True)
+    print("building " + run(["git", "log", "-1", "--format=%h %s"], cwd=REPO).stdout.strip())
+    if subprocess.run(["go", "build", "-o", gateway, "./cmd/gateway"], cwd=REPO).returncode:
+        stop("the build failed")
+    # Nothing of the shell's own gateway settings reaches the test gateway or its claude.
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GATEWAY_", "ANTHROPIC_BASE", "CLAUDE_CODE_GATEWAY"))
+           and k.upper() not in ("CLAUDECODE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
+    env.update(GATEWAY_CAPTURE_DIR=store, GATEWAY_LISTEN_ADDR="127.0.0.1:%d" % api,
+               GATEWAY_UI_LISTEN_ADDR="127.0.0.1:%d" % ui, GATEWAY_EFFECTS_ENABLED="false")
+    printed = run([gateway, "hooks", "print"], env=env, cwd=work)
+    if printed.returncode:
+        stop("hooks print failed: " + printed.stderr.strip()[-300:])
+    settings = os.path.join(work, "claude-settings.json")
+    doc = json.loads(printed.stdout)  # the hooks; with network tracking off it has no "env"
+    doc["env"] = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:%d/anthropic" % api, "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"}
+    with open(settings, "w") as f:
+        json.dump(doc, f)
+    with open(os.path.join(work, "gateway.log"), "w") as log:
+        proc = subprocess.Popen([gateway], env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    try:
+        for _ in range(120):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:%d/healthz" % api, timeout=2).close()
+                break
+            except OSError:
+                if proc.poll() is not None:
+                    stop("the test gateway ended at start; see " + log.name)
+                time.sleep(0.5)
+        else:
+            stop("the test gateway did not answer in a minute; see " + log.name)
+        print("running one short Claude session (about half a minute)")
+        c = Checks()
+        p = run([claude, "-p", PROMPT, "--settings", settings] + CLAUDE_FLAGS, env=env, cwd=folder, timeout=150)
+        c.line(p.returncode == 0, "claude ended well" + ("" if p.returncode == 0 else ": " + (p.stderr or p.stdout).strip()[-300:]))
+        sid = check_session(c, gateway, env, folder)
+        good = c.result()
+        if sid:
+            look("http://127.0.0.1:%d" % ui, sid)
+        print("\nPress Enter to stop the test gateway. It stops by itself in 3 minutes.", flush=True)
+        if sys.stdin.isatty():
+            select.select([sys.stdin], [], [], 180)
+        return good
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        print("the test gateway is stopped")
+
+
+# --- Mac, after the merge ----------------------------------------------------------------
+
+def store_dir(config):
+    """capture.dir as the installed gateway reads it."""
+    if os.environ.get("GATEWAY_CAPTURE_DIR"):
+        return os.environ["GATEWAY_CAPTURE_DIR"]
+    inside = False
+    try:
+        with open(config) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        text = line.split(" #")[0].rstrip()
+        if text and not text.startswith((" ", "#")):
+            inside = text == "capture:"
+        elif inside and text.strip().startswith("dir:"):
+            value = text.strip()[4:].strip().strip("'\"")
+            if value:
+                return os.path.expanduser(value)
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "llm-gateway")
+
+
+def backup(store, label, start_again):
+    """docs/capture.md, "Back up the store", steps 1 to 4. Ends the check unless the copy is ok."""
+    run(["launchctl", "bootout", label])
+    for _ in range(60):
+        if run(["pgrep", "-u", str(os.getuid()), "-x", "gateway"]).returncode:
+            break
+        time.sleep(1)
+    else:
+        start_again()
+        stop("a gateway still runs after 60 s; nothing was copied or installed")
+    copy = os.path.join(HOME, "llm-gateway-backup-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    copied = run(["cp", "-Rp", store, copy])
+    said = run(["sqlite3", os.path.join(copy, "gateway.db"), "PRAGMA integrity_check"]).stdout.strip()
+    if copied.returncode or said != "ok":
+        start_again()
+        stop("the copy at " + copy + " is not ok, so nothing was installed and the old gateway runs again")
+    print("backup ok: " + copy)
+
+
+def mac():
+    config = os.path.join(HOME, ".config", "llm-gateway", "config.yaml")
+    settings = os.path.join(HOME, ".config", "llm-gateway", "claude-settings.json")
+    plist = os.path.join(HOME, "Library", "LaunchAgents", "dev.llm-gateway.plist")
+    installed = os.path.join(HOME, ".local", "bin", "gateway")
+    built = os.path.join(REPO, "bin", "gateway")
+    domain = "gui/%d" % os.getuid()
+    label = domain + "/dev.llm-gateway"
+    folder = os.path.join(HOME, "llmgw-070-throwaway")
+    store = store_dir(config)
+    if not os.path.isfile(os.path.join(store, "gateway.db")):
+        stop("there is no store at " + store + "; nothing was changed")
+    if run(["git", "branch", "--show-current"], cwd=REPO).stdout.strip() != "main":
+        stop("this checkout is not on main; nothing was changed")
+    print("building " + run(["git", "log", "-1", "--format=%h %s"], cwd=REPO).stdout.strip())
+    if subprocess.run(["make", "build"], cwd=REPO, stdout=subprocess.DEVNULL).returncode:
+        stop("the build failed; nothing was changed")
+
+    def start_again():
+        run(["launchctl", "bootstrap", domain, plist])
+
+    backup(store, label, start_again)
+    p = run([built, "install", "--yes"], cwd=REPO)
+    if p.returncode:
+        start_again()
+        print((p.stdout + p.stderr)[-2000:])
+        stop("gateway install failed; the backup above is whole. Send the lines above")
+    c = Checks()
+    for _ in range(30):
+        doctor = run([installed, "doctor"])
+        if doctor.returncode == 0:
+            break
+        time.sleep(1)
+    if not c.line(doctor.returncode == 0, "gateway doctor is green"):
+        print(doctor.stdout[-2000:])
+    job = run(["launchctl", "print", label]).stdout
+    c.line("state = running" in job and installed in job, "launchd runs " + installed)
+    ours, theirs = run([built, "--version"]).stdout, run([installed, "--version"]).stdout
+    c.line(bool(ours) and ours == theirs, "the installed gateway is this build: " + theirs.strip())
+    with open(settings) as f:
+        env = json.load(f).get("env") or {}
+    c.line(env.get("CLAUDE_CODE_GATEWAY_HINT_HEADERS") == "1", "Claude's settings ask for the hint headers")
+    os.makedirs(folder, exist_ok=True)
+    print("running one short Claude session through the claude function (about half a minute)")
+    words = ["claude", "-p", PROMPT] + CLAUDE_FLAGS
+    line = " ".join("'" + w.replace("'", "'\\''") + "'" if w != "claude" else w for w in words)
+    p = run(["zsh", "-ic", line], cwd=folder, timeout=150)
+    c.line(p.returncode == 0, "claude ended well" + ("" if p.returncode == 0 else ": " + (p.stderr or p.stdout).strip()[-300:]))
+    sid = check_session(c, installed, dict(os.environ), folder)
+    good = c.result()
+    if sid:
+        look("http://127.0.0.1:7199", sid)
+    return good
+
+
+if __name__ == "__main__":
+    which = {"linux": linux, "mac": mac}.get(sys.argv[1] if len(sys.argv) == 2 else "")
+    if not which:
+        print(__doc__)
+        sys.exit(2)
+    if (sys.platform == "darwin") != (which is mac):
+        stop("this check is for the other system")
+    sys.exit(0 if which() else 1)
