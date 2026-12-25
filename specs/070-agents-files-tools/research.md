@@ -82,12 +82,17 @@
 - **D29** (2026-12-25) — In a thread that has calls with an agent id, a call without one is the main
   agent's, whatever its tool hooks say. A subagent that starts as a copy of the main conversation
   shares its thread, and guessing gave the main agent's later calls to it.
+  2026-12-25, correction: a thread that begins with an Agent call's prompt is all the subagent's.
+  Its calls without an id were captured before the client sent ids.
 - **D30** (2026-12-25) — A report or message ends at the last closing tag that begins a line, as the
   client writes it, so typed text that names the tag keeps its beginning.
 - **D31** (2026-12-25) — A finished subagent starts a new run with whatever reaches it next: the same
   words again, a report, or a message from a session the gateway does not know.
 - **D32** (2026-12-25) — The Files page has no live rows. It is read again after a cleanup, and when
   its tab is seen again, and only the rows that changed are drawn, so an open change stays open.
+- **D33** (2026-12-25) — What a failed call was sent is cut from the start of the next message, before
+  that message is split, so commands and notices behind it are read too. It is not cut when a prompt
+  hook holds the whole text: then the user went back and edited the prompt.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
@@ -181,3 +186,5 @@ A lane edits only its own files, and reports a change it needs elsewhere.
 - 2026-12-25: a stored tool result is JSON, so the line break before `agentId:` is the two characters
   `\n` and a word boundary never matches there. All 415 such results on the store copy are like
   that: until then only the finish notice and the prompt linked a subagent.
+- 2026-12-25: not confirmed: whether Claude Code also sends a prompt again after Esc stops an answer
+  while it is still thinking. If it does, the prompt shows once more at the start of the next turn.
