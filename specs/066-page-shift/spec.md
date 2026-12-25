@@ -10,9 +10,11 @@ status: done
 
 A session page draws its tabs and a loader at the top at once, and the overview above them only when the session's data arrives. The overview then pushes everything down by 300 to 1,000 pixels. Measured as layout shift, on every session page: about 0.14 to 0.20 at 1400 px, 0.26 to 0.42 at 760 px and 0.34 to 0.37 at 420 px, where 0 is no movement and 0.1 is the usual limit for a good page. It happens on each reload and each time a session is opened from the list, and it was there before specs 063 and 064.
 
+Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×.
+
 ## Goal
 
-Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 420 px, dark and light, Lean and Stark, whether the answer is fast, slow, or late because a large session is still being built.
+Every dialog closes the same three ways. Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 420 px, dark and light, Lean and Stark, whether the answer is fast, slow, or late because a large session is still being built.
 
 ## Non-goals
 
@@ -30,6 +32,9 @@ Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 
 - **AC5** — If the data cannot be loaded or the session does not exist, then the system shall remove the waiting card and show the message, as before.
 - **AC6** — The waiting card's made-up parts shall be hidden from a screen reader, and its one line of text shall be read out as a status.
 
+- **AC7** — When a person clicks a dialog's ×, presses Esc, or clicks outside it, the system shall close that dialog and give the focus back to what opened it. This holds for every dialog on every page, from one shared piece of code.
+- **AC8** — When a person clicks inside a dialog, or drags from inside it to outside or from outside to inside, the system shall keep it open.
+
 ## Edge cases
 
 - **E1** — A session with nothing to look at, or with several things → the overview is shorter or taller than the place held for it. The tabs and the story are first drawn below the real overview, so they do not move (AC2).
@@ -37,3 +42,5 @@ Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 
 - **E3** — A session opened from the list, with no reload → same as a reload (AC2, AC3).
 - **E4** — The first live update of an active session, just after its data → changes nothing that did not change (AC2).
 - **E5** — Reduced motion → the waiting card does not shimmer; it still appears only after 0.2 s (AC3).
+- **E6** — A dialog open over another (a tool call's details over a model call, Settings over a model call) → only the top one closes (AC7).
+- **E7** — The cleanup's Delete request is on its way → no way out closes Settings until the answer is there, as before (AC7).

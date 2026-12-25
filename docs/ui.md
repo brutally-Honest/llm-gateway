@@ -132,7 +132,7 @@ Hover **hooks only** (the list's status mark and filter, and a turn's label in t
 page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` chips and
 **Unassigned connections** for a one-line explanation. The **?** button in the header (named
 **Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the
-same words, on every page; Esc, Close or a click outside shuts it. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
+same words, on every page. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
 
 ### Below the list
 
@@ -191,13 +191,13 @@ To delete old data:
    - or what went wrong (a number that is not 1 to 36,500, a preview that failed), with only
      **Back**.
 3. **Back** has the focus, so Enter does nothing harmful at first. **Back** returns to the
-   main Settings view with your number of days kept. **Cancel**, Escape or a click outside
-   the dialog closes Settings. To delete, press Tab to **Delete**, then Enter.
+   main Settings view with your number of days kept. **Cancel** closes Settings, as every
+   [way out](#dialogs) does. To delete, press Tab to **Delete**, then Enter.
 
 If the gateway refuses the deletion (the preview expired or was used, a cleanup is already
 running), the step stays and says why in the warning's place; **Delete** stays disabled.
 Nothing in the step moves. While the Delete request is on its way, nothing closes the
-dialog: **Back**, **Cancel**, Escape and a click outside all wait.
+dialog: **Back**, **Cancel** and every [way out](#dialogs) wait.
 
 The cleanup then runs in the gateway, in the background: on a large store it can take
 several minutes. Settings returns to its main view at once, and the Storage section shows how
@@ -360,8 +360,7 @@ The **Export** button under the session title opens a dialog. Choose the format:
 download, the dialog shows this warning: "The file holds prompts, replies and tool output as
 sent, secrets included. Nothing is redacted." Read it first. The same is in
 [capture.md](capture.md#3-what-is-redacted-and-what-isnt). **Download** is a plain download
-link. **Cancel** closes the dialog. Esc or a click outside it closes it too, and focus goes back
-to the button.
+link. **Cancel** closes the dialog, as every [way out](#dialogs) does.
 
 The download comes from `GET /api/sessions/{id}/export?format=markdown|json&diffs=0|1`. Both
 parameters are optional; the defaults are `markdown` and `0`. The answer is an attachment:
@@ -518,8 +517,17 @@ once. It is saved in the browser's local storage, under the keys `theme` and `st
 applied before the page first paints. It is per browser and per address. If storage is
 blocked, the choice still works until you reload.
 
-**Close**, Esc or a click outside the dialog closes Settings, from its main view or from the
-cleanup's step, except while a Delete request is on its way.
+Settings closes from its main view and from the cleanup's step, except while a Delete request
+is on its way.
+
+## Dialogs
+
+Every dialog (the details of a tool call, a file or a site, a model call, Settings with its
+cleanup step, both exports, the Legend and the shortcuts) closes in the same three ways: its
+**×**, Esc, or a click outside it. The focus goes back to what opened it. A click inside never
+closes it, and neither does a drag, such as selecting text, that starts inside and ends
+outside. When one dialog is open over another, only the top one closes. The three ways are
+written once, in `internal/ui/web/modal.js`.
 
 ## Keyboard shortcuts
 

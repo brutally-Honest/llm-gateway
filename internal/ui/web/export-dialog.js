@@ -1,4 +1,5 @@
 import { button, el } from "./fmt.js";
+import { closable } from "./modal.js";
 
 // The export dialog (spec 060): a format, "Include full file diffs", the warning, and a
 // Download link that is a plain <a download> to GET /api/sessions/{id}/export. The server
@@ -58,8 +59,7 @@ export function createExportDialog({ sessionId } = {}) {
   const title = el("h2", "", "Export this session");
   title.id = "export-title";
   tx.append(title);
-  const x = button("x", "×", () => close());
-  x.setAttribute("aria-label", "Close");
+  const { x } = closable(root, { close: () => close() });
   head.append(tx, x);
 
   let state = { ...DEFAULT_OPTIONS };
@@ -98,12 +98,7 @@ export function createExportDialog({ sessionId } = {}) {
   download.setAttribute("download", "");
   download.addEventListener("click", () => close());
   foot.append(el("span", "muted-note grow", "Esc closes"), cancel, download);
-  // a click outside closes it, as Cancel and Esc do, on the scrim button the other dialogs
-  // use (spec 061 round 5, item 2)
-  const scrim = button("call-scrim", "", () => close());
-  scrim.setAttribute("aria-label", "Close");
-  scrim.setAttribute("tabindex", "-1");
-  root.append(scrim, head, body, foot);
+  root.append(head, body, foot);
 
   function set(patch) {
     state = normalizeOptions({ ...state, ...patch });
