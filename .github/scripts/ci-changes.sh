@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI only (spec 054). Reads changed paths, one per line, on stdin and prints two
-# GITHUB_OUTPUT lines saying which verify jobs a pull request needs:
+# GITHUB_OUTPUT lines saying which verify jobs they need (ci-jobs.sh calls it):
 #   code=true   something other than docs changed, so Linux verify runs
 #   macos=true  Go code, go.mod, go.sum, install.sh, the Makefile, testdata or .github/
 #               changed, so macOS verify runs too
