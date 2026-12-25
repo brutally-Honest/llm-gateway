@@ -1039,6 +1039,7 @@ function showFiles(r) {
   const pg = createFilesPage(r, { getJSON, onRoute: (next) => (location.hash = buildRoute({ name: "files", ...next })) });
   filesSync = { apply: (next) => pg.apply(next) };
   app.replaceChildren(pg.el);
+  closeStream = openStream((name) => name === "pruned" && reloadAll(), () => {}, "stream", () => pg.refresh());
 }
 
 function route() {

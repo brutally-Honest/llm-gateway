@@ -212,6 +212,53 @@ test("pendingChangesAreAskedAgain", async () => {
   assert.equal(rangeButton(page, "Retry").hidden, false);
 });
 
+test("aPageLeftBehindAsksNothingMore", async () => {
+  let page = null;
+  const s = server({
+    "files/history": { folder: "/w", items: Array.from({ length: BY_BATCH * 3 }, (_, i) => change(i + 1)), next_after: null },
+    "files/by": () => {
+      page.el.isConnected = false; // the reader goes to another page while the first answer is on its way
+      return { items: [], pending: [] };
+    },
+  });
+  page = createFilesPage(route({ path: "/w/f" }), s);
+  for (let i = 0; i < 10; i++) await settle();
+  assert.equal(s.asked.filter((a) => a.path === "files/by").length, 1);
+});
+
+test("aTabSeenAgainDrawsOnlyWhatChanged", async () => {
+  let files = [row("/w/a"), row("/w/b")];
+  let history = [change(1), change(2)];
+  const s = server({
+    files: () => ({ items: files, total: files.length, next_after: null }),
+    "files/history": () => (history.length ? { folder: "/w", items: history, next_after: null } : Object.assign(new Error("no such file"), { status: 404 })),
+    "files/by": { items: [] },
+  });
+  const page = createFilesPage(route(), s);
+  await settle();
+  const rows = withClass(page.el, "files-row");
+  await page.refresh();
+  assert.deepEqual(withClass(page.el, "files-row"), rows, "the same answer draws nothing again");
+  files = [row("/w/b")]; // a cleanup deleted the changes of a
+  await page.refresh();
+  await settle();
+  assert.equal(withClass(page.el, "files-row").length, 1);
+
+  page.apply(route({ path: "/w/b" }));
+  await settle();
+  const first = withClass(page.el, "files-change")[0];
+  await page.refresh();
+  assert.equal(withClass(page.el, "files-change")[0], first);
+  history = [change(2)];
+  await page.refresh();
+  await settle();
+  assert.equal(withClass(page.el, "files-change").length, 1);
+  history = [];
+  await page.refresh();
+  await settle();
+  assert.match(textOf(page.el), /No stored change of this file/);
+});
+
 test("anUnknownFileSaysSo", async () => {
   const err = Object.assign(new Error("no stored change of that path"), { status: 404 });
   const page = createFilesPage(route({ path: "/w/none" }), server({ "files/history": err }));
