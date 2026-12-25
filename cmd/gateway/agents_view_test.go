@@ -87,7 +87,11 @@ func outline(v timeline.View) string {
 		}
 		fmt.Fprintf(&b, " %q", t.Title)
 		if c := t.Command; c != nil {
-			fmt.Fprintf(&b, " out=%q err=%q waited=%v replied=%v", c.Stdout, c.Stderr, c.Waited, c.Replied)
+			out := fmt.Sprintf("%q", c.Stdout)
+			if len(c.Stdout) > 1000 {
+				out = fmt.Sprintf("(%d bytes)", len(c.Stdout))
+			}
+			fmt.Fprintf(&b, " out=%s err=%q waited=%v replied=%v", out, c.Stderr, c.Waited, c.Replied)
 		}
 		if len(t.Agents) > 0 {
 			fmt.Fprintf(&b, " starts %d", len(t.Agents))
