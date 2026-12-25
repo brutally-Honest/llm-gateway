@@ -74,8 +74,18 @@ fix and the test that proves it.
   the push (the pre-push hook runs it again).
 - Group small fixes into one PR, one commit each.
 
-Manual checks for UI work live in `docs/manual-checks/`. Entries in `research.md` are
-never deleted: a correction is a new dated line, so the history of the confusion is kept.
+### Manual checks
+A manual check by the human is a last resort. Test everything you can yourself first. A check
+the human runs must:
+- fit in one paste block;
+- take at most 5 minutes;
+- need no file edits by the human;
+- say in one line what it proves.
+
+They live in `docs/manual-checks/`.
+
+Entries in `research.md` are never deleted: a correction is a new dated line, so the history
+of the confusion is kept.
 
 The agent-loop kit (brutally-Honest/agent-loop) was removed in 031 and may be installed
 again later. Its repo settings are in `specs/031-remove-clutter/research.md`. Specs
