@@ -578,6 +578,8 @@ same relative path are two files.
   agent, the turn and the session. A change that two sessions recorded in one folder shows once,
   credited to the session whose tool made it. When no tool is named, the change says what the
   gateway knows: "only one running", "several running", "outside any tool call" or "harness".
+- **The page is not live.** It reads again after a cleanup, and when you come back to its tab and
+  something has changed.
 
 ## Read commands
 

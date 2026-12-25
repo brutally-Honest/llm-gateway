@@ -155,6 +155,7 @@ export function createFilesPage(route, ctx = {}) {
   let listGen = 0;
   let asked = null; // the range and search last asked for
   const links = new Map(); // path to its row's link
+  let listHead = ""; // the first answer of the list on screen, as text
   let back = null; // the path whose row takes the focus once the list is shown
 
   const focusList = (path) => focusOn(links.get(path) || (rows && rows.children[0] && rows.children[0].children[0]) || box);
@@ -215,6 +216,7 @@ export function createFilesPage(route, ctx = {}) {
         if (added.length) focusOn(added[0].children[0]);
         return;
       }
+      listHead = JSON.stringify(page);
       links.clear();
       box.scrollTop = 0;
       if (!page.items.length) {
@@ -283,11 +285,13 @@ export function createFilesPage(route, ctx = {}) {
   // ---- one file's history ----
   const fileView = el("div", "files-view");
   let shownPath = null; // null until the first route is shown
+  let fileHead = ""; // the first answer of the history on screen, as text
   let fileGen = 0;
 
   function loadFile(path) {
     const gen = ++fileGen;
-    const stale = () => gen !== fileGen;
+    // another file is shown, or the page was left: no answer is wanted and nothing more is asked
+    const stale = () => gen !== fileGen || root.isConnected === false;
     const up = el("a", "files-back", "← All files");
     up.href = buildRoute({ name: "files", path: "", range, q });
     const slash = path.lastIndexOf("/");
@@ -430,6 +434,7 @@ export function createFilesPage(route, ctx = {}) {
       try {
         const h = await ctx.getJSON("files/history", { path, after: from || undefined });
         if (stale()) return;
+        if (!from) fileHead = JSON.stringify(h);
         after = h.next_after;
         older.hidden = !after;
         paging = false;
@@ -491,5 +496,30 @@ export function createFilesPage(route, ctx = {}) {
   }
   apply(route);
 
-  return { el: root, apply };
+  // refresh asks again for what is on screen, after the tab was away, and draws it again only
+  // when the answer is another one: what is open and the place in the list are kept.
+  async function refresh() {
+    const path = shownPath;
+    const same = path ? fileGen : listGen;
+    const params = path ? { path } : { since: rangeSince(range), q: q || undefined };
+    let now;
+    try {
+      now = await ctx.getJSON(path ? "files/history" : "files", params);
+    } catch (e) {
+      if (e.status !== 404) return; // what is shown stays; its own buttons ask again
+      now = null; // the file's last change was deleted
+    }
+    if (root.isConnected === false || path !== shownPath || same !== (path ? fileGen : listGen)) return;
+    if (JSON.stringify(now) === (path ? fileHead : listHead)) return;
+    if (!path) {
+      loadList();
+      return;
+    }
+    asked = null; // the list behind it is as old
+    const inside = fileView.contains(document.activeElement);
+    const heading = loadFile(path);
+    if (inside) focusOn(heading);
+  }
+
+  return { el: root, apply, refresh };
 }

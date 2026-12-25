@@ -375,3 +375,24 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   assert.equal(withClass(page2, "st-failed")[0].textContent, "✗ 500 Internal Server Error");
   assert.ok(withClass(page2, "mfact").some((f) => /Tokens\s*not a model call/.test(textOf(f))));
 });
+
+// spec 070: what a cleanup deleted leaves the Files page, wherever the cleanup was run.
+test("aCleanupElsewhereIsReadAgainByTheFilesPage", async () => {
+  const file = (name) => ({ path: `/w/${name}`, name, folder: "/w", changes: 1, sessions: 1, last_at: "2026-01-01T00:00:00Z", last_change: "modified" });
+  replies["/api/files"] = { items: [file("a.go"), file("b.go")], total: 2, next_after: null };
+  location.hash = "#/files";
+  for (const fn of listeners.hashchange) fn();
+  await settle();
+  await settle();
+  assert.equal(withClass(byId("app"), "files-row").length, 2);
+  replies["/api/files"] = { items: [file("b.go")], total: 1, next_after: null };
+  streams.at(-1).emit("pruned", {});
+  await settle();
+  await settle();
+  assert.equal(withClass(byId("app"), "files-row").length, 1);
+  const last = streams.at(-1);
+  location.hash = "#/sessions/s1";
+  for (const fn of listeners.hashchange) fn();
+  await settle();
+  assert.equal(last.readyState, FakeEventSource.CLOSED, "the page left gives its stream back");
+});

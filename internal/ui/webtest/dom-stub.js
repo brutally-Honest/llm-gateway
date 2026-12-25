@@ -53,6 +53,10 @@ export class StubElement {
     else this.children.splice(i, 0, node);
     return node;
   }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
   // blur drops the focus when the focused element is this one or under it, as taking a node
   // out of the document does in a browser.
   blur() {
