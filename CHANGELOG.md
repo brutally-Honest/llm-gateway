@@ -37,6 +37,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A tab no longer stops loading after the page was left and opened again about ten times. The
   browser keeps such pages for its Back button, and each kept its live connection, until all six
   that a browser allows were taken. Versions up to 1.1.0 have this too.
+- Any number of tabs can be open. A tab you cannot see closes its live connection after 3 seconds,
+  and connects and refreshes in place when you see it again. Before, the seventh tab with a live
+  page did not load.
 - The cards on the sessions page always fill the width evenly and never break a value onto two
   lines. With the "runs not captured" line they used to leave a gap on the right. The space above
   and below the filter row is now the same at every width.
