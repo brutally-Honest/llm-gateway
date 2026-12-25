@@ -266,3 +266,36 @@ agent "Subagent a1f0" type= depth=0 turn=0 guessed=false done calls=1 tools=0 ru
   run 1 task turn=0 at=0 for=2000 "Count the routes." => "14 routes."
     #1 reported back to the main agent
 
+=== ids_midway: "Count the routes.", 2 prompts, 0 commands
+turn 1 "Count the routes." starts 1
+  #1 wrote (Agent ok -> Count the routes done 3/1)
+  #4 wrote the answer
+turn 2 "And the POST routes?"
+  #5 wrote (SendMessage ok)
+  #7 wrote the answer
+agent "Count the routes" type=Explore depth=0 turn=1 guessed=false done calls=3 tools=1 run=7000
+  run 1 task turn=1 at=4000 for=5000 "Count the GET routes." => "14 GET routes."
+    #2 wrote (Grep ok)
+    #3 reported back to the main agent
+  run 2 message turn=2 at=303000 for=2000 "Count the POST routes too." => "3 POST routes."
+    #6 reported back to the main agent
+
+=== unanswered_commands: "Add a test.", 7 prompts, 2 commands
+turn 1 command "ls" out="api.go" err="" waited=true replied=false
+turn 2 "Add a test."
+  #1 failed
+turn 3 "Then run it."
+  #2 wrote the answer
+turn 4 "Name it."
+  #3 failed
+turn 5 command "pwd" out="/home/demo/app" err="" waited=true replied=false
+turn 6 "Go on."
+  #4 wrote the answer
+turn 7 "Wait for the build."
+  #5 failed
+  #6 wrote the answer [Read the result of a background command]
+turn 8 "Fix"
+  #7 failed
+turn 9 "Fix the names in api.go."
+  #8 wrote the answer
+

@@ -42,5 +42,7 @@ func All() []Fixture {
 		{"repeated_messages", RepeatedMessages},
 		{"long_output", LongOutput},
 		{"caught_halfway", CaughtHalfway},
+		{"ids_midway", IDsMidway},
+		{"unanswered_commands", UnansweredCommands},
 	}
 }

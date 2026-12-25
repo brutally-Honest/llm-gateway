@@ -109,19 +109,24 @@ func (b *builder) own() {
 	}
 	owners := make([]callOwner, len(b.calls))
 	// a sub-agent that began as a copy of the main agent's conversation shares its thread: there
-	// the calls with an id are the sub-agent's, and those without are the main agent's
+	// the calls with an id are the sub-agent's, and those without are the main agent's. A thread
+	// that begins with an Agent call's prompt is the sub-agent's own: its calls without an id were
+	// captured before the client sent one
 	named := map[int]bool{}
 	for i, c := range b.calls {
 		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id].RequestHeaders, c.fact)
 		if owners[i].id != "" && c.fact.Thread >= 0 {
 			named[c.fact.Thread] = true
+			if c.fact.Asked && threadID[c.fact.Thread] == "" {
+				threadID[c.fact.Thread] = owners[i].id
+			}
 		}
 	}
 	for i, c := range b.calls {
 		o := owners[i]
 		c.side, c.sideName = o.side, o.sideName
 		id := o.id
-		if id == "" && c.fact.Guess && !named[c.fact.Thread] {
+		if id == "" && c.fact.Guess && (!named[c.fact.Thread] || c.fact.Asked) {
 			th := c.fact.Thread
 			if threadID[th] == "" {
 				threadID[th] = guessedID(c.id)
@@ -164,14 +169,36 @@ func guessedID(exchange string) string { return guessedPrefix + exchange }
 
 // readMessages splits the messages each call was newly sent into their parts. Only what came
 // after the model's last reply is new: a request that starts a thread again (after a
-// compaction, or an edited history) carries old prompts too.
+// compaction, or an edited history) carries old prompts too. What a call that failed was sent
+// comes again, in one message with what follows it: only what follows is read again.
 func (b *builder) readMessages() {
+	failed := map[*vagent]string{} // the last user message of an agent's call that failed, whole
 	for _, c := range b.calls {
 		if c.side {
 			continue
 		}
+		last := failed[c.owner]
 		for _, e := range c.msgs[c.fresh:] {
-			c.parts = append(c.parts, b.partsOf(c, e)...)
+			x := *e
+			if t, ok := b.whole(c, e); ok && last != "" && e.Role == "user" {
+				// the client joins the two at a line's end, so a prompt that only begins with the same
+				// letters is another one; so is one the user typed whole, after going back
+				if rest, again := strings.CutPrefix(t, last); again && (rest == "" || rest[0] == '\n') {
+					if rest = strings.TrimSpace(rest); rest == "" {
+						continue
+					}
+					if !b.promptedWhole(t, last) {
+						x.Text, x.Omitted = rest, 0
+					}
+				}
+			}
+			c.parts = append(c.parts, b.partsOf(c, &x)...)
+			if t, ok := b.whole(c, e); ok && e.Role == "user" {
+				last = t
+			}
+		}
+		if failed[c.owner] = last; !c.errored {
+			failed[c.owner] = ""
 		}
 		for _, p := range c.parts {
 			if p.Kind == PartReport || p.Kind == PartMessage && b.agents[p.Agent] != nil && b.agents[p.Agent] != c.owner {
@@ -181,9 +208,37 @@ func (b *builder) readMessages() {
 	}
 }
 
+// promptedWhole reports whether a prompt hook gave the text of a user message as one prompt,
+// which is another than failed, the message before it.
+func (b *builder) promptedWhole(text, failed string) bool {
+	if b.in.Prompts == nil || b.in.Rules == nil {
+		return false
+	}
+	text = strings.TrimSpace(b.in.Rules.StripReminders(text))
+	if text == strings.TrimSpace(b.in.Rules.StripReminders(failed)) {
+		return false // only a reminder or a notice follows it
+	}
+	for _, h := range b.in.Hooks {
+		if core.HarnessPhase(h.Phase) == core.PhasePrompt {
+			if p, _ := b.in.Prompts.PromptOf(b.content(h.PayloadHash)); strings.TrimSpace(p) == text {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// whole is the uncut text of a message; ok is false when it cannot be read back.
+func (b *builder) whole(c *vcall, e *Entry) (text string, ok bool) {
+	if e.Omitted == 0 {
+		return e.Text, true
+	}
+	return wholeText(e, c.fact)
+}
+
 func (b *builder) partsOf(c *vcall, e *Entry) []MessagePart {
 	text := e.Text
-	if whole, ok := wholeText(e, c.fact); ok && e.Omitted > 0 {
+	if whole, ok := b.whole(c, e); ok {
 		text = whole // the client may put the typed text last (spec 056 AC1)
 	}
 	if mr, ok := b.in.Rules.(MessageReader); ok {
@@ -431,32 +486,9 @@ func (b *builder) promptTurns() {
 		}
 	}
 	at := map[*vcall]*start{}
-	unanswered := "" // the typed text of the last call as it was sent, when it failed
 	for i, c := range mains {
-		s := b.startOf(c, i == 0)
-		sent := ""
-		if s != nil {
-			sent = s.typed
-		}
-		if s != nil && unanswered != "" && len(s.cmds) == 0 {
-			// the client sends a prompt that got no answer again, in one message with the next, on
-			// a line of its own: a prompt that only begins with the same letters is another one
-			if rest, ok := strings.CutPrefix(s.typed, unanswered); ok && (strings.TrimSpace(rest) == "" || strings.HasPrefix(rest, "\n")) {
-				if s.typed, s.title = strings.TrimSpace(rest), ""; s.typed == "" {
-					s = nil
-				} else if _, synthetic := turnTitle(b.in.Rules, s.typed); synthetic {
-					s = nil
-				}
-			}
-		}
-		if s != nil {
+		if s := b.startOf(c, i == 0); s != nil {
 			at[c] = s
-		}
-		switch {
-		case !c.errored:
-			unanswered = ""
-		case sent != "":
-			unanswered = sent
 		}
 	}
 	hooks := b.promptHooks()
@@ -618,12 +650,16 @@ func (b *builder) agentRuns() {
 	for _, a := range b.agentList {
 		var cur *vrun
 		for i, c := range a.work {
-			kind, prompt := "", ""
+			kind := ""
+			var asks []string
 			for _, p := range c.parts {
 				if (p.Kind == PartTyped || p.Kind == PartOrder) && (cur == nil || p.Text != cur.prompt || cur.finished()) {
-					kind, prompt = RunMessage, joinText(prompt, p.Text)
+					if kind = RunMessage; p.Text != "" {
+						asks = append(asks, p.Text)
+					}
 				}
 			}
+			prompt := strings.Join(asks, "\n\n")
 			if kind == "" && cur != nil && cur.finished() && slices.ContainsFunc(c.parts, func(p MessagePart) bool {
 				return p.Kind == PartReport || p.Kind == PartMessage
 			}) {
@@ -666,13 +702,6 @@ func (b *builder) agentRuns() {
 		}
 	}
 	b.splitTotals()
-}
-
-func joinText(a, b string) string {
-	if a == "" {
-		return b
-	}
-	return a + "\n\n" + b
 }
 
 // finished reports whether a call ended its agent's work: it answered and asked for no tool.
@@ -901,8 +930,10 @@ func (b *builder) renderCommand(vt *vturn) {
 // report stands for the message it sent with it.
 func (b *builder) readLines(c *vcall) []Read {
 	var out []Read
+	has := map[Read]bool{}
 	add := func(r Read) {
-		if !slices.Contains(out, r) {
+		if !has[r] {
+			has[r] = true
 			out = append(out, r)
 		}
 	}
