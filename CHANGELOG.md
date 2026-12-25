@@ -34,6 +34,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Picking Today, 7 days or 30 days no longer moves the sessions page: the old numbers stay, under
   their own range's name, until the new ones are here, and the "runs not captured" line has a
   fixed place.
+- The cards on the sessions page always fill the width evenly and never break a value onto two
+  lines. With the "runs not captured" line they used to leave a gap on the right. The space above
+  and below the filter row is now the same at every width.
 - Every dialog closes on a click outside it, on Esc and on an ×. The details of a tool call, a
   file or a site ignored a click outside, and Settings, the Legend and the shortcuts had no ×.
 - Docs that still described the old health check of the `claude` function, a web UI that only
