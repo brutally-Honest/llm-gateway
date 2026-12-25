@@ -114,9 +114,9 @@ func portOf(addr string) string { _, p, _ := net.SplitHostPort(addr); return p }
 func TestRun_ConnectionsPerLaunch(t *testing.T) {
 	dir := t.TempDir()
 	g, api := startCapturing(t, captureEnv(dir, jsonUpstream(t), map[string]string{
-		"GATEWAY_UI_LISTEN_ADDR":                   freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": freeAddr(t),
+		"GATEWAY_UI_LISTEN_ADDR":                   "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": "127.0.0.1:0",
 	}), nil)
 	installed := claudecode.SettingsDoc(strings.TrimPrefix(api, "http://"), &claudecode.NetSettings{HTTPProxyAddr: proxyAddr(g)})
 	tagged := func(id string) aLaunch {

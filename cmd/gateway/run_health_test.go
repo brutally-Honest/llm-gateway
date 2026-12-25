@@ -30,9 +30,9 @@ func counterValue(t *testing.T, url, name string, want map[string]string) float6
 func TestRun_LossShowsInMetricsAndHealth(t *testing.T) {
 	dir, env := hookEnv(t, map[string]string{
 		"GATEWAY_HOOKS_QUEUE_SIZE": "1", "GATEWAY_HOOKS_WORKERS": "1",
-		"GATEWAY_UI_LISTEN_ADDR":                   freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  freeAddr(t),
-		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": freeAddr(t),
+		"GATEWAY_UI_LISTEN_ADDR":                   "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  "127.0.0.1:0",
+		"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": "127.0.0.1:0",
 	})
 	for k, v := range captureEnv(dir, jsonUpstream(t), env) {
 		env[k] = v

@@ -14,11 +14,11 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
-// uiEnv is captureEnv with the UI on an OS-chosen port.
+// uiEnv is captureEnv with the API and the UI each on an OS-chosen port.
 func uiEnv(t *testing.T, extra map[string]string) map[string]string {
 	t.Helper()
 	up := jsonUpstream(t)
-	all := map[string]string{"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", "GATEWAY_LISTEN_ADDR": freeAddr(t)}
+	all := map[string]string{"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", "GATEWAY_LISTEN_ADDR": "127.0.0.1:0"}
 	for k, v := range extra {
 		all[k] = v
 	}
@@ -216,19 +216,15 @@ func TestRun_ProxyUnaffectedByStuckUISubscriber(t *testing.T) {
 func TestRun_UIServeFailureKeepsProxy(t *testing.T) {
 	const path = "/anthropic/v1/messages"
 	inTempDir(t, nil)
-	env := uiEnv(t, map[string]string{"GATEWAY_LOG_LEVEL": "debug"})
-	uiLn := make(chan net.Listener, 1)
-	g := startGateway(t, options{env: env, realListen: true, bound: func(addr string, ln net.Listener) {
-		if addr == env["GATEWAY_UI_LISTEN_ADDR"] {
-			uiLn <- ln
-		}
-	}})
+	uiLn := heldListener(t)
+	env := uiEnv(t, map[string]string{"GATEWAY_LOG_LEVEL": "debug", "GATEWAY_UI_LISTEN_ADDR": uiLn.Addr().String()})
+	g := startGateway(t, options{env: env, realListen: true, held: uiLn})
 	addr, _ := g.waitLine("gateway started")["addr"].(string)
 	url := "http://" + addr
 	ui := uiAddr(g)
 
 	// Closing the UI's listener under it makes its Serve return an error.
-	_ = (<-uiLn).Close()
+	_ = uiLn.Close()
 	failed := func() int {
 		n := 0
 		for _, l := range g.lines() {

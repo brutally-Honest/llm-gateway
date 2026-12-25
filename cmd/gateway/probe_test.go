@@ -26,15 +26,16 @@ func probe(t *testing.T, args ...string) (int, string) {
 func startWithToken(t *testing.T, tokenFile string) (string, string) {
 	t.Helper()
 	inTempDir(t, nil)
+	ln := heldListener(t) // the answer is bound to listen_addr as configured, so not port 0
 	g := startGateway(t, options{
 		args: []string{"-token-file", tokenFile},
-		// a fixed free address: the answer is bound to listen_addr as configured
 		env: map[string]string{
-			"GATEWAY_LISTEN_ADDR": freeAddr(t), "GATEWAY_UI_LISTEN_ADDR": freeAddr(t),
-			"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  freeAddr(t),
-			"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": freeAddr(t),
+			"GATEWAY_LISTEN_ADDR": ln.Addr().String(), "GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0",
+			"GATEWAY_EFFECTS_NETWORK_HTTP_PROXY_ADDR":  "127.0.0.1:0",
+			"GATEWAY_EFFECTS_NETWORK_SOCKS_PROXY_ADDR": "127.0.0.1:0",
 		},
 		realListen: true,
+		held:       ln,
 	})
 	addr, _ := g.waitLine("gateway started")["addr"].(string)
 	return "http://" + addr, "http://" + uiAddr(g)
@@ -82,9 +83,11 @@ func TestProbe_RealGatewayAndTokenFile(t *testing.T) {
 // E14: a gateway without the flag writes no token and is never trusted.
 func TestProbe_NoFlagIsUnknown(t *testing.T) {
 	inTempDir(t, nil)
+	ln := heldListener(t)
 	g := startGateway(t, options{
-		env:        map[string]string{"GATEWAY_LISTEN_ADDR": freeAddr(t)},
+		env:        map[string]string{"GATEWAY_LISTEN_ADDR": ln.Addr().String()},
 		realListen: true,
+		held:       ln,
 	})
 	addr, _ := g.waitLine("gateway started")["addr"].(string)
 	file := filepath.Join(t.TempDir(), "state", "gateway-token")
