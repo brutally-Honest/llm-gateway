@@ -163,8 +163,8 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 				first, firstSynthetic = title, synthetic
 			}
 		}
-		// a thread that also has calls with an agent id is one the main agent shares with the
-		// sub-agent (builder.own), so no guess is made there
+		// a thread that also has calls with an agent id, and does not begin with an agent call's
+		// prompt, is one the main agent shares with the sub-agent (builder.own): no guess there
 		named := map[int]bool{}
 		for id := range agentCalls {
 			if f := facts[id]; f != nil && f.Thread >= 0 {
@@ -173,7 +173,7 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 		}
 		for _, e := range entries {
 			f := facts[e.RequestID]
-			if e.Kind != KindExchange || e.Call == nil || f == nil || !f.Prompted || f.Guess && !named[f.Thread] || agentCalls[e.RequestID] {
+			if e.Kind != KindExchange || e.Call == nil || f == nil || !f.Prompted || f.Guess && (!named[f.Thread] || f.Asked) || agentCalls[e.RequestID] {
 				continue
 			}
 			for _, u := range recs[e.RequestID] {

@@ -601,3 +601,77 @@ func CaughtHalfway(t testing.TB, s *store.Store) string {
 	m.tool(5, 0.2, ss.tid("t1"), "Read", read)
 	return ss.id()
 }
+
+// IDsMidway: the client began to send agent ids while a session was open. A sub-agent that ran
+// before that is messaged after it, so its thread has calls of both kinds.
+func IDsMidway(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-midway")
+	m := ss.main()
+	ss.prompt(0, "Count the routes.")
+	m.say("Count the routes.")
+	in := obj{"description": "Count the routes", "subagent_type": "Explore", "prompt": "Count the GET routes."}
+	t1, t2, t3 := ss.tid("t1"), ss.tid("t2"), ss.tid("t3")
+	m.call(1, 2, use(t1, "Agent", in))
+	m.before(3, t1, "Agent", in)
+	a := ss.sub(AgentRoutes, "", "Explore", sonnet)
+	a.noHeader = true
+	a.say("Count the GET routes.")
+	grep := obj{"pattern": "GET"}
+	a.call(4, 2, use(t2, "Grep", grep))
+	a.tool(6, 0.5, t2, "Grep", grep)
+	a.user(result(t2, "14 lines"))
+	a.call(7, 2, text("14 GET routes."))
+	m.after(10, 7, t1, "Agent", in)
+	m.user(result(t1, "14 GET routes.\nagentId: "+AgentRoutes))
+	m.call(10, 2, text("There are 14."))
+	ss.hook(13, "Stop", nil)
+
+	a.noHeader = false
+	ss.prompt(300, "And the POST routes?")
+	m.say("And the POST routes?")
+	send := obj{"to": AgentRoutes, "message": "Count the POST routes too."}
+	m.call(300, 2, use(t3, "SendMessage", send))
+	m.tool(302, 0.3, t3, "SendMessage", send)
+	a.say(CoordinatorMessage("Count the POST routes too."))
+	a.call(303, 2, text("3 POST routes."))
+	m.user(result(t3, "Message sent."))
+	m.call(306, 2, text("Three more."))
+	ss.hook(309, "Stop", nil)
+	return ss.id()
+}
+
+// UnansweredCommands: calls that failed, with "!" commands and a finish notice around the
+// prompts that are sent again, and last a prompt edited into two lines after the first try.
+func UnansweredCommands(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-unanswered-bang")
+	m := ss.main()
+	// again sends the blocks of a call that failed once more, with more behind them
+	again := func(sec float64, blocks, more []obj, answer string) {
+		m.user(blocks...)
+		m.fail(sec, 1)
+		m.messages = m.messages[:len(m.messages)-1]
+		m.user(append(append([]obj{}, blocks...), more...)...)
+		m.call(sec+10, 2, text(answer))
+		ss.hook(sec+13, "Stop", nil)
+	}
+	ss.prompt(0, "Add a test.")
+	ss.prompt(10, "Then run it.")
+	again(0, []obj{text(caveat), bashInput("ls"), bashOutput("api.go", ""), text("Add a test.")}, []obj{text("Then run it.")}, "It passes.")
+	ss.prompt(60, "Name it.")
+	ss.prompt(70, "Go on.")
+	again(60, []obj{text("Name it.")}, []obj{bashInput("pwd"), bashOutput(WorkDir, ""), text("Go on.")}, "Named.")
+	ss.prompt(120, "Wait for the build.")
+	again(120, []obj{text("Wait for the build.")},
+		[]obj{text("<system-reminder>\n" + notice + TaskNotice(bashTask, ss.tid("t1"), "build", "ok") + "\n</system-reminder>")}, "It is built.")
+	ss.prompt(180, "Fix")
+	m.say("Fix")
+	m.fail(180, 1)
+	m.messages = m.messages[:len(m.messages)-1]
+	ss.prompt(190, "Fix\nthe names in api.go.")
+	m.say("Fix\nthe names in api.go.")
+	m.call(190, 2, text("Fixed."))
+	ss.hook(193, "Stop", nil)
+	return ss.id()
+}

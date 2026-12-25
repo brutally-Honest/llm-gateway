@@ -191,6 +191,7 @@ type thread struct {
 	agentType     string // what the hooks call the agent; "" says nothing
 	model         string
 	messages      []obj
+	noHeader      bool // its calls carry no id header, as before the client sent one; its hooks do
 }
 
 func (ss *session) main() *thread { return &thread{session: ss, model: opus} }
@@ -269,10 +270,10 @@ func (th *thread) send(sec, dur float64, request obj, reply []obj) {
 		th.t.Fatal(err)
 	}
 	h := http.Header{}
-	if th.agent != "" {
+	if th.agent != "" && !th.noHeader {
 		h.Set("X-Claude-Code-Agent-Id", th.agent)
 	}
-	if th.parent != "" {
+	if th.parent != "" && !th.noHeader {
 		h.Set("X-Claude-Code-Parent-Agent-Id", th.parent)
 	}
 	Save(th.t, th.s, Exchange{ID: id, Key: th.key, Start: at(sec), End: at(sec + dur), Header: h, Request: req, Response: res})
