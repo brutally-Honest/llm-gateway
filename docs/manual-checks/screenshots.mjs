@@ -6,16 +6,13 @@
 //
 //   node docs/manual-checks/screenshots.mjs --out docs/images [--chrome PATH] [--width 1280]
 //        [--height 800] [--wait 4000] [--size NAME=WxH ...] [--click NAME=SELECTOR ...]
-//        [--scroll NAME=SELECTOR ...] [--when NAME=SELECTOR ...]
+//        [--scroll NAME=SELECTOR ...]
 //        NAME=URL [NAME=URL ...]
 //
 // Each NAME=URL writes <out>/<NAME>-light.png and <out>/<NAME>-dark.png. --size gives one
 // shot its own viewport. --click clicks the element SELECTOR matches unless it is already
 // expanded (a turn's "All" chip opens its steps); then --scroll scrolls one to the top of
-// its scrolling box (the session page's story scrolls inside its own card). --when is a
-// check that the element exists: when any of a shot's SELECTORs matches nothing on the page,
-// that shot is skipped with a "skipped" line, not an error, so a view that is not built yet
-// does not stop the others.
+// its scrolling box (the session page's story scrolls inside its own card).
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +30,6 @@ const { values: args, positionals } = parseArgs({
     size: { type: "string", multiple: true, default: [] },
     click: { type: "string", multiple: true, default: [] },
     scroll: { type: "string", multiple: true, default: [] },
-    when: { type: "string", multiple: true, default: [] },
   },
 });
 const pair = (p) => {
@@ -44,13 +40,10 @@ const pair = (p) => {
 const sizes = new Map(args.size.map(pair));
 const clicks = new Map(args.click.map(pair));
 const scrolls = new Map(args.scroll.map(pair));
-// A shot may have several --when checks: each NAME gathers its selectors in a list.
-const whens = new Map();
-for (const [name, sel] of args.when.map(pair)) whens.set(name, [...(whens.get(name) ?? []), sel]);
 const shots = positionals.map((p) => {
   const [name, url] = pair(p);
   const [w, h] = (sizes.get(name) ?? `${args.width}x${args.height}`).split("x").map(Number);
-  return { name, url, width: w, height: h, click: clicks.get(name), scroll: scrolls.get(name), when: whens.get(name) ?? [] };
+  return { name, url, width: w, height: h, click: clicks.get(name), scroll: scrolls.get(name) };
 });
 if (shots.length === 0) throw new Error("no NAME=URL given");
 
@@ -108,17 +101,6 @@ try {
       await send("Page.navigate", { url: "about:blank" });
       await sleep(300);
       await go(s.url);
-      // The --when check: a shot whose element is not on the page is skipped, not an error.
-      if (s.when.length) {
-        const { result } = await send("Runtime.evaluate", {
-          expression: `${JSON.stringify(s.when)}.filter((sel) => !document.querySelector(sel))`,
-          returnByValue: true,
-        });
-        if (result.value.length) {
-          console.log(`skipped ${s.name} (${theme}): not on the page: ${result.value.join(", ")}`);
-          continue;
-        }
-      }
       // click acts on every match in document order, so one selector list can open a panel
       // and then the folds inside it; scroll acts on the first match.
       const act = {

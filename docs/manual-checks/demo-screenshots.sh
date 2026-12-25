@@ -11,12 +11,10 @@
 #     file change has a history across two sessions;
 #   - export-cli (seed-demo.mjs): seeded last, after the others have passed the sessions
 #     list's 5-minute active window, so it is the one active session.
-# It then takes the sessions list (and its cards), the shop-api session page, agents-demo's
-# Agents view, the Files page with one file's history, and billing-service's turn in light and
-# dark with screenshots.mjs, stops that gateway and removes the store and the demo home. A shot
-# whose element is not on the page yet is skipped, not an error (screenshots.mjs --when). It
-# never reads or writes your real config, store, ports or service. It takes about six minutes,
-# most of it the wait for the active window.
+# It then takes the sessions list, the shop-api session page, billing-service's turn and
+# agents-demo's Agents view in light and dark with screenshots.mjs, stops that gateway and
+# removes the store and the demo home. It never reads or writes your real config, store, ports
+# or service. It takes about six minutes, most of it the wait for the active window.
 #
 #   docs/manual-checks/demo-screenshots.sh [OUT_DIR]      # default docs/images
 #
@@ -133,15 +131,9 @@ sleep "$wait_s"
 seed docs/manual-checks/seed-demo.mjs --home "$demo_home" --sessions export-cli >/dev/null
 sleep 2 # let the last checkpoint and the session views settle
 
-# The Files page's history of notes-app's settings page, which two sessions changed.
-settings_file=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$demo_home/notes-app/src/settings/Settings.tsx")
-
 node docs/manual-checks/screenshots.mjs --out "$out" --width 1440 --height 900 \
 	--size session-turn=1440x1480 --click 'session-turn=#turn-1 [data-chip=all], #turn-1 .steps button.fold' --scroll 'session-turn=#turn-1' \
-	--size session-agents=1440x1480 --click 'session-agents=.agents-switch [role=tab]:last-child' \
-	--size sessions-cards=1440x1100 --when 'sessions-cards=.tools-card' --when 'sessions-cards=.costs-card' \
-	--when 'session-agents=.agents-switch' --when 'files=.files-page' --when 'files-history=.files-page' \
+	--size session-agents=1440x920 --click 'session-agents=.agent-switch button:last-child' \
 	${CHROME:+--chrome "$CHROME"} \
-	"sessions=http://$ui/" "sessions-cards=http://$ui/" "session=$shop" "session-turn=http://$ui/#/sessions/$billing" \
-	"session-agents=http://$ui/#/sessions/$agents" "files=http://$ui/#/files?range=30d" \
-	"files-history=http://$ui/#/files/$settings_file"
+	"sessions=http://$ui/" "session=$shop" "session-turn=http://$ui/#/sessions/$billing" \
+	"session-agents=http://$ui/#/sessions/$agents"
