@@ -1195,10 +1195,10 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 .files-toggle .chev { color: var(--muted); font-size: 11px; }
 .files-toggle[aria-expanded="true"] .chev { display: inline-block; transform: rotate(90deg); }
 .files-who { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
-/* the words take at most half, so the link to the session always has room */
-.files-who:has(a) { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); }
+/* the words and the link each take what they need; short of room, each gets at least half */
+.files-who:has(a) { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); }
 .files-who > * { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.files-who > a { justify-self: start; max-width: 100%; }
+.files-who > a:focus-visible { outline-offset: -2px; }
 .files-body { padding: 4px 14px 14px 36px; }
 .files-body[hidden] { display: none; }
 /* one height for the loader and the diff: what arrives scrolls inside and pushes nothing */

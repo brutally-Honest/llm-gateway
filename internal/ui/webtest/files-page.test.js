@@ -226,37 +226,167 @@ test("aPageLeftBehindAsksNothingMore", async () => {
   assert.equal(s.asked.filter((a) => a.path === "files/by").length, 1);
 });
 
-test("aTabSeenAgainDrawsOnlyWhatChanged", async () => {
-  let files = [row("/w/a"), row("/w/b")];
-  let history = [change(1), change(2)];
+test("aListReadAgainKeepsItsRowsAndPlace", async () => {
+  let files = Array.from({ length: 150 }, (_, i) => row(`/w/${i}`));
+  let fail = false;
   const s = server({
-    files: () => ({ items: files, total: files.length, next_after: null }),
-    "files/history": () => (history.length ? { folder: "/w", items: history, next_after: null } : Object.assign(new Error("no such file"), { status: 404 })),
+    files: (p) => {
+      if (fail) return new Error("no answer");
+      const from = p.after ? Number(p.after) : 0;
+      const n = p.limit || 100;
+      return { items: files.slice(from, from + n), total: files.length, next_after: from + n < files.length ? String(from + n) : null };
+    },
+  });
+  const page = createFilesPage(route(), s);
+  await settle();
+  const more = rangeButton(page, "Load more");
+  more.fire("click");
+  await settle();
+  const rows = withClass(page.el, "files-row");
+  const box = withClass(page.el, "files-box")[0];
+  assert.equal(rows.length, 150);
+  rows[120].focus();
+  box.scrollTop = 4600;
+  await page.refresh();
+  assert.deepEqual(withClass(page.el, "files-row"), rows, "the same answer draws nothing again");
+
+  fail = true;
+  await page.refresh();
+  assert.deepEqual(withClass(page.el, "files-row"), rows, "a failed read wipes nothing");
+  fail = false;
+
+  // a cleanup deleted one file, another changed: the one with the focus
+  files = files.filter((f) => f.path !== "/w/3").map((f) => (f.path === "/w/120" ? { ...f, changes: 9 } : f));
+  await page.refresh();
+  const now = withClass(page.el, "files-row");
+  assert.equal(now.length, 149, "the rows of Load more are still there");
+  assert.equal(now[0], rows[0]);
+  assert.notEqual(now[119], rows[120]);
+  assert.equal(document.activeElement, now[119], "the focus is on the same file");
+  assert.equal(box.scrollTop, 4600);
+  assert.match(textOf(page.el), /149 files changed/);
+
+  files = [];
+  await page.refresh();
+  assert.match(textOf(box), /No file changes/);
+});
+
+// what a cleanup deleted is gone from the list behind a file too
+test("theListBehindAFileIsReadAgain", async () => {
+  let files = [row("/w/a"), row("/w/b")];
+  const held = [];
+  let wait = false;
+  const s = server({
+    files: () => {
+      const page = { items: files, total: files.length, next_after: null };
+      return wait ? new Promise((ok) => held.push(() => ok(page))) : page;
+    },
+    "files/history": { folder: "/w", items: [change(1)], next_after: null },
     "files/by": { items: [] },
   });
   const page = createFilesPage(route(), s);
   await settle();
-  const rows = withClass(page.el, "files-row");
+  page.apply(route({ path: "/w/b" }));
+  await settle();
+  files = [row("/w/b")];
   await page.refresh();
-  assert.deepEqual(withClass(page.el, "files-row"), rows, "the same answer draws nothing again");
-  files = [row("/w/b")]; // a cleanup deleted the changes of a
-  await page.refresh();
+  page.apply(route());
   await settle();
   assert.equal(withClass(page.el, "files-row").length, 1);
 
+  // and when the file is opened before the answer of the list has come
+  files = [row("/w/b", { changes: 7 })];
+  wait = true;
+  page.refresh();
   page.apply(route({ path: "/w/b" }));
   await settle();
+  held.forEach((f) => f());
+  await settle();
+  page.apply(route());
+  await settle();
+  assert.match(textOf(withClass(page.el, "files-row")[0]), /7 changes/);
+});
+
+test("aFileReadAgainKeepsWhatIsOpen", async () => {
+  let history = [change(1), change(2)];
+  let fail = null;
+  const s = server({
+    "files/history": () => fail || (history.length ? { folder: "/w", items: history, next_after: null } : Object.assign(new Error("no such file"), { status: 404 })),
+    "files/by": { items: [] },
+    "effects/1/diff": { diff: "@@ -1 +1 @@\n-a\n+b\n" },
+  });
+  const page = createFilesPage(route({ path: "/w/f" }), s);
+  await settle();
   const first = withClass(page.el, "files-change")[0];
-  await page.refresh();
-  assert.equal(withClass(page.el, "files-change")[0], first);
-  history = [change(2)];
+  withClass(first, "files-toggle")[0].fire("click");
+  await settle();
+  const asked = s.asked.filter((a) => a.path === "files/by").length;
+  history = [change(3), change(1)]; // a new change, and a cleanup deleted the last one
   await page.refresh();
   await settle();
-  assert.equal(withClass(page.el, "files-change").length, 1);
+  const now = withClass(page.el, "files-change");
+  assert.equal(now.length, 2);
+  assert.equal(now[1], first, "the open change is the same row");
+  assert.equal(withClass(first, "files-body")[0].hidden, false);
+  assert.deepEqual(s.asked.filter((a) => a.path === "files/by").slice(asked).map((a) => a.params.ids), ["3"], "only the new change is asked for");
+
+  fail = new Error("no answer");
+  await page.refresh();
+  assert.equal(withClass(page.el, "files-change").length, 2, "a failed read wipes nothing");
+  fail = null;
   history = [];
+  withClass(first, "files-toggle")[0].focus();
   await page.refresh();
-  await settle();
   assert.match(textOf(page.el), /No stored change of this file/);
+  assert.equal(document.activeElement.textContent, "f", "the focus goes to the heading");
+});
+
+test("anErrorIsGoneOnceTheServerAnswersAgain", async () => {
+  let fail = false;
+  const s = server({
+    files: () => (fail ? new Error("no answer") : { items: [row("/w/a")], total: 1, next_after: null }),
+    "files/history": () => (fail ? new Error("no answer") : { folder: "/w", items: [change(1)], next_after: null }),
+    "files/by": { items: [] },
+  });
+  const page = createFilesPage(route({ path: "/w/a" }), s);
+  await settle();
+  fail = true;
+  page.apply(route());
+  await settle();
+  page.apply(route({ path: "/w/a" }));
+  await settle();
+  assert.equal(withClass(page.el, "files-change").length, 0);
+  fail = false;
+  await page.refresh();
+  assert.equal(withClass(page.el, "files-change").length, 1);
+  page.apply(route());
+  await settle();
+  assert.equal(withClass(page.el, "files-row").length, 1);
+});
+
+// closed while its diff was on the way, then credited to another record: that record's diff shows
+test("aLateDiffOfAnotherRecordIsNotShown", async () => {
+  const late = [];
+  const by = [];
+  const told = { effect_id: 5, credit_id: 6, has_diff: true, label: "named", tool: { name: "Edit" }, session: { id: "s", title: "T" }, added: 1, removed: 0, lines: true };
+  const s = server({
+    "files/history": { folder: "/w", items: [change(5)], next_after: null },
+    "files/by": () => new Promise((ok) => by.push(() => ok({ items: [told] }))),
+    "effects/5/diff": () => new Promise((ok) => late.push(() => ok({ diff: "@@ -1 +1 @@\n-old\n+wrong record\n" }))),
+    "effects/6/diff": { diff: "@@ -1 +1 @@\n-old\n+right record\n" },
+  });
+  const page = createFilesPage(route({ path: "/w/f" }), s);
+  await settle();
+  const toggle = withClass(page.el, "files-toggle")[0];
+  toggle.fire("click");
+  toggle.fire("click");
+  by.forEach((f) => f());
+  await settle();
+  late.forEach((f) => f());
+  await settle();
+  toggle.fire("click");
+  await settle();
+  assert.match(textOf(withClass(page.el, "files-body")[0]), /right record/);
 });
 
 test("anUnknownFileSaysSo", async () => {
