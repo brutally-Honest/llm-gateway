@@ -79,6 +79,8 @@
 - **D28** (2026-12-25) — The month's calls are read ahead 3 seconds after a start, not at once:
   reading them during the first requests made the first sessions list 157 → 242 ms, and 178 ms in
   small slices. A 30-day cost card asked within those 3 seconds reads them itself (313 ms).
+  2026-12-25, addition: the read also waits while a session is being opened. The second largest
+  session, opened at that moment, took 7% longer than on main (2018 → 2168 ms); now 2001 → 2010 ms.
 - **D29** (2026-12-25) — In a thread that has calls with an agent id, a call without one is the main
   agent's, whatever its tool hooks say. A subagent that starts as a copy of the main conversation
   shares its thread, and guessing gave the main agent's later calls to it.
@@ -150,6 +152,16 @@ top. Rounds alternate between the two builds on one machine, nothing else runnin
 | Files list | 17 ms | 17 ms |
 | One file's history (42 changes), then who made each change | 2 ms, 185 ms | 2 ms, 24 ms |
 | Tools tab, largest session | 78 ms | |
+
+Measured again on the finished branch, each on a fresh process with no cache, alternating:
+
+| What | rounds | main | 070 | |
+|---|---|---|---|---|
+| Sessions list, first request | 14 | 153 ms | 156 ms | +2% |
+| Every row of the first page ready | 3 | 9768 ms | 10014 ms | +3% |
+| Sessions list, repeated | 3 | 131 ms | 133 ms | +2% |
+| First open, 3 largest sessions, one after another | 6 | 2184, 2001, 1474 ms | 2243, 2010, 1486 ms | +3, 0, +1% |
+| First open, 4th and 5th largest, alone | 14 | 1628, 963 ms | 1626, 974 ms | 0, +1% |
 
 | Command | time |
 |---|---|
