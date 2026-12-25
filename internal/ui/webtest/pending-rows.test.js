@@ -43,7 +43,7 @@ test("aPendingRowShowsItsCheapCellsAndAPlaceholderInEveryHeavyCell", () => {
   // real: start, folder in the place line, the session key on hover
   assert.match(textOf(td[1]), /\d/);
   assert.equal(withClass(tr, "splace")[0].textContent, "~/work/proj", "the folder, and no model yet");
-  assert.equal(withClass(tr, "splace")[0].title, "/home/u/work/proj");
+  assert.equal(withClass(tr, "splace")[0].title, "~/work/proj\n/home/u/work/proj");
   const link = byTag(tr, "a")[0];
   assert.equal(link.title, "session key k-123");
   assert.equal(link.textContent, "Details loading", "what a screen reader reads under the title bar");
@@ -150,8 +150,8 @@ const wideRule = (sel) => {
 test("theSessionsTableIsFixedWithExplicitWidthsAtBothBreakpoints", () => {
   assert.match(ruleBody(".sessions-page > .sp-list table"), /table-layout: fixed/);
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.status"), "width"), 23);
-  assert.equal(px(ruleBody(".sessions-page > .sp-list th.time"), "width"), 134);
-  assert.equal(px(ruleBody(".sessions-page > .sp-list th.dur"), "width"), 74);
+  assert.equal(px(ruleBody(".sessions-page > .sp-list th.time"), "width"), 146);
+  assert.equal(px(ruleBody(".sessions-page > .sp-list th.dur"), "width"), 78);
   // below 1,600 px: Work, Changes and Tokens 175 px; Session (no width) takes the rest
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.work, .sessions-page > .sp-list th.changes, .sessions-page > .sp-list th.tokens"), "width"), 175);
   // the automatic layout's Session rule stays for other .sp-list tables (ungrouped exchanges); here it is off

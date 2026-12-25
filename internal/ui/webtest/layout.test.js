@@ -193,28 +193,55 @@ test("sessionColumnKeepsItsMinimumAt1440", () => {
   const pad = Number(css.match(/main#app \{ padding: \d+px (\d+)px/)[1]);
   const wideTable = Math.max(floor, 1600 - 2 * pad - 2 * 17);
   assert.ok(wideTable - wideSum >= 20 * 16, `Session keeps 20rem at 1,600 px (has ${wideTable - wideSum}px)`);
-  // below the page's 1,600 px width (1,440 included) Work, Changes and Tokens wrap, two lines wide
+  // below the page's 1,600 px width (1,440 included) the automatic-layout tables wrap theirs too
   const narrow = css.match(/@media \(max-width: 1599px\) \{\n(\.sp-list td\.work, \.sp-list td\.changes, \.sp-list td\.tokens \{[^}]*\}\n\.sessions-page[^}]*\})/);
   assert.ok(narrow, "Work, Changes and Tokens wrap below 1,600 px");
   assert.match(narrow[1], /white-space: normal/);
   // the automatic layout's 12.5rem floor stays for the other .sp-list tables (ungrouped exchanges); the sessions table's fixed columns set its widths
   assert.match(narrow[1], /\.sp-list td\.work, \.sp-list td\.changes, \.sp-list td\.tokens \{[^}]*min-width: 12\.5rem/);
   assert.match(narrow[1], /\.sessions-page > \.sp-list td\.work, \.sessions-page > \.sp-list td\.changes, \.sessions-page > \.sp-list td\.tokens \{[^}]*min-width: 0/);
-  assert.equal(rule(".sp-list td .seg")["white-space"], "nowrap", "they wrap only at the dots");
   assert.equal(rule(".sp-list td.tokens .cost")["display"], "block", "the cost is a line of its own");
   assert.equal(rule(".sp-list td.tokens .cost")["white-space"], "nowrap", "and never breaks inside");
-  // the base count rule is nowrap; wider, Work and Changes keep it, while Tokens is set to wrap at the dots by the rule that follows the media block (spec 046 U2, tested below)
-  assert.equal(rule(".sp-list td.work, .sp-list td.tools, .sp-list td.changes, .sp-list td.dur, .sp-list td.tokens")["white-space"], "nowrap");
+});
+
+// spec 068: a fixed column does not grow with its text, so in every column with a fixed width
+// the text wraps inside it, at every width of the window; it used to run into the next column
+// from 1,600 px up ("25 failed" into "790 commands").
+test("noTextLeavesAFixedColumnAtAnyWidth", () => {
+  fixedWidths(css); // these five columns, and the glyph's, have a fixed width
+  const sel = ["time", "work", "changes", "dur", "tokens"].map((c) => `.sessions-page > .sp-list td.${c}`);
+  const cells = rule(sel.join(", "));
+  assert.equal(cells["white-space"], "normal");
+  assert.equal(cells["overflow-wrap"], "anywhere", "a word wider than its column breaks");
+  const later = css.slice(css.indexOf(`${sel.join(", ")} {`) + 1);
+  for (const m of later.matchAll(/\n([^\n{}]*\.sessions-page > \.sp-list td\.[^{}]*)\{([^}]*)\}/g)) assert.doesNotMatch(m[2], /nowrap/, `${m[1]} does not undo it`);
+  // a part between two dots stays together, and wraps inside itself only when it is alone wider
+  // than the column; an empty one (no failures) takes no line
+  const seg = rule(".sp-list td .seg");
+  assert.equal(seg.display, "inline-block");
+  assert.equal(seg["max-width"], "100%");
+  assert.equal(seg["white-space"], undefined);
+  assert.equal(rule(".sp-list td .seg:empty").display, "none");
+});
+
+// spec 068: on a phone the turn's times have a line of their own; beside the turn's number they
+// were cut off by the card's edge.
+test("aTurnsTimesAreNotCutOffOnAPhone", () => {
+  assert.equal(rule(".th .dur span")["white-space"], undefined, "the times wrap");
+  const phone = css.match(/@media \(max-width: 760px\) \{\n  main#app[\s\S]*?\n\}/)[0];
+  assert.match(phone, /\n  \.th \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(phone, /\n  \.th \.dur \{ grid-column: 1; grid-row: auto;/);
+  assert.match(phone, /\n  \.sesstabs > \.tabs \{ flex-wrap: wrap; \}/, "the tabs never widen the page");
 });
 
 // spec 046 U2 (research D13): Tokens holds four figures, so it wraps at the dots at every
-// width, not only below 1,600 px; each figure is a .seg span that stays on one line.
+// width, not only below 1,600 px.
 test("tokensWrapAtTheDotsAtEveryWidth", () => {
   const outsideMedia = css.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, "");
   const m = outsideMedia.match(/(^|\n)\.sp-list td\.tokens \{([^}]*)\}/);
   assert.ok(m, "a rule outside any @media block styles .sp-list td.tokens");
   assert.match(m[2], /(^|;)\s*white-space:\s*normal\s*(;|$)/, "Tokens wraps outside any media query");
-  assert.equal(rule(".sp-list td .seg")["white-space"], "nowrap", "each figure stays on one line");
+  assert.equal(rule(".sp-list td .seg").display, "inline-block", "each figure stays together");
 });
 
 // spec 027 C4 (Karthik, 2026-11-21): nothing shifts sideways when a scrollbar comes or goes:
