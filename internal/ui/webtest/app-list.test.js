@@ -1465,6 +1465,113 @@ test("followUpPausesWhileTheTabIsHidden", async (t) => {
   await go("#/ungrouped"); // no fetch of this test's clock is left running into the next test
 });
 
+// spec 066 AC16: a hidden tab gives its connection back after three seconds, and reads what it
+// missed when it is seen again
+const setHidden = (on) => {
+  document.hidden = on;
+  docListeners.visibilitychange.forEach((fn) => fn());
+};
+test("aHiddenTabClosesItsStreamAfterThreeSecondsAndReadsAgainWhenSeen", async (t) => {
+  let items = [sess("a", "alpha", stamp(5)), sess("b", "beta", stamp(4))];
+  await fresh(t, "#/", () => pageBody(items, { total: 2 }));
+  t.after(() => (document.hidden = false));
+  const first = streams.at(-1);
+  const made = streams.length;
+  sessionReqs.length = 0;
+
+  // a quick look at another tab, twice: the three seconds start anew each time
+  for (let i = 0; i < 2; i++) {
+    setHidden(true);
+    t.mock.timers.tick(2900);
+    setHidden(false);
+  }
+  await settle();
+  assert.equal(first.readyState, FakeEventSource.OPEN);
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "nothing is opened or read again");
+
+  setHidden(true);
+  t.mock.timers.tick(2999);
+  assert.equal(first.readyState, FakeEventSource.OPEN);
+  t.mock.timers.tick(1);
+  assert.equal(first.readyState, FakeEventSource.CLOSED);
+  t.mock.timers.tick(600000);
+  await settle();
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "a hidden tab asks for nothing");
+
+  items = [sess("c", "gamma", stamp(6)), sess("b", "beta", stamp(4))];
+  const held = deferred();
+  serve = async () => {
+    await held.promise;
+    return pageBody(items, { total: 2 });
+  };
+  const totals = todayReqs.length;
+  setHidden(false);
+  await settle();
+  assert.deepEqual([streams.length, streams.at(-1).url, sessionReqs.length, todayReqs.length], [made + 1, "/api/stream", 1, totals + 1]);
+  assert.deepEqual(ids(), ["a", "b"], "the old rows stay until the new ones are here");
+  held.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["c", "b"]);
+});
+
+test("aPageOpenedWhileTheTabIsHiddenConnectsWhenItIsSeen", async (t) => {
+  await fresh(t, "#/", () => pageBody([sess("a", "alpha", stamp(5))], { total: 1 }));
+  t.after(() => (document.hidden = false));
+  setHidden(true);
+  t.mock.timers.tick(3000);
+  await go("#/ungrouped");
+  const made = streams.length;
+  await go("#/");
+  assert.deepEqual(ids(), ["a"], "its rows are read");
+  assert.equal(streams.length, made, "and no stream is opened");
+  setHidden(false);
+  await settle();
+  assert.equal(streams.length, made + 1);
+});
+
+// the page of unassigned connections is read again in place: what did not change is not drawn again
+test("theUnassignedPageIsReadAgainInPlaceWhenTheTabIsSeen", async (t) => {
+  await fresh(t);
+  const group = (host) => ({ host, port: 443, count: 1, bytes_in: 1, bytes_out: 1, last: stamp(1) });
+  replies["/api/effects/unassigned/groups"] = { connections: 1, harness: 0, groups: [group("one.example")] };
+  replies["/api/effects/unassigned"] = { effects: [] };
+  t.after(() => {
+    document.hidden = false;
+    delete replies["/api/effects/unassigned/groups"];
+    delete replies["/api/effects/unassigned"];
+  });
+  await go("#/effects/unassigned");
+  const row = () => withClass(byId("app"), "group-row")[0];
+  const awayAndBack = async () => {
+    setHidden(true);
+    t.mock.timers.tick(3000);
+    assert.equal(streams.at(-1).readyState, FakeEventSource.CLOSED);
+    setHidden(false);
+    await settle();
+    assert.equal(streams.at(-1).readyState, FakeEventSource.OPEN);
+  };
+  const before = row();
+  assert.match(text(), /one\.example/);
+  await awayAndBack();
+  assert.equal(row(), before, "nothing new: the same row, not a new one");
+  replies["/api/effects/unassigned/groups"] = { __status: 500, message: "store boom" };
+  await awayAndBack();
+  assert.equal(row(), before, "a failed read leaves what is there");
+  // a file has no live event of its own: the read after the failed one asks for the files too,
+  const file = (id, path) => ({ id, kind: "file", path, op: "write", at: stamp(2), detail: {} });
+  replies["/api/effects/unassigned/groups"] = { connections: 2, harness: 0, groups: [group("one.example"), group("two.example")] };
+  replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt")] };
+  streams.at(-1).emit("effects", { unassigned_connections: 2 });
+  await settle();
+  assert.match(text(), /two\.example/);
+  assert.match(text(), /new\.txt/);
+  // and so does every return, when the connections are the same
+  replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt"), file(8, "/work/newer.txt")] };
+  await awayAndBack();
+  assert.match(text(), /newer\.txt/);
+  await go("#/ungrouped");
+});
+
 test("aLateAnswerFromAnOlderListFetchIsDropped", async (t) => {
   const slow = deferred();
   let n = 0;

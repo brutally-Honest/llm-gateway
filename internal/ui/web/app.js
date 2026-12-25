@@ -338,11 +338,30 @@ async function fireFollow() {
   armFollow();
 }
 
-// A tab that is hidden makes no follow-up fetches; showing it again carries on.
+// A tab that is hidden makes no follow-up fetches; showing it again carries on. Its live
+// connection closes too, after HIDDEN_MS, so a quick look at another tab costs nothing; shown
+// again, the page connects and reads what it missed (spec 066 AC16).
+const HIDDEN_MS = 3000;
+let hiddenTimer = null;
+function seenAgain() {
+  if (hiddenTimer) clearTimeout(hiddenTimer);
+  hiddenTimer = null;
+  resumeStreams();
+}
 if (typeof document.addEventListener === "function") {
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) pauseFollow();
-    else armFollow();
+    if (!document.hidden) {
+      seenAgain();
+      armFollow();
+      return;
+    }
+    pauseFollow();
+    if (!hiddenTimer) {
+      hiddenTimer = setTimeout(() => {
+        hiddenTimer = null;
+        pauseStreams();
+      }, HIDDEN_MS);
+    }
   });
 }
 
@@ -634,11 +653,11 @@ function startStream() {
       shell.setLive(...liveText(st));
     },
     "stream",
-    // back on this page: the rows and numbers stay until the new ones are here
+    // the page is seen again: its rows and numbers stay until the new ones are here
     () => {
       loadPage(curPage, true);
       loadUngroupedHead();
-      scheduleToday();
+      loadTodayNow();
     },
   );
 }
@@ -757,6 +776,10 @@ async function showSession(id) {
       }
       if (name === "snapshot_error") {
         page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
+        // a cleanup may have deleted the session while the page had no stream to hear it on
+        getJSON(`sessions/${enc(id)}`).catch((e) => {
+          if (e.status === 404 && mine === seq) reloadAll();
+        });
         return;
       }
       if (name !== "view") return;
@@ -803,19 +826,16 @@ async function showUnassigned() {
     }
   });
   const readGroups = () => getJSON("effects/unassigned/groups");
-  try {
+  const readFiles = async () => {
     let files = [];
-    const [groups] = await Promise.all([
-      readGroups(),
-      (async () => {
-        for (;;) {
-          const p = await getJSON("effects/unassigned", { kind: "file", after: lastID(files), limit: 5000 });
-          if (mine !== seq) return;
-          files = files.concat(p.effects);
-          if (p.effects.length < 5000) break;
-        }
-      })(),
-    ]);
+    for (;;) {
+      const p = await getJSON("effects/unassigned", { kind: "file", after: lastID(files), limit: 5000 });
+      files = files.concat(p.effects);
+      if (p.effects.length < 5000 || mine !== seq) return files;
+    }
+  };
+  try {
+    const [groups, files] = await Promise.all([readGroups(), readFiles()]);
     if (mine !== seq) return;
     state = { groups, files, loading: false, error: "" };
   } catch (e) {
@@ -828,38 +848,49 @@ async function showUnassigned() {
   // change is never dropped.
   let reading = false;
   let again = false;
+  let filesToo = false; // the files have no event of their own: they are read when the page is seen again
+  const refresh = async () => {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        again = false;
+        const both = filesToo;
+        filesToo = false;
+        try {
+          const [groups, files] = await Promise.all([readGroups(), both ? readFiles() : state.files]);
+          if (mine !== seq) return;
+          // nothing new: what is on screen stays, with the groups that are open
+          if (!state.error && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
+          state = { ...state, groups, files, error: "" };
+          draw();
+        } catch {
+          filesToo ||= both; // the page keeps what it shows; the next read asks again
+        }
+      } while (again && mine === seq);
+    } finally {
+      reading = false;
+    }
+  };
   closeStream = openStream(
-    async (name, data) => {
+    (name, data) => {
       if (name === "pruned" && mine === seq) {
         reloadAll();
         return;
       }
       if (name !== "effects" || data.unassigned_connections === undefined || mine !== seq) return;
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
-      if (reading) {
-        again = true;
-        return;
-      }
-      reading = true;
-      try {
-        do {
-          again = false;
-          try {
-            const groups = await readGroups();
-            if (mine !== seq) return;
-            state = { ...state, groups };
-            draw();
-          } catch {
-            // the page keeps what it shows
-          }
-        } while (again && mine === seq);
-      } finally {
-        reading = false;
-      }
+      refresh();
     },
     () => {},
     "stream",
-    reloadAll, // back on this page: the files have no event of their own
+    () => {
+      filesToo = true;
+      refresh();
+    },
   );
 }
 
@@ -1115,12 +1146,13 @@ function reloadAll() {
   route();
 }
 
-// A page that is left gives its live connection back; the Back button may show the same page
-// again, and then the stream is opened again (api.js).
+// A page that is left gives its live connection back at once; the Back button may show the same
+// page again. A tab opened in the background connects when it is first seen.
 window.addEventListener("pagehide", pauseStreams);
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) resumeStreams();
+  if (e.persisted && !document.hidden) seenAgain();
 });
+if (document.hidden) pauseStreams();
 
 window.addEventListener("hashchange", route);
 route();

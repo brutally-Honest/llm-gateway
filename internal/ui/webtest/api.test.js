@@ -133,4 +133,13 @@ test("aPausedStreamHoldsNothingAndOpensAgainOnce", (t) => {
   pauseStreams();
   resumeStreams();
   assert.equal(openNow(), 0, "a stream that was closed for good stays closed");
+
+  // a stream asked for while nobody sees the page waits until somebody does
+  pauseStreams();
+  const n = made.length;
+  const closeLate = openStream(() => {}, () => {});
+  assert.equal(made.length, n);
+  resumeStreams();
+  assert.deepEqual([made.length, openNow()], [n + 1, 1]);
+  closeLate();
 });

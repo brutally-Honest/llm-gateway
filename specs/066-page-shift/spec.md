@@ -12,7 +12,7 @@ A session page draws its tabs and a loader at the top at once, and the overview 
 
 Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px. With that line on screen the seven cards are 123 px wide and leave 400 px empty on the right at 1400 px, the cost breaks onto two lines, and the space around the filter row is 44 px above and 14 px below it (61 px below at 760 px, 87 px at 420 px). In the Stark style the dot of a running session in the list is black in light and white in dark, so it does not look live.
 
-Found while checking: after the page was left for another address and opened again about ten times in one tab, requests wait for good and the page stays empty. v1.1.0 has it too.
+Found while checking: after the page was left for another address and opened again about ten times in one tab, requests wait for good and the page stays empty. v1.1.0 has it too. For the same reason a seventh tab with a live page does not load while six others are open.
 
 ## Goal
 
@@ -43,6 +43,7 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **AC13** — The dot of a running session in the sessions list shall be the same green in Stark as in Lean, in dark and in light.
 - **AC14** — When the page is left for another address, or reloaded, the system shall close its live connection, so that after any number of loads and moves in one tab every request finishes.
 - **AC15** — When the browser's Back or Forward button shows a page it kept, the system shall open the live connection again and read again what the page may have missed, keeping what is on screen, and the scroll place, until the answer arrives.
+- **AC16** — When a tab has been hidden for 3 seconds (another tab in front, or the window minimised), the system shall close its live connection. When the tab is seen again, the system shall connect again and read its rows and numbers again, with the old ones on screen until the new ones arrive, the scroll place kept and nothing else moved. With ten tabs on live pages, every request of the tab in front shall finish.
 
 ## Edge cases
 
@@ -61,4 +62,8 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **E13** — The page is left while it waits to connect again → it does not connect while it is away; back on it, it connects at once (AC14, AC15).
 - **E14** — The page comes back within the 30 s the server asked for after a failed snapshot → it waits for the rest of them (AC15).
 - **E15** — A cleanup deleted sessions while the page was away → they are gone from the list once its rows are read again; the page of unassigned connections is drawn anew (AC15).
-- **E16** — Seven tabs with a live page at once → the seventh waits, as before: the browser's limit is for all its tabs together. Not changed here.
+- **E16** — Seven live pages in view at once, in windows side by side → the seventh waits: the browser's limit is for all its windows together. Not changed here.
+- **E17** — More than six tabs are gone through within 3 seconds → the seventh waits until the first has closed, at most about 4 seconds, then loads (AC16).
+- **E18** — A cleanup deleted the session while its tab was hidden → the page says "Session not found." when it is seen again (AC16).
+- **E19** — A tab is opened in the background → its rows are read, and it connects when it is first seen (AC16).
+- **E20** — A tab is hidden while a session's page is still loading → the connection is not opened until the tab is seen (AC16).

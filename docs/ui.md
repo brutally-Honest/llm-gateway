@@ -489,8 +489,16 @@ When you leave the page for another address, its live connection closes, so a ta
 for as long as you like. If the Back button shows the page again, it connects again and reads
 what it missed; what you saw stays in place until then.
 
-A browser allows six connections to one address, over all its tabs. Each open tab with a live
-page uses one, so a seventh such tab waits until you close another.
+A tab you cannot see (another tab is in front, or the window is minimised) closes its live
+connection after 3 seconds, so a quick look at another tab changes nothing. When you see it
+again, it connects again and reads its rows and numbers again. The old ones stay on screen until
+the new ones arrive, and the page stays where you had scrolled to. A tab opened in the background
+connects when you first look at it. If a cleanup deleted the session meanwhile, its page says so.
+
+This is why you can keep any number of tabs open. A browser allows six connections to one
+address, over all its tabs, and each live connection uses one. Two cases remain. If you go
+through more than six tabs within 3 seconds, the next one waits until the first has closed its
+connection. And seven live pages in windows side by side, all in view, are one too many.
 
 ## When something fails
 

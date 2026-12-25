@@ -116,21 +116,30 @@ const maxDelay = 30000;
 // snapshotRetry is the retry the server sets with snapshot_error; the page never reopens sooner.
 const snapshotRetry = 30000;
 
-// The streams open now. A browser keeps a page the reader leaves, frozen, for its Back button,
-// and an open stream keeps its connection with it. A browser allows six connections to one
-// address, so after a few such pages every other request waited for good (spec 066 AC14).
-// app.js calls these when the page is left (pagehide) and when it comes back (pageshow).
+// The streams of this page. A browser allows six connections to one address, over all its tabs,
+// and an open stream takes one. A page nobody sees must not keep it, or every other request
+// waits for good: a hidden tab, and a page the reader left, which the browser keeps, frozen, for
+// its Back button (spec 066 AC14, AC16). app.js says when nobody sees the page (away) and when
+// somebody does again. A stream that is asked for meanwhile waits for that too.
 const streams = new Set();
-export const pauseStreams = () => streams.forEach((s) => s.pause());
-export const resumeStreams = () => streams.forEach((s) => s.resume());
+let away = false;
+export function pauseStreams() {
+  away = true;
+  for (const s of streams) s.pause();
+}
+export function resumeStreams() {
+  if (!away) return;
+  away = false;
+  for (const s of streams) s.resume();
+}
 
 // openStream opens /api/<path> and calls onEvent(name, data) and onState(state). The
 // browser retries a dropped connection itself; when it gives up for good (readyState
 // CLOSED, as after a 503 too_many_streams or shutting_down), a new stream is opened with
 // backoff, 1 s doubling to 30 s, reset by a successful snapshot. States are connected,
 // disconnected and snapshot_error; after snapshot_error no other state is reported until a
-// later snapshot succeeds (E22). onReturn is called when the page is shown again after it was
-// left: the stream is open again, but what it said meanwhile is lost (a new stream's snapshot
+// later snapshot succeeds (E22). onReturn is called when the page is seen again after
+// pauseStreams: the stream is open again, but what it said meanwhile is lost (a new stream's snapshot
 // holds the newest rows, and never says what was deleted). It returns a close function.
 export function openStream(onEvent, onState, path = "stream", onReturn = () => {}) {
   let es = null;
@@ -193,15 +202,9 @@ export function openStream(onEvent, onState, path = "stream", onReturn = () => {
     if (es) es.close();
     es = null;
   };
-  let paused = false;
   const stream = {
-    pause() {
-      paused = true;
-      drop();
-    },
+    pause: drop,
     resume() {
-      if (!paused) return;
-      paused = false;
       delay = firstDelay;
       const wait = holdUntil - Date.now();
       if (wait > 0) timer = setTimeout(connect, wait);
@@ -210,7 +213,7 @@ export function openStream(onEvent, onState, path = "stream", onReturn = () => {
     },
   };
   streams.add(stream);
-  connect();
+  if (!away) connect();
   return () => {
     closed = true;
     streams.delete(stream);

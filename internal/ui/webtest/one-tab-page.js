@@ -38,8 +38,15 @@ class PageEventSource {
 
 // node warns, once per thread, when its own localStorage is read without a file
 Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true });
+// the page's waits (three seconds before a hidden tab closes its stream) pass 100 times faster
+const wait = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms = 0, ...args) => wait(fn, ms / 100, ...args);
+
+const docListeners = {};
 let hash = workerData.hash;
 Object.assign(document, {
+  hidden: Boolean(workerData.hidden),
+  addEventListener: (name, fn) => (docListeners[name] ||= []).push(fn),
   getElementById: (id) => {
     if (!nodes.has(id)) nodes.set(id, new StubElement("div"));
     return nodes.get(id);
@@ -66,6 +73,10 @@ parentPort.on("message", (m) => {
     return;
   }
   if (m.type === "go") location.hash = m.hash;
+  else if (m.type === "hidden") {
+    document.hidden = m.hidden;
+    for (const fn of docListeners.visibilitychange) fn();
+  }
   else fire(m.type, { persisted: m.persisted });
   parentPort.postMessage({ type: "done" });
 });
