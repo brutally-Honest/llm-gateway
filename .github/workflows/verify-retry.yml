@@ -1,0 +1,40 @@
+# Restarts the macOS job of a verify run when GitHub had no machine for it (spec 067), so
+# nobody has to. The script says what counts as that and what is left alone.
+# workflow_run always runs this file and the script from main, never a PR's version, so the
+# write permission is not reachable from a PR.
+name: verify-retry
+
+on:
+  workflow_run:
+    workflows: [verify]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The verify run whose macOS job got no machine
+        required: true
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+# One at a time per verify run; a second one waits, then finds nothing left to do.
+concurrency:
+  group: verify-retry-${{ github.event.workflow_run.id || inputs.run_id }}
+
+jobs:
+  retry:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'success' }}
+    runs-on: ubuntu-latest
+    # 12 restarts of 15 minutes each, plus the run that finally gets a machine.
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restart the macOS job while it gets no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: .github/scripts/retry-no-runner.sh "$RUN_ID"
