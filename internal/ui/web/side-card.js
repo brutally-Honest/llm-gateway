@@ -2,16 +2,19 @@ import { button, bytes, clock, dur, el, num, plural, skeleton } from "./fmt.js";
 import { diffNode } from "./dialog.js";
 import { chipTitle, termHelp } from "./terms.js";
 import { allHistoryLink } from "./all-history.js";
+import { yoursNodes } from "./user-command.js";
 
 // The right card (spec 016 AC9, AC10): the session's Files, Commands, Sites and Context
 // as four tabs. Every row, count and sentence comes from the view; rows open the details
 // dialog, and a model call opens the call details dialog (spec 017 AC5).
-// ctx: { open(key, opener), callHref(exchangeId), noteOpener(node) }.
+// ctx: { open(key, opener), callHref(exchangeId), noteOpener(node), showTurn(n), tools }.
+// ctx.tools is the Tools tab (tools-tab.js), which loads its own figures (spec 070).
 
 const TABS = [
   { id: "files", label: "Files", count: (v) => (v.files.changed || []).length },
-  { id: "commands", label: "Commands", count: (v) => (v.commands.items || []).length },
+  { id: "commands", label: "Commands", count: (v) => (v.commands.items || []).length + (v.commands.yours || []).length },
   { id: "sites", label: "Sites", count: (v) => (v.sites.items || []).length },
+  { id: "tools", label: "Tools", count: () => null },
   { id: "context", label: "Context", count: () => null },
 ];
 
@@ -124,6 +127,7 @@ function fileRow(it, ctx, scope) {
     for (const e of it.changes && it.changes.length ? it.changes : [last]) {
       const head = el("div", "change-head");
       head.append(el("span", "", `${cap(e.change)}${where(e) ? ` in ${where(e)}` : ""}`), el("span", "muted", e.at ? clock(e.at) : ""));
+      if (e.agent) head.append(el("span", "agent", e.agent));
       if (e.by) head.append(el("span", "muted", e.by));
       body.append(head, changeBody(e, it.path, ctx));
     }
@@ -215,10 +219,15 @@ function commandsPanel(c, ctx) {
     if (c.sum.longest) longest.title = c.sum.longest;
     out.push(sumLine(longest));
   }
+  // the ! commands the user ran are listed apart from the ones Claude ran (spec 070)
+  const yours = c.yours || [];
+  if (yours.length) out.push(...yoursNodes(yours, ctx.showTurn));
   if (c.empty) {
-    out.push(el("p", "muted-note pad", c.empty));
+    // the server's note says no command was seen at all, which yours would contradict
+    out.push(el("p", "muted-note pad", yours.length ? "Claude ran no commands." : c.empty));
     return out;
   }
+  if (yours.length) out.push(el("h3", "", `Claude ran · ${(c.items || []).length}`));
   out.push(rows((c.items || []).map((it) => {
     const ok = it.chip === "ok";
     const ic = el("span", `ic ${ok ? "ok" : it.chip === "failed" ? "bad" : ""}`.trim(), it.state.glyph);
@@ -368,12 +377,16 @@ export function createSideCard(ctx = {}) {
   // redraws the Files tab
   ctx = { ...ctx, openFiles: new Set(), filesBy: { mode: "file" } };
   const lead = ctx.lead || null;
-  const specs = lead ? [lead, ...TABS] : TABS;
+  const tools = ctx.tools && ctx.tools.el ? ctx.tools : null;
+  const own = TABS.filter((t) => t.id !== "tools" || tools);
+  const specs = lead ? [lead, ...own] : own;
   const root = el(lead ? "section" : "aside", lead ? "sesstabs" : "sidebar card");
   root.setAttribute("aria-label", lead ? "The session" : "What this session touched");
   const list = el("div", "tabs");
   list.setAttribute("role", "tablist");
-  list.setAttribute("aria-label", lead ? `${lead.label}, files, commands, sites and context` : "Files, commands, sites and context");
+  const names = own.map((t) => t.label.toLowerCase());
+  const all = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  list.setAttribute("aria-label", lead ? `${lead.label}, ${all}` : all[0].toUpperCase() + all.slice(1));
   const scroll = el("div", lead ? "tabpanels" : "scroll");
   root.append(list, scroll);
   let selected = lead ? lead.id : "files";
@@ -391,6 +404,7 @@ export function createSideCard(ctx = {}) {
       panels.get(tid).hidden = !on;
       if (on && focus && typeof t.btn.focus === "function") t.btn.focus();
     }
+    if (tools) tools.setOpen(id === "tools");
   }
 
   specs.forEach((spec, i) => {
@@ -414,6 +428,7 @@ export function createSideCard(ctx = {}) {
     panel.setAttribute("role", "tabpanel");
     panel.setAttribute("aria-labelledby", btn.id);
     if (spec === lead) panel.append(lead.el);
+    if (spec.id === "tools") panel.append(tools.el);
     scroll.append(panel);
     panels.set(spec.id, panel);
   });
@@ -425,7 +440,9 @@ export function createSideCard(ctx = {}) {
     // focus and scroll inside unchanged tabs.
     update(view) {
       if (!view) return;
+      if (tools) tools.changed(view);
       for (const [id, t] of tabs) {
+        if (id === "tools") continue;
         if (t.spec === lead) {
           const n = lead.count(view);
           t.count.textContent = n === null || n === undefined ? "" : String(n);

@@ -2,10 +2,12 @@ import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fm
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
 import { chipTitle, termHelp } from "./terms.js";
+import { totalCost } from "./cost.js";
+import { userCommandNode } from "./user-command.js";
 
 // The story's turn cards (spec 016 AC4–AC8, 017 AC13–AC18). Every fact comes from the
 // server's view: these functions only lay it out. ctx: { open(target, opener),
-// callHref(exchangeId), noteOpener(node), isOpen(key), setOpen(key, open) }. A turn shows
+// callHref(exchangeId), noteOpener(node), isOpen(key), setOpen(key, open), openAgent(id) }. A turn shows
 // its prompt, its chips and its final answer; a chip opens its panel (the steps, the
 // files, the sites…), one at a time; isOpen and setOpen keep what was opened across live
 // redraws.
@@ -89,6 +91,33 @@ function effectList(list, ctx) {
   return ul;
 }
 
+// agentLink is a subagent's name as a control that opens its group in the Agents view.
+function agentLink(ctx, id, text) {
+  const b = button("linkish agent-link", text, () => ctx && ctx.openAgent && ctx.openAgent(id));
+  b.dataset.k = `agent:${id}`;
+  return b;
+}
+
+// spawnedFacts is what an Agent call says about the subagent it started (spec 070): its
+// name, model, calls, running time and cost, in one line.
+function spawnedFacts(ctx, s) {
+  const cost = totalCost(s.cost).text;
+  const facts = [s.model, plural(s.calls, "call"), dur(s.run_ms), cost === "—" ? "cost unknown" : cost].filter((x) => x && x !== "—");
+  return [agentLink(ctx, s.id, s.name), el("span", "muted small spawned", facts.join(" · "))];
+}
+
+// readsNode is a step's reports and messages from subagents, each a line that opens its agent.
+function readsNode(reads, ctx) {
+  const box = el("div", "reads");
+  for (const r of reads) {
+    const line = el("p", `read read-${r.kind}`);
+    // a background command has no agent to open
+    line.append(r.agent ? agentLink(ctx, r.agent, r.text) : el("span", "", r.text));
+    box.append(line);
+  }
+  return box;
+}
+
 // toolNode is one tool call as a line (AC5): state, name, agent, summary, lines, run
 // time; a failed call's first error line; its effects; the sub-agent it spawned.
 export function toolNode(l, ctx) {
@@ -102,13 +131,16 @@ export function toolNode(l, ctx) {
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(el("span", "agent", l.agent));
-  if (l.summary) line.append(el("code", "", l.summary));
+  // an Agent call whose subagent is known is one line about it; its own steps are in Agents
+  if (l.spawned) line.append(...spawnedFacts(ctx, l.spawned));
+  else if (l.summary) line.append(el("code", "", l.summary));
   if (l.added > 0 || l.removed > 0) {
     const ls = el("span", "ls");
     ls.append(el("span", "a", `+${l.added}`), " ", el("span", "d", `−${l.removed}`));
     line.append(ls);
   }
-  if (l.dur_ms !== undefined && l.dur_ms !== null) line.append(el("span", "tm", `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`));
+  // the call's own time is only the launch: the subagent's is in its facts
+  if (!l.spawned && l.dur_ms !== undefined && l.dur_ms !== null) line.append(el("span", "tm", `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`));
   li.append(line);
   if (l.first_error) li.append(el("div", "why", l.first_error));
   if ((l.effects || []).length) li.append(effectList(l.effects, ctx));
@@ -135,13 +167,14 @@ const folds = new WeakMap();
 // foldToggle is a stepper item's header button and its body: the button folds and
 // unfolds the body. key names the fold for ctx.isOpen and ctx.setOpen; the body starts
 // open only when the user opened it before.
-function foldToggle(ctx, key, id) {
+export function foldToggle(ctx, key, id, onOpen) {
   const body = el("div", "fold-body");
   body.id = id;
   const set = (open, remember = true) => {
     body.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
     if (remember && ctx && ctx.setOpen) ctx.setOpen(key, open);
+    if (open && onOpen) onOpen();
   };
   const toggle = button("fold", undefined, () => set(body.hidden));
   toggle.setAttribute("aria-controls", id);
@@ -163,7 +196,7 @@ function peek(tools) {
   return tools.map((l) => [l.state && l.state.glyph, l.name, l.summary].filter(Boolean).join(" ")).join(" · ");
 }
 
-function toolList(list, ctx) {
+export function toolList(list, ctx) {
   const ul = el("ul", "tools");
   for (const l of list) ul.append(toolNode(l, ctx));
   return ul;
@@ -191,6 +224,7 @@ export function stepNode(s, ctx) {
     say.append(what);
     if (s.thinking) say.append(callLink(ctx, s.exchange_id, "Read the thinking", "linkish"));
     li.append(say);
+    if ((s.reads || []).length) li.append(readsNode(s.reads, ctx));
     return li;
   }
   const { toggle, body } = foldToggle(ctx, `step:${s.exchange_id}`, `steps-${s.exchange_id}`);
@@ -204,13 +238,15 @@ export function stepNode(s, ctx) {
     g.id = `several-${s.exchange_id}`;
     body.append(g, effectList(several, ctx));
   }
-  li.append(say, body);
+  li.append(say);
+  if ((s.reads || []).length) li.append(readsNode(s.reads, ctx));
+  li.append(body);
   return li;
 }
 
 // foldItem is a stepper item that is not a model call: the hooks' tool calls of a turn,
 // or the effects no tool call caused. Its line says what it holds; its body is folded.
-function foldItem(ctx, key, title, content, cls = "", help = "") {
+export function foldItem(ctx, key, title, content, cls = "", help = "") {
   const li = el("li", `step ${cls}`.trim());
   const say = el("div", "say");
   const { toggle, body } = foldToggle(ctx, key, `fold-${key.replace(/[^\w-]/g, "-")}`);
@@ -369,6 +405,7 @@ function callRow(s, ctx) {
   if (n) what.append(el("span", "muted", ` · ${plural(n, "tool call")}`));
   li.append(what);
   if (s.thinking) li.append(callLink(ctx, s.exchange_id, "Read the thinking", "linkish small"));
+  if ((s.reads || []).length) li.append(readsNode(s.reads, ctx));
   return li;
 }
 
@@ -383,11 +420,14 @@ function toolRow({ l, s }, ctx) {
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
   if (l.agent) line.append(" ", el("span", "agent", l.agent));
-  if (l.summary) line.append(" ", el("code", "", l.summary));
+  if (l.spawned) {
+    const [link, facts] = spawnedFacts(ctx, l.spawned);
+    line.append(" ", link, " ", facts);
+  } else if (l.summary) line.append(" ", el("code", "", l.summary));
   li.append(line);
   const r = el("span", "r");
   if (l.added > 0 || l.removed > 0) r.append(el("span", "a", `+${l.added}`), " ", el("span", "d", `−${l.removed}`), " ");
-  if (l.dur_ms !== undefined && l.dur_ms !== null) r.append(el("span", "tm", `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`));
+  if (!l.spawned && l.dur_ms !== undefined && l.dur_ms !== null) r.append(el("span", "tm", `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`));
   li.append(r);
   if (l.first_error) li.append(el("div", "why", l.first_error));
   return li;
@@ -600,6 +640,13 @@ export function turnClock(box) {
   return (d && [...d.children].find((c) => c.tagName.toLowerCase() === "b")) || null;
 }
 
+// turnTitle is the heading in a turn's header.
+export function turnTitle(box) {
+  const st = turnStates.get(box);
+  const k = st && st.head.children[0];
+  return (k && k.children[0]) || null;
+}
+
 // descendants lists every element under n.
 const descendants = (n) => (n.children || []).flatMap((c) => [c, ...descendants(c)]);
 
@@ -629,8 +676,10 @@ function bodySlots(st, t, ctx) {
     st.slots.set(key, { sig, node });
     want.push(node);
   };
-  if (t.n) {
-    const sig = JSON.stringify([t.background, t.prompt, t.prompt_source, t.reminders, t.reminders_omitted_bytes, t.message_omitted_bytes]);
+  if (t.kind === "command") {
+    slot("command", JSON.stringify(t.command), () => userCommandNode(t));
+  } else if (t.n) {
+    const sig = JSON.stringify([t.kind, t.background, t.prompt, t.prompt_source, t.reminders, t.reminders_omitted_bytes, t.message_omitted_bytes]);
     slot("prompt", sig, () => {
       const extra = [];
       // where the text came from and what this page left out; the stored request is always whole (056)
@@ -639,13 +688,15 @@ function bodySlots(st, t, ctx) {
       if ((t.reminders || []).length) extra.push(remindersNode(t.reminders));
       if (t.reminders_omitted_bytes) extra.push(el("p", "muted small", `Reminders shortened for this page: ${bytes(t.reminders_omitted_bytes)} not shown. The stored request is complete: open the call’s details to read it.`));
       // a background turn's text is the client's notice of a finished task, not a prompt (018)
-      return textBlock("prompt", t.background ? "Background task" : "Prompt", t.prompt || "(no prompt text)", extra, null, { shared: true });
+      const who = t.background ? "Background task" : t.kind === "message" ? "Message from another session" : "Prompt";
+      return textBlock("prompt", who, t.prompt || "(no prompt text)", extra, null, { shared: true });
     });
   }
   // the chips show everything but the header's and the text blocks' own fields
   const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, title, ...rest } = t;
   slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
-  if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Final answer", t.answer, [], null, { shared: true }));
+  const answered = t.kind === "command" ? "Claude’s reply" : "Final answer";
+  if (t.answer) slot("answer", t.answer, () => textBlock("answer", answered, t.answer, [], null, { shared: true }));
   else st.slots.delete("answer");
   return want;
 }
@@ -656,11 +707,17 @@ function turnHead(t) {
   const k = el("div", "k");
   const h = el("h2", "", t.n ? `Turn ${t.n}` : "Before the first prompt");
   h.id = `h-${t.n}`;
+  h.tabIndex = -1; // "Started in turn N" puts the focus here
   k.append(h, el("span", "", clock(t.at)));
   if (t.background) k.append(el("span", "bg", "background task"));
+  if (t.kind === "command") k.append(el("span", "cmd-mark", "! your command"));
+  if (t.kind === "message") k.append(el("span", "bg", "another session"));
   if (t.end) k.append(el("span", `end${t.end.word === "ended by error" ? " bad" : ""}`, markText(t.end)));
   const d = el("div", "dur");
-  if (t.hooks_only) {
+  if (t.kind === "command" && !(t.steps || []).length) {
+    // a ! command's time is never sent, and no call answered it
+    d.append(el("span", "", "time not reported"));
+  } else if (t.hooks_only) {
     // a hooks-only turn says it once, in its model chip ("none captured", 027 C4)
     if (t.background) d.append(el("b", "", "—"), el("span", "", "no model call answered it"));
   } else {
