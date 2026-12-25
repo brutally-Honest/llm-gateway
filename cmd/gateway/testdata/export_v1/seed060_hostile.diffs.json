@@ -1,0 +1,766 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiLi4vLi4vZXRjL3Bhc3N3ZFwiOyB4PS5tZCJd",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "``` # \u003cimg src=x onerror=alert(1)\u003e [link](javascript:alert(1)) CRLF line lone CR ```",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T09:05:00Z",
+      "to": "2026-07-06T09:40:02Z",
+      "folder": "/work",
+      "folder_full": "/work",
+      "account": {
+        "label": "unknown",
+        "orgs": []
+      },
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "client": "claude-code",
+      "key": "../../etc/passwd\"; x=.md",
+      "turns": 2,
+      "calls": 2,
+      "time": {
+        "clock_ms": 2102000,
+        "model_ms": 4000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "between_ms": 2098000
+      },
+      "files": {
+        "changed": 4,
+        "added": 8,
+        "removed": 3,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": null
+      },
+      "needs_look": [
+        {
+          "kind": "unmatched",
+          "tone": "info",
+          "glyph": "?",
+          "title": "Write hostile/```fence```/\u003cimg src=x onerror=alert(1)\u003e.md ran with no captured call asking for it",
+          "sub": "turn 1 · ? unmatched",
+          "go": "Open",
+          "target": {
+            "kind": "tool",
+            "id": "h-t1",
+            "turn": 1
+          }
+        }
+      ],
+      "more_look": 0,
+      "look_kinds": [
+        {
+          "kind": "unmatched",
+          "count": 1,
+          "words": "1 unmatched tool call"
+        }
+      ],
+      "tokens": {
+        "input": 2400,
+        "output": 480,
+        "cache_write": null,
+        "cache_read": null,
+        "incomplete": true,
+        "cost": {
+          "usd": "0.0096",
+          "source": "Anthropic",
+          "priced": 2,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 0,
+          "at_least": 2,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "3fe523f787100d90",
+        "prompt": "```\n# \u003cimg src=x onerror=alert(1)\u003e\n[link](javascript:alert(1))\r\nCRLF line\rlone CR\n```",
+        "title": "``` # \u003cimg src=x onerror=alert(1)\u003e [link](javascript:alert(1)) CRLF line lone CR ```",
+        "at": "2026-07-06T09:05:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "tools": 1,
+          "changed": 4,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "../../etc/passwd\"; x=.md-01",
+            "at": "2026-07-06T09:05:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "hook_tools": [
+          {
+            "id": "h-t1",
+            "name": "Write",
+            "state": {
+              "glyph": "?",
+              "word": "unmatched"
+            },
+            "chip": "unmatched",
+            "kind": "file",
+            "summary": "hostile/```fence```/\u003cimg src=x onerror=alert(1)\u003e.md",
+            "full_path": "/work/hostile/```fence```/\u003cimg src=x onerror=alert(1)\u003e.md",
+            "added": 0,
+            "removed": -1,
+            "dur_ms": 60000,
+            "short": "Write hostile/```fence```/\u003cimg src=x onerror=alert(1)\u003e.md",
+            "turn": 1
+          }
+        ],
+        "loose": [
+          {
+            "id": 4,
+            "kind": "change",
+            "at": "2026-07-06T09:06:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/```fence```/# heading.md",
+            "full_path": "/work/hostile/```fence```/# heading.md",
+            "change": "modified",
+            "size": 84,
+            "added": 2,
+            "removed": 2,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Write",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          {
+            "id": 5,
+            "kind": "change",
+            "at": "2026-07-06T09:10:00Z",
+            "what": {
+              "glyph": "+",
+              "word": "created"
+            },
+            "path": "hostile/[link](javascript:alert(1)).txt",
+            "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+            "change": "created",
+            "size": 84,
+            "added": 5,
+            "removed": 0,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          {
+            "id": 6,
+            "kind": "change",
+            "at": "2026-07-06T09:20:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/image.bin",
+            "full_path": "/work/hostile/image.bin",
+            "change": "modified",
+            "size": 9,
+            "added": 1,
+            "removed": 1,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          {
+            "id": 7,
+            "kind": "change",
+            "at": "2026-07-06T09:35:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/missing-before.txt",
+            "full_path": "/work/hostile/missing-before.txt",
+            "change": "modified",
+            "size": 45,
+            "added": -1,
+            "removed": -1,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          }
+        ],
+        "answer": "Reply with `code` and a # heading line\r\n\u003cscript\u003ealert(2)\u003c/script\u003e\r```\r\nend",
+        "answer_call": 1,
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "1e52ec586b188f89",
+        "prompt": "# Second prompt\n```",
+        "title": "# Second prompt ```",
+        "at": "2026-07-06T09:40:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 2,
+            "exchange_id": "../../etc/passwd\"; x=.md-02",
+            "at": "2026-07-06T09:40:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "[ok](https://example.com)",
+        "answer_call": 2,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [
+        {
+          "path": "hostile/```fence```/# heading.md",
+          "full_path": "/work/hostile/```fence```/# heading.md",
+          "added": 2,
+          "removed": 2,
+          "lines": true,
+          "last": {
+            "id": 4,
+            "kind": "change",
+            "at": "2026-07-06T09:06:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/```fence```/# heading.md",
+            "full_path": "/work/hostile/```fence```/# heading.md",
+            "change": "modified",
+            "size": 84,
+            "added": 2,
+            "removed": 2,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Write",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          "changes": [
+            {
+              "id": 4,
+              "kind": "change",
+              "at": "2026-07-06T09:06:00Z",
+              "what": {
+                "glyph": "~",
+                "word": "modified"
+              },
+              "path": "hostile/```fence```/# heading.md",
+              "full_path": "/work/hostile/```fence```/# heading.md",
+              "change": "modified",
+              "size": 84,
+              "added": 2,
+              "removed": 2,
+              "has_diff": true,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "during": "Write",
+              "turn": 1,
+              "where": "turn 1"
+            }
+          ],
+          "reads": []
+        },
+        {
+          "path": "hostile/[link](javascript:alert(1)).txt",
+          "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+          "added": 5,
+          "removed": 0,
+          "lines": true,
+          "last": {
+            "id": 5,
+            "kind": "change",
+            "at": "2026-07-06T09:10:00Z",
+            "what": {
+              "glyph": "+",
+              "word": "created"
+            },
+            "path": "hostile/[link](javascript:alert(1)).txt",
+            "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+            "change": "created",
+            "size": 84,
+            "added": 5,
+            "removed": 0,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          "changes": [
+            {
+              "id": 5,
+              "kind": "change",
+              "at": "2026-07-06T09:10:00Z",
+              "what": {
+                "glyph": "+",
+                "word": "created"
+              },
+              "path": "hostile/[link](javascript:alert(1)).txt",
+              "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+              "change": "created",
+              "size": 84,
+              "added": 5,
+              "removed": 0,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "turn": 1,
+              "where": "turn 1"
+            }
+          ],
+          "reads": []
+        },
+        {
+          "path": "hostile/image.bin",
+          "full_path": "/work/hostile/image.bin",
+          "added": 1,
+          "removed": 1,
+          "lines": true,
+          "last": {
+            "id": 6,
+            "kind": "change",
+            "at": "2026-07-06T09:20:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/image.bin",
+            "full_path": "/work/hostile/image.bin",
+            "change": "modified",
+            "size": 9,
+            "added": 1,
+            "removed": 1,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          "changes": [
+            {
+              "id": 6,
+              "kind": "change",
+              "at": "2026-07-06T09:20:00Z",
+              "what": {
+                "glyph": "~",
+                "word": "modified"
+              },
+              "path": "hostile/image.bin",
+              "full_path": "/work/hostile/image.bin",
+              "change": "modified",
+              "size": 9,
+              "added": 1,
+              "removed": 1,
+              "has_diff": true,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "turn": 1,
+              "where": "turn 1"
+            }
+          ],
+          "reads": []
+        },
+        {
+          "path": "hostile/missing-before.txt",
+          "full_path": "/work/hostile/missing-before.txt",
+          "added": 0,
+          "removed": 0,
+          "lines": false,
+          "last": {
+            "id": 7,
+            "kind": "change",
+            "at": "2026-07-06T09:35:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "hostile/missing-before.txt",
+            "full_path": "/work/hostile/missing-before.txt",
+            "change": "modified",
+            "size": 45,
+            "added": -1,
+            "removed": -1,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          "changes": [
+            {
+              "id": 7,
+              "kind": "change",
+              "at": "2026-07-06T09:35:00Z",
+              "what": {
+                "glyph": "~",
+                "word": "modified"
+              },
+              "path": "hostile/missing-before.txt",
+              "full_path": "/work/hostile/missing-before.txt",
+              "change": "modified",
+              "size": 45,
+              "added": -1,
+              "removed": -1,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "turn": 1,
+              "where": "turn 1"
+            }
+          ],
+          "reads": []
+        }
+      ],
+      "read": [],
+      "searches": [],
+      "by_turn": [
+        {
+          "label": "Turn 1",
+          "turn": 1,
+          "files": [
+            {
+              "path": "hostile/```fence```/# heading.md",
+              "full_path": "/work/hostile/```fence```/# heading.md",
+              "added": 2,
+              "removed": 2,
+              "lines": true,
+              "last": {
+                "id": 4,
+                "kind": "change",
+                "at": "2026-07-06T09:06:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "hostile/```fence```/# heading.md",
+                "full_path": "/work/hostile/```fence```/# heading.md",
+                "change": "modified",
+                "size": 84,
+                "added": 2,
+                "removed": 2,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Write",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 4,
+                  "kind": "change",
+                  "at": "2026-07-06T09:06:00Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "hostile/```fence```/# heading.md",
+                  "full_path": "/work/hostile/```fence```/# heading.md",
+                  "change": "modified",
+                  "size": 84,
+                  "added": 2,
+                  "removed": 2,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "Write",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "hostile/[link](javascript:alert(1)).txt",
+              "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+              "added": 5,
+              "removed": 0,
+              "lines": true,
+              "last": {
+                "id": 5,
+                "kind": "change",
+                "at": "2026-07-06T09:10:00Z",
+                "what": {
+                  "glyph": "+",
+                  "word": "created"
+                },
+                "path": "hostile/[link](javascript:alert(1)).txt",
+                "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+                "change": "created",
+                "size": 84,
+                "added": 5,
+                "removed": 0,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 5,
+                  "kind": "change",
+                  "at": "2026-07-06T09:10:00Z",
+                  "what": {
+                    "glyph": "+",
+                    "word": "created"
+                  },
+                  "path": "hostile/[link](javascript:alert(1)).txt",
+                  "full_path": "/work/hostile/[link](javascript:alert(1)).txt",
+                  "change": "created",
+                  "size": 84,
+                  "added": 5,
+                  "removed": 0,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "hostile/image.bin",
+              "full_path": "/work/hostile/image.bin",
+              "added": 1,
+              "removed": 1,
+              "lines": true,
+              "last": {
+                "id": 6,
+                "kind": "change",
+                "at": "2026-07-06T09:20:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "hostile/image.bin",
+                "full_path": "/work/hostile/image.bin",
+                "change": "modified",
+                "size": 9,
+                "added": 1,
+                "removed": 1,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 6,
+                  "kind": "change",
+                  "at": "2026-07-06T09:20:00Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "hostile/image.bin",
+                  "full_path": "/work/hostile/image.bin",
+                  "change": "modified",
+                  "size": 9,
+                  "added": 1,
+                  "removed": 1,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "hostile/missing-before.txt",
+              "full_path": "/work/hostile/missing-before.txt",
+              "added": 0,
+              "removed": 0,
+              "lines": false,
+              "last": {
+                "id": 7,
+                "kind": "change",
+                "at": "2026-07-06T09:35:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "hostile/missing-before.txt",
+                "full_path": "/work/hostile/missing-before.txt",
+                "change": "modified",
+                "size": 45,
+                "added": -1,
+                "removed": -1,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 7,
+                  "kind": "change",
+                  "at": "2026-07-06T09:35:00Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "hostile/missing-before.txt",
+                  "full_path": "/work/hostile/missing-before.txt",
+                  "change": "modified",
+                  "size": 45,
+                  "added": -1,
+                  "removed": -1,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            }
+          ]
+        }
+      ],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": null,
+      "first": null,
+      "growth": null,
+      "peak": 0,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "../../etc/passwd\"; x=.md-01",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 2,
+          "exchange_id": "../../etc/passwd\"; x=.md-02",
+          "turn": 2,
+          "ctx": null,
+          "delta": null,
+          "why": "added #1's reply, your next prompt"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": {
+    "items": [
+      {
+        "effect_id": 4,
+        "path": "/work/hostile/```fence```/# heading.md",
+        "change": "modified",
+        "at": "2026-07-06T09:06:00Z",
+        "status": "ok",
+        "note": "",
+        "diff": "@@ -1,5 +1,5 @@\n line one\r\n-# heading\r\n-```\r\n+## heading changed\r\n+```go\r\n mixed\rlone CR here\n [link](javascript:alert(1))\n",
+        "truncated": false
+      },
+      {
+        "effect_id": 5,
+        "path": "/work/hostile/[link](javascript:alert(1)).txt",
+        "change": "created",
+        "at": "2026-07-06T09:10:00Z",
+        "status": "ok",
+        "note": "",
+        "diff": "@@ -0,0 +1,5 @@\n+line one\r\n+## heading changed\r\n+```go\r\n+mixed\rlone CR here\n+[link](javascript:alert(1))\n",
+        "truncated": false
+      },
+      {
+        "effect_id": 6,
+        "path": "/work/hostile/image.bin",
+        "change": "modified",
+        "at": "2026-07-06T09:20:00Z",
+        "status": "binary",
+        "note": "a copy of this file is binary, so there is no diff",
+        "diff": "",
+        "truncated": false
+      },
+      {
+        "effect_id": 7,
+        "path": "/work/hostile/missing-before.txt",
+        "change": "modified",
+        "at": "2026-07-06T09:35:00Z",
+        "status": "no_before",
+        "note": "no earlier version is stored, so there is no diff",
+        "diff": "",
+        "truncated": false
+      }
+    ],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}
