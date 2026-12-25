@@ -87,7 +87,7 @@
 - **D31** (2026-12-25) — A finished subagent starts a new run with whatever reaches it next: the same
   words again, a report, or a message from a session the gateway does not know.
 - **D32** (2026-12-25) — The Files page has no live rows. It is read again after a cleanup, and when
-  its tab is seen again and the answer is another one, so an open change stays open.
+  its tab is seen again, and only the rows that changed are drawn, so an open change stays open.
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)

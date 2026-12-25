@@ -1,7 +1,7 @@
 // The Files page (spec 070, #/files): the files changed in a range, and one file's history.
 // The rows come first; who made each change is asked for after them and fills a place that is
 // already there, so nothing moves (spec 066).
-import { button, bytes, clock, el, plural, skeleton } from "./fmt.js";
+import { button, bytes, clock, el, plural, reconcile, skeleton } from "./fmt.js";
 import { diffNode } from "./dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS, rangeSince } from "./range.js";
 import { buildRoute, capQuery } from "./route.js";
@@ -13,6 +13,12 @@ export const BY_BATCH = 20;
 // BY_TRIES is how many answers in a row may tell of no change before the page stops asking: the
 // server leaves what it could not build in time as pending, and each ask gets further.
 export const BY_TRIES = 10;
+
+// PAGE and PAGE_MAX are the server's default and largest page. A list read again asks for as
+// many rows as it shows, so "Load more" is not undone.
+const PAGE = 100;
+const PAGE_MAX = 500;
+const pageLimit = (shown) => (shown > PAGE ? Math.min(shown, PAGE_MAX) : undefined);
 
 // What a label other than "named" says: the tool was only guessed, or there is none.
 const LABEL_WORDS = {
@@ -154,11 +160,11 @@ export function createFilesPage(route, ctx = {}) {
   let next = null;
   let listGen = 0;
   let asked = null; // the range and search last asked for
-  const links = new Map(); // path to its row's link
-  let listHead = ""; // the first answer of the list on screen, as text
+  const made = new Map(); // path to its row on screen: { key, li, link }
+  let drawn = null; // the range and search the rows on screen answer; null while they are none
   let back = null; // the path whose row takes the focus once the list is shown
 
-  const focusList = (path) => focusOn(links.get(path) || (rows && rows.children[0] && rows.children[0].children[0]) || box);
+  const focusList = (path) => focusOn((made.get(path) || {}).link || (rows && rows.children[0] && rows.children[0].children[0]) || box);
 
   const marks = () => {
     for (const [r, b] of rangeButtons) b.setAttribute("aria-pressed", String(r === range));
@@ -178,9 +184,19 @@ export function createFilesPage(route, ctx = {}) {
       el("span", "files-kind", f.last_change),
       el("span", "files-when", when(f.last_at)),
     );
-    links.set(f.path, a);
     li.append(a);
-    return li;
+    return { li, link: a };
+  }
+
+  // rowOf is a file's row: the one on screen while it says the same, so it keeps the focus.
+  function rowOf(f, range, q) {
+    const key = JSON.stringify([f, range, q]);
+    let m = made.get(f.path);
+    if (!m || m.key !== key) {
+      m = { key, ...fileItem(f, range, q) };
+      made.set(f.path, m);
+    }
+    return m.li;
   }
 
   const setBusy = (on) => {
@@ -189,18 +205,23 @@ export function createFilesPage(route, ctx = {}) {
     else more.removeAttribute("aria-disabled");
   };
 
-  async function loadList(after) {
+  // loadList reads the list, or its next page. The same list read again keeps its place, and
+  // draws only the rows that changed. quiet is a read nobody asked for: when it fails, what is
+  // shown stays.
+  async function loadList(after, quiet = false) {
     const [askedRange, askedQ] = [range, q]; // the answer is worded by what was asked
-    const items = (list) => list.map((f) => fileItem(f, askedRange, askedQ));
+    const items = (list) => list.map((f) => rowOf(f, askedRange, askedQ));
     const gen = ++listGen;
-    asked = `${range}\n${q}`;
+    const query = `${range}\n${q}`;
+    const again = !after && drawn === query;
+    asked = query;
     marks();
     setBusy(true);
-    if (!after) {
+    if (!after && !quiet) {
       box.setAttribute("aria-busy", "true");
       if (!rows) box.replaceChildren(skeleton("Loading files…", 8, "rows"));
     }
-    const params = { since: rangeSince(range), q: q || undefined, after: after || undefined };
+    const params = { since: rangeSince(range), q: q || undefined, after: after || undefined, limit: again ? pageLimit(made.size) : undefined };
     try {
       const page = await ctx.getJSON("files", params);
       if (gen !== listGen) return;
@@ -209,26 +230,34 @@ export function createFilesPage(route, ctx = {}) {
       more.hidden = !next;
       setBusy(false);
       const span = askedRange === "today" ? "today" : `in the ${RANGE_WORDS[askedRange]}`;
-      count.textContent = askedQ ? `${plural(page.total, "file")} ${page.total === 1 ? "matches" : "match"}` : `${plural(page.total, "file")} changed ${span}`;
+      const words = askedQ ? `${plural(page.total, "file")} ${page.total === 1 ? "matches" : "match"}` : `${plural(page.total, "file")} changed ${span}`;
+      if (count.textContent !== words) count.textContent = words;
       if (after && rows) {
         const added = items(page.items);
         rows.append(...added);
         if (added.length) focusOn(added[0].children[0]);
         return;
       }
-      listHead = JSON.stringify(page);
-      links.clear();
-      box.scrollTop = 0;
+      drawn = query;
+      const had = again ? [...made].find(([, m]) => m.link === document.activeElement) : undefined;
+      const paths = new Set(page.items.map((f) => f.path));
+      for (const path of [...made.keys()]) if (!paths.has(path)) made.delete(path);
+      if (!again) box.scrollTop = 0;
       if (!page.items.length) {
         rows = null;
         const none = askedQ ? `No changed file has “${askedQ}” in its path.` : "No file changes in this range.";
         box.replaceChildren(el("p", "empty files-note", none));
+        if (had) focusOn(box);
         return;
       }
-      rows = el("ul", "files-rows");
-      rows.append(...items(page.items));
-      box.replaceChildren(rows);
+      const want = items(page.items);
+      if (!rows) {
+        rows = el("ul", "files-rows");
+        box.replaceChildren(rows);
+      }
+      reconcile(rows, want);
       if (back !== null && !listView.hidden) focusList(back);
+      else if (had && document.activeElement !== had[1].link) focusList(had[0]);
       back = null;
     } catch (e) {
       if (gen !== listGen) return;
@@ -238,8 +267,11 @@ export function createFilesPage(route, ctx = {}) {
         count.textContent = `Could not load more: ${e.message}`;
         return;
       }
-      rows = null;
       asked = null;
+      if (quiet && drawn === query) return;
+      rows = null;
+      drawn = null;
+      made.clear();
       more.hidden = true;
       count.textContent = "";
       box.replaceChildren(errorNote(e.message, () => {
@@ -285,7 +317,7 @@ export function createFilesPage(route, ctx = {}) {
   // ---- one file's history ----
   const fileView = el("div", "files-view");
   let shownPath = null; // null until the first route is shown
-  let fileHead = ""; // the first answer of the history on screen, as text
+  let readFileAgain = null; // reads the file on screen again
   let fileGen = 0;
 
   function loadFile(path) {
@@ -331,7 +363,19 @@ export function createFilesPage(route, ctx = {}) {
     let ul = null;
     const waiting = new Map(); // effect id to the place of a row not yet told who made it
     const tell = new Map(); // effect id to what a row does once it knows
+    const made = new Map(); // effect id to its row on screen: { key, li }
     let asking = false;
+
+    // itemOf is a change's row: the one on screen while the change is the same, so its diff stays
+    // open and who made it is not asked for again.
+    function itemOf(c) {
+      const key = JSON.stringify(c);
+      const held = made.get(c.effect_id);
+      if (held && held.key === key) return held.li;
+      const li = changeItem(c);
+      made.set(c.effect_id, { key, li });
+      return li;
+    }
 
     function changeItem(c) {
       const li = el("li", "files-change");
@@ -352,8 +396,10 @@ export function createFilesPage(route, ctx = {}) {
         const other = by.credit_id !== c.effect_id || by.has_diff !== c.has_diff;
         c.by = by;
         if (!other || !loaded) return;
-        if (body.hidden) loaded = false;
-        else load();
+        if (body.hidden) {
+          asked++; // an answer still on its way is the other record's
+          loaded = false;
+        } else load();
       });
       const toggle = button("files-toggle", undefined, () => {
         body.hidden = !body.hidden;
@@ -409,6 +455,7 @@ export function createFilesPage(route, ctx = {}) {
         const later = new Set(by.pending || []);
         for (const id of ids) {
           const who = waiting.get(id);
+          if (!who) continue; // its change was deleted meanwhile
           waiting.delete(id);
           if (later.has(id)) {
             waiting.set(id, who); // to the back of the line
@@ -427,6 +474,34 @@ export function createFilesPage(route, ctx = {}) {
       asking = false;
     }
 
+    // draw shows the changes of one answer, after the ones shown or in their place.
+    function draw(h, from) {
+      after = h.next_after;
+      older.hidden = !after;
+      moreNote.textContent = "";
+      folder.textContent = h.folder;
+      if (!ul) {
+        ul = el("ul", "files-rows");
+        list.replaceChildren(ul);
+      }
+      if (from) {
+        ul.append(...h.items.map(itemOf));
+      } else {
+        const ids = new Set(h.items.map((c) => c.effect_id));
+        for (const id of [...made.keys()]) if (!ids.has(id)) for (const m of [made, toggles, waiting, tell]) m.delete(id);
+        reconcile(ul, h.items.map(itemOf));
+      }
+      askWho();
+    }
+
+    // none is the end of a file whose last stored change is gone.
+    function none() {
+      ul = null;
+      older.hidden = true;
+      for (const m of [made, toggles, waiting, tell]) m.clear();
+      list.replaceChildren(el("p", "empty files-note", "No stored change of this file."));
+    }
+
     async function page(from) {
       paging = true;
       older.setAttribute("aria-disabled", "true");
@@ -434,27 +509,16 @@ export function createFilesPage(route, ctx = {}) {
       try {
         const h = await ctx.getJSON("files/history", { path, after: from || undefined });
         if (stale()) return;
-        if (!from) fileHead = JSON.stringify(h);
-        after = h.next_after;
-        older.hidden = !after;
         paging = false;
         older.removeAttribute("aria-disabled");
-        moreNote.textContent = "";
-        folder.textContent = h.folder;
-        if (!ul) {
-          ul = el("ul", "files-rows");
-          list.replaceChildren(ul);
-        }
-        const added = h.items.map(changeItem);
-        ul.append(...added);
+        draw(h, from);
         if (from && h.items.length) focusOn(toggles.get(h.items[0].effect_id));
-        askWho();
       } catch (e) {
         if (stale()) return;
         paging = false;
         older.removeAttribute("aria-disabled");
         if (from) moreNote.textContent = `Could not load more: ${e.message}`;
-        else if (e.status === 404) list.replaceChildren(el("p", "empty files-note", "No stored change of this file."));
+        else if (e.status === 404) none();
         else {
           list.replaceChildren(errorNote(e.message, () => {
             focusOn(list);
@@ -463,6 +527,25 @@ export function createFilesPage(route, ctx = {}) {
         }
       }
     }
+
+    readFileAgain = async () => {
+      if (paging) return;
+      paging = true; // "Load more" waits, so the two answers cannot cross
+      let h = null;
+      let failed = false;
+      try {
+        h = await ctx.getJSON("files/history", { path, limit: pageLimit(made.size) });
+      } catch (e) {
+        failed = e.status !== 404; // what is shown stays; its own buttons ask again
+      }
+      if (stale()) return;
+      paging = false;
+      if (failed) return;
+      const inside = fileView.contains(document.activeElement);
+      if (h) draw(h);
+      else none();
+      if (inside && !fileView.contains(document.activeElement)) focusOn(h1);
+    };
     page();
     return h1;
   }
@@ -496,29 +579,12 @@ export function createFilesPage(route, ctx = {}) {
   }
   apply(route);
 
-  // refresh asks again for what is on screen, after the tab was away, and draws it again only
-  // when the answer is another one: what is open and the place in the list are kept.
-  async function refresh() {
-    const path = shownPath;
-    const same = path ? fileGen : listGen;
-    const params = path ? { path } : { since: rangeSince(range), q: q || undefined };
-    let now;
-    try {
-      now = await ctx.getJSON(path ? "files/history" : "files", params);
-    } catch (e) {
-      if (e.status !== 404) return; // what is shown stays; its own buttons ask again
-      now = null; // the file's last change was deleted
-    }
-    if (root.isConnected === false || path !== shownPath || same !== (path ? fileGen : listGen)) return;
-    if (JSON.stringify(now) === (path ? fileHead : listHead)) return;
-    if (!path) {
-      loadList();
-      return;
-    }
-    asked = null; // the list behind it is as old
-    const inside = fileView.contains(document.activeElement);
-    const heading = loadFile(path);
-    if (inside) focusOn(heading);
+  // refresh reads again what is on screen, after the tab was away. Only what changed is drawn
+  // again: the open changes, the focus and the place in the list are kept.
+  function refresh() {
+    if (!shownPath) return busy ? Promise.resolve() : loadList(undefined, true);
+    asked = null; // the list behind the file is as old: Back reads it again
+    return readFileAgain();
   }
 
   return { el: root, apply, refresh };
