@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -254,6 +255,12 @@ func (d Deps) callsSince(ctx context.Context, c *store.CtxReader, since time.Tim
 	if err != nil {
 		return nil, nil, err
 	}
+	usages, err := d.callUsages(ctx, c, exs)
+	return exs, usages, err
+}
+
+// callUsages is the usage of each of exs, for callsSince.
+func (d Deps) callUsages(ctx context.Context, c *store.CtxReader, exs []store.ExchangeStub) ([]*timeline.CallUsage, error) {
 	usages := make([]*timeline.CallUsage, len(exs))
 	// unknown is the parsed exchanges the memo does not know, filling usages from it
 	unknown := func() map[string]int {
@@ -271,39 +278,39 @@ func (d Deps) callsSince(ctx context.Context, c *store.CtxReader, since time.Tim
 		return at
 	}
 	if len(unknown()) == 0 {
-		return exs, usages, nil
+		return usages, nil
 	}
 	select {
 	case d.Calls.fill <- struct{}{}:
 		defer func() { <-d.Calls.fill }()
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return nil, ctx.Err()
 	}
 	at := unknown() // what the request before this one has not read
 	if len(at) == 0 {
-		return exs, usages, nil
+		return usages, nil
 	}
-	first := len(exs)
-	for _, i := range at {
-		first = min(first, i)
-	}
-	// exs is in start order, so the events are read from the first unknown call on
-	evs, err := c.CallEventsSince(exs[first].StartedAt, func(id []byte) bool {
-		_, ok := at[string(id)]
-		return ok
+	err := eachSpan(exs, slices.Sorted(maps.Values(at)), func(from, to int64, read []int) error {
+		evs, err := c.CallEventsBetween(from, to, func(id []byte) bool {
+			_, ok := at[string(id)]
+			return ok
+		})
+		if err != nil {
+			return err
+		}
+		store.InParallel(len(read), func(n int) {
+			i := read[n]
+			s := exs[i]
+			usages[i] = timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
+				TTFBNS: s.TTFBNS, Status: s.Status}, evs[s.RequestID])
+			d.Calls.put(s.RequestID, usages[i])
+		})
+		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	read := slices.Collect(maps.Values(at))
-	store.InParallel(len(read), func(n int) {
-		i := read[n]
-		s := exs[i]
-		usages[i] = timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
-			TTFBNS: s.TTFBNS, Status: s.Status}, evs[s.RequestID])
-		d.Calls.put(s.RequestID, usages[i])
-	})
-	return exs, usages, nil
+	return usages, nil
 }
 
 func mountToday(api chi.Router, d Deps) { api.Get("/today", d.getToday) }
@@ -374,4 +381,34 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 		res.Hourly = &hourly
 	}
 	writeJSON(w, res)
+}
+
+// A range's calls are read side by side in at most callSpans spans of time, each on its own
+// connection, and a span holds at least spanCalls calls.
+const (
+	callSpans = 4
+	spanCalls = 500
+)
+
+// eachSpan splits the calls exs[i], i in read, into spans of time and calls do for all of them
+// at once: with the span, from to before to, and the calls of read in it. exs is in start order
+// and read is sorted.
+func eachSpan(exs []store.ExchangeStub, read []int, do func(from, to int64, read []int) error) error {
+	size := max(spanCalls, len(read)/callSpans+1)
+	var spans [][]int
+	for len(read) > 0 {
+		n := min(size, len(read))
+		for n < len(read) && exs[read[n]].StartedAt == exs[read[n-1]].StartedAt {
+			n++ // calls of one instant stay together
+		}
+		spans, read = append(spans, read[:n]), read[n:]
+	}
+	errs := make([]error, len(spans))
+	var wg sync.WaitGroup
+	for i, span := range spans {
+		from, to := exs[span[0]].StartedAt, exs[span[len(span)-1]].StartedAt+1
+		wg.Go(func() { errs[i] = do(from, to, span) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }

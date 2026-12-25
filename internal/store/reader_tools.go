@@ -85,16 +85,16 @@ func (c *CtxReader) CallSessionsSince(since int64) ([]SessionIdent, error) {
 // the front of the request's events and the last usage event from the back, the two that the
 // totals count (timeline.CallOf), and each is then read by its primary key. A request with no
 // usage event is the one case that reads all its events.
-var callEventsSinceSQL = `SELECT e.request_id, ev.seq, ev.kind, ev.partial, ev.payload
+var callEventsBetweenSQL = `SELECT e.request_id, ev.seq, ev.kind, ev.partial, ev.payload
 	FROM exchanges e CROSS JOIN events ev ON ev.request_id = e.request_id AND ev.seq IN (
 		(SELECT a.seq FROM events a WHERE a.request_id = e.request_id AND a.kind = 'request' ORDER BY a.seq LIMIT 1),
 		(SELECT b.seq FROM events b WHERE b.request_id = e.request_id AND b.kind = 'usage' ORDER BY b.seq DESC LIMIT 1))
-	WHERE e.started_at >= ? AND ` + liveExchange("e")
+	WHERE e.started_at >= ? AND e.started_at < ? AND ` + liveExchange("e")
 
-// CallEventsSince is those events of every exchange that started at or after since and that
-// want names, by request id, in event order. An exchange with none is absent.
-func (c *CtxReader) CallEventsSince(since int64, want func(id []byte) bool) (map[string][]EventRow, error) {
-	rows, err := c.r.db.QueryContext(c.ctx, callEventsSinceSQL, since)
+// CallEventsBetween is those events of every exchange that started at or after from and before
+// to and that want names, by request id, in event order. An exchange with none is absent.
+func (c *CtxReader) CallEventsBetween(from, to int64, want func(id []byte) bool) (map[string][]EventRow, error) {
+	rows, err := c.r.db.QueryContext(c.ctx, callEventsBetweenSQL, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: call events: %w", c.r.path, err)
 	}
@@ -121,13 +121,13 @@ func (c *CtxReader) CallEventsSince(since int64, want func(id []byte) bool) (map
 	return out, nil
 }
 
-var headersSinceSQL = `SELECT request_id, request_headers FROM exchanges
-	WHERE started_at >= ? AND ` + liveExchange("exchanges")
+var headersBetweenSQL = `SELECT request_id, request_headers FROM exchanges
+	WHERE started_at >= ? AND started_at < ? AND ` + liveExchange("exchanges")
 
 // EachRequestHeader hands each the stored request headers of every exchange that started at
-// or after since and that want names. The headers of the others are not decoded.
-func (c *CtxReader) EachRequestHeader(since int64, want func(id []byte) bool, each func(id string, h http.Header)) error {
-	rows, err := c.r.db.QueryContext(c.ctx, headersSinceSQL, since)
+// or after from and before to and that want names. The headers of the others are not decoded.
+func (c *CtxReader) EachRequestHeader(from, to int64, want func(id []byte) bool, each func(id string, h http.Header)) error {
+	rows, err := c.r.db.QueryContext(c.ctx, headersBetweenSQL, from, to)
 	if err != nil {
 		return fmt.Errorf("store %s: request headers: %w", c.r.path, err)
 	}

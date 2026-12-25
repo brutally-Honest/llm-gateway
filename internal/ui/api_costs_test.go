@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 )
@@ -133,6 +134,35 @@ func TestCosts_HeadersReadOncePerCall(t *testing.T) {
 	p := d.costs(sinceAt(5))
 	if read != 2 || p.Total.Subagents.Calls != 1 || p.Total.Main.Calls != 1 {
 		t.Fatalf("read %d headers, total %+v", read, p.Total)
+	}
+}
+
+// 070 AC20: WarmCalls reads the last month's calls, so the first request after it reads none
+// of them, and says what it would say without it. It ends with its context.
+func TestWarmCalls_ReadsTheCallsForTheCards(t *testing.T) {
+	read := 0
+	d := newDigestEnv(t, map[string]ClientRules{"cc": countingRules{n: &read}})
+	d.agentCall("a", "k", "ag1", "m1", 10, 3)
+	d.agentCall("b", "k", "", "m1", 11, 3)
+	want := d.costs(sinceAt(5)) // through a handler with a memo of its own
+	d.d.Calls, d.d.Digests = NewCallMemo(), NewDigestCache(t.Context(), nil)
+	d.h = Handler(d.d)
+	read = 0
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if WarmCalls(ended, d.d, time.Hour); read != 0 {
+		t.Fatal("it read calls although its context had ended")
+	}
+	WarmCalls(t.Context(), d.d, 0)
+	if read == 0 {
+		t.Fatal("it read no call")
+	}
+	read = 0
+	if got := d.costs(sinceAt(5)); !reflect.DeepEqual(got, want) {
+		t.Errorf("after it = %+v, want %+v", got, want)
+	}
+	if read != 0 {
+		t.Errorf("the first request read %d headers again", read)
 	}
 }
 

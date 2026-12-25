@@ -24,9 +24,13 @@ func TestTodayQueries_UseIndexes(t *testing.T) {
 		{"stubs", exchangeStubsSinceSQL, "SEARCH exchanges USING INDEX exchanges_started_at"},
 		{"call events", callEventsSQL, "SEARCH ev USING PRIMARY KEY (request_id=?)"},
 		// by primary key, so a request's messages are not read
-		{"call events since", callEventsSinceSQL, "SEARCH ev USING PRIMARY KEY (request_id=? AND seq=?)"},
+		{"call events between", callEventsBetweenSQL, "SEARCH ev USING PRIMARY KEY (request_id=? AND seq=?)"},
 	} {
-		rows, err := r.db.Query("EXPLAIN QUERY PLAN "+c.sql, 0)
+		args := make([]any, strings.Count(c.sql, "?"))
+		for i := range args {
+			args[i] = 0
+		}
+		rows, err := r.db.Query("EXPLAIN QUERY PLAN "+c.sql, args...)
 		if err != nil {
 			t.Fatal(err)
 		}

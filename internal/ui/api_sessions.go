@@ -712,6 +712,43 @@ func Prefill(ctx context.Context, d Deps) {
 	d.Metrics.CacheRebuild(time.Since(start))
 }
 
+// warmSlice is how many calls WarmCalls reads at once.
+const warmSlice = 250
+
+// WarmCalls reads into the call memo, after a while, every call the longest range a page
+// offers can ask for (30 days, from midnight), so the first request of a range reads only
+// what is new. The wait leaves the moment after a start, when open pages come back, to their
+// requests. It goes from the newest call back in small slices, one read at a time, and lets
+// list work go first. It stops when ctx ends.
+func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
+	if d.Reader == nil || d.Calls == nil || d.Digests == nil {
+		return
+	}
+	select {
+	case <-time.After(after):
+	case <-ctx.Done():
+		return
+	}
+	// Counted with the digests' goroutines, so the shutdown's wait covers it (spec 047 D16).
+	if !d.Digests.begin() {
+		return
+	}
+	defer d.Digests.end()
+	c := d.Reader.WithContext(ctx)
+	exs, err := c.ExchangeStubsSince(d.now().AddDate(0, 0, -31).UnixNano())
+	for len(exs) > 0 && err == nil {
+		d.Digests.waitListIdle(ctx)
+		from := max(0, len(exs)-warmSlice)
+		if _, err = d.callUsages(ctx, c, exs[from:]); err == nil {
+			_, err = d.subagentCalls(c, exs[from:])
+		}
+		exs = exs[:from]
+	}
+	if err != nil && ctx.Err() == nil {
+		d.logger().Warn("ui background pass: cannot read the last month's calls", zap.Error(err))
+	}
+}
+
 func (d Deps) logger() *zap.Logger {
 	if d.Log == nil {
 		return zap.NewNop()

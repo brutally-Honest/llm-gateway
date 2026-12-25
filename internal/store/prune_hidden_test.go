@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -210,10 +211,10 @@ func reads(t *testing.T, s *store.Store, dir string) map[string]any {
 		put("CapturedTools "+id.Key, ct, err)
 	}
 	all := func([]byte) bool { return true }
-	ce, err := c.CallEventsSince(0, all)
-	put("CallEventsSince", ce, err)
+	ce, err := c.CallEventsBetween(0, math.MaxInt64, all)
+	put("CallEventsBetween", ce, err)
 	each := map[string]http.Header{}
-	err = c.EachRequestHeader(0, all, func(id string, h http.Header) { each[id] = h })
+	err = c.EachRequestHeader(0, math.MaxInt64, all, func(id string, h http.Header) { each[id] = h })
 	put("EachRequestHeader", each, err)
 	hb, err := c.HookSessionsByHour(daysAgo(50).UnixNano(), 24*60)
 	put("HookSessionsByHour", hb, err)
