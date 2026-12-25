@@ -74,6 +74,9 @@
   One parser reads every range's start and refuses years the store's nanoseconds cannot hold.
 - **D27** (2026-12-25) — The Markdown export gives no running time for the whole session: the main
   agent's time already covers waiting for its subagents.
+- **D28** (2026-12-25) — The month's calls are read ahead 3 seconds after a start, not at once:
+  reading them during the first requests made the first sessions list 157 → 242 ms, and 178 ms in
+  small slices. A 30-day cost card asked within those 3 seconds reads them itself (313 ms).
 
 ## Notes
 ### Checked on the store copy (counts only, 2026-12-25)
@@ -107,6 +110,37 @@ loopback, body read whole.
 | Until every row of the first page has its facts, no cache | 9361 ms |
 | Sessions list, repeated | 130 ms |
 | `/api/today` for 30 days, first and repeated | 2663 and 96 ms |
+
+### This branch against main, store copy (2026-12-25)
+Main cannot open the migrated copy, so "main" here is c05e4b7 with only the store migration on
+top. Rounds alternate between the two builds on one machine, nothing else running; medians.
+
+| What | main | 070 | |
+|---|---|---|---|
+| Sessions list, first request | 157 ms | 153 ms | -3% |
+| Every row of the first page ready, no cache | 9941 ms | 9726 ms | -2% |
+| Sessions list, repeated | 134 ms | 130 ms | -3% |
+| First open, largest session, no cache (6 rounds) | 2232 ms | 2305 ms | +3% |
+| First open, 2nd to 5th largest | 2045, 1500, 79, 896 ms | 2016, 1489, 70, 906 ms | -1, -1, -11, +1% |
+
+| New, for 30 days | first | repeated |
+|---|---|---|
+| Cost by model | 76 ms; 313 ms when asked in the first 3 seconds after a start | 77 ms |
+| Tools | 64 ms | 63 ms |
+| Files list | 17 ms | 17 ms |
+| One file's history (42 changes), then who made each change | 2 ms, 185 ms | 2 ms, 24 ms |
+| Tools tab, largest session | 78 ms | |
+
+| Command | time |
+|---|---|
+| `gateway files`, `tools`, `costs` | 0.02, 0.04, 0.30 s |
+| `gateway sessions` (7 days), all 125 sessions | 4.7 s, 15.7 s |
+
+- The largest session first opened 9% slower than on main: two patterns searched every message for
+  a notice. They now run only over a text that has their fixed part, and the views, exports and
+  rows of all 125 sessions stayed byte for byte the same.
+- The cost card's first read took 525 ms. It now reads in spans of time side by side, and the
+  gateway reads the month ahead 3 seconds after a start (D28).
 
 ### Files each lane owns
 A lane edits only its own files, and reports a change it needs elsewhere.
