@@ -1,6 +1,7 @@
 import { STYLES, THEMES, pickStyle, pickTheme } from "./theme.js";
 import { keyBar } from "./keys.js";
 import { healthBanner, bannerVisible, dismissalStore } from "./health.js";
+import { closable } from "./modal.js";
 import { TERMS } from "./terms.js";
 
 // breadcrumb returns the header trail: "Sessions" first (the link back to the list once
@@ -69,32 +70,14 @@ function setInert(v, on) {
 // in (the cleanup's confirm step, spec 061 round 5). Every view sits in the same grid cell,
 // so the dialog is as big as its biggest view and keeps its size when they swap; the views
 // not shown are invisible and inert. canClose() false keeps it open (a request on its way):
-// the Close button, the scrim and Escape all wait.
+// the Close button and every other way out wait.
 function settingsDialog({ storage, root, theme, look, sections = [], steps = [], canClose = null }) {
   const dlg = el("dialog", "", "settings settings-main");
   dlg.setAttribute("aria-labelledby", "settings-title");
   // the dialog itself takes focus on open (focusDialog): a ring on the first option read as
   // a choice
   dlg.tabIndex = -1;
-  const mayClose = () => !canClose || canClose();
-  const close = () => {
-    if (mayClose() && dlg.open) dlg.close();
-  };
-  // a click outside closes it, on the scrim button the other dialogs use (027 C7a)
-  const scrim = el("button", "", "call-scrim");
-  scrim.type = "button";
-  scrim.setAttribute("aria-label", "Close");
-  scrim.setAttribute("tabindex", "-1");
-  scrim.addEventListener("click", close);
-  // Esc closes it too (a modal <dialog> does that by itself), unless canClose says wait. The
-  // key is stopped as well as the cancel event: Chrome lets a cancel event be refused only
-  // after a user gesture, and closes on a second Esc whatever the page says.
-  dlg.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !mayClose() && typeof e.preventDefault === "function") e.preventDefault();
-  });
-  dlg.addEventListener("cancel", (e) => {
-    if (!mayClose() && typeof e.preventDefault === "function") e.preventDefault();
-  });
+  const { x, leave: close } = closable(dlg, { close: () => dlg.open && dlg.close(), canClose });
   const title = el("h2", "Settings");
   title.id = "settings-title";
   const themes = [...THEMES].reverse().map((t) => [t, t === "light" ? "Light" : "Dark"]);
@@ -118,7 +101,7 @@ function settingsDialog({ storage, root, theme, look, sections = [], steps = [],
     s.classList.add("off");
     setInert(s, true);
   }
-  dlg.append(scrim, views);
+  dlg.append(x, views);
   // show puts view on screen in place of the others (null: the main view), and names the
   // dialog by titleId while it is shown
   const show = (view, titleId = "") => {
@@ -135,57 +118,41 @@ function settingsDialog({ storage, root, theme, look, sections = [], steps = [],
   return { dlg, show, close };
 }
 
-// helpDialog is the header's "?" panel: the current page's shortcuts, the same content the
-// bottom key bar used to show. Esc closes it (a modal <dialog> does that itself) and so does
-// a click outside, on the scrim button the call dialog uses.
-function helpDialog() {
-  const dlg = el("dialog", "", "settings help");
+// textDialog is a small dialog of the header with one text to read: its heading, content and a
+// Close button beside the ways out all dialogs have (modal.js).
+function textDialog(cls, id, heading, content) {
+  const dlg = el("dialog", "", cls);
   dlg.tabIndex = -1;
-  dlg.setAttribute("aria-labelledby", "help-title");
-  const scrim = el("button", "", "call-scrim");
-  scrim.type = "button";
-  scrim.setAttribute("aria-label", "Close");
-  scrim.setAttribute("tabindex", "-1");
-  scrim.addEventListener("click", () => dlg.close());
-  const title = el("h2", "Keyboard shortcuts");
-  title.id = "help-title";
-  const list = el("div", "", "shortcuts");
+  dlg.setAttribute("aria-labelledby", id);
+  const { x, leave } = closable(dlg, { close: () => dlg.open && dlg.close() });
+  const title = el("h2", heading);
+  title.id = id;
   const close = el("button", "Close");
   close.type = "button";
-  close.addEventListener("click", () => dlg.close());
+  close.addEventListener("click", leave);
   const foot = el("div", "", "settings-foot");
   foot.append(close);
-  dlg.append(scrim, title, list, foot);
-  return { dlg, list };
+  dlg.append(x, title, content, foot);
+  return dlg;
+}
+
+// helpDialog is the header's "?" panel: the current page's shortcuts, the same content the
+// bottom key bar used to show.
+function helpDialog() {
+  const list = el("div", "", "shortcuts");
+  return { dlg: textDialog("settings help", "help-title", "Keyboard shortcuts", list), list };
 }
 
 // legendDialog is what the header's Help button opens: each on-screen term with its plain explanation, read
-// from the same map as the hover titles (spec 051 AC6). Esc closes it (a modal <dialog> does
-// that itself), and so do its Close button and a click outside.
+// from the same map as the hover titles (spec 051 AC6).
 function legendDialog() {
-  const dlg = el("dialog", "", "settings help legend");
-  dlg.tabIndex = -1;
-  dlg.setAttribute("aria-labelledby", "legend-title");
-  const scrim = el("button", "", "call-scrim");
-  scrim.type = "button";
-  scrim.setAttribute("aria-label", "Close");
-  scrim.setAttribute("tabindex", "-1");
-  scrim.addEventListener("click", () => dlg.close());
-  const title = el("h2", "Legend");
-  title.id = "legend-title";
   const list = el("div", "", "legend-list");
   for (const t of Object.values(TERMS)) {
     const row = el("div", "", "legend-row");
     row.append(el("b", t.label), el("span", t.text));
     list.append(row);
   }
-  const close = el("button", "Close");
-  close.type = "button";
-  close.addEventListener("click", () => dlg.close());
-  const foot = el("div", "", "settings-foot");
-  foot.append(close);
-  dlg.append(scrim, title, list, foot);
-  return dlg;
+  return textDialog("settings help legend", "legend-title", "Legend", list);
 }
 
 // openDialog opens a header dialog as a modal and puts focus on the dialog itself, not on

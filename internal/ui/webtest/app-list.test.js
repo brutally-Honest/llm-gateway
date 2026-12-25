@@ -784,6 +784,41 @@ test("keysWorkOverTheRowsShown", async (t) => {
   assert.equal(document.activeElement, input(), "/ focuses the search box");
 });
 
+// spec 066 AC15: the Back button shows the page Chrome kept. A cleanup may have deleted
+// sessions meanwhile, which no stream says afterwards, so the rows are read again.
+test("aListShownAgainByBackKeepsItsRowsUntilTheNewOnesArrive", async (t) => {
+  let items = [sess("a", "alpha", stamp(5)), sess("b", "beta", stamp(4))];
+  let hold = null;
+  await fresh(t, "#/", async () => {
+    const answer = { items, next_after: null, total: items.length, scanned: items.length };
+    if (hold) await hold;
+    return answer;
+  });
+  assert.deepEqual(ids(), ["a", "b"]);
+  const stream = streams.at(-1);
+  for (const fn of listeners.pagehide) fn({ persisted: true });
+  assert.equal(stream.readyState, FakeEventSource.CLOSED, "the page that is left gives its connection back");
+  const made = streams.length;
+  sessionReqs.length = 0;
+  for (const fn of listeners.pageshow) fn({ persisted: false });
+  await settle();
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "an ordinary load is not a return");
+
+  items = [sess("c", "gamma", stamp(6)), sess("b", "beta", stamp(4))];
+  let release;
+  hold = new Promise((r) => (release = r));
+  for (const fn of listeners.pageshow) fn({ persisted: true });
+  await settle();
+  assert.equal(streams.length, made + 1);
+  assert.equal(streams.at(-1).url, "/api/stream");
+  assert.equal(sessionReqs.length, 1);
+  assert.deepEqual(ids(), ["a", "b"], "the old rows stay while the server is asked");
+  release();
+  await settle();
+  await settle();
+  assert.deepEqual(ids(), ["c", "b"], "the deleted session is gone, the new one is there");
+});
+
 test("liveEventInAFilteredListUpdatesInPlaceAndRefetchesPageOneForANewSession", async (t) => {
   const rowA = sess("a", "alpha", stamp(5), { active: true });
   const rowB = sess("b", "beta", stamp(4), { active: true });
@@ -1036,7 +1071,11 @@ test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   const m = css.match(/(^|\n)\.sessions-page > \.sp-list\s*\{([^}]*)\}/);
   assert.ok(m, "a rule for the sessions list box");
   const d = Object.fromEntries(m[2].split(";").filter((x) => x.includes(":")).map((x) => [x.slice(0, x.indexOf(":")).trim(), x.slice(x.indexOf(":") + 1).trim()]));
-  assert.equal(d.height, "calc(100vh - 320px)", "the window less what sits above and below (measured)");
+  // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
+  // a second filter row), so the measured number is one per width, never one per content
+  assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
+  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "344"], ["1279", "423"], ["1179", "468"]], "measured at each step");
+  assert.equal((css.match(/--around:/g) || []).length, 3, "and set nowhere else");
   assert.equal(d["min-height"], "360px");
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
@@ -1426,6 +1465,113 @@ test("followUpPausesWhileTheTabIsHidden", async (t) => {
   await go("#/ungrouped"); // no fetch of this test's clock is left running into the next test
 });
 
+// spec 066 AC16: a hidden tab gives its connection back after three seconds, and reads what it
+// missed when it is seen again
+const setHidden = (on) => {
+  document.hidden = on;
+  docListeners.visibilitychange.forEach((fn) => fn());
+};
+test("aHiddenTabClosesItsStreamAfterThreeSecondsAndReadsAgainWhenSeen", async (t) => {
+  let items = [sess("a", "alpha", stamp(5)), sess("b", "beta", stamp(4))];
+  await fresh(t, "#/", () => pageBody(items, { total: 2 }));
+  t.after(() => (document.hidden = false));
+  const first = streams.at(-1);
+  const made = streams.length;
+  sessionReqs.length = 0;
+
+  // a quick look at another tab, twice: the three seconds start anew each time
+  for (let i = 0; i < 2; i++) {
+    setHidden(true);
+    t.mock.timers.tick(2900);
+    setHidden(false);
+  }
+  await settle();
+  assert.equal(first.readyState, FakeEventSource.OPEN);
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "nothing is opened or read again");
+
+  setHidden(true);
+  t.mock.timers.tick(2999);
+  assert.equal(first.readyState, FakeEventSource.OPEN);
+  t.mock.timers.tick(1);
+  assert.equal(first.readyState, FakeEventSource.CLOSED);
+  t.mock.timers.tick(600000);
+  await settle();
+  assert.deepEqual([streams.length, sessionReqs.length], [made, 0], "a hidden tab asks for nothing");
+
+  items = [sess("c", "gamma", stamp(6)), sess("b", "beta", stamp(4))];
+  const held = deferred();
+  serve = async () => {
+    await held.promise;
+    return pageBody(items, { total: 2 });
+  };
+  const totals = todayReqs.length;
+  setHidden(false);
+  await settle();
+  assert.deepEqual([streams.length, streams.at(-1).url, sessionReqs.length, todayReqs.length], [made + 1, "/api/stream", 1, totals + 1]);
+  assert.deepEqual(ids(), ["a", "b"], "the old rows stay until the new ones are here");
+  held.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["c", "b"]);
+});
+
+test("aPageOpenedWhileTheTabIsHiddenConnectsWhenItIsSeen", async (t) => {
+  await fresh(t, "#/", () => pageBody([sess("a", "alpha", stamp(5))], { total: 1 }));
+  t.after(() => (document.hidden = false));
+  setHidden(true);
+  t.mock.timers.tick(3000);
+  await go("#/ungrouped");
+  const made = streams.length;
+  await go("#/");
+  assert.deepEqual(ids(), ["a"], "its rows are read");
+  assert.equal(streams.length, made, "and no stream is opened");
+  setHidden(false);
+  await settle();
+  assert.equal(streams.length, made + 1);
+});
+
+// the page of unassigned connections is read again in place: what did not change is not drawn again
+test("theUnassignedPageIsReadAgainInPlaceWhenTheTabIsSeen", async (t) => {
+  await fresh(t);
+  const group = (host) => ({ host, port: 443, count: 1, bytes_in: 1, bytes_out: 1, last: stamp(1) });
+  replies["/api/effects/unassigned/groups"] = { connections: 1, harness: 0, groups: [group("one.example")] };
+  replies["/api/effects/unassigned"] = { effects: [] };
+  t.after(() => {
+    document.hidden = false;
+    delete replies["/api/effects/unassigned/groups"];
+    delete replies["/api/effects/unassigned"];
+  });
+  await go("#/effects/unassigned");
+  const row = () => withClass(byId("app"), "group-row")[0];
+  const awayAndBack = async () => {
+    setHidden(true);
+    t.mock.timers.tick(3000);
+    assert.equal(streams.at(-1).readyState, FakeEventSource.CLOSED);
+    setHidden(false);
+    await settle();
+    assert.equal(streams.at(-1).readyState, FakeEventSource.OPEN);
+  };
+  const before = row();
+  assert.match(text(), /one\.example/);
+  await awayAndBack();
+  assert.equal(row(), before, "nothing new: the same row, not a new one");
+  replies["/api/effects/unassigned/groups"] = { __status: 500, message: "store boom" };
+  await awayAndBack();
+  assert.equal(row(), before, "a failed read leaves what is there");
+  // a file has no live event of its own: the read after the failed one asks for the files too,
+  const file = (id, path) => ({ id, kind: "file", path, op: "write", at: stamp(2), detail: {} });
+  replies["/api/effects/unassigned/groups"] = { connections: 2, harness: 0, groups: [group("one.example"), group("two.example")] };
+  replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt")] };
+  streams.at(-1).emit("effects", { unassigned_connections: 2 });
+  await settle();
+  assert.match(text(), /two\.example/);
+  assert.match(text(), /new\.txt/);
+  // and so does every return, when the connections are the same
+  replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt"), file(8, "/work/newer.txt")] };
+  await awayAndBack();
+  assert.match(text(), /newer\.txt/);
+  await go("#/ungrouped");
+});
+
 test("aLateAnswerFromAnOlderListFetchIsDropped", async (t) => {
   const slow = deferred();
   let n = 0;
@@ -1595,13 +1741,21 @@ test("filteredWalkThatEndsEarlyCorrectsTheUrlOnceNothingIsBeingChecked", async (
 const rangeBtn = (label) => byTag(withClass(page(), "range-group")[0], "button").find((b) => b.textContent === label);
 const todayText = () => textOf(withClass(page(), "today")[0]).replace(/\s+/g, " ");
 
-test("pickingARangeAsksForItsSinceAndDailyBucketsAndShowsLoadingUntilItArrives", async (t) => {
+// spec 066 AC9: a picked range leaves the numbers, their label and the rows on screen until its
+// answer is here; then the tiles, the label and the line change at once.
+test("pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArrives", async (t) => {
   t.after(() => {
     todayServe = null;
   });
-  await todayStart(t);
+  await fresh(t, "#/", () => ({ items: [sess("a", "alpha", stamp(2)), sess("b", "beta", stamp(1))], next_after: null, total: 2, scanned: 2 }));
+  todayReqs.length = 0;
+  const label = () => textOf(byTag(page(), "h1")[0]).replace(/\s+/g, " ").trim();
+  const before = { text: todayText(), label: label(), rows: ids(), tiles: withClass(page(), "stat") };
+  assert.match(before.text, /\d/, "there are numbers to keep");
+  assert.deepEqual(before.rows, ["a", "b"]);
+  assert.equal(before.label, "Sessions today");
   const gate = deferred();
-  todayServe = (n) => (n === 1 ? gate.promise : { sessions: 4, calls: 9 });
+  todayServe = (n) => (n === 1 ? gate.promise : { sessions: 1, calls: 2 });
   rangeBtn("7 days").fire("click");
   await settle();
   const q = new URLSearchParams(todayReqs.at(-1).split("?")[1]);
@@ -1613,11 +1767,20 @@ test("pickingARangeAsksForItsSinceAndDailyBucketsAndShowsLoadingUntilItArrives",
   assert.equal(rangeBtn("7 days").attrs["aria-pressed"], "true");
   const today = withClass(page(), "today")[0];
   assert.equal(today.attrs["aria-busy"], "true", "loading while the range is fetched");
-  assert.doesNotMatch(todayText(), /\d/, "no numbers under the new label");
+  assert.equal(todayText(), before.text, "the old numbers stay");
+  assert.equal(label(), before.label, "under the label of their own range");
+  assert.deepEqual(withClass(page(), "stat"), before.tiles, "nothing is rebuilt");
+  assert.deepEqual(ids(), before.rows, "the rows stay");
+  // the list left and opened again meanwhile still names the range its numbers are for
+  await go("#/ungrouped");
+  await go("#/");
+  assert.equal(label(), before.label);
+  assert.equal(todayText(), before.text);
   gate.resolve({ sessions: 1, calls: 2 }); // the answer the picker waits for
   await settle();
-  assert.equal(today.attrs["aria-busy"], "false");
+  assert.equal(withClass(page(), "today")[0].attrs["aria-busy"], "false");
   assert.match(todayText(), /1 session 2 model calls/);
+  assert.equal(label(), "Sessions last 7 days", "numbers and label change together");
   // Today again: no bucket, today's midnight
   todayServe = null;
   rangeBtn("Today").fire("click");

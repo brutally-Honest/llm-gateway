@@ -1,5 +1,6 @@
 import { button, bytes, clock, dur, el, markText, plural, skeleton } from "./fmt.js";
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
+import { closable } from "./modal.js";
 import { labelBadge } from "./story.js";
 import { chipTitle, termHelp } from "./terms.js";
 import { copyButton } from "./tool-card.js";
@@ -105,8 +106,7 @@ export function createDialog(ctx = {}) {
   title.id = "dlg-title";
   const subt = el("span", "subt");
   tx.append(kick, title, subt);
-  const x = button("x", "×", () => close());
-  x.setAttribute("aria-label", "Close");
+  const { x } = closable(root, { close: () => close() });
   head.append(back, tx, x);
   const body = el("div", "mb");
   const foot = el("footer", "mf");
