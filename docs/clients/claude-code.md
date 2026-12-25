@@ -194,8 +194,9 @@ To pick up new gateway changes later, see [Updating the service](#updating-the-s
 
 `gateway hooks print` prints one Claude Code settings document: the hooks, an `env` block
 (`ANTHROPIC_BASE_URL`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, and `NODE_USE_ENV_PROXY=1` so
-Node 22.21+ or 24+ uses the proxy too: see [Known limits](../install.md#known-limits)) and, with
-`effects.network.sandbox: true`, a `sandbox` block (see [The sandbox](#the-sandbox-optional)).
+Node 22.21+ or 24+ uses the proxy too: see [Known limits](../install.md#known-limits)) and a
+`sandbox` block, which turns the sandbox on only with `effects.network.sandbox: true` (see
+[The sandbox](#the-sandbox-optional)).
 It writes no file; save it as a file of its own, not in `~/.claude/settings.json`:
 
 ```sh
@@ -204,16 +205,26 @@ gateway hooks print -config ~/.config/llm-gateway/config.yaml \
 ```
 
 Print it again whenever `listen_addr`, a proxy address or `effects.network.sandbox` changes.
-With `effects.network.enabled: false` the output is the hooks alone, as in 010.
+With `effects.network.enabled: false` the output is the hooks and their address in the
+`sandbox` block.
 
 ### The sandbox (optional)
 
 `effects.network.sandbox` is `false` by default. Set it to `true` and reprint the settings
-file to add a `sandbox` block that turns on Claude Code's Bash sandbox and points it at the
-proxy ports, so every Bash command's traffic goes through the gateway or not at all: the
+file to turn on Claude Code's Bash sandbox and point it at the proxy ports, so every Bash command's traffic goes through the gateway or not at all: the
 sandbox also points git's ssh at the SOCKS port, and a program that ignores the proxy
 variables (Node without `NODE_USE_ENV_PROXY` support, see [install.md](../install.md#known-limits), many database clients) fails instead of going
 direct. Without it, only programs that honour `HTTPS_PROXY` / `HTTP_PROXY` are seen.
+
+**If you turned the sandbox on yourself**, in your own Claude Code settings, and
+`effects.network.sandbox` is `false`, the sandbox filters the network on its own: commands'
+connections are blocked or not seen. `gateway doctor` and `gateway install` warn about it
+([Sandbox setting](../install.md#check-user-sandbox)). The hooks still arrive. Claude Code sends
+them through the sandbox's filter too, so the settings file always allows the gateway's own
+address there, with its port (`sandbox.network.allowedDomains: ["127.0.0.1:7197"]`). That entry
+does not turn a sandbox on, and Claude Code adds it to the hosts you allow. Up to 1.1.0 it was
+missing: with a sandbox of your own on, every hook was refused and `claude -p` ended with
+`SessionEnd hook … failed: HTTP 403`.
 
 - **Linux needs both `bubblewrap` and `socat`.** If either is missing, Claude Code quietly
   runs commands without the sandbox: nothing fails, and traffic from programs that ignore
@@ -335,8 +346,14 @@ claude() {
   if [ ! -x "$HOME/.local/bin/gateway" ]; then
     why="gateway binary missing"
   elif why=$("$HOME/.local/bin/gateway" probe -url 'http://127.0.0.1:7197' -token-file '/home/you/.local/state/llm-gateway/gateway-token' 2>&1 >/dev/null); then
-    command claude --settings "$HOME/.config/llm-gateway/claude-settings.json" "$@"
-    return
+    (
+      file=$(exec "$HOME/.local/bin/gateway" launch-settings -dir '/home/you/.local/state/llm-gateway/launches' -settings "$HOME/.config/llm-gateway/claude-settings.json") ||
+        { [ $? -eq 1 ] || echo "llm-gateway: this launch is not tagged; run gateway doctor" >&2; file="$HOME/.config/llm-gateway/claude-settings.json"; }
+      exec env claude --settings "$file" "$@"
+    )
+    local code=$?
+    "$HOME/.local/bin/gateway" launch-settings -dir '/home/you/.local/state/llm-gateway/launches' -sweep >/dev/null 2>&1 || :
+    return $code
   fi
   echo "llm-gateway: ${why:-identity check failed}, starting plain Claude Code; run gateway doctor" >&2
   command claude "$@"
@@ -361,6 +378,28 @@ a small record file each time a run misses the gateway:
 If that write fails, nothing is printed and Claude Code still starts. `gateway doctor` and the
 sessions page count these lines (see [Check: uncaptured](../install.md#check-uncaptured)). A
 function you add by hand can leave the line out; nothing else depends on it.
+
+#### One settings file per launch
+
+So that several sessions at once each show their own network connections, every launch gets a
+settings file of its own. `gateway launch-settings` copies the installed one and adds a random
+launch id, such as `launch-4acf2f0719fc93e4`, in three places: as the user name in the proxy
+URLs, in a header of the gateway's hooks (`X-LLM-Gateway-Launch`), and in git's setting to send
+that user name. The hooks tell the gateway which session the launch is in, and each connection
+goes to that session. The design is [ADR 0030](../decisions/0030-launch-tags.md).
+
+- **Where.** `~/.local/state/llm-gateway/launches` (mode 0700), one file of mode 0600 per
+  running launch, named after its process. It is deleted when `claude` ends. If the terminal was
+  closed or `claude` was killed or suspended meanwhile, the next launch or the next start of the
+  gateway deletes it.
+- **When it cannot be written.** `claude` starts with the installed settings file, as in earlier
+  versions, and one line on stderr says why. `gateway doctor` shows it too
+  ([Check: launches](../install.md#check-launches)).
+- **Privacy.** The id is no secret and gives no access. The gateway never logs, stores or
+  forwards it; it keeps only the session it leads to. A command that prints its environment, such
+  as `env`, does show it in that session's captured output.
+- **An older function**, or one you wrote by hand, keeps working without a tag. Run `gateway
+  install` and open a new terminal to get the new one.
 
 Change the address if `listen_addr` is not the default. Claude Code started from an IDE
 extension or the Claude app does not run this function, so those sessions are not captured.
@@ -390,9 +429,10 @@ The settings file now carries everything the shell exports and user-scope hooks 
 - Network: traffic through the gateway's proxy only. HTTPS shows host, port, bytes, timing
   and outcome; it is never decrypted. With the sandbox on, all Bash commands; MCP servers
   only if they use the proxy setting.
-- A connection is linked to a session only when exactly one session has had a hook event
-  in the last 10 minutes (`effects.network.active_window`) and has not ended; with none or
-  two or more it is listed under "unassigned connections" on the Sessions page.
+- A connection of a tagged launch is linked to that launch's session. One without a tag is
+  linked only when exactly one session is active; else it is listed under "unassigned
+  connections" on the Sessions page. The rule, and what carries no tag, is in
+  [what-gets-recorded.md](../what-gets-recorded.md#several-sessions-at-once).
 - Copies of changed text files, `.env` included, are stored as-is (ADR 0005).
 
 The full list of accepted limits is in `specs/014-file-and-network-effects/research.md`.

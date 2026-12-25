@@ -327,10 +327,11 @@ func testClient() Client {
 			}
 			return ""
 		},
-		ShellFunc: func(api, settings, _, binary, token string) string {
-			return "claude() {\n  " + binary + " probe -url " + api + " -token-file " + token + " && command claude --settings \"" + settings + "\" \"$@\"\n}\n"
+		ShellFunc: func(api, settings, _, binary, token, launches string) string {
+			return "claude() {\n  " + binary + " probe -url " + api + " -token-file " + token + " && " + binary + " tag " + launches + "; command claude --settings \"" + settings + "\" \"$@\"\n}\n"
 		},
-		HooksPath: "/_gateway/hooks/claude-code",
+		TagsLaunches: func(fn string) bool { return strings.Contains(fn, " tag ") },
+		HooksPath:    "/_gateway/hooks/claude-code",
 		Routed: func(getenv func(string) string, cfg config.Config) string {
 			if v := getenv("ANTHROPIC_BASE_URL"); v == "http://"+cfg.ListenAddr+"/anthropic" {
 				return "ANTHROPIC_BASE_URL is " + v

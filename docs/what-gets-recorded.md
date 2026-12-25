@@ -84,14 +84,29 @@ account, which the Sessions page can filter by. See
 
 ## Several sessions at once
 
-Model calls and file effects stay with their own session. Network connections are the
-exception. The gateway links a connection to a session only when exactly one session
-has had a hook event in the last 10 minutes (`effects.network.active_window`) and has
-not ended. With two or more such sessions, or none, the connection is stored as
-unassigned. Unassigned connections are listed on the Sessions page; they are not shown
-under any session. There is no per-session attribution for them yet. The rule is in
-[claude-code.md](clients/claude-code.md#what-is-and-is-not-seen) and
-[ADR 0015](decisions/0015-effect-attribution-at-read-time.md).
+Model calls, file effects and network connections stay with their own session. For
+connections this works because the `claude` function tags each launch
+([how](clients/claude-code.md#one-settings-file-per-launch)):
+
+- A connection with a tag goes to the session its launch was in when the connection opened. One
+  made before the first prompt waits for it, up to 5 minutes after the connection ended, and is
+  not listed anywhere meanwhile.
+- A connection without a tag is linked to a session only when exactly one session has had a hook
+  event in the last 10 minutes (`effects.network.active_window`) and has not ended. With two or
+  more such sessions, or none, it is stored as unassigned. Unassigned connections are listed on
+  the Sessions page; they are not shown under any session.
+
+These have no tag:
+
+- **Commands in Claude Code's sandbox.** The sandbox gives them proxy settings of its own. Claude
+  Code's own connections keep the tag.
+- **SOCKS connections.**
+- **A `claude` function from before this version**, or one written by hand. `gateway doctor` says
+  so; `gateway install` replaces it.
+- **Programs that drop the user name** from the proxy setting. curl, git, Node and Python send it.
+
+A launch whose session is not known, because no hook event came, follows the rule for
+connections without a tag. The design is in [ADR 0030](decisions/0030-launch-tags.md).
 
 ## Node version
 

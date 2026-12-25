@@ -9,6 +9,11 @@ import (
 // phase table to the gateway at addr. It uses http hooks (research D1): a connection
 // failure is non-blocking in Claude Code, and the hook is async so it never delays a
 // tool. It sets no decision field, so Claude Code carries on as it would without it.
+//
+// With a sandbox on, Claude Code sends its http hooks through the sandbox's own network
+// filter, which answers 403 for a host it does not know. So the fragment also allows addr
+// there, with its port and nothing else (spec 065 AC15). It does not turn a sandbox on, and
+// Claude Code adds it to the hosts the user allows.
 func HookSnippet(addr string) []byte {
 	names := make([]string, 0, len(phases))
 	for n := range phases {
@@ -25,9 +30,16 @@ func HookSnippet(addr string) []byte {
 	for _, n := range names {
 		events[n] = []any{map[string]any{"hooks": []any{hook}}}
 	}
-	out, _ := json.MarshalIndent(map[string]any{"hooks": events}, "", "  ")
+	out, _ := json.MarshalIndent(map[string]any{
+		"hooks":   events,
+		"sandbox": map[string]any{"network": map[string]any{allowedDomains: []any{addr}}},
+	}, "", "  ")
 	return append(out, '\n')
 }
+
+// allowedDomains is the list of hosts the sandbox's network filter lets through, under
+// sandbox.network: "host" or "host:port". Claude Code joins the lists of all its files.
+const allowedDomains = "allowedDomains"
 
 // NetSettings is what the printed settings document needs for network effects (spec
 // 014): where Claude Code sends its model calls, and the gateway's proxy listeners.
@@ -39,13 +51,13 @@ type NetSettings struct {
 	// HTTPProxyPort and SocksProxyPort are the ports the sandbox block points at; a
 	// SocksProxyPort of 0 leaves socksProxyPort out (SOCKS5 off).
 	HTTPProxyPort, SocksProxyPort int
-	// Sandbox adds the sandbox block, so every Bash command's traffic uses the proxy.
+	// Sandbox turns the sandbox on and points it at the ports, so every Bash command's traffic uses the proxy.
 	Sandbox bool
 }
 
 // SettingsDoc is the Claude Code settings document the gateway prints: the hooks of
 // HookSnippet and, with net set, an env block pointing Claude Code at the gateway and its
-// proxy, plus a sandbox block when net.Sandbox is true. A nil net prints exactly
+// proxy, plus the sandbox turned on for that proxy when net.Sandbox is true. A nil net prints exactly
 // HookSnippet (AC12). It is saved as its own file and loaded with --settings; nothing
 // here writes a settings file.
 func SettingsDoc(hooksAddr string, net *NetSettings) []byte {
@@ -63,7 +75,7 @@ func SettingsDoc(hooksAddr string, net *NetSettings) []byte {
 		"NODE_USE_ENV_PROXY": "1",
 	}
 	if net.Sandbox {
-		network := map[string]any{"httpProxyPort": net.HTTPProxyPort}
+		network := map[string]any{"httpProxyPort": net.HTTPProxyPort, allowedDomains: []any{hooksAddr}}
 		if net.SocksProxyPort != 0 {
 			network["socksProxyPort"] = net.SocksProxyPort
 		}
