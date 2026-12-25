@@ -85,16 +85,17 @@ against the store again.
 
 **Who sent a call.** Each call's agent is read from its stored request headers when a view is
 built. `X-Claude-Code-Agent-Id` names the subagent that sent it, and
-`X-Claude-Code-Parent-Agent-Id` the subagent it was started under. Nothing is written for this,
-and rows stored before the agent headers existed are read the same way: their calls keep the
-older rules, and are marked as guessed. With `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` (set by
-`gateway install`, see [claude-code.md](clients/claude-code.md#save-the-printed-settings-file)), Claude Code
-also sends `X-Claude-Code-Request-Class`. The gateway reads that class: `main`, `subagent` and
+`X-Claude-Code-Parent-Agent-Id` the subagent it was started under. Nothing new is written for
+this, so sessions stored before 1.2.0 are split too. A call with no such header, from an older
+Claude Code, follows the older text rules, and a subagent found that way is marked as guessed.
+With `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` (set by `gateway install`, see
+[claude-code.md](clients/claude-code.md#save-the-printed-settings-file)), Claude Code also
+sends `X-Claude-Code-Request-Class`. The gateway reads that class: `main`, `subagent` and
 `workflow` for an agent's own calls, and `auxiliary` (a helper call) or `compaction` for side
-calls. A class decides a side call before the text rules do. The variable also makes Claude Code
-send the agent type, the prompt id and the previous tool durations. The gateway stores those
-headers as sent and does not read them. Without the variable, side calls are recognised by
-their text alone.
+calls. A class decides a side call before the text rules do. The variable also makes Claude
+Code send the agent type, the prompt id and the previous tool durations. The gateway stores
+those headers as sent and does not read them. Without the variable, side calls are recognised
+by their text alone.
 
 **`!` commands.** A `!` command you ran reaches the gateway as text inside a request, with its
 output. Claude Code does not send its exit code, its start time or its duration, so the gateway

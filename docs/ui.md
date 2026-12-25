@@ -324,7 +324,8 @@ rule is `PromptTitle` in `internal/clients/claudecode/rules.go`. The titles are:
   `/name args`.
 
 When real text follows such a block, the real text becomes the title. The session's own title
-skips these and takes the first real prompt. A turn titled this way is still a turn.
+skips these and takes the first real prompt. A message that holds nothing but such a block starts
+no turn; only the JSON export, which keeps the old grouping, still has turns titled this way.
 
 ### Overview
 
@@ -376,7 +377,7 @@ At the top of the page:
   **By turn**. Changes show added and removed lines and open a diff. Each changed file has
   **All history**, which opens the file's history on the [Files page](#files-page).
 - **Commands** lists the shell commands, with the longest one. **You ran** lists your `!`
-  commands, each with its turn. Claude's own commands are under **Claude ran**.
+  commands, each with its turn. The agent's own commands are under **The agent ran**.
 - **Tools** lists each tool's calls, failed calls, and typical, longest and total run time in this
   session, then the same split by agent when there are subagents. A `≈` marks a time measured
   between two hooks. Run times need the hooks: without them the tab says so.
@@ -410,8 +411,7 @@ shows:
   bars in the same place.
 
 The main agent and the subagents add up to the session for calls, tool calls, tokens and cost.
-Run time does not add up that way: each subagent's running time is its own, so parallel
-subagents count twice in the total.
+Running time does not add up: subagents run beside each other and beside the main agent.
 
 ### `!` commands
 
@@ -421,10 +421,11 @@ header. The turn shows:
 - the command, with a copy button;
 - **Output**, and **Errors** when there were any. Output longer than the page shows says how
   many bytes are left out. The stored request is complete;
-- **Claude's reply**, when Claude answered it. A command with no reply shows its output and
+- **The reply**, when the agent answered it. A command with no reply shows its output and
   no answer;
-- the facts "Exit code: not reported" and "Time: not reported". When the command reached Claude
-  together with your next prompt, a third fact says so.
+- the facts "Exit code: not reported" and "Time: not reported". When the command reached the
+  agent together with what you typed next, a third fact says so, and its row in the list says
+  "before this prompt".
 
 The turn header says "time not reported". Several commands and a prompt in one message show one
 row per command, then the prompt's turn.
@@ -636,11 +637,13 @@ Codes are never renamed. Exit 0 means success.
 - **`tools --session`** lists the main agent first, with an empty id, then each subagent. When
   `has_hooks` is `false`, the session had no hooks, so its calls have no times.
 - **`costs`** counts a model with no price, and its cost is unknown. It is never an error.
-- **`sessions`** answers with the rows of the sessions list, in the list's order, and their total.
+- **`sessions`** answers with the rows of the sessions list, in the list's order, and the number
+  of sessions in the range. A row with `pending: true` is a session whose data cannot be read.
 - **`turns`** lists one row per turn, with its number, kind, title, time, model, tool and wait
   times, counts, and the agents it started.
-- **`agents`** lists each agent of the session, with its runs and totals. Its steps, tool lists
-  and hash are left out. The steps are on the session page.
+- **`agents`** lists each agent of the session, with its runs and totals. `split` holds the main
+  agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
+  lists and hashes are left out: the steps are on the session page.
 
 ## Live updates
 
@@ -655,8 +658,9 @@ red and the page shows "Live snapshot failed: …" with the reason. Hovering the
 screen reader, says what it means: "Live updates connected", "Live updates not connected,
 retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s". If the gateway cannot read or
 rebuild the session for an update, it closes the page's live connection instead of leaving it
-stale, and the reconnect brings the current view. Ended sessions have no live connection. The Agents view redraws only the subagents that changed.
-The Tools tab reads its figures again once the session has changed.
+stale, and the reconnect brings the current view. Ended sessions have no live connection. The
+Agents view redraws only the subagents that changed, and the Tools tab reads its figures again
+once the session has changed.
 
 When you leave the page for another address, its live connection closes, so a tab can be used
 for as long as you like. If the Back button shows the page again, it connects again and reads
