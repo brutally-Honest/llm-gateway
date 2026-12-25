@@ -16,7 +16,8 @@ failed), `from`, `to`, `totals: Totals`, `runs: Run[]`, `hook_tools?: ToolLine[]
 
 `Run`: `n` (from 1), `kind` (`task` or `message`), `turn?` (the turn open when it began), `from`,
 `to`, `offset_ms` (from the session's start), `run_ms`, `model_ms`, `tool_ms`, `calls`,
-`tool_calls`, `failed`, `prompt?` (cut), `answer?` (cut), `steps?: Step[]`.
+`tool_calls`, `failed`, `prompt?` (cut), `answer?` (cut), `prompt_omitted_bytes?`,
+`answer_omitted_bytes?`, `steps?: Step[]`.
 
 `Totals`: `calls`, `tool_calls`, `failed`, `run_ms`, `model_ms`, `tool_ms`, `tokens` (the
 overview's token line: `input`, `output`, `cache_write`, `cache_read`, `incomplete`, `cost`).
@@ -29,10 +30,10 @@ and `Overview.turns` is both together.
 message; none for a typed prompt), `command?: UserCommand`, `agents?: string[]` (ids of the
 agents started in it). Steps and counts of a turn are the main agent's only.
 
-`UserCommand`: `text`, `stdout?`, `stderr?`, `waited?` (it reached Claude with the next prompt:
-"before this prompt"), `replied?` (Claude answered it), `omitted_bytes?` (output the page leaves
-out). There is no exit code or time: the page
-says "not reported".
+`UserCommand`: `text`, `stdout?`, `stderr?`, `waited?` (it reached the agent with what was typed
+next; the page says "before this prompt" when that is a prompt), `replied?` (the agent answered
+it), `omitted_bytes?` (output the page leaves out). There is no exit code or time: the page says
+"not reported".
 
 `Step.reads?: { kind: "report" | "message", agent, name, text }[]`; `text` is the line to show.
 `agent` is "" for the notice of a background command. `SideCall.agent?` is the name of the
@@ -58,8 +59,9 @@ ones, all when `full`), as `order` and `turns` do.
   next_after }`. `Change`: `effect_id`, `at`, `change`, `size`, `has_diff`, `has_copy`,
   `session_id`, `also_ids?` (the same change as other sessions recorded it). Newest first. The
   diff of a row is the existing `GET /api/effects/{effect_id}/diff`.
-- `GET /api/files/by?path=&ids=1,2` (at most 50 ids) → `{ items: By[] }`. `By`: `effect_id` (as
-  asked), `credit_id` (the effect of the session whose tool made it), `label` (the attribution
+- `GET /api/files/by?path=&ids=1,2` (at most 50 ids) → `{ items: By[], pending?: number[] }`.
+  `pending` are the ids whose session is still being read: ask for them again. `By`: `effect_id`
+  (as asked), `credit_id` (the effect of the session whose tool made it), `label` (the attribution
   label), `session: { id, title }`, `turn?`, `agent?: { id, name }`, `tool?: { id, name }`,
   `added`, `removed`, `lines` (added and removed are known).
 
@@ -85,12 +87,12 @@ With `--json`, one document on stdout: the API's answer with `format` and `versi
 | Command | `format` | Body |
 |---|---|---|
 | `gateway files [--since 30d] [--match text] [--limit N]` | `llm-gateway.files` | `/api/files` |
-| `gateway files <path> [--diffs]` | `llm-gateway.file-history` | `/api/files/history`, each item with `by`, and `diff?` |
+| `gateway files <path> [--diffs]` | `llm-gateway.file-history` | `/api/files/history`, each item with `by`, and with `--diffs` `diff?`, `diff_truncated?`, `diff_unavailable?` |
 | `gateway tools [--since 7d \| --session <id>]` | `llm-gateway.tools` | `/api/tools` or the session's |
 | `gateway costs [--since 30d]` | `llm-gateway.costs` | `/api/costs` |
-| `gateway sessions [--since 7d] [--limit N]` | `llm-gateway.sessions` | `{ since, items, total }`, items as `/api/sessions` |
+| `gateway sessions [--since 7d] [--limit N]` | `llm-gateway.sessions` | `{ since, items, total }`, items as `/api/sessions`; `pending` marks a row whose facts cannot be read |
 | `gateway turns <session-id>` | `llm-gateway.turns` | `{ session_id, title, items: TurnRow[] }` |
-| `gateway agents <session-id>` | `llm-gateway.agents` | `{ session_id, title, split, items }`, items as `View.agents` without `steps`, `hook_tools` and `hash` |
+| `gateway agents <session-id>` | `llm-gateway.agents` | `{ session_id, title, split, items }`, `split` is `null` when there are no subagents; items as `View.agents` without `steps`, `hook_tools` and `hash` |
 
 `TurnRow`: `n`, `kind`, `title`, `at`, `clock_ms`, `model_ms`, `tool_ms`, `wait_ms`, `counts`,
 `agents`, `running`; all from the view's turn.

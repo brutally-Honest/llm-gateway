@@ -126,7 +126,7 @@ func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 	slices.SortFunc(rows, func(a, b row) int {
 		return cmp.Or(cmp.Compare(b.amount, a.amount), cmp.Compare(a.item.Model, b.item.Model))
 	})
-	out := CostsPage{Since: q.Since.UTC().Format(time.RFC3339), Items: make([]ModelCost, len(rows)), Total: all.split()}
+	out := CostsPage{Since: sinceText(q.Since), Items: make([]ModelCost, len(rows)), Total: all.split()}
 	for i, r := range rows {
 		out.Items[i] = r.item
 	}
@@ -171,9 +171,9 @@ func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub, usages
 func mountCosts(api chi.Router, d Deps) { api.Get("/costs", d.getCosts) }
 
 func (d Deps) getCosts(w http.ResponseWriter, r *http.Request) {
-	since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+	since, err := ParseSince(r.URL.Query().Get("since"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be an RFC 3339 time")
+		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
 		return
 	}
 	ctx, cancel := storeCtx(r)

@@ -80,7 +80,7 @@ func (d Deps) Tools(ctx context.Context, q ToolsQuery) (ToolsPage, error) {
 			hooked[store.SessionIdent{Principal: h.PrincipalID, Client: h.Client, Key: h.SessionKey}] = true
 		}
 	}
-	out := ToolsPage{Since: q.Since.UTC().Format(time.RFC3339), Sessions: len(hooked), Items: d.toolStats(runsOfHooks(hooks))}
+	out := ToolsPage{Since: sinceText(q.Since), Sessions: len(hooked), Items: d.toolStats(runsOfHooks(hooks))}
 	var quiet []store.SessionIdent // sessions with calls but no hook event in the range
 	for _, id := range called {
 		if !hooked[id] {
@@ -309,9 +309,9 @@ func mountTools(api chi.Router, d Deps) {
 }
 
 func (d Deps) getTools(w http.ResponseWriter, r *http.Request) {
-	since, err := time.Parse(time.RFC3339, r.URL.Query().Get("since"))
+	since, err := ParseSince(r.URL.Query().Get("since"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be an RFC 3339 time")
+		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
 		return
 	}
 	ctx, cancel := storeCtx(r)

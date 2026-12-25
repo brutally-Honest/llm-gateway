@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.uber.org/zap"
 
@@ -206,10 +208,32 @@ func readDoc(format string, body any) ([]byte, error) {
 	if !bytes.Equal(rest, []byte("}")) {
 		head += ","
 	}
-	return append(append([]byte(head), rest...), '\n'), nil
+	return append(escapeControls(append([]byte(head), rest...)), '\n'), nil
 }
 
-// maxSinceDays is the most days --since takes.
+// escapeControls writes the characters that act on a terminal or change the reading order
+// (C1 controls and bidi marks) as \u escapes. The encoder leaves them as they are, they can
+// only stand inside JSON strings, and an escape reads back as the same character.
+func escapeControls(doc []byte) []byte {
+	if !bytes.ContainsFunc(doc, actsOnTerminal) {
+		return doc
+	}
+	out := make([]byte, 0, len(doc)+64)
+	for _, r := range string(doc) {
+		if actsOnTerminal(r) {
+			out = fmt.Appendf(out, `\u%04x`, r)
+			continue
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return out
+}
+
+func actsOnTerminal(r rune) bool {
+	return r >= 0x7f && r <= 0x9f || unicode.Is(unicode.Bidi_Control, r)
+}
+
+// maxSinceDays is the most days --since takes, about 100 years: well inside ui.ParseSince.
 const maxSinceDays = 36500
 
 // parseSince reads --since: a number of days ("7d"), counted as the page's ranges count them
@@ -223,9 +247,9 @@ func parseSince(v string, now time.Time) (time.Time, error) {
 		y, m, day := now.Date()
 		return time.Date(y, m, day-int(days)+1, 0, 0, 0, 0, now.Location()), nil
 	}
-	t, err := time.Parse(time.RFC3339, v)
+	t, err := ui.ParseSince(v)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("--since %q: want whole days (7d) or an RFC 3339 time", v)
+		return time.Time{}, fmt.Errorf("--since %q: want whole days (7d) or %w", v, err)
 	}
 	return t, nil
 }
