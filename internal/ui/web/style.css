@@ -430,15 +430,17 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    row's content, and no placeholder turning into facts, can move a column (spec 043 AC6, research
    D17). Session takes what the others leave. The widths are those the automatic layout gave the
    filled list on main (border-box, padding included): below 1,600 px Work, Changes and Tokens
-   are 175 px and wrap at the dots; from 1,600 px they widen, and stay on one line. Only this
-   table: the unassigned connections table below it keeps its own columns. */
+   are 175 px; from 1,600 px they widen. Last active holds "Yesterday 10:48 PM" and Time
+   "23h 59m" on one line. A fixed column does not grow with its text, so at every width the text
+   wraps inside it (below, spec 068). Only this table: the unassigned connections table below it
+   keeps its own columns. */
 .sessions-page > .sp-list table { table-layout: fixed; }
 /* the fixed layout sets the widths: the automatic layout's Session rules (every other .sp-list table keeps them) are off here */
 .sessions-page > .sp-list th.title, .sessions-page > .sp-list td.title { width: auto; max-width: none; min-width: 0; }
 .sessions-page > .sp-list th.status { width: 23px; }
-.sessions-page > .sp-list th.time { width: 134px; }
+.sessions-page > .sp-list th.time { width: 146px; }
 .sessions-page > .sp-list th.work, .sessions-page > .sp-list th.changes, .sessions-page > .sp-list th.tokens { width: 175px; }
-.sessions-page > .sp-list th.dur { width: 74px; }
+.sessions-page > .sp-list th.dur { width: 78px; }
 @media (min-width: 1600px) {
 .sessions-page > .sp-list th.work { width: 330px; }
 .sessions-page > .sp-list th.changes { width: 267px; }
@@ -454,11 +456,13 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sp-list .splace:empty, .sp-list .slook:empty { display: none; }
 .sp-list .slook { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); font-size: 12px; font-weight: 600; margin-top: 2px; }
 .sp-list td.work, .sp-list td.tools, .sp-list td.changes, .sp-list td.dur, .sp-list td.tokens { white-space: nowrap; color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-/* below the page's full 1,600 px width, Work, Changes and Tokens wrap onto two lines, at
-   the dots, so the Session column keeps its 20rem and nothing is cut (research D49, 020
-   D17); wider, Work and Changes stay on one line, and Tokens wraps at the dots at every
-   width since it holds four figures (spec 046 U2) */
-.sp-list td .seg { white-space: nowrap; }
+/* no text leaves its column at any width (spec 068): Work, Changes and Tokens wrap at the dots,
+   a long date or duration wraps between its words. A part (.seg) moves to the next line whole;
+   one that is wider than the column by itself wraps inside it. */
+.sessions-page > .sp-list td.time, .sessions-page > .sp-list td.work, .sessions-page > .sp-list td.changes, .sessions-page > .sp-list td.dur, .sessions-page > .sp-list td.tokens { white-space: normal; overflow-wrap: anywhere; }
+.sessions-page > .sp-list td.time { text-wrap: balance; }
+.sp-list td .seg { display: inline-block; max-width: 100%; }
+.sp-list td .seg:empty { display: none; } /* an empty one would still take a line */
 /* 1599px must stay one below .sessions-page, .page { max-width: 1600px } */
 @media (max-width: 1599px) {
 .sp-list td.work, .sp-list td.changes, .sp-list td.tokens { white-space: normal; min-width: 12.5rem; }
@@ -607,7 +611,7 @@ body[data-page="session"] main#app { padding: 0; }
 .toc-item .m { font-family: var(--font-mono); font-size: 11px; color: var(--muted); display: flex; gap: 0 6px; white-space: nowrap; }
 .toc-item .m > span:not(:first-child):not(.bad) { display: none; }
 .toc-item .m .bad { color: var(--bad); font-weight: 600; }
-/* prompts clamped to two lines; they stay clamped on hover and focus (no tooltip either) */
+/* prompts clamped to two lines; they stay clamped on hover and focus */
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
 /* the main column: the story is the first tab and grows with the page */
@@ -699,7 +703,7 @@ details.side ul { list-style: none; margin: 6px 0 2px; padding: 0; display: flex
 .th .end.bad { color: var(--bad); }
 .th .dur { grid-column: 2; grid-row: 1 / span 2; align-self: start; text-align: right; }
 .th .dur b { display: block; font-size: 18px; font-weight: 700; color: var(--hi); font-variant-numeric: tabular-nums; }
-.th .dur span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.th .dur span { font-size: 12px; color: var(--muted); }
 .reminders { grid-column: 1; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .tb { padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
 .sum { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1024,6 +1028,11 @@ dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: t
   .toc { display: none; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   ul.effs > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  /* a turn's times get a line of their own under its number: beside it they were cut off (spec 068) */
+  .th { grid-template-columns: minmax(0, 1fr); }
+  .th .dur { grid-column: 1; grid-row: auto; text-align: left; }
+  .th .dur b { display: inline; margin-right: 8px; font-size: 14px; }
+  .sesstabs > .tabs { flex-wrap: wrap; }
   header#shell-head { padding: 8px 16px; }
 }
 

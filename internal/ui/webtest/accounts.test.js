@@ -85,7 +85,7 @@ test("aRowShowsTheAccountAfterTheFolder", () => {
   p.page.update({ items: [row()] });
   const place = withClass(p.page.el, "splace")[0];
   assert.equal(place.textContent, "~/shop-api · account work · m1");
-  assert.equal(place.title, "/home/u/shop-api · org 3fa2c1");
+  assert.equal(place.title, "~/shop-api · account work · m1\n/home/u/shop-api\norg 3fa2c1", "the whole line, then the full folder and the org");
   assert.doesNotMatch(textOf(p.page.el), /org 3fa2c1/);
   assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "account ~/.agent");
   assert.equal(rowCells(row({ list: { account: unknown } })).account, "account unknown");
