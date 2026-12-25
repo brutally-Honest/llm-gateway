@@ -1,6 +1,7 @@
 package export_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -106,6 +107,26 @@ func TestMarkdown_CommandsReportsAndSubagents(t *testing.T) {
 }
 
 // 070: a session with no sub-agents has no table and no part for them.
+// The table's indent stops at the page's deepest level: with one step a level, a long chain of
+// nested sub-agents would make the file grow with the square of its length.
+func TestMarkdown_DeepNestingKeepsItsIndent(t *testing.T) {
+	v := timeline.View{Overview: timeline.Overview{Split: &timeline.Split{Agents: 9}}}
+	for i := range 9 {
+		a := timeline.Agent{ID: fmt.Sprint("a", i), Name: fmt.Sprint("Level ", i), Depth: i}
+		if i > 0 {
+			a.Parent = fmt.Sprint("a", i-1)
+		}
+		v.Agents = append(v.Agents, a)
+	}
+	md := export.Markdown(v)
+	four := strings.Repeat("&nbsp;&nbsp;", 4) + "↳ "
+	for _, want := range []string{"| " + four + "`Level 4`", "| " + four + "`Level 8`", "| " + strings.Repeat("&nbsp;&nbsp;", 3) + "↳ `Level 3`"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("no %q in\n%s", want, md)
+		}
+	}
+}
+
 func TestMarkdown_NoSubagentsNoTable(t *testing.T) {
 	if md := export.Markdown(sample()); strings.Contains(md, "Who did what") || strings.Contains(md, "## Subagents") {
 		t.Errorf("unexpected sub-agent parts:\n%s", md)
