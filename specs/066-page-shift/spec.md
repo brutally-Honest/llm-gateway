@@ -12,6 +12,8 @@ A session page draws its tabs and a loader at the top at once, and the overview 
 
 Added on 2026-12-25, after a check on a Mac: the details of a tool call, a file or a site do not close on a click outside them, and the header's dialogs have no ×. On the sessions list, a switch between Today, 7 days and 30 days empties the cards and moves the filter row and the table as the "runs not captured" line goes and comes: layout shift 0.015 to 0.03 at 1400 px, 0.02 to 0.06 at 760 px and 0.03 to 0.15 at 420 px. With that line on screen the seven cards are 123 px wide and leave 400 px empty on the right at 1400 px, the cost breaks onto two lines, and the space around the filter row is 44 px above and 14 px below it (61 px below at 760 px, 87 px at 420 px). In the Stark style the dot of a running session in the list is black in light and white in dark, so it does not look live.
 
+Found while checking: after the page was left for another address and opened again about ten times in one tab, requests wait for good and the page stays empty. v1.1.0 has it too.
+
 ## Goal
 
 Every dialog closes the same three ways. A switch of the range moves nothing on the sessions list, and its cards, filter row and table are evenly spaced. Nothing on a session page moves while it loads: layout shift 0 at 1400, 760 and 420 px, dark and light, Lean and Stark, whether the answer is fast, slow, or late because a large session is still being built.
@@ -39,6 +41,8 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **AC11** — The seven cards shall fill the whole width evenly, with the same padding in each: seven in a row from 1280 px, four and three below it, and two in a row with the cost across at 640 px and less. The system shall never break a card's value onto a second line.
 - **AC12** — The space between the cards and the filter row and between the filter row and the table shall be the same, at every width, with and without the "runs not captured" line, and with and without selected rows.
 - **AC13** — The dot of a running session in the sessions list shall be the same green in Stark as in Lean, in dark and in light.
+- **AC14** — When the page is left for another address, or reloaded, the system shall close its live connection, so that after any number of loads and moves in one tab every request finishes.
+- **AC15** — When the browser's Back or Forward button shows a page it kept, the system shall open the live connection again and read again what the page may have missed, keeping what is on screen, and the scroll place, until the answer arrives.
 
 ## Edge cases
 
@@ -54,3 +58,7 @@ Every dialog closes the same three ways. A switch of the range moves nothing on 
 - **E10** — The new numbers cannot be read → the cards show no totals under the new range's words, as before (AC9).
 - **E11** — A value wider than its card ("≥ $123,456.78" in a 1280 px window) → its card grows a little and the others give way; it still does not break (AC11).
 - **E12** — Rows are selected in a window of 740 px or less, where the selection bar has no room beside the account → it stands at the window's bottom edge, and the page can be scrolled clear of it (AC12).
+- **E13** — The page is left while it waits to connect again → it does not connect while it is away; back on it, it connects at once (AC14, AC15).
+- **E14** — The page comes back within the 30 s the server asked for after a failed snapshot → it waits for the rest of them (AC15).
+- **E15** — A cleanup deleted sessions while the page was away → they are gone from the list once its rows are read again; the page of unassigned connections is drawn anew (AC15).
+- **E16** — Seven tabs with a live page at once → the seventh waits, as before: the browser's limit is for all its tabs together. Not changed here.

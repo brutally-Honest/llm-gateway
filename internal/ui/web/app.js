@@ -1,4 +1,4 @@
-import { getJSON, openStream, postJSON } from "./api.js";
+import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./api.js";
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
@@ -633,6 +633,13 @@ function startStream() {
     (st) => {
       shell.setLive(...liveText(st));
     },
+    "stream",
+    // back on this page: the rows and numbers stay until the new ones are here
+    () => {
+      loadPage(curPage, true);
+      loadUngroupedHead();
+      scheduleToday();
+    },
   );
 }
 
@@ -851,6 +858,8 @@ async function showUnassigned() {
       }
     },
     () => {},
+    "stream",
+    reloadAll, // back on this page: the files have no event of their own
   );
 }
 
@@ -1105,6 +1114,13 @@ function reloadAll() {
   forceReload = true;
   route();
 }
+
+// A page that is left gives its live connection back; the Back button may show the same page
+// again, and then the stream is opened again (api.js).
+window.addEventListener("pagehide", pauseStreams);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) resumeStreams();
+});
 
 window.addEventListener("hashchange", route);
 route();
