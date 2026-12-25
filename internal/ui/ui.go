@@ -125,8 +125,8 @@ func allowedHosts(addr string) map[string]bool {
 	return set
 }
 
-// newRouter builds the router; extra mounts are for tests and later routes.
-func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
+// withCaches is d with an empty cache for each one it was not given.
+func (d Deps) withCaches() Deps {
 	if d.Digests == nil {
 		d.Digests = newDigestCacheCtx(d.Ctx, d.Log, digestCacheSize).WithDisk(d.Disk)
 	}
@@ -145,6 +145,12 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 	if d.prune == nil {
 		d.prune = newPruneState()
 	}
+	return d
+}
+
+// newRouter builds the router; extra mounts are for tests and later routes.
+func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
+	d = d.withCaches()
 	log := d.Log
 	if log == nil {
 		log = zap.NewNop()
@@ -178,6 +184,9 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountEffects(api, d)
 			mountView(api, d)
 			mountExport(api, d)
+			mountFiles(api, d)
+			mountTools(api, d)
+			mountCosts(api, d)
 		}
 		mountPrune(api, d)
 		if d.Hub != nil {

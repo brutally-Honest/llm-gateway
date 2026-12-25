@@ -1,6 +1,7 @@
 import { button, bytes, clock, dur, el, num, plural, skeleton } from "./fmt.js";
 import { diffNode } from "./dialog.js";
 import { chipTitle, termHelp } from "./terms.js";
+import { allHistoryLink } from "./all-history.js";
 
 // The right card (spec 016 AC9, AC10): the session's Files, Commands, Sites and Context
 // as four tabs. Every row, count and sentence comes from the view; rows open the details
@@ -128,6 +129,8 @@ function fileRow(it, ctx, scope) {
     }
     const more = button("linkish small", "Details", () => ctx.open && ctx.open(`file:${it.full_path}`, more));
     body.append(more);
+    const all = allHistoryLink(it.full_path);
+    if (all) body.append(" ", all);
   };
   const b = button("row file", undefined, () => set(body.hidden));
   b.title = it.full_path;

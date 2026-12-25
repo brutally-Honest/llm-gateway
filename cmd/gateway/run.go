@@ -184,6 +184,11 @@ func run(ctx context.Context, d deps) int {
 	if len(d.args) > 0 && d.args[0] == "prune" {
 		return runPrune(ctx, d)
 	}
+	if len(d.args) > 0 {
+		if cmd := readCommand(d.args[0]); cmd != nil {
+			return cmd(ctx, d)
+		}
+	}
 	if len(d.args) > 0 && d.args[0] == "probe" {
 		return runProbe(d)
 	}
