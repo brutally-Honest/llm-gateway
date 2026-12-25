@@ -75,6 +75,8 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 ### Fixed
 - The first prompt of a session could show twice, once as a turn seen only by hooks. It shows
   once.
+- A very large session that took more than 5 seconds to read could open with some prompts as empty
+  rows. The page now waits and asks again.
 - In a wide window the sessions list wrote long values over the next column ("25 failed" over
   "790 commands"). Text now wraps inside its column at every width, a cut title, folder line or
   prompt in the turn list has its full text as a tooltip, and on a phone a turn's times are no
