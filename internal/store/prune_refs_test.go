@@ -224,6 +224,7 @@ func (w *refsWorld) check(dir string, db *sql.DB) {
 // into transactions and wherever it is stopped, a cleanup never removes a hash a kept call
 // names, directly or through links, and leaves nothing only deleted calls named.
 func TestPrune_KeptCallsKeepEveryHashTheyName(t *testing.T) {
+	defer store.SetPrunePauseForTest(0, 0)() // nothing waits for the lock, so a pause only costs time
 	for seed := range uint64(6) {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 61))
@@ -263,6 +264,7 @@ func TestPrune_KeptCallsKeepEveryHashTheyName(t *testing.T) {
 // them first (here also mixed with calls the new version wrote since, which share their
 // messages), so it removes nothing they name.
 func TestPrune_LegacyCallsIndexedFirst(t *testing.T) {
+	defer store.SetPrunePauseForTest(0, 0)() // nothing waits for the lock, so a pause only costs time
 	for seed := range uint64(3) {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 27))

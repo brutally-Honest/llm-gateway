@@ -689,6 +689,7 @@ func buildCrashFixture(t *testing.T, s *store.Store) {
 // session half gone and no content row without its blob; the next run finishes, and the
 // end state equals an uninterrupted run's.
 func TestPrune_CrashAtEachStep(t *testing.T) {
+	defer store.SetPrunePauseForTest(0, 0)() // nothing waits for the lock, so a pause only costs time
 	ref := t.TempDir()
 	{
 		s, _ := open(t, ref)

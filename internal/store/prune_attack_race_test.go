@@ -16,6 +16,7 @@ import (
 // marked session's whole history: the same message hashes, block hashes and tool values,
 // plus a fresh turn. Every such call must keep every hash it names.
 func TestPruneAttack_ResendDeletedHistoryBetweenEveryTransaction(t *testing.T) {
+	defer store.SetPrunePauseForTest(0, 0)() // nothing waits for the lock, so a pause only costs time
 	for seed := range uint64(4) {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(seed, 9061))
