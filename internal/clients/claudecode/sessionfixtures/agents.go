@@ -2,6 +2,7 @@ package sessionfixtures
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
@@ -453,5 +454,150 @@ func FourRows(t testing.TB, s *store.Store) string {
 	m.say("Thanks, stop here.")
 	m.call(120, 2, text("Stopping."))
 	ss.hook(123, "Stop", nil)
+	return ss.id()
+}
+
+// SharedThread: a sub-agent that began as a copy of the main agent's conversation, so the
+// two share its first messages. Its calls and its tool hooks carry its id; the main agent's
+// calls after it carry none.
+func SharedThread(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-shared")
+	m := ss.main()
+	ss.prompt(0, "Check the store and the docs.")
+	m.say("Check the store and the docs.")
+	in := agentInput("Check the store", "fork", "Check the store.")
+	t1, t2, t3 := ss.tid("t1"), ss.tid("t2"), ss.tid("t3")
+	m.call(1, 2, use(t1, "Agent", in))
+	r := m.spawn(3, t1, AgentRoutes, in)
+	a := ss.sub(AgentRoutes, "", "fork", opus)
+	a.messages = append(a.messages, m.messages...)
+	a.user(r, text("Check the store."))
+	grep := obj{"pattern": "TODO"}
+	a.call(4, 2, use(t2, "Grep", grep))
+	a.tool(6, 0.5, t2, "Grep", grep)
+	a.user(result(t2, "store.go:9"))
+	a.call(7, 2, text("The store has one TODO."))
+	m.user(r)
+	read := obj{"file_path": WorkDir + "/README.md"}
+	m.call(10, 2, use(t3, "Read", read))
+	m.tool(12, 0.1, t3, "Read", read)
+	m.user(result(t3, "# App"))
+	m.call(13, 2, text("The docs are fine."))
+	ss.hook(16, "Stop", nil)
+
+	ss.prompt(60, "Is that all?")
+	m.say("Is that all?")
+	m.call(60, 2, text("Yes."))
+	ss.hook(63, "Stop", nil)
+	return ss.id()
+}
+
+// UnansweredPrompts: calls that failed. A new prompt that only begins with the letters of the
+// failed one is its own; and the client sends what got no answer again, in one message with
+// the next prompt, here twice in a row.
+func UnansweredPrompts(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-unanswered")
+	m := ss.main()
+	ss.prompt(0, "Fix")
+	m.say("Fix")
+	m.fail(1, 1)
+	ss.prompt(10, "Fixture names are wrong too.")
+	m.messages = nil
+	m.say("Fixture names are wrong too.")
+	m.call(10, 2, text("Renamed."))
+	ss.hook(13, "Stop", nil)
+
+	ss.prompt(60, "Add a test.")
+	m.say("Add a test.")
+	m.fail(60, 1)
+	m.messages = m.messages[:len(m.messages)-1]
+	ss.prompt(70, "Name it after the parser.")
+	m.user(text("Add a test."), text("Name it after the parser."))
+	m.fail(70, 1)
+	m.messages = m.messages[:len(m.messages)-1]
+	ss.prompt(80, "Then run it.")
+	m.user(text("Add a test."), text("Name it after the parser."), text("Then run it."))
+	m.call(80, 2, text("Added, and it passes."))
+	ss.hook(83, "Stop", nil)
+	return ss.id()
+}
+
+// RepeatedMessages: a sub-agent that finished is sent the same words twice and then woken by
+// a separate session, so it ran four times; and its first result names another sub-agent's id
+// before its own.
+func RepeatedMessages(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-repeated")
+	m := ss.main()
+	ss.prompt(0, "Run the tests and read the log.")
+	m.say("Run the tests and read the log.")
+	one := obj{"description": "Run the tests", "subagent_type": "Explore", "prompt": "Run the tests."}
+	two := obj{"description": "Read the log", "subagent_type": "Explore", "prompt": "Read the log."}
+	t1, t2 := ss.tid("t1"), ss.tid("t2")
+	m.call(1, 2, use(t1, "Agent", one), use(t2, "Agent", two))
+	m.tool(3, 4, t1, "Agent", one)
+	m.tool(3, 5, t2, "Agent", two)
+	a, b := ss.sub(AgentRoutes, "", "Explore", sonnet), ss.sub(AgentTests, "", "Explore", haiku)
+	a.say("Run the tests.")
+	a.call(4, 2, text("They pass."))
+	b.say("Read the log now.") // not the words of its Agent call, so only the result links it
+	b.call(5, 2, text("Nothing new."))
+	m.user(result(t1, "They pass. The log names agentId: "+AgentTests+"\nagentId: "+AgentRoutes),
+		result(t2, "Nothing new.\nagentId: "+AgentTests))
+	m.call(8, 2, text("The tests pass."))
+	ss.hook(11, "Stop", nil)
+	for i := range 2 {
+		sec := 60 * float64(i+1)
+		ask, id := "Once more, please.", ss.tid("again"+string(rune('1'+i)))
+		ss.prompt(sec, ask)
+		m.say(ask)
+		send := obj{"to": AgentRoutes, "message": "Run them again."}
+		m.call(sec, 2, use(id, "SendMessage", send))
+		m.tool(sec+2, 0.3, id, "SendMessage", send)
+		a.say(CoordinatorMessage("Run them again."))
+		a.call(sec+3, 2, text("They pass."))
+		m.user(result(id, "Message sent."))
+		m.call(sec+6, 2, text("Asked."))
+		ss.hook(sec+9, "Stop", nil)
+	}
+	a.say(AgentMessage(AgentStranger, "Is the port free?"))
+	a.call(200, 2, text("It is."))
+	return ss.id()
+}
+
+// LongOutput: "!" output and a report so long that the entry is cut before the typed text
+// after them, in messages with an image, whose text cannot be read back whole.
+func LongOutput(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-long")
+	m := ss.main()
+	image := obj{"type": "image", "source": obj{"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+	long := strings.Repeat(strings.Repeat("x", 499)+"\n", 40)
+	m.user(text(caveat), bashInput("cat api.log"), bashOutput(long, ""), text("Explain the log."), image)
+	ss.prompt(0, "Explain the log.")
+	m.call(0, 2, text("It is one line, many times."))
+	ss.hook(3, "Stop", nil)
+
+	m.user(text("<system-reminder>\n"+notice+TaskNotice(bashTask, ss.tid("t1"), "build", long)+"\n</system-reminder>"),
+		text("Is the build done?"), image)
+	ss.prompt(60, "Is the build done?")
+	m.call(60, 2, text("Yes."))
+	ss.hook(63, "Stop", nil)
+	return ss.id()
+}
+
+// CaughtHalfway: capturing began while a sub-agent worked: no prompt and no main call, only a
+// tool of the main agent that its hooks saw.
+func CaughtHalfway(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-halfway")
+	m := ss.main()
+	a := ss.sub(AgentRoutes, "", "Explore", sonnet)
+	a.say("Count the routes.")
+	a.call(1, 2, text("14 routes."))
+	read := obj{"file_path": WorkDir + "/api.go"}
+	m.tool(5, 0.2, ss.tid("t1"), "Read", read)
 	return ss.id()
 }

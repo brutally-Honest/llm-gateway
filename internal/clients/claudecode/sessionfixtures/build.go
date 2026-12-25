@@ -226,6 +226,19 @@ func (th *thread) call(sec, dur float64, reply ...obj) {
 	th.messages = append(th.messages, obj{"role": "assistant", "content": reply})
 }
 
+// fail stores one request that the provider was too busy to answer.
+func (th *thread) fail(sec, dur float64) {
+	th.t.Helper()
+	th.calls++
+	req, err := json.Marshal(obj{"model": th.model, "max_tokens": 32000, "messages": th.messages,
+		"tools": []obj{{"name": "Bash", "description": "Bash tool", "input_schema": obj{"type": "object"}}}})
+	if err != nil {
+		th.t.Fatal(err)
+	}
+	Save(th.t, th.s, Exchange{ID: fmt.Sprintf("%s-%02d", th.key, th.calls), Key: th.key, Start: at(sec), End: at(sec + dur), Status: 529,
+		Request: req, Response: []byte(`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)})
+}
+
 // side stores a call the client makes on its own behalf: no tools, and it does not join
 // the conversation.
 func (th *thread) side(sec, dur float64, ask, answer string) {

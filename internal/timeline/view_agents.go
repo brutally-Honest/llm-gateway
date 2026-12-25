@@ -107,11 +107,21 @@ func (b *builder) own() {
 			threadID[t.call.fact.Thread] = t.agentID
 		}
 	}
-	for _, c := range b.calls {
-		o := ownerOf(b.in.Rules, b.in.Exchanges[c.id].RequestHeaders, c.fact)
+	owners := make([]callOwner, len(b.calls))
+	// a sub-agent that began as a copy of the main agent's conversation shares its thread: there
+	// the calls with an id are the sub-agent's, and those without are the main agent's
+	named := map[int]bool{}
+	for i, c := range b.calls {
+		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id].RequestHeaders, c.fact)
+		if owners[i].id != "" && c.fact.Thread >= 0 {
+			named[c.fact.Thread] = true
+		}
+	}
+	for i, c := range b.calls {
+		o := owners[i]
 		c.side, c.sideName = o.side, o.sideName
 		id := o.id
-		if id == "" && c.fact.Guess {
+		if id == "" && c.fact.Guess && !named[c.fact.Thread] {
 			th := c.fact.Thread
 			if threadID[th] == "" {
 				threadID[th] = guessedID(c.id)
@@ -178,8 +188,13 @@ func (b *builder) partsOf(c *vcall, e *Entry) []MessagePart {
 	}
 	if mr, ok := b.in.Rules.(MessageReader); ok {
 		parts := mr.ReadMessage(e.Role, text)
-		if n := len(parts); n > 0 && parts[n-1].Kind == PartNote && b.unread(c, e) {
-			parts[n-1].Kind, parts[n-1].Text = PartTyped, ""
+		if n := len(parts); n > 0 && b.unread(c, e) {
+			switch parts[n-1].Kind {
+			case PartNote:
+				parts[n-1].Kind, parts[n-1].Text = PartTyped, ""
+			case PartCommand, PartReport, PartMessage:
+				parts = append(parts, MessagePart{Kind: PartTyped})
+			}
 		}
 		return parts
 	}
@@ -226,18 +241,25 @@ func (b *builder) linkAgents() {
 	}
 	for _, t := range b.toolOrder {
 		if t.isAgent() && t.spawned == nil && rules != nil {
-			for _, id := range rules.AgentIDs(t.resultText) {
-				link(b.agents[id], t)
+			ids := rules.AgentIDs(t.resultText)
+			for i := len(ids) - 1; i >= 0; i-- { // its own id stands last, after an answer that may name others
+				link(b.agents[ids[i]], t)
 			}
+		}
+	}
+	byPrompt := map[string][]*vtool{} // the agent tool calls still unlinked
+	for _, t := range b.toolOrder {
+		if t.isAgent() && t.spawned == nil {
+			p := agentPrompt(t.input)
+			byPrompt[p] = append(byPrompt[p], t)
 		}
 	}
 	for _, a := range b.agentList {
 		if a.link != nil || len(a.work) == 0 || a.work[0].fact.Prompt == "" {
 			continue
 		}
-		for _, t := range b.toolOrder {
-			if t.isAgent() && t.spawned == nil && agentPrompt(t.input) == a.work[0].fact.Prompt &&
-				(a.parentID == "" || t.owner != nil && t.owner.id == a.parentID) {
+		for _, t := range byPrompt[a.work[0].fact.Prompt] {
+			if t.spawned == nil && (a.parentID == "" || t.owner != nil && t.owner.id == a.parentID) {
 				link(a, t)
 				break
 			}
@@ -409,12 +431,17 @@ func (b *builder) promptTurns() {
 		}
 	}
 	at := map[*vcall]*start{}
-	unanswered := "" // the prompt of the last call when it failed
+	unanswered := "" // the typed text of the last call as it was sent, when it failed
 	for i, c := range mains {
 		s := b.startOf(c, i == 0)
+		sent := ""
+		if s != nil {
+			sent = s.typed
+		}
 		if s != nil && unanswered != "" && len(s.cmds) == 0 {
-			// the client sends a prompt that got no answer again, in one message with the next
-			if rest, ok := strings.CutPrefix(s.typed, unanswered); ok {
+			// the client sends a prompt that got no answer again, in one message with the next, on
+			// a line of its own: a prompt that only begins with the same letters is another one
+			if rest, ok := strings.CutPrefix(s.typed, unanswered); ok && (strings.TrimSpace(rest) == "" || strings.HasPrefix(rest, "\n")) {
 				if s.typed, s.title = strings.TrimSpace(rest), ""; s.typed == "" {
 					s = nil
 				} else if _, synthetic := turnTitle(b.in.Rules, s.typed); synthetic {
@@ -428,8 +455,8 @@ func (b *builder) promptTurns() {
 		switch {
 		case !c.errored:
 			unanswered = ""
-		case s != nil:
-			unanswered = joinText(unanswered, s.typed)
+		case sent != "":
+			unanswered = sent
 		}
 	}
 	hooks := b.promptHooks()
@@ -593,12 +620,14 @@ func (b *builder) agentRuns() {
 		for i, c := range a.work {
 			kind, prompt := "", ""
 			for _, p := range c.parts {
-				if (p.Kind == PartTyped || p.Kind == PartOrder) && (cur == nil || p.Text != cur.prompt) {
+				if (p.Kind == PartTyped || p.Kind == PartOrder) && (cur == nil || p.Text != cur.prompt || cur.finished()) {
 					kind, prompt = RunMessage, joinText(prompt, p.Text)
 				}
 			}
-			if kind == "" && cur != nil && len(c.reads) > 0 && finished(cur.calls[len(cur.calls)-1]) {
-				kind = RunMessage // a report woke it up
+			if kind == "" && cur != nil && cur.finished() && slices.ContainsFunc(c.parts, func(p MessagePart) bool {
+				return p.Kind == PartReport || p.Kind == PartMessage
+			}) {
+				kind = RunMessage // a report or a message woke it up
 			}
 			if i == 0 {
 				if kind = RunTask; prompt == "" {
@@ -628,7 +657,10 @@ func (b *builder) agentRuns() {
 		case t.owner != nil:
 			t.turn = t.owner.turn
 		default:
-			if t.turn = b.turnAt(t.firstHook); t.turn != nil {
+			if t.turn = b.turnAt(t.firstHook); t.turn == nil && len(b.agentList) > 0 {
+				t.turn = b.turnFor(t.firstHook) // the split counts it, so a row shows it
+			}
+			if t.turn != nil {
 				t.turn.hookOnly = append(t.turn.hookOnly, t)
 			}
 		}
@@ -645,6 +677,8 @@ func joinText(a, b string) string {
 
 // finished reports whether a call ended its agent's work: it answered and asked for no tool.
 func finished(c *vcall) bool { return !c.errored && len(c.tools) == 0 }
+
+func (r *vrun) finished() bool { return finished(r.calls[len(r.calls)-1]) }
 
 // agentTurns gives the sub-agent and its runs their turns: the task's is the turn of the
 // call that started it, however late the sub-agent ran (E4); a later run's is the turn open

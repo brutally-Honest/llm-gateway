@@ -205,3 +205,64 @@ agent "Review web" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=
   run 1 task turn=1 at=10000 for=4000 "Review web now." => "Review web: no problem."
     #4 reported back to the main agent
 
+=== shared_thread: "Check the store and the docs.", 2 prompts, 0 commands
+turn 1 "Check the store and the docs." starts 1
+  #1 wrote (Agent ok -> Check the store done 2/1)
+  #4 wrote (Read ok)
+  #5 wrote the answer
+turn 2 "Is that all?"
+  #6 wrote the answer
+agent "Check the store" type=fork depth=0 turn=1 guessed=false done calls=2 tools=1 run=5000
+  run 1 task turn=1 at=4000 for=5000 "Check the store." => "The store has one TODO."
+    #2 wrote (Grep ok)
+    #3 reported back to the main agent
+
+=== unanswered_prompts: "Fix", 5 prompts, 0 commands
+turn 1 "Fix"
+  #1 failed
+turn 2 "Fixture names are wrong too."
+  #2 wrote the answer
+turn 3 "Add a test."
+  #3 failed
+turn 4 "Name it after the parser."
+  #4 failed
+turn 5 "Then run it."
+  #5 wrote the answer
+
+=== repeated_messages: "Run the tests and read the log.", 3 prompts, 0 commands
+turn 1 "Run the tests and read the log." starts 2
+  #1 wrote (Agent ok -> Run the tests done 4/0) (Agent ok -> Read the log done 1/0)
+  #4 wrote the answer
+turn 2 "Once more, please."
+  #5 wrote (SendMessage ok)
+  #7 wrote the answer
+turn 3 "Once more, please."
+  #8 wrote (SendMessage ok)
+  #10 wrote the answer
+agent "Run the tests" type=Explore depth=0 turn=1 guessed=false done calls=4 tools=0 run=8000
+  run 1 task turn=1 at=4000 for=2000 "Run the tests." => "They pass."
+    #2 reported back to the main agent
+  run 2 message turn=2 at=63000 for=2000 "Run them again." => "They pass."
+    #6 reported back to the main agent
+  run 3 message turn=3 at=123000 for=2000 "Run them again." => "They pass."
+    #9 reported back to the main agent
+  run 4 message turn=3 at=200000 for=2000 "" => "It is."
+    #11 reported back to the main agent
+agent "Read the log" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=2000
+  run 1 task turn=1 at=5000 for=2000 "Read the log now." => "Nothing new."
+    #3 reported back to the main agent
+
+=== long_output: "Explain the log.", 2 prompts, 1 commands
+turn 1 command "cat api.log" out=(16205 bytes) err="" waited=true replied=false
+turn 2 from-hook "Explain the log."
+  #1 wrote the answer
+turn 3 from-hook "Is the build done?"
+  #2 wrote the answer [Read the result of a background command]
+
+=== caught_halfway: "No prompt · /home/demo/app", 0 prompts, 0 commands
+turn 0 "Before the first prompt" starts 1
+  hook tool Read unmatched
+agent "Subagent a1f0" type= depth=0 turn=0 guessed=false done calls=1 tools=0 run=2000
+  run 1 task turn=0 at=0 for=2000 "Count the routes." => "14 routes."
+    #1 reported back to the main agent
+

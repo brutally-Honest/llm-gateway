@@ -37,5 +37,10 @@ func All() []Fixture {
 		{"started_with_agent", StartedWithAgent},
 		{"old_capture", OldCapture},
 		{"four_rows", FourRows},
+		{"shared_thread", SharedThread},
+		{"unanswered_prompts", UnansweredPrompts},
+		{"repeated_messages", RepeatedMessages},
+		{"long_output", LongOutput},
+		{"caught_halfway", CaughtHalfway},
 	}
 }

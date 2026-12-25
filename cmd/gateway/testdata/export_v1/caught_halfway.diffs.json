@@ -1,0 +1,201 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtaGFsZndheSJd",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Count the routes.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:01Z",
+      "to": "2026-07-06T10:00:05.2Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-halfway",
+      "turns": 1,
+      "calls": 1,
+      "time": {
+        "clock_ms": 4200,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "between_ms": 2200
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4611
+      },
+      "needs_look": [
+        {
+          "kind": "unmatched",
+          "tone": "info",
+          "glyph": "?",
+          "title": "Read api.go ran with no captured call asking for it",
+          "sub": "turn 1 · ? unmatched",
+          "go": "Open",
+          "target": {
+            "kind": "tool",
+            "id": "toolu_fx-halfway_t1",
+            "turn": 1
+          }
+        }
+      ],
+      "more_look": 0,
+      "look_kinds": [
+        {
+          "kind": "unmatched",
+          "count": 1,
+          "words": "1 unmatched tool call"
+        }
+      ],
+      "tokens": {
+        "input": 101,
+        "output": 203,
+        "cache_write": 500,
+        "cache_read": 4010,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.003883",
+          "source": "Anthropic",
+          "priced": 1,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 1,
+          "at_least": 0,
+          "partial": false
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "edbaebb6b7f9d3e0",
+        "prompt": "Count the routes.",
+        "title": "Count the routes.",
+        "at": "2026-07-06T10:00:01Z",
+        "models": [
+          "claude-sonnet-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "tools": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-halfway-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "hook_tools": [
+          {
+            "id": "toolu_fx-halfway_t1",
+            "name": "Read",
+            "state": {
+              "glyph": "?",
+              "word": "unmatched"
+            },
+            "chip": "unmatched",
+            "kind": "file",
+            "summary": "api.go",
+            "full_path": "/home/demo/app/api.go",
+            "added": -1,
+            "removed": -1,
+            "dur_ms": 200,
+            "short": "Read api.go",
+            "turn": 1
+          }
+        ],
+        "answer": "14 routes.",
+        "answer_call": 1,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4611,
+      "first": 4611,
+      "growth": 0,
+      "peak": 4611,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-halfway-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}
