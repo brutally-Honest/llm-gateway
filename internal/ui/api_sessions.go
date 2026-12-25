@@ -736,7 +736,8 @@ func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
 	defer d.Digests.end()
 	c := d.Reader.WithContext(ctx)
 	exs, err := c.ExchangeStubsSince(d.now().AddDate(0, 0, -31).UnixNano())
-	exs = exs[max(0, len(exs)-callMemoMax):] // more would push the newest out of the memo again
+	// the memo starts over when it is full, so room is left for the calls of the coming days
+	exs = exs[max(0, len(exs)-callMemoMax/4*3):]
 	for len(exs) > 0 && err == nil {
 		d.Digests.waitListIdle(ctx)
 		from := max(0, len(exs)-warmSlice)
