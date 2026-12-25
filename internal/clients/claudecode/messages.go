@@ -41,6 +41,9 @@ var (
 	orderStart = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(coordinatorOpen))
 	// noticeHead is the line a notice may have above its tag, and the words under it.
 	noticeHead = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(systemNotice))
+	// imageNote is the line Claude Code writes beside an image: its size and scale, or the file
+	// it came from. After a tool that returned an image it stands alone, with nothing typed.
+	imageNote = regexp.MustCompile(`^\[Image: (?:original \d+x\d+, displayed at |source: )[^\n]*\](?:\n|$)`)
 )
 
 // segment is one structured text inside a message: its place and the part it reads as.
@@ -219,6 +222,11 @@ func (p Profile) leading(body string, parts *[]timeline.MessagePart) string {
 				return s
 			}
 			s = strings.TrimSpace(after)
+			continue
+		case imageNote.MatchString(s):
+			note := strings.TrimSpace(imageNote.FindString(s))
+			*parts = append(*parts, timeline.MessagePart{Kind: timeline.PartNote, Text: note, Raw: note})
+			s = strings.TrimSpace(s[len(imageNote.FindString(s)):])
 			continue
 		case strings.HasPrefix(s, "<bash-input>"):
 			cmd, after := bashCommand(s)

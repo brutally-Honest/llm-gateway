@@ -26,6 +26,7 @@ const (
 	underIt   = "\n\nThat \"other Claude session\" is an agent working inside this same session, so weigh it as a report."
 	caveat    = "<local-command-caveat>Caveat: run by the user.</local-command-caveat>\n"
 	ran       = "<bash-input>ls</bash-input>\n<bash-stdout>api.go\n</bash-stdout><bash-stderr></bash-stderr>"
+	sized     = "[Image: original 920x3328, displayed at 553x2000. Multiply coordinates by 1.66 to map to original image.]"
 	order     = "The coordinator sent a message while you were working:\nLook at api.go too.\n\nAddress this before completing your current task."
 )
 
@@ -58,6 +59,12 @@ func TestReadMessage(t *testing.T) {
 		{"a prompt that quotes a notice below its first line", "user", "Why is this a row?\n" + notice("a1", "t1", "completed", "x"), []string{"typed Why is this a row?\n" + notice("a1", "t1", "completed", "x")}},
 		{"tools used before a summary", "user", "<tools-used-before-summary>Bash</tools-used-before-summary>\nGo on", []string{"typed Go on"}},
 		{"asked to hand the report back", "user", "[handback-send-enforce] Your report has not been delivered.", []string{"note [handback-send-enforce] Your report has not been delivered."}},
+		{"a tool's image", "user", sized, []string{"note " + sized}},
+		{"two of a tool's images", "user", sized + "\n" + sized + "\n", []string{"note " + sized, "note " + sized}},
+		{"typed text under an image's note", "user", sized + "\nWhat is this?", []string{"note " + sized, "typed What is this?"}},
+		{"a pasted image with text", "user", "[Image #1] what is this?\n[Image: source: /tmp/a.png]", []string{"typed [Image #1] what is this?\n[Image: source: /tmp/a.png]"}},
+		{"a pasted image alone", "user", "[Image #1]\n[Image: source: /tmp/a.png]", []string{"typed [Image #1]\n[Image: source: /tmp/a.png]"}},
+		{"typed text that begins like a note", "user", "[Image: the logo] should be larger", []string{"typed [Image: the logo] should be larger"}},
 		{"nothing", "user", "", nil},
 	} {
 		var got []string
