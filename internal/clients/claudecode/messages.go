@@ -417,7 +417,7 @@ func bashCommand(s string, paired bool) (timeline.MessagePart, string) {
 var _ timeline.MessageReader = Profile{}
 
 var (
-	agentIDIn     = regexp.MustCompile(`\bagentId: ([A-Za-z0-9_-]+)`)
+	agentIDIn     = regexp.MustCompile(`(?:\b|\\n)agentId: ([A-Za-z0-9_-]+)`)
 	descriptionIn = regexp.MustCompile(`"description"\s*:\s*("(?:[^"\\]|\\.)*")`)
 	agentTypeIn   = regexp.MustCompile(`"subagent_type"\s*:\s*("(?:[^"\\]|\\.)*")`)
 )
@@ -442,7 +442,8 @@ func (Profile) AgentTask(input string) (description, agentType string) {
 	return str(descriptionIn), str(agentTypeIn)
 }
 
-// AgentIDs are the ids an Agent call's result names ("agentId: <id>").
+// AgentIDs are the ids an Agent call's result names ("agentId: <id>"). The result is JSON, so
+// a line's start is the two characters \n.
 func (Profile) AgentIDs(result string) []string {
 	if !strings.Contains(result, "agentId: ") {
 		return nil

@@ -143,6 +143,9 @@ func TestAgentCall(t *testing.T) {
 			t.Errorf("%s = %q, want %q", in, got, want)
 		}
 	}
+	if got := (Profile{}).AgentIDs(`[{"type":"text","text":"Launched.\nagentId: a1f0 (internal)"}]`); !slices.Equal(got, []string{"a1f0"}) {
+		t.Errorf("ids of a result as it is stored = %q", got)
+	}
 	if got := (Profile{}).AgentIDs("Async agent launched.\nagentId: a1f0 (internal)\nagentId: a1f0\nagentId: b2"); !slices.Equal(got, []string{"a1f0", "b2"}) {
 		t.Errorf("ids = %q", got)
 	}
