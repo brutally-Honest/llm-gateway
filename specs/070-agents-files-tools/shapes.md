@@ -58,12 +58,13 @@ ones, all when `full`), as `order` and `turns` do.
 - `GET /api/files/history?path=&since=&limit=&after=` → `{ path, folder, name, items: Change[],
   next_after }`. `Change`: `effect_id`, `at`, `change`, `size`, `has_diff`, `has_copy`,
   `session_id`, `also_ids?` (the same change as other sessions recorded it). Newest first. The
-  diff of a row is the existing `GET /api/effects/{effect_id}/diff`.
+  diff of a row is the existing `GET /api/effects/{effect_id}/diff`; once `By` is known, that of
+  its `credit_id`, which its line counts are of.
 - `GET /api/files/by?path=&ids=1,2` (at most 50 ids) → `{ items: By[], pending?: number[] }`.
   `pending` are the ids whose session is still being read: ask for them again. `By`: `effect_id`
   (as asked), `credit_id` (the effect of the session whose tool made it), `label` (the attribution
   label), `session: { id, title }`, `turn?`, `agent?: { id, name }`, `tool?: { id, name }`,
-  `added`, `removed`, `lines` (added and removed are known).
+  `added`, `removed`, `lines` (added and removed are known), `has_diff` (`credit_id` has a diff).
 
 ## Tools
 - `GET /api/tools?since=` → `{ since, sessions, sessions_without_hooks, items: ToolStat[] }`

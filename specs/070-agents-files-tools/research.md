@@ -61,6 +61,8 @@
 - **D22** (2026-12-25) — The file list reads back 7 more days, to merge two sessions' records of one
   change that lie on both sides of the range's start. `/api/files/by` answers within about 4 s and
   names the ids still `pending`; the page asks again, and offers Retry after 10 empty answers.
+  2026-12-25, correction: the list reads every earlier change of the files changed in the range,
+  not only 7 days, so it folds them as the file's own history does.
 - **D23** (2026-12-25) — `gateway files <path> --diffs` stops at 256 KiB a diff and 4 MiB in all, and
   marks what it cut (`diff_truncated`) and what is no longer stored (`diff_unavailable`).
 - **D24** (2026-12-25) — On the session page the switch stands in place of the list's heading, which

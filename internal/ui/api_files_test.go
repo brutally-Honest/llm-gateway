@@ -237,7 +237,7 @@ func TestFilesAPI_OneChangeTwoSessions(t *testing.T) {
 			e.change("watcher", "/w", path, core.FileModified, c.otherFrom, c.other, "a\n", "a\nb\n")
 
 			list := getInto[FilesPage](e, filesURL(0, ""))
-			if got := pathsOf(list); got != "/w/api.go:1:1:modified" {
+			if got := pathsOf(list); got != "/w/api.go:1:2:modified" {
 				t.Errorf("list = %s", got)
 			}
 			h := getInto[FileHistory](e, historyURL(path, ""))
@@ -391,13 +391,19 @@ func (e *filesEnv) toolRun(key, tool, path string) {
 	e.t.Helper()
 	e.hook(key, core.PhasePrompt, "", "", 1, "")
 	for i, phase := range []core.HarnessPhase{core.PhasePreTool, core.PhasePostTool} {
-		e.seq++
-		rec := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "cc", Seq: e.seq, ReceivedAt: fileAt(3 + 2*i),
-			Payload: []byte(fmt.Sprintf(`{"n":%d}`, e.seq)), Event: core.HarnessEvent{Phase: phase, SessionKey: key,
-				ToolCallID: "t-" + key, ToolName: tool, ToolInput: []byte(`{"file_path":"` + path + `"}`)}}
-		if err := e.s.SaveHook(e.t.Context(), rec); err != nil {
-			e.t.Fatal(err)
-		}
+		e.tool(key, "t-"+key, tool, phase, 3+2*i, `{"file_path":"`+path+`"}`)
+	}
+}
+
+// tool stores one hook of a tool call.
+func (e *filesEnv) tool(key, id, name string, phase core.HarnessPhase, at int, input string) {
+	e.t.Helper()
+	e.seq++
+	rec := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "cc", Seq: e.seq, ReceivedAt: fileAt(at),
+		Payload: []byte(fmt.Sprintf(`{"n":%d}`, e.seq)), Event: core.HarnessEvent{Phase: phase, SessionKey: key,
+			ToolCallID: id, ToolName: name, ToolInput: []byte(input)}}
+	if err := e.s.SaveHook(e.t.Context(), rec); err != nil {
+		e.t.Fatal(err)
 	}
 }
 
@@ -412,6 +418,61 @@ func TestFilesAPI_ByPrefersTheWriter(t *testing.T) {
 	by := e.by("/w/f")
 	if len(by.Items) != 1 || by.Items[0].Session.ID != encodeID(t, core.PrincipalLocal, "cc", "writer") || by.Items[0].Tool.Name != "Edit" {
 		t.Errorf("by = %+v", by.Items)
+	}
+}
+
+// A tool call that began after another session had recorded the change cannot have made it: an
+// idle session's checkpoint finds the old change just before that call runs.
+func TestFilesAPI_ByLeavesOutACallThatCameLater(t *testing.T) {
+	e := newFilesEnv(t)
+	e.filesDeps(writeRules{})
+	bash := `{"command":"make gen"}`
+	e.hook("maker", core.PhasePrompt, "", "", 9, "")
+	e.tool("maker", "t1", "Bash", core.PhasePreTool, 10, bash)
+	e.tool("maker", "t1", "Bash", core.PhasePostTool, 12, bash)
+	e.change("maker", "/w", "/w/f", core.FileModified, 9, 12, "v0\n", "v1\n")
+	e.hook("idle", core.PhasePrompt, "", "", 99, "")
+	e.tool("idle", "t2", "Edit", core.PhasePreTool, 100, `{"file_path":"/w/f"}`)
+	e.change("idle", "/w", "/w/f", core.FileModified, 2, 100, "v0\n", "v1\n")
+	e.tool("idle", "t2", "Edit", core.PhasePostTool, 102, `{"file_path":"/w/f"}`)
+	e.change("idle", "/w", "/w/f", core.FileModified, 100, 102, "v1\n", "v2\n")
+	h := getInto[FileHistory](e, historyURL("/w/f", ""))
+	if len(h.Items) != 2 {
+		t.Fatalf("history = %+v", h.Items)
+	}
+	for i, want := range []string{"t2", "t1"} { // newest first
+		by := getInto[FilesBy](e, fmt.Sprintf("/api/files/by?path=/w/f&ids=%d", h.Items[i].EffectID))
+		if b := by.Items[0]; b.Tool == nil || b.Tool.ID != want {
+			t.Errorf("change %d: by %+v tool %+v, want %s", i, b, b.Tool, want)
+		}
+	}
+}
+
+// The diff offered is the one the line counts are of, and it holds this change alone, whoever
+// recorded the change first.
+func TestFilesAPI_DiffIsOfTheCreditedChange(t *testing.T) {
+	for _, watcherBefore := range []string{"a\n", ""} { // "": the file was new to the watcher
+		e := newFilesEnv(t)
+		d := e.filesDeps(writeRules{})
+		e.change("maker", "/w", "/w/f", core.FileModified, 9, 10, "a\n", "a\nb\nc\nd\n")
+		e.hook("maker", core.PhasePrompt, "", "", 17, "")
+		e.tool("maker", "t1", "Edit", core.PhasePreTool, 18, `{"file_path":"/w/f"}`)
+		kind := core.FileModified
+		if watcherBefore == "" {
+			kind = core.FileCreated
+		}
+		e.change("watcher", "/w", "/w/f", kind, 1, 19, watcherBefore, "a\nb\nc\nd\ne\n")
+		e.tool("maker", "t1", "Edit", core.PhasePostTool, 20, `{"file_path":"/w/f"}`)
+		e.change("maker", "/w", "/w/f", core.FileModified, 18, 20, "a\nb\nc\nd\n", "a\nb\nc\nd\ne\n")
+		c := getInto[FileHistory](e, historyURL("/w/f", "")).Items[0]
+		b := e.by("/w/f").Items[0]
+		if c.Change != "modified" || !c.HasDiff || c.EffectID != b.CreditID || !b.HasDiff || b.Added != 1 || b.Removed != 0 {
+			t.Errorf("watcher had %q: change %+v, by %+v", watcherBefore, c, b)
+		}
+		diff, _, ok, err := d.FileDiff(t.Context(), b.CreditID)
+		if err != nil || !ok || strings.Count(diff, "\n+")-strings.Count(diff, "\n+++") != 1 || !strings.Contains(diff, "\n+e") {
+			t.Errorf("watcher had %q: diff %q ok %v err %v, want one line added", watcherBefore, diff, ok, err)
+		}
 	}
 }
 

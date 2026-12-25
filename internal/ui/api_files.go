@@ -133,6 +133,7 @@ type FileBy struct {
 	Added    int       `json:"added"`
 	Removed  int       `json:"removed"`
 	Lines    bool      `json:"lines"`
+	HasDiff  bool      `json:"has_diff"` // CreditID has a diff, the one the counts are of
 }
 
 // FilesBy is the answer to a FilesByQuery, in the order asked. An id that is no change of the
@@ -183,6 +184,23 @@ func sameChange(ev fileEvent, r store.FileChangeRow) bool {
 		return r.At-first.At <= int64(dupNear)
 	}
 	return r.WindowFrom <= max(first.At, first.WindowTo)
+}
+
+// shown is the record a change is described by: the one with an earlier version whose session
+// looked at the file last before the change, so that its diff holds this change alone. With no
+// earlier version anywhere it is the first record.
+func (ev fileEvent) shown() store.FileChangeRow {
+	best := ev[0]
+	for _, r := range ev[1:] {
+		if rowHasDiff(r) && (!rowHasDiff(best) || r.WindowFrom > best.WindowFrom) {
+			best = r
+		}
+	}
+	return best
+}
+
+func rowHasDiff(r store.FileChangeRow) bool {
+	return hasDiff(store.EffectRow{Kind: string(core.EffectFileChange), Change: r.Change, AfterHash: r.AfterHash, BeforeHash: r.BeforeHash})
 }
 
 func changeSessionID(r store.FileChangeRow) string {
@@ -244,9 +262,11 @@ func (d Deps) Files(ctx context.Context, q FilesQuery) (FilesPage, error) {
 			byPath[first.Path], sessions[first.Path] = f, map[string]bool{}
 		}
 		f.Changes++
-		sessions[first.Path][changeSessionID(first)] = true
+		for _, r := range ev {
+			sessions[first.Path][changeSessionID(r)] = true
+		}
 		if first.At >= f.lastNS {
-			f.lastNS, f.LastAt, f.LastChange = first.At, nsTime(first.At), first.Change
+			f.lastNS, f.LastAt, f.LastChange = first.At, nsTime(first.At), ev.shown().Change
 		}
 	}
 	all := make([]FileRow, 0, len(byPath))
@@ -327,15 +347,17 @@ func (d Deps) FileHistory(ctx context.Context, q FileHistoryQuery) (FileHistory,
 			out.NextAfter = &next
 			break
 		}
-		row := store.EffectRow{Kind: string(core.EffectFileChange), Change: e.Change, AfterHash: e.AfterHash, BeforeHash: e.BeforeHash}
-		c := FileChange{EffectID: e.ID, At: nsTime(e.At), Change: e.Change, HasDiff: hasDiff(row),
-			HasCopy: e.AfterHash != "", SessionID: changeSessionID(e)}
+		s := ev.shown()
+		c := FileChange{EffectID: s.ID, At: nsTime(e.At), Change: s.Change, HasDiff: rowHasDiff(s),
+			HasCopy: s.AfterHash != "", SessionID: changeSessionID(s)}
 		if e.Change != string(core.FileDeleted) {
 			size := e.Size
 			c.Size = &size
 		}
-		for _, o := range ev[1:] {
-			c.AlsoIDs = append(c.AlsoIDs, o.ID)
+		for _, o := range ev {
+			if o.ID != s.ID {
+				c.AlsoIDs = append(c.AlsoIDs, o.ID)
+			}
 		}
 		slices.Sort(c.AlsoIDs)
 		out.Items = append(out.Items, c)
@@ -370,8 +392,16 @@ type creditLine struct {
 	// tool is the tool call the change is labelled with: the labels the view was built with,
 	// which also name a call the view could place in no turn.
 	tool   *effects.ToolRef
+	toolAt int64  // when that tool call was first heard of
 	agent  *ByRef // the subagent that ran it; nil for the main agent
 	writes bool   // that tool writes this file
+}
+
+// tooLate reports whether the line's tool call began after another session had already recorded
+// the change: such a call cannot have made it, however well its name and its span fit. skew is
+// how late a hook may arrive.
+func (c creditLine) tooLate(ev fileEvent, skew time.Duration) bool {
+	return c.tool != nil && c.toolAt > max(ev[0].At, ev[0].WindowTo)+int64(skew)
 }
 
 type sessionCredit struct {
@@ -589,6 +619,11 @@ func (d Deps) readCredit(c *store.CtxReader, who sessIdent, v timeline.View, pat
 			continue
 		}
 		line.tool, line.agent = a.Tool, agentOf(agents, *a.Tool)
+		for _, h := range hooks {
+			if h.ToolUseID == a.Tool.ID && (line.toolAt == 0 || h.ReceivedAt < line.toolAt) {
+				line.toolAt = h.ReceivedAt
+			}
+		}
 		line.writes = rules != nil && toolWrites(c, rules, hooks, *a.Tool, rows[i].Path)
 		s.lines[rows[i].ID] = line
 	}
@@ -671,13 +706,17 @@ func (d Deps) filesBy(ctx context.Context, q FilesByQuery, memo *creditMemo) (Fi
 				continue
 			}
 			line := s.lines[r.ID]
-			if creditRank(line) <= rank {
+			sure := creditRank(line)
+			if line.tooLate(of[id], d.AttributionSkew) {
+				sure = 0
+			}
+			if sure <= rank {
 				continue
 			}
-			rank = creditRank(line)
+			rank = sure
 			best = FileBy{EffectID: id, CreditID: r.ID, Label: line.label, Turn: line.turn,
 				Session: BySession{ID: changeSessionID(r), Title: s.title},
-				Added:   line.added, Removed: line.removed, Lines: line.lines}
+				Added:   line.added, Removed: line.removed, Lines: line.lines, HasDiff: rowHasDiff(r)}
 			if t := line.tool; t != nil {
 				best.Tool, best.Agent = &ByRef{ID: t.ID, Name: t.Name}, line.agent
 			}

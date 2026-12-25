@@ -74,19 +74,23 @@ function fillWho(place, by) {
 }
 
 // changeBody loads what opening a change shows: its diff, else the file as it was then when no
-// earlier copy is kept, else why there is none.
-function changeBody(change, path, body, getJSON) {
+// earlier copy is kept, else why there is none. An answer that is no longer current is dropped.
+function changeBody(change, path, body, getJSON, current) {
+  // once it is known who made the change, that session's record says what changed
+  const by = change.by;
+  const id = by ? by.credit_id : change.effect_id;
+  const hasDiff = by ? by.has_diff : change.has_diff;
   const note = (text) => body.replaceChildren(el("p", "muted-note", text));
-  const id = change.effect_id;
-  if (!change.has_diff && !change.has_copy) {
+  if (!hasDiff && !change.has_copy) {
     note(change.change === "deleted" ? "The file was deleted." : "No copy of this version is kept, so there is no diff.");
     return Promise.resolve(true);
   }
   body.className = "files-body sized"; // the loader and what it loads share one height
-  body.replaceChildren(skeleton(change.has_diff ? "Loading the diff…" : "Loading the file…", 3, "lines"));
-  return getJSON(`effects/${id}/${change.has_diff ? "diff" : "content"}`).then(
+  body.replaceChildren(skeleton(hasDiff ? "Loading the diff…" : "Loading the file…", 3, "lines"));
+  return getJSON(`effects/${id}/${hasDiff ? "diff" : "content"}`).then(
     (data) => {
-      if (change.has_diff) {
+      if (!current()) return false;
+      if (hasDiff) {
         body.replaceChildren(data.diff ? diffNode(data.diff, path) : el("p", "muted-note", "No difference."));
         if (data.truncated) body.append(el("p", "muted-note", "The diff is cut short."));
       } else if (data.utf8 === false) {
@@ -97,6 +101,7 @@ function changeBody(change, path, body, getJSON) {
       return true;
     },
     (e) => {
+      if (!current()) return false;
       note(`Not loaded: ${e.message}. Close and open the change to try again.`);
       return false;
     },
@@ -321,6 +326,7 @@ export function createFilesPage(route, ctx = {}) {
 
     let ul = null;
     const waiting = new Map(); // effect id to the place of a row not yet told who made it
+    const tell = new Map(); // effect id to what a row does once it knows
     let asking = false;
 
     function changeItem(c) {
@@ -330,12 +336,25 @@ export function createFilesPage(route, ctx = {}) {
       body.hidden = true;
       body.id = `files-change-${c.effect_id}`;
       let loaded = false;
+      let asked = 0;
+      const load = () => {
+        const mine = ++asked;
+        loaded = true;
+        changeBody(c, path, body, ctx.getJSON, () => mine === asked).then((ok) => {
+          if (mine === asked) loaded = ok;
+        });
+      };
+      tell.set(c.effect_id, (by) => {
+        const other = by.credit_id !== c.effect_id || by.has_diff !== c.has_diff;
+        c.by = by;
+        if (!other || !loaded) return;
+        if (body.hidden) loaded = false;
+        else load();
+      });
       const toggle = button("files-toggle", undefined, () => {
         body.hidden = !body.hidden;
         toggle.setAttribute("aria-expanded", String(!body.hidden));
-        if (body.hidden || loaded) return;
-        loaded = true;
-        changeBody(c, path, body, ctx.getJSON).then((ok) => (loaded = ok));
+        if (!body.hidden && !loaded) load();
       });
       toggles.set(c.effect_id, toggle);
       toggle.setAttribute("aria-expanded", "false");
@@ -387,8 +406,13 @@ export function createFilesPage(route, ctx = {}) {
         for (const id of ids) {
           const who = waiting.get(id);
           waiting.delete(id);
-          if (later.has(id)) waiting.set(id, who); // to the back of the line
-          else fillWho(who, told.get(id));
+          if (later.has(id)) {
+            waiting.set(id, who); // to the back of the line
+            continue;
+          }
+          const b = told.get(id);
+          fillWho(who, b);
+          if (b) tell.get(id)(b);
         }
         empty = ids.every((id) => later.has(id)) ? empty + 1 : 0;
         if (empty >= BY_TRIES) {

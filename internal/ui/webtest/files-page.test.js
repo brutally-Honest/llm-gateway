@@ -118,7 +118,7 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
   const s = server({
     "files/history": { path: "/w/a b.go", folder: "/w", name: "a b.go", items: [change(31), change(12, { change: "created", has_diff: false })], next_after: null },
     "files/by": () => new Promise((ok) => (tell = ok)),
-    "effects/31/diff": { diff: "@@ -1 +1 @@\n-a\n+b\n", truncated: false },
+    "effects/30/diff": { diff: "@@ -1 +1 @@\n-a\n+b\n", truncated: false },
     "effects/12/content": { content: "hello", utf8: true },
   });
   const page = createFilesPage(route({ path: "/w/a b.go" }), s);
@@ -129,7 +129,7 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
   assert.deepEqual(s.asked[1], { path: "files/by", params: { path: "/w/a b.go", ids: "31,12" } });
   tell({
     items: [{ effect_id: 31, credit_id: 30, label: "named", session: { id: "s-two", title: "Map the API" }, turn: 4,
-      agent: { id: "a1", name: "Map the routes" }, tool: { id: "t6", name: "Edit" }, added: 12, removed: 3, lines: true }],
+      agent: { id: "a1", name: "Map the routes" }, tool: { id: "t6", name: "Edit" }, added: 12, removed: 3, lines: true, has_diff: true }],
   });
   await settle();
   assert.equal(withClass(page.el, "files-who")[0], places[0], "the same place is filled");
@@ -146,10 +146,31 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
   toggles[0].fire("click");
   toggles[0].fire("click");
   await settle();
-  assert.equal(s.asked.filter((a) => a.path === "effects/31/diff").length, 1, "a diff is read once");
+  assert.equal(s.asked.filter((a) => a.path === "effects/30/diff").length, 1, "the diff is the credited session's, read once");
   toggles[1].fire("click");
   await settle();
   assert.match(textOf(page.el), /No earlier copy.*hello/s);
+});
+
+test("anOpenDiffFollowsWhoMadeTheChange", async () => {
+  let tell;
+  const slow = [];
+  const s = server({
+    "files/history": { folder: "/w", items: [change(5)], next_after: null },
+    "files/by": () => new Promise((ok) => (tell = ok)),
+    "effects/5/diff": () => new Promise((ok) => slow.push(ok)),
+    "effects/6/diff": { diff: "@@ -1 +1 @@\n-old\n+theirs\n", truncated: false },
+  });
+  const page = createFilesPage(route({ path: "/w/f" }), s);
+  await settle();
+  withClass(page.el, "files-toggle")[0].fire("click"); // opened before it is known who made it
+  await settle();
+  tell({ items: [{ effect_id: 5, credit_id: 6, label: "named", session: { id: "s", title: "T" }, added: 1, removed: 1, lines: true, has_diff: true }] });
+  await settle();
+  assert.match(textOf(withClass(page.el, "files-body")[0]), /theirs/);
+  slow[0]({ diff: "@@ -1 +1 @@\n-old\n+late\n", truncated: false });
+  await settle();
+  assert.match(textOf(withClass(page.el, "files-body")[0]), /theirs/, "the late answer is dropped");
 });
 
 test("manyChangesAreAskedInBatches", async () => {
