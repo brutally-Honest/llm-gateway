@@ -1,0 +1,318 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtdGFza25vdGUiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Run the slow check in the background, then read the config.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:01:10Z",
+      "folder": "/w",
+      "folder_full": "/w",
+      "account": {
+        "label": "unknown",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-tasknote",
+      "turns": 2,
+      "calls": 3,
+      "time": {
+        "clock_ms": 70000,
+        "model_ms": 6000,
+        "tool_ms": 28000,
+        "wait_ms": 28000,
+        "between_ms": 8000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 41644
+      },
+      "needs_look": [
+        {
+          "kind": "hooks_only_turn",
+          "tone": "info",
+          "glyph": "◇",
+          "title": "Turn 5 has no model calls captured",
+          "sub": "only the hooks saw it: its tool calls show, the conversation does not",
+          "go": "Show turn 5",
+          "target": {
+            "kind": "turn",
+            "turn": 5
+          }
+        }
+      ],
+      "more_look": 0,
+      "look_kinds": [
+        {
+          "kind": "hooks_only_turn",
+          "count": 1,
+          "words": "1 hooks-only turn"
+        }
+      ],
+      "tokens": {
+        "input": 6,
+        "output": 86,
+        "cache_write": 154338,
+        "cache_read": 0,
+        "incomplete": false,
+        "cost": {
+          "usd": "0",
+          "priced": 0,
+          "no_price": 3,
+          "no_price_models": [
+            "claude-opus-5-5"
+          ],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 0,
+          "at_least": 0,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "de8a991b34bc8e83",
+        "prompt": "Run the slow check in the background, then read the config.",
+        "title": "Run the slow check in the background, then read the config.",
+        "reminders": [
+          "\u003csystem-reminder\u003e\nCodebase and user instructions (redacted).\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 62000,
+        "model_ms": 6000,
+        "tool_ms": 28000,
+        "wait_ms": 28000,
+        "counts": {
+          "calls": 3,
+          "tools": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-tasknote-02-call-starts-turn.json",
+            "at": "2026-07-06T10:00:10Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_019bEfdhX7BCUviMriXT6Dpj",
+                "name": "Read",
+                "state": {
+                  "glyph": "⊘",
+                  "word": "not run"
+                },
+                "chip": "not-run",
+                "kind": "file",
+                "summary": "/tmp/t19/work/notes.txt",
+                "full_path": "/tmp/t19/work/notes.txt",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 28000,
+                "approx": true,
+                "call_n": 1,
+                "short": "#1 Read /tmp/t19/work/notes.txt",
+                "turn": 1
+              }
+            ]
+          },
+          {
+            "n": 2,
+            "exchange_id": "fx-tasknote-04-call-answers-notice-turn-open.json",
+            "at": "2026-07-06T10:00:40Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          },
+          {
+            "n": 3,
+            "exchange_id": "fx-tasknote-06-call-answers-notice-turn-ended.json",
+            "at": "2026-07-06T10:01:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The config listens on 127.0.0.1:7197, and the slow check passed.\n\nHey there, good to see you!",
+        "answer_call": 3,
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "4292c89b18483dde",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ebslow0001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_01Background0000000001\u003c/tool-use-id\u003e\n\u003coutput-file\u003e/tmp/tasks/bslow0001.output\u003c/output-file\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eBackground command \"Run the slow check\" completed (exit code 0)\u003c/summary\u003e\n\u003c/task-notification\u003e",
+        "title": "Background command \"Run the slow check\" completed (exit code 0)",
+        "at": "2026-07-06T10:00:20Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 3,
+        "hash": "7c633df30cc1e303",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ebslow0003\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_01Background0000000003\u003c/tool-use-id\u003e\n\u003coutput-file\u003e/tmp/tasks/bslow0003.output\u003c/output-file\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eBackground command \"Lint the docs\" completed (exit code 0)\u003c/summary\u003e\n\u003c/task-notification\u003e",
+        "title": "Background command \"Lint the docs\" completed (exit code 0)",
+        "at": "2026-07-06T10:00:30Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 4,
+        "hash": "836b78157c23bd8d",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ebslow0002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_01Background0000000002\u003c/tool-use-id\u003e\n\u003coutput-file\u003e/tmp/tasks/bslow0002.output\u003c/output-file\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eBackground command \"Build the docs\" completed (exit code 0)\u003c/summary\u003e\n\u003c/task-notification\u003e",
+        "title": "Background command \"Build the docs\" completed (exit code 0)",
+        "at": "2026-07-06T10:00:50Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 5,
+        "hash": "3421775e6a2858b8",
+        "prompt": "Commit this.",
+        "title": "Commit this.",
+        "at": "2026-07-06T10:01:10Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 41644,
+      "first": 71056,
+      "growth": -29412,
+      "peak": 71056,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-tasknote-02-call-starts-turn.json",
+          "turn": 1,
+          "ctx": 71056,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 2,
+          "exchange_id": "fx-tasknote-04-call-answers-notice-turn-open.json",
+          "turn": 1,
+          "ctx": 41644,
+          "delta": -29412,
+          "why": "added #1's reply, 1 tool result (Read)"
+        },
+        {
+          "n": 3,
+          "exchange_id": "fx-tasknote-06-call-answers-notice-turn-ended.json",
+          "turn": 1,
+          "ctx": 41644,
+          "delta": 0,
+          "why": "added #2's reply"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out.",
+      "note": "Turn 2 has no model calls captured. Turn 3 has no model calls captured. Turn 4 has no model calls captured. Turn 5 has no model calls captured."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}

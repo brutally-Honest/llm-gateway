@@ -1,0 +1,249 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtYXV0byJd",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Fixture echo check",
+      "title_source": "generated",
+      "title_call": 2,
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:01:02Z",
+      "account": {
+        "label": "unknown",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-auto",
+      "turns": 1,
+      "calls": 7,
+      "time": {
+        "clock_ms": 62000,
+        "model_ms": 4000,
+        "tool_ms": 28000,
+        "wait_ms": 0,
+        "between_ms": 30000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 1,
+        "longest": "echo fixture-056",
+        "longest_ms": 28000
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": null
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 440,
+        "output": 70,
+        "cache_write": null,
+        "cache_read": null,
+        "incomplete": true,
+        "cost": {
+          "usd": "0.002084",
+          "source": "Anthropic",
+          "priced": 6,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 1,
+          "errored": 0,
+          "estimated": 0,
+          "at_least": 6,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [
+      {
+        "n": 1,
+        "exchange_id": "fx-auto-01-quota-probe",
+        "name": "quota probe",
+        "at": "2026-07-06T10:00:00Z",
+        "dur_ms": 2000,
+        "status": "429 Too Many Requests"
+      },
+      {
+        "n": 2,
+        "exchange_id": "fx-auto-02-title-generation",
+        "name": "title generation",
+        "at": "2026-07-06T10:00:10Z",
+        "dur_ms": 2000,
+        "status": "ok"
+      },
+      {
+        "n": 4,
+        "exchange_id": "fx-auto-04-classifier-claude-md",
+        "name": "auto-mode classifier (CLAUDE.md)",
+        "at": "2026-07-06T10:00:30Z",
+        "dur_ms": 2000,
+        "status": "ok"
+      },
+      {
+        "n": 5,
+        "exchange_id": "fx-auto-05-classifier-transcript",
+        "name": "auto-mode classifier (transcript)",
+        "at": "2026-07-06T10:00:40Z",
+        "dur_ms": 2000,
+        "status": "ok"
+      },
+      {
+        "n": 7,
+        "exchange_id": "fx-auto-07-prompt-suggestion",
+        "name": "prompt suggestion",
+        "at": "2026-07-06T10:01:00Z",
+        "dur_ms": 2000,
+        "status": "ok"
+      }
+    ],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "eba8885d2d203eb8",
+        "prompt": "Run this with your Bash tool and tell me what it printed: echo fixture-056",
+        "title": "Run this with your Bash tool and tell me what it printed: echo fixture-056",
+        "reminders": [
+          "\u003csystem-reminder\u003e\nAs you answer the user's questions, you can use the following context:\n# Made-up context for the 056 fixture\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:20Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 32000,
+        "model_ms": 4000,
+        "tool_ms": 28000,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 2,
+          "tools": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 3,
+            "exchange_id": "fx-auto-03-turn",
+            "at": "2026-07-06T10:00:20Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_056fixture0000000001",
+                "name": "Bash",
+                "state": {
+                  "glyph": "–",
+                  "word": "no hooks"
+                },
+                "chip": "no-hooks",
+                "kind": "command",
+                "summary": "echo fixture-056",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 28000,
+                "approx": true,
+                "call_n": 3,
+                "short": "#3 Bash echo fixture-056",
+                "turn": 1
+              }
+            ]
+          },
+          {
+            "n": 6,
+            "exchange_id": "fx-auto-06-turn-answer",
+            "at": "2026-07-06T10:00:50Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "It printed `fixture-056`.",
+        "answer_call": 6,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [
+        {
+          "tool_id": "toolu_056fixture0000000001",
+          "summary": "echo fixture-056",
+          "state": {
+            "glyph": "–",
+            "word": "no hooks"
+          },
+          "chip": "no-hooks",
+          "turn": 1,
+          "dur_ms": 28000,
+          "approx": true,
+          "did": "nothing changed"
+        }
+      ],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": null,
+      "first": null,
+      "growth": null,
+      "peak": 0,
+      "main": [
+        {
+          "n": 3,
+          "exchange_id": "fx-auto-03-turn",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 6,
+          "exchange_id": "fx-auto-06-turn-answer",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "added #3's reply, 1 tool result (Bash)"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": null
+}
