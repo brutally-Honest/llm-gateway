@@ -5,6 +5,12 @@ date: 2026-12-06
 
 # 0026 — Install owns only its own keys in the client's settings file
 
+Amended 2026-12-25: `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is one of the client's owned env keys
+(spec 070, AC19), so install writes it, upgrades a file without it, and removes it with the file.
+Unlike the other owned keys, a missing or changed value is a doctor warning, not a failure, and
+doctor's `settings-hint` check names it: it only improves what is recorded, so one gap must not
+turn doctor red. The rest of this record stands.
+
 ## Context
 `gateway install` wrote `claude-settings.json` from the config on every run. Keys the user
 added were dropped without a word, including `sandbox.network.allowAllUnixSockets`, which

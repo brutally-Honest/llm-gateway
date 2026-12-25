@@ -105,6 +105,76 @@ func TestDoctorSettingsNotComparedWhenConfigFails(t *testing.T) {
 	}
 }
 
+// Spec 070 AC19: a settings file without the client's hint variable is reported as a warning
+// with the fix "gateway install", and doctor still exits 0. A file that has it passes.
+func TestDoctorHintHeadersMissingIsAWarning(t *testing.T) {
+	f := installed(t)
+	c := testClient()
+	c.HintAdvice = func([]byte) string { return "CLAUDE_CODE_GATEWAY_HINT_HEADERS is not set, the config gives 1" }
+	f.out.Reset()
+	if code := Doctor(f.env, c, DoctorOptions{}); code != ExitOK {
+		t.Fatalf("exit %d: a missing hint variable turned doctor red\n%s", code, f.out)
+	}
+	got := map[string]Result{}
+	for _, r := range Diagnose(f.env, c) {
+		got[r.ID] = r
+	}
+	r := got["settings-hint"]
+	if r.Level != Warn || !strings.Contains(r.Detail, "CLAUDE_CODE_GATEWAY_HINT_HEADERS is not set, the config gives 1") || !strings.Contains(r.Fix, "gateway install") {
+		t.Fatalf("settings-hint = %+v", r)
+	}
+	if got["settings"].Level != Pass {
+		t.Fatalf("settings = %+v: the hint variable alone must not fail the settings check", got["settings"])
+	}
+
+	c.HintAdvice = func([]byte) string { return "" }
+	if r := resultsWith(f, c)["settings-hint"]; r.Level != Pass {
+		t.Fatalf("settings-hint with the variable = %+v", r)
+	}
+}
+
+// The hint row keeps the --json shape of the other checks.
+func TestDoctorHintHeadersJSON(t *testing.T) {
+	f := installed(t)
+	c := testClient()
+	c.HintAdvice = func([]byte) string { return "CLAUDE_CODE_GATEWAY_HINT_HEADERS is 0, the config gives 1" }
+	f.out.Reset()
+	Doctor(f.env, c, DoctorOptions{JSON: true})
+	var doc struct {
+		OK     bool                         `json:"ok"`
+		Checks []map[string]json.RawMessage `json:"checks"`
+	}
+	if err := json.Unmarshal(f.out.Bytes(), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	if !doc.OK {
+		t.Fatal("ok is false for a warning")
+	}
+	for _, ch := range doc.Checks {
+		var id string
+		_ = json.Unmarshal(ch["id"], &id)
+		if id != "settings-hint" {
+			continue
+		}
+		var level string
+		_ = json.Unmarshal(ch["level"], &level)
+		if level != "warn" || len(ch) != 6 {
+			t.Fatalf("settings-hint: level %s, keys %d, want warn with 6 keys", level, len(ch))
+		}
+		return
+	}
+	t.Fatal("no settings-hint row in the JSON")
+}
+
+// resultsWith is results for a client c, not the test client.
+func resultsWith(f *fake, c Client) map[string]Result {
+	out := map[string]Result{}
+	for _, r := range Diagnose(f.env, c) {
+		out[r.ID] = r
+	}
+	return out
+}
+
 // A fresh install passes every check that matters, and doctor exits 0.
 func TestDoctorAllPass(t *testing.T) {
 	f := installed(t)

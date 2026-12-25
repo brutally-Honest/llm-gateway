@@ -20,8 +20,11 @@ func TestInstallSettingsAlwaysHasBaseURL(t *testing.T) {
 	if err := json.Unmarshal(InstallSettings(addr, base, nil), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Env["ANTHROPIC_BASE_URL"] != base || len(doc.Env) != 1 || len(doc.Hooks) == 0 {
+	if doc.Env["ANTHROPIC_BASE_URL"] != base || len(doc.Env) != 2 || len(doc.Hooks) == 0 {
 		t.Fatalf("env %v, %d hooks", doc.Env, len(doc.Hooks))
+	}
+	if doc.Env[HintHeadersKey] != "1" {
+		t.Fatalf("env %v lacks %s=1", doc.Env, HintHeadersKey)
 	}
 	net := &NetSettings{BaseURL: base, HTTPProxyAddr: "127.0.0.1:7198", HTTPProxyPort: 7198}
 	if string(InstallSettings(addr, base, net)) != string(SettingsDoc(addr, net)) {

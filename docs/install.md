@@ -107,8 +107,10 @@ What it writes:
   key is in [config.example.yaml](../config.example.yaml).
 - `~/.config/llm-gateway/claude-settings.json`, the settings the `claude` function loads:
   the gateway's address, the hooks, the proxy, and the sandbox block when its
-  prerequisites passed. Install owns only the keys it writes: `env.ANTHROPIC_BASE_URL` and
-  the proxy variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`), the
+  prerequisites passed. Install owns only the keys it writes: `env.ANTHROPIC_BASE_URL`,
+  `env.CLAUDE_CODE_GATEWAY_HINT_HEADERS` (`1`, so Claude Code labels its helper calls and
+  subagents for the gateway; [Check: settings-hint](#check-settings-hint)) and the proxy
+  variables (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`), the
   gateway's hook entries (any whose URL path is `/_gateway/hooks/claude-code`, at any
   address), and `sandbox.enabled`, `sandbox.network.httpProxyPort` and
   `sandbox.network.socksProxyPort`. Each install rewrites those from your config, keeps
@@ -552,6 +554,14 @@ that does not load, the check is skipped until you fix the config. **Fix:** `gat
 install` rewrites the gateway's part from your config, for example after you change
 `listen_addr`. A file written by 1.1.0 or earlier has no
 `sandbox.network.allowedDomains` entry, and doctor says so.
+
+### Check: settings-hint
+The settings file sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS` to `1`, so Claude Code adds the
+headers the gateway reads to label its own helper calls and subagents. **Pass** when it does;
+**warn** when it is missing or set to another value, and the detail names it. A gap never
+fails doctor: the calls are still recorded, only some of them may count under the wrong
+agent. **Fix:** `gateway install` writes the value (an install made before this key
+existed has none).
 
 ### Check: function
 The `claude` function is in your shell's startup file, in the managed block, exactly once.

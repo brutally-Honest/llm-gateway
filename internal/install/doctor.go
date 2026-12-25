@@ -230,6 +230,17 @@ func Diagnose(e *Env, c Client) []Result {
 		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" matches what this config and machine give (points at "+cfg.ListenAddr+")", "")
 	}
 
+	// The hint headers (spec 070 AC19): a gap is a warning, the rest of the file still passes.
+	if data, ok, _ := readMaybe(p.Settings); ok && cfgOK && c.HintAdvice != nil {
+		if why := c.HintAdvice(data); why != "" {
+			add("settings-hint", c.Name+" hint headers", Warn, p.tilde(p.Settings)+" differs from what this config gives: "+why+
+				"; without it the client's own helper calls are not labelled, so they may count under the wrong agent",
+				"run gateway install (it rewrites the settings file from your config)")
+		} else {
+			add("settings-hint", c.Name+" hint headers", Pass, p.tilde(p.Settings)+" sets the variable the agent labels need", "")
+		}
+	}
+
 	// A sandbox the user turned on themselves (spec 065 AC16).
 	if cfgOK {
 		if r, found := userSandboxCheck(e, c, p, cfg); found {
