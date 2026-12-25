@@ -17,9 +17,13 @@ const (
 	coordinatorOpen  = "The coordinator sent a message while you were working:"
 	coordinatorClose = "Address this before completing your current task."
 	agentMessageEnd  = "</agent-message>"
-	toolsUsedOpen    = "<tools-used-before-summary>"
-	toolsUsedClose   = "</tools-used-before-summary>"
-	caveatTag        = "local-command-caveat"
+	// The fixed parts of the patterns below.
+	noteOpen       = "<task-notification>"
+	messageOpen    = `<agent-message from="`
+	otherOpening   = "Another Claude session sent a message"
+	toolsUsedOpen  = "<tools-used-before-summary>"
+	toolsUsedClose = "</tools-used-before-summary>"
+	caveatTag      = "local-command-caveat"
 	// handBackAgain is what Claude Code writes to a subagent that stopped without handing its
 	// report back.
 	handBackAgain = "[handback-send-enforce]"
@@ -34,9 +38,9 @@ const (
 var (
 	// noteStart is the start of a finished task's notice: the tag and its first field, so a
 	// text that only quotes the tag is not one.
-	noteStart = regexp.MustCompile(`(?m)^<task-notification>\s*<task-id>([^<\n]*)</task-id>`)
+	noteStart = regexp.MustCompile(`(?m)^` + noteOpen + `\s*<task-id>([^<\n]*)</task-id>`)
 	// messageStart is the start of a message from another agent or session.
-	messageStart = regexp.MustCompile(`(?m)^(?:Another Claude session sent a message(?: while you were working)?:\s*)?<agent-message from="([^"\n]*)">`)
+	messageStart = regexp.MustCompile(`(?m)^(?:` + otherOpening + `(?: while you were working)?:\s*)?` + messageOpen + `([^"\n]*)">`)
 	// orderStart is the start of a message to a subagent from the agent that runs it.
 	orderStart = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(coordinatorOpen))
 	// noticeHead is the line a notice may have above its tag, and the words under it.
@@ -61,18 +65,32 @@ func segments(s string) []segment {
 		kind       timeline.PartKind
 		id         string
 	}
+	// A session's messages are megabytes of text and almost none holds one of these, so each
+	// pattern runs only over a text that has its fixed part.
 	var starts []start
-	for _, m := range noteStart.FindAllStringSubmatchIndex(s, -1) {
-		starts = append(starts, start{m[0], m[0], timeline.PartReport, s[m[2]:m[3]]})
+	if strings.Contains(s, noteOpen) {
+		for _, m := range noteStart.FindAllStringSubmatchIndex(s, -1) {
+			starts = append(starts, start{m[0], m[0], timeline.PartReport, s[m[2]:m[3]]})
+		}
 	}
-	for _, m := range messageStart.FindAllStringSubmatchIndex(s, -1) {
-		starts = append(starts, start{m[0], m[1], timeline.PartMessage, s[m[2]:m[3]]})
+	if strings.Contains(s, messageOpen) {
+		for _, m := range messageStart.FindAllStringSubmatchIndex(s, -1) {
+			starts = append(starts, start{m[0], m[1], timeline.PartMessage, s[m[2]:m[3]]})
+		}
 	}
-	for _, m := range orderStart.FindAllStringIndex(s, -1) {
-		starts = append(starts, start{m[0], m[1], timeline.PartOrder, ""})
+	if strings.Contains(s, coordinatorOpen) {
+		for _, m := range orderStart.FindAllStringIndex(s, -1) {
+			starts = append(starts, start{m[0], m[1], timeline.PartOrder, ""})
+		}
+	}
+	if len(starts) == 0 {
+		return nil
 	}
 	slices.SortFunc(starts, func(a, b start) int { return a.from - b.from })
-	heads := noticeHead.FindAllStringIndex(s, -1)
+	var heads [][]int
+	if strings.Contains(s, systemNotice) {
+		heads = noticeHead.FindAllStringIndex(s, -1)
+	}
 	var out []segment
 	end := 0
 	for i, st := range starts {
@@ -262,12 +280,17 @@ func structured(s string) bool {
 	if strings.HasPrefix(s, "<bash-input>") || strings.HasPrefix(s, toolsUsedOpen) || strings.HasPrefix(s, systemNotice) || strings.HasPrefix(s, coordinatorOpen) {
 		return true
 	}
-	for _, re := range []*regexp.Regexp{noteStart, messageStart} {
-		if m := re.FindStringIndex(s); m != nil && m[0] == 0 {
-			return true
-		}
+	var re *regexp.Regexp
+	switch {
+	case strings.HasPrefix(s, noteOpen):
+		re = noteStart
+	case strings.HasPrefix(s, messageOpen), strings.HasPrefix(s, otherOpening):
+		re = messageStart
+	default:
+		return false
 	}
-	return false
+	m := re.FindStringIndex(s)
+	return m != nil && m[0] == 0
 }
 
 // bashCommand reads one "! command" at the start of s, its output when it follows, and
@@ -335,6 +358,9 @@ func (Profile) AgentTask(input string) (description, agentType string) {
 
 // AgentIDs are the ids an Agent call's result names ("agentId: <id>").
 func (Profile) AgentIDs(result string) []string {
+	if !strings.Contains(result, "agentId: ") {
+		return nil
+	}
 	var out []string
 	for _, m := range agentIDIn.FindAllStringSubmatch(result, -1) {
 		if !slices.Contains(out, m[1]) {
