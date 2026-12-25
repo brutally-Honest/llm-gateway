@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -194,13 +197,38 @@ const callMemoMax = 50000
 // and is read from the store once. It is keyed by the call, not by the time the totals
 // start from, so a new day reuses every call it shares with the old one. Safe for
 // concurrent use.
+//
+// It also remembers which calls a subagent sent (spec 070), read from the request headers,
+// which never change. Only the cost by model asks, so the day's totals read no header.
 type CallMemo struct {
-	mu sync.Mutex
-	m  map[string]*timeline.CallUsage
+	mu  sync.Mutex
+	m   map[string]*timeline.CallUsage
+	sub map[string]bool
+	// fill holds one token while a request reads the calls the memo does not know, so two
+	// requests for one range do not both read them.
+	fill chan struct{}
 }
 
 // NewCallMemo returns an empty memo.
-func NewCallMemo() *CallMemo { return &CallMemo{m: map[string]*timeline.CallUsage{}} }
+func NewCallMemo() *CallMemo {
+	return &CallMemo{m: map[string]*timeline.CallUsage{}, sub: map[string]bool{}, fill: make(chan struct{}, 1)}
+}
+
+func (c *CallMemo) owner(id string) (sub, known bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sub, known = c.sub[id]
+	return sub, known
+}
+
+func (c *CallMemo) putOwner(id string, sub bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.sub) >= callMemoMax {
+		c.sub = map[string]bool{}
+	}
+	c.sub[id] = sub
+}
 
 func (c *CallMemo) get(id string) (*timeline.CallUsage, bool) {
 	c.mu.Lock()
@@ -218,25 +246,64 @@ func (c *CallMemo) put(id string, u *timeline.CallUsage) {
 	c.m[id] = u
 }
 
-// callUsageOf is the usage of one exchange as the session totals read it: from its
-// request and usage events. An unparsed exchange has no events and is not memoised, since
-// its parse may still land.
-func (d Deps) callUsageOf(c *store.CtxReader, s store.ExchangeStub) (*timeline.CallUsage, error) {
-	if s.Parsed {
-		if u, ok := d.Calls.get(s.RequestID); ok {
-			return u, nil
-		}
-	}
-	evs, err := c.CallEvents(s.RequestID)
+// callsSince is the exchanges that started at or after since and, beside each, its usage as
+// the session totals read it, from its request and usage events; nil for one that is not a
+// model call. An unparsed exchange has no events yet and is not memoised.
+func (d Deps) callsSince(ctx context.Context, c *store.CtxReader, since time.Time) ([]store.ExchangeStub, []*timeline.CallUsage, error) {
+	exs, err := c.ExchangeStubsSince(since.UnixNano())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	u := timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
-		TTFBNS: s.TTFBNS, Status: s.Status}, evs)
-	if s.Parsed {
-		d.Calls.put(s.RequestID, u)
+	usages := make([]*timeline.CallUsage, len(exs))
+	// unknown is the parsed exchanges the memo does not know, filling usages from it
+	unknown := func() map[string]int {
+		at := map[string]int{}
+		for i, ex := range exs {
+			if !ex.Parsed {
+				continue
+			}
+			if u, ok := d.Calls.get(ex.RequestID); ok {
+				usages[i] = u
+			} else {
+				at[ex.RequestID] = i
+			}
+		}
+		return at
 	}
-	return u, nil
+	if len(unknown()) == 0 {
+		return exs, usages, nil
+	}
+	select {
+	case d.Calls.fill <- struct{}{}:
+		defer func() { <-d.Calls.fill }()
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+	at := unknown() // what the request before this one has not read
+	if len(at) == 0 {
+		return exs, usages, nil
+	}
+	first := len(exs)
+	for _, i := range at {
+		first = min(first, i)
+	}
+	// exs is in start order, so the events are read from the first unknown call on
+	evs, err := c.CallEventsSince(exs[first].StartedAt, func(id []byte) bool {
+		_, ok := at[string(id)]
+		return ok
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	read := slices.Collect(maps.Values(at))
+	store.InParallel(len(read), func(n int) {
+		i := read[n]
+		s := exs[i]
+		usages[i] = timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
+			TTFBNS: s.TTFBNS, Status: s.Status}, evs[s.RequestID])
+		d.Calls.put(s.RequestID, usages[i])
+	})
+	return exs, usages, nil
 }
 
 func mountToday(api chi.Router, d Deps) { api.Get("/today", d.getToday) }
@@ -255,18 +322,13 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := storeCtx(r)
 	defer cancel()
 	c := d.Reader.WithContext(ctx)
-	exs, err := c.ExchangeStubsSince(since.UnixNano())
+	exs, usages, err := d.callsSince(ctx, c, since)
 	if err != nil {
 		writeStoreErr(w, err)
 		return
 	}
 	calls := make([]timeline.CallUsage, 0, len(exs))
-	for _, ex := range exs {
-		u, err := d.callUsageOf(c, ex)
-		if err != nil {
-			writeStoreErr(w, err)
-			return
-		}
+	for _, u := range usages {
 		if u != nil {
 			calls = append(calls, *u)
 		}
