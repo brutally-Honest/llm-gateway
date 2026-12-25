@@ -218,6 +218,7 @@ function createGroup(ctx, id) {
         return ol;
       }));
     }
+    if (!want.length) want.push(keep(cache, "none", "", () => el("p", "muted agent-none", "Only side calls, such as progress labels. The overview counts them.")));
     reconcile(body, want);
   }
   return { node, body, toggle, update };
