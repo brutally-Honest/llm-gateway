@@ -13,6 +13,7 @@ import json
 import os
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -28,6 +29,7 @@ PROMPT = (
     "this prompt: Run the shell command 'echo two' with the Bash tool and reply with its output. "
     "When it returns, reply with the word done and nothing else."
 )
+CONFIG = ""  # the installed gateway's config; "" for the test gateway, which has none
 CLAUDE_FLAGS = ["--model", "haiku", "--allowedTools", "Agent", "Bash(echo:*)"]
 
 
@@ -39,6 +41,30 @@ def stop(msg):
 
 def run(args, **kw):
     return subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+
+
+def own_env():
+    """The shell's variables without its gateway settings, which the installed gateway never sees."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("GATEWAY_", "ANTHROPIC_BASE", "CLAUDE_CODE_GATEWAY"))
+            and k.upper() not in ("CLAUDECODE", "XDG_DATA_HOME", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
+
+
+def run_claude(c, args, **kw):
+    """Runs the one Claude session and checks that it ended well. It and what it started are
+    ended after 150 s."""
+    p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, start_new_session=True, **kw)
+    try:
+        out, err = p.communicate(timeout=150)
+        why = "" if p.returncode == 0 else ": " + (err or out).strip()[-300:]
+    except subprocess.TimeoutExpired:
+        why = ": no answer after 150 s"
+    finally:
+        if p.poll() is None:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+    return c.line(why == "", "claude ended well" + why)
 
 
 class Checks:
@@ -59,6 +85,8 @@ class Checks:
 
 def read(gateway, env, *args):
     """One read command's JSON document, or an exception with its reason."""
+    if CONFIG:
+        args += ("--config", CONFIG)
     p = run([gateway] + list(args) + ["--json"], env=env, timeout=120)
     doc = json.loads(p.stdout)
     if "error" in doc:
@@ -66,22 +94,28 @@ def read(gateway, env, *args):
     return doc
 
 
-def newest(gateway, env, folder):
+def now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def newest(gateway, env, folder, since):
+    """The session that folder got after since. An earlier run of this check used it too."""
     rows = read(gateway, env, "sessions", "--since", "1d", "--limit", "20")["items"]
-    here = [r for r in rows if os.path.realpath((r.get("list") or {}).get("folder_full") or "/") == folder]
+    here = [r for r in rows if os.path.realpath((r.get("list") or {}).get("folder_full") or "/") == folder
+            and r["first_at"][:19] >= since.strftime("%Y-%m-%dT%H:%M:%S")]
     if not here:
-        raise RuntimeError("no session of " + folder + " yet")
+        raise RuntimeError("no new session of " + folder)
     return max(here, key=lambda r: r["last_at"])
 
 
-def check_session(c, gateway, env, folder):
-    """Checks the newest session of folder and returns its id, or "" when there is none."""
+def check_session(c, gateway, env, folder, since):
+    """Checks the session folder got after since and returns its id, or "" when there is none."""
     folder = os.path.realpath(folder)
     row = agents = tools = None
     why = "no answer"
     for _ in range(30):  # the last hooks may land a moment after claude has ended
         try:
-            row = newest(gateway, env, folder)
+            row = newest(gateway, env, folder, since)
             agents = read(gateway, env, "agents", row["id"])
             tools = read(gateway, env, "tools", "--session", row["id"])
             timed = [t for t in tools["items"] if t["name"] != "Agent" and t["timed"]]
@@ -142,10 +176,7 @@ def linux():
     print("building " + run(["git", "log", "-1", "--format=%h %s"], cwd=REPO).stdout.strip())
     if subprocess.run(["go", "build", "-o", gateway, "./cmd/gateway"], cwd=REPO).returncode:
         stop("the build failed")
-    # Nothing of the shell's own gateway settings reaches the test gateway or its claude.
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("GATEWAY_", "ANTHROPIC_BASE", "CLAUDE_CODE_GATEWAY"))
-           and k.upper() not in ("CLAUDECODE", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
+    env = own_env()
     env.update(GATEWAY_CAPTURE_DIR=store, GATEWAY_LISTEN_ADDR="127.0.0.1:%d" % api,
                GATEWAY_UI_LISTEN_ADDR="127.0.0.1:%d" % ui, GATEWAY_EFFECTS_ENABLED="false")
     printed = run([gateway, "hooks", "print"], env=env, cwd=work)
@@ -170,10 +201,9 @@ def linux():
         else:
             stop("the test gateway did not answer in a minute; see " + log.name)
         print("running one short Claude session (about half a minute)")
-        c = Checks()
-        p = run([claude, "-p", PROMPT, "--settings", settings] + CLAUDE_FLAGS, env=env, cwd=folder, timeout=150)
-        c.line(p.returncode == 0, "claude ended well" + ("" if p.returncode == 0 else ": " + (p.stderr or p.stdout).strip()[-300:]))
-        sid = check_session(c, gateway, env, folder)
+        c, since = Checks(), now()
+        run_claude(c, [claude, "-p", PROMPT, "--settings", settings] + CLAUDE_FLAGS, env=env, cwd=folder)
+        sid = check_session(c, gateway, env, folder, since)
         good = c.result()
         if sid:
             look("http://127.0.0.1:%d" % ui, sid)
@@ -194,9 +224,7 @@ def linux():
 # --- Mac, after the merge ----------------------------------------------------------------
 
 def store_dir(config):
-    """capture.dir as the installed gateway reads it."""
-    if os.environ.get("GATEWAY_CAPTURE_DIR"):
-        return os.environ["GATEWAY_CAPTURE_DIR"]
+    """capture.dir as the installed gateway reads it: from its config, never from this shell."""
     inside = False
     try:
         with open(config) as f:
@@ -210,11 +238,11 @@ def store_dir(config):
         elif inside and text.strip().startswith("dir:"):
             value = text.strip()[4:].strip().strip("'\"")
             if value:
-                return os.path.expanduser(value)
-    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "llm-gateway")
+                return os.path.realpath(os.path.expanduser(value))
+    return os.path.realpath(os.path.join(HOME, ".local", "share", "llm-gateway"))
 
 
-def backup(store, label, start_again):
+def backup(store, label):
     """docs/capture.md, "Back up the store", steps 1 to 4. Ends the check unless the copy is ok."""
     run(["launchctl", "bootout", label])
     for _ in range(60):
@@ -222,18 +250,17 @@ def backup(store, label, start_again):
             break
         time.sleep(1)
     else:
-        start_again()
         stop("a gateway still runs after 60 s; nothing was copied or installed")
     copy = os.path.join(HOME, "llm-gateway-backup-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     copied = run(["cp", "-Rp", store, copy])
     said = run(["sqlite3", os.path.join(copy, "gateway.db"), "PRAGMA integrity_check"]).stdout.strip()
     if copied.returncode or said != "ok":
-        start_again()
         stop("the copy at " + copy + " is not ok, so nothing was installed and the old gateway runs again")
     print("backup ok: " + copy)
 
 
 def mac():
+    global CONFIG
     config = os.path.join(HOME, ".config", "llm-gateway", "config.yaml")
     settings = os.path.join(HOME, ".config", "llm-gateway", "claude-settings.json")
     plist = os.path.join(HOME, "Library", "LaunchAgents", "dev.llm-gateway.plist")
@@ -243,6 +270,7 @@ def mac():
     label = domain + "/dev.llm-gateway"
     folder = os.path.join(HOME, "llmgw-070-throwaway")
     store = store_dir(config)
+    CONFIG = config if os.path.isfile(config) else ""
     if not os.path.isfile(os.path.join(store, "gateway.db")):
         stop("there is no store at " + store + "; nothing was changed")
     if run(["git", "branch", "--show-current"], cwd=REPO).stdout.strip() != "main":
@@ -254,15 +282,19 @@ def mac():
     def start_again():
         run(["launchctl", "bootstrap", domain, plist])
 
-    backup(store, label, start_again)
-    p = run([built, "install", "--yes"], cwd=REPO)
-    if p.returncode:
+    env = own_env()
+    try:
+        backup(store, label)
+        p = run([built, "install", "--yes"], cwd=REPO, env=env)
+        if p.returncode:
+            print((p.stdout + p.stderr)[-2000:])
+            stop("gateway install failed; the backup above is whole. Send the lines above")
+    except BaseException:  # Ctrl-C too: Claude Code cannot work while the gateway is stopped
         start_again()
-        print((p.stdout + p.stderr)[-2000:])
-        stop("gateway install failed; the backup above is whole. Send the lines above")
+        raise
     c = Checks()
     for _ in range(30):
-        doctor = run([installed, "doctor"])
+        doctor = run([installed, "doctor"], env=env)
         if doctor.returncode == 0:
             break
         time.sleep(1)
@@ -273,15 +305,16 @@ def mac():
     ours, theirs = run([built, "--version"]).stdout, run([installed, "--version"]).stdout
     c.line(bool(ours) and ours == theirs, "the installed gateway is this build: " + theirs.strip())
     with open(settings) as f:
-        env = json.load(f).get("env") or {}
-    c.line(env.get("CLAUDE_CODE_GATEWAY_HINT_HEADERS") == "1", "Claude's settings ask for the hint headers")
+        hints = json.load(f).get("env") or {}
+    c.line(hints.get("CLAUDE_CODE_GATEWAY_HINT_HEADERS") == "1", "Claude's settings ask for the hint headers")
     os.makedirs(folder, exist_ok=True)
     print("running one short Claude session through the claude function (about half a minute)")
     words = ["claude", "-p", PROMPT] + CLAUDE_FLAGS
     line = " ".join("'" + w.replace("'", "'\\''") + "'" if w != "claude" else w for w in words)
-    p = run(["zsh", "-ic", line], cwd=folder, timeout=150)
-    c.line(p.returncode == 0, "claude ended well" + ("" if p.returncode == 0 else ": " + (p.stderr or p.stdout).strip()[-300:]))
-    sid = check_session(c, installed, dict(os.environ), folder)
+    since = now()
+    # without "monitor" zsh keeps claude in its own process group, so both can be ended together
+    run_claude(c, ["zsh", "-ic", "unsetopt monitor; " + line], cwd=folder)
+    sid = check_session(c, installed, env, folder, since)
     good = c.result()
     if sid:
         look("http://127.0.0.1:7199", sid)
@@ -295,4 +328,6 @@ if __name__ == "__main__":
         sys.exit(2)
     if (sys.platform == "darwin") != (which is mac):
         stop("this check is for the other system")
+    for s in (signal.SIGTERM, signal.SIGHUP):  # end as Ctrl-C does: nothing of this check stays behind
+        signal.signal(s, lambda n, _: sys.exit(128 + n))
     sys.exit(0 if which() else 1)
