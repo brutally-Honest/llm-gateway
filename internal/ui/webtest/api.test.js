@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STREAM_EVENTS, UNREACHABLE, getBody, getJSON } from "../web/api.js";
+import { getBody, getJSON, openStream, pauseStreams, resumeStreams, STREAM_EVENTS, UNREACHABLE } from "../web/api.js";
 
 test("the stream listens for hooks, entries, exchange, session, effects, view, snapshot_error and pruned", () => {
   assert.deepEqual([...STREAM_EVENTS].sort(), ["effects", "entries", "exchange", "hooks", "pruned", "session", "snapshot_error", "view"]);
@@ -71,4 +71,75 @@ test("getBody turns an OK reply whose text cannot be read into the unreachable e
   await withFetch(async () => res, async () => {
     await assert.rejects(getBody("ex1", "request"), unreachableErr);
   });
+});
+
+// spec 066 AC14, AC15: a page that is left gives its connection back; shown again, it opens a
+// new one, once, and says so to the page
+test("aPausedStreamHoldsNothingAndOpensAgainOnce", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const made = [];
+  const before = globalThis.EventSource;
+  globalThis.EventSource = class {
+    static CLOSED = 2;
+    readyState = 1;
+    on = {};
+    constructor(url) {
+      this.url = url;
+      made.push(this);
+    }
+    addEventListener(name, fn) {
+      this.on[name] = fn;
+    }
+    close() {
+      this.readyState = 2;
+    }
+  };
+  t.after(() => (globalThis.EventSource = before));
+  const openNow = () => made.filter((s) => s.readyState !== 2).length;
+  let returns = 0;
+  const seen = [];
+  const close = openStream((name) => seen.push(name), () => {}, "stream", () => returns++);
+  resumeStreams();
+  assert.deepEqual([made.length, returns], [1, 0], "a page that was never left opens nothing more");
+
+  pauseStreams();
+  assert.equal(openNow(), 0);
+  made[0].on.session({ data: "{}" });
+  assert.deepEqual(seen, [], "a closed stream's last event is not heard");
+  resumeStreams();
+  resumeStreams();
+  assert.deepEqual([made.length, openNow(), returns], [2, 1, 1]);
+
+  // left while it waits to open again: the wait ends too
+  made[1].readyState = 2;
+  made[1].onerror();
+  pauseStreams();
+  t.mock.timers.tick(60000);
+  assert.equal(made.length, 2, "nothing opens while the page is away");
+  resumeStreams();
+  assert.equal(made.length, 3);
+
+  // the server asked for 30 s of rest after a failed snapshot: coming back does not cut it short
+  made[2].on.snapshot_error({ data: "{}" });
+  pauseStreams();
+  t.mock.timers.tick(10000);
+  resumeStreams();
+  assert.equal(openNow(), 0);
+  t.mock.timers.tick(20000);
+  assert.equal(openNow(), 1);
+
+  close();
+  assert.equal(openNow(), 0);
+  pauseStreams();
+  resumeStreams();
+  assert.equal(openNow(), 0, "a stream that was closed for good stays closed");
+
+  // a stream asked for while nobody sees the page waits until somebody does
+  pauseStreams();
+  const n = made.length;
+  const closeLate = openStream(() => {}, () => {});
+  assert.equal(made.length, n);
+  resumeStreams();
+  assert.deepEqual([made.length, openNow()], [n + 1, 1]);
+  closeLate();
 });

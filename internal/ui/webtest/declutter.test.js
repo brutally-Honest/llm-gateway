@@ -339,7 +339,7 @@ test("browserTabIsNamedAndCarriesTheLogo", () => {
 // the call panel's scrim is in the panel's own layer, so the panel repaints its background
 // over it: the panel is never dimmed by its own scrim
 test("callPanelIsNotDimmedByItsOwnScrim", () => {
-  const m = css.match(/dialog\.call-details::after \{([^}]*)\}/);
+  const m = css.match(/dialog\.details::after \{([^}]*)\}/); // the call panel is one of them
   assert.ok(m, "the panel repaints its background");
   for (const d of ["content: \"\"", "position: absolute", "inset: 0", "z-index: -1", "background: inherit"]) assert.ok(m[1].includes(d), d);
 });
@@ -378,7 +378,7 @@ test("settingsClosesOnAClickOutside", () => {
   assert.equal(scrim.attrs.tabindex, "-1", "out of the Tab order");
   scrim.fire("click");
   assert.equal(settings.open, false);
-  const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
+  const cover = css.match(/dialog\.settings::after, dialog\.details::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
 });
 

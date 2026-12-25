@@ -13,6 +13,7 @@
   --scrim: #000000c0;
   --gutter-dim: #020203;
   --live-on: #34d399; --live-off: #f87171;
+  --active: #4ade80; /* the dot of a session that is running: one green in every style */
   --card-solid: #0e0e0f; --tok-in: #92c0ee; --tok-out: #a594f9; --tok-cache: #525257;
   --shadow: 0 1px 0 #ffffff0a inset, 0 1px 2px #00000099, 0 8px 24px #00000080;
   --shadow-lg: 0 1px 0 #ffffff0d inset, 0 4px 12px #00000099, 0 24px 64px #000000cc;
@@ -27,12 +28,13 @@
   --scrim: #11121566;
   --gutter-dim: #9b9b9d;
   --live-on: #059669; --live-off: #dc2626;
+  --active: #166534;
   --card-solid: #ffffff; --tok-in: #1f5aa6; --tok-out: #5b4fd6; --tok-cache: #b4b3bc;
   --shadow: 0 0 0 1px #1012180a, 0 1px 2px #10121814, 0 4px 14px #1012180f;
   --shadow-lg: 0 0 0 1px #1012180d, 0 2px 6px #1012181a, 0 24px 56px #10121829;
 }
-/* Stark keeps to black, white, violet and light blue, with red only for failures: success
-   is plain ink, and warnings and added lines are light blue. Lean has its own blocks below. */
+/* Stark keeps to black, white, violet and light blue, with red only for failures and green
+   only for what is live (the header's dot, a running session's): success is plain ink, and warnings and added lines are light blue. Lean has its own blocks below. */
 :root[data-style="stark"][data-theme="dark"] {
   --ok: #e6e6e6; --ok-bg: #151516; --warn: #92c0ee; --warn-bg: #0d1a2b; --add: #92c0ee; --add-bg: #0d1a2b; --toolc: #a594f9;
 }
@@ -206,10 +208,15 @@ dialog.settings::backdrop { background: var(--scrim); }
 /* the dialog takes focus on open so no option looks chosen; it shows no ring itself (Tab
    moves on to its options, which do) */
 dialog.settings:focus, dialog.settings:focus-visible { outline: none; }
-/* the scrim inside covers the window, the dialog's own box included: the dialog covers it
-   again within its box, so a click on its blank space does not close it */
-dialog.settings::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
-dialog.settings h2 { margin: 0 0 14px; font-size: 15px; color: var(--hi); }
+/* the scrim inside every dialog (modal.js) covers the window, the dialog's own box included, in
+   the dialog's layer (z-index -1): the dialog repaints its background above it, within its own
+   box and under its content, so it is never dimmed by it and its blank space is its own */
+dialog.settings::after, dialog.details::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
+/* room for the × beside the heading */
+dialog.settings h2 { margin: 0 0 14px; padding-right: 28px; font-size: 15px; color: var(--hi); }
+/* the × of a header dialog: in its top right corner, there also when the dialog scrolls; its
+   margins add up to minus its height, so it takes no place of its own */
+dialog.settings > .x { position: sticky; top: 0; z-index: 1; margin: -5px -8px -23px auto; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .setting-name { font-size: 12px; font-weight: 600; color: var(--muted); }
 .settings-foot { display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -294,13 +301,35 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
    number below; the markup is the number first, so the tile reverses it. Same order, same
    numbers as the inline line they replace. */
 .sessions-page .sp-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
-.sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 10px; align-items: stretch; }
-.sp-head h1 .sp-when { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+/* The seven cards always fill the width evenly (spec 066 AC11): seven in a row, four and three
+   in a narrower window, and in a very narrow one two in a row with the cost across. The
+   steps are fixed, not auto-fit: with auto-fit the full-width line below held columns open that
+   had no card. From 1280px a card has room for "≥ $12,345.67". */
+.sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; align-items: stretch; }
+@media (max-width: 1279px) {
+.sessions-page .sp-head .today { grid-template-columns: repeat(12, 1fr); }
+.sessions-page .today .stat { grid-column: span 3; }
+.sessions-page .today .stat:nth-child(n+5) { grid-column: span 4; }
+}
+@media (max-width: 640px) {
+.sessions-page .sp-head .today { grid-template-columns: repeat(2, 1fr); }
+.sessions-page .today .stat:nth-child(n) { grid-column: span 1; }
+.sessions-page .today .stat:last-child { grid-column: 1 / -1; }
+}
+/* the space above and below the filter row is the same: the page's 14px and these 10px */
+.sessions-page > .filter-bar { margin: 10px 0; }
+/* the range's words: as wide as the longest of them, so the picker beside them stays on its
+   line, or on its own line in a narrow window, whatever range is shown (spec 066 AC9) */
+.sp-head h1 .sp-when { display: inline-block; min-width: 10ch; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
 /* the title row: the heading and the range picker for the tiles (spec 051) */
 .sp-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
 .sp-head .today .stat.loading b { color: var(--muted); }
-/* the runs that missed the gateway (051 #24): a full-width line under the tiles */
-.sp-head .today .uncaptured { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--warn, var(--muted)); }
+/* the picked range's numbers are slow to come: the ones on screen fade, as the rows do */
+.sessions-page .sp-head .today[aria-busy="true"] { opacity: .55; transition: opacity .15s linear .4s; }
+/* the runs that missed the gateway (051 #24): one line in the space between the tiles and the
+   filter row. Its margins take back its height and the head's 10px, so that space is 24px with
+   it and without it, and nothing moves when it comes or goes (spec 066 AC10, AC12) */
+.sp-head .uncaptured { height: 24px; margin: -10px 0 -24px; font-size: 12.5px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--muted)); }
 .today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: 12px; color: var(--muted); }
 /* the place of the bars while there are none (spec 064 AC11) */
 .today .stat.bars:not(:has(.spark))::before { content: ""; height: 18px; margin-top: 4px; }
@@ -309,7 +338,8 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .today .spark { display: flex; align-items: flex-end; gap: 1px; height: 18px; margin-top: 4px; }
 .today .spark i { flex: 1 1 0; min-width: 1px; max-width: 6px; height: calc(var(--v) / var(--peak) * 100%); min-height: 1px; border-radius: 1px 1px 0 0; background: var(--accent); }
 :root[data-style="lean"] .today .spark i { background: var(--accent-grad); }
-.sp-head .today .stat b { font-size: 22px; line-height: 1.2; letter-spacing: -.02em; }
+/* a value never breaks: "≥ $157.33" is one word to a reader. A card grows before it would */
+.sp-head .today .stat b { font-size: 22px; line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; }
 /* the bar under a row's token figures: input, output, cache write and cache read, each segment
    as wide as its own count (flex-grow is set from the count, in sessions-page.js) */
 .tokbar { display: flex; gap: 1px; height: 4px; width: 100%; min-width: 7rem; max-width: 12rem; margin-top: 5px; border-radius: var(--radius-xs); overflow: hidden; background: var(--panel2); }
@@ -320,9 +350,18 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .tokseg-cache { background: var(--tok-cache); }
 .sessions-page .filter-bar { align-items: center; gap: 10px; padding: 0; }
 .sessions-page .filter-bar input { width: 18rem; max-width: 100%; padding: 6px 10px; }
-/* the account filter (spec 064): a fixed width, so its options arriving move nothing */
+/* in a narrower window the row is two: the filter fills the first beside the kinds, and the
+   selection bar has its place at the end of the second */
+@media (max-width: 1179px) {
+.sessions-page .filter-bar input { flex: 1 1 calc(100% - 23rem); }
+}
+@media (max-width: 740px) {
+.sessions-page .filter-bar input { flex-basis: 100%; }
+}
+/* the account filter (spec 064): a fixed width, so its options arriving move nothing; as high
+   as the filter box, so a row that ends with it has the same space below it */
 .sp-account { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); }
-.sp-account select { font: inherit; width: 11rem; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px; }
+.sp-account select { font: inherit; width: 11rem; min-height: 36px; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px; }
 .sp-account select:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
 .seg-group .seg, .range-group .seg { all: unset;
@@ -334,10 +373,18 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
 /* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
    height less what sits above and below it, so the pager is in view without scrolling the
-   page; short windows keep 360px. The 320px is measured (029 UI check) at 1,440x900 and
-   2,560x1,265: box top 263px + 14px gap + 27px pager + 16px below the pager. The height does
-   not depend on the rows, a loading skeleton, an empty state or the page, so the pager never moves. */
-.sessions-page > .sp-list { height: calc(100vh - 320px); min-height: 360px; overflow: auto; }
+   page; short windows keep 360px. The 344px is measured (066) at 1,440x900: box top 287px +
+   14px gap + 27px pager + 16px below the pager; a second row of cards is 79px more and a
+   second filter row 45px. The height does not depend on the rows, a loading skeleton, an empty
+   state or the page, so the pager never moves. */
+.sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: 360px; overflow: auto; }
+.sessions-page { --around: 344px; }
+@media (max-width: 1279px) {
+.sessions-page { --around: 423px; }
+}
+@media (max-width: 1179px) {
+.sessions-page { --around: 468px; }
+}
 /* another account's rows stay until the picked one's are here; they fade only when that is slow */
 .sessions-page > .sp-list[aria-busy="true"] > table { opacity: .55; transition: opacity .15s linear .4s; }
 .sp-pager { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
@@ -398,7 +445,7 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .sessions-page > .sp-list th.tokens { width: 231px; }
 }
 .sicon { display: inline-block; font-size: 13px; line-height: 1; color: var(--muted); }
-.sicon-active { color: var(--ok); }
+.sicon-active { color: var(--active); }
 .sicon-hooks-only { color: var(--accent); }
 .sicon-failed { color: var(--bad); }
 /* a row's counts each carry their label in words (017 AC1); the title cell adds the folder
@@ -497,6 +544,10 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 .skel { height: 18px; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--panel) 0, var(--panel2) 40%, var(--panel) 80%); background-size: 200% 100%; animation: skel 1.2s ease-in-out infinite; }
 @keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+/* a session page draws its loaders only when the answer takes longer than this, so a fast
+   page goes from its background straight to its content (spec 066) */
+.hero.wait, .toc .loading { animation: wait-in 0s .2s backwards; }
+@keyframes wait-in { from { visibility: hidden; } }
 /* the copy icon (027 C4): two sheets drawn from borders, a tick once copied, red when the
    browser refuses; it sits at the right end of whatever row holds it */
 .copy { display: block; margin-left: auto; position: relative; flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--muted); }
@@ -586,6 +637,12 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
 .kpi .v { font-size: 20px; font-weight: 700; color: var(--hi); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .kpi .s { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .a { color: var(--add); } .d { color: var(--del); }
+/* the overview's place while its data loads (spec 066): the parts below keep their own sizes,
+   and their made-up text is painted over */
+.hero.wait { pointer-events: none; user-select: none; }
+.hero.wait h1 span { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.card.hero.wait .skel { color: transparent; }
+.hero.wait .skel:not(.ic) { width: fit-content; height: auto; }
 .attn h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--hi); }
 .attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .attn button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -594,7 +651,9 @@ button.kpi:focus-visible { outline: 2px solid var(--accent-strong); outline-offs
    nothing (051 #31, D33) */
 .attn .none .row { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.8rem 1fr auto; gap: 12px; align-items: center; padding: 9px 12px;
   border: 1px dashed var(--border); border-radius: var(--radius-md); }
-.attn .none .ic { background: var(--panel2); color: var(--muted); }
+/* one grid row: the mark of a file or command row (.row .ic) spans two, and the empty second
+   row's gap made this one 12px taller than an item */
+.attn .none .ic { grid-row: auto; background: var(--panel2); color: var(--muted); }
 .attn .none .t { color: var(--muted); font-weight: 400; }
 .attn button:hover { background: var(--panel); }
 .attn button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
@@ -859,8 +918,8 @@ dialog.details::backdrop { background: var(--scrim); }
 .mh .kick { font-size: 12px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
 .mh h2 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 700; color: var(--hi); overflow-wrap: anywhere; }
 .mh .subt { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.mh .x { width: 28px; height: 28px; padding: 0; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); font-size: 18px; border: 0; background: none; }
-.mh .x:hover { background: var(--panel); color: var(--hi); }
+.mh .x, dialog.settings > .x { width: 28px; height: 28px; padding: 0; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); font-size: 18px; border: 0; background: none; }
+.mh .x:hover, dialog.settings > .x:hover { background: var(--panel); color: var(--hi); }
 .mb { overflow: auto; scrollbar-gutter: stable; padding: 4px 20px 18px; display: flex; flex-direction: column; }
 .ms { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .ms:last-child { border-bottom: 0; }
@@ -897,12 +956,9 @@ dialog.call-details { position: fixed; inset: 0; z-index: 15; width: min(52rem, 
 /* the scrim dims the page below the header and takes a click outside the panel; it sits
    under the panel's content (z-index -1 in the panel's layer) and never over the header */
 .call-scrim { all: unset; position: fixed; inset: 0; top: var(--head-h); z-index: -1; }
-/* the scrim sits in the panel's own layer, so it would paint over the panel's background:
-   the panel repaints its background above the scrim and under its content */
-dialog.call-details::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
 .call-scrim, .call-scrim:hover { background: var(--scrim); }
-/* the settings and shortcuts dialogs are browser modals: their ::backdrop dims, the scrim
-   inside them only takes the click */
+/* every other dialog is a browser modal: its ::backdrop dims, the scrim inside it only takes
+   the click */
 dialog:modal .call-scrim, dialog:modal .call-scrim:hover { top: 0; background: transparent; }
 .call-top { padding: 10px 20px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; background: var(--card); }
 .call-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -1014,9 +1070,6 @@ pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b
 /* spec 060: export dialog */
 .export-bar { display: flex; }
 dialog.export-dialog { width: min(30rem, 94vw); }
-/* the click-outside scrim sits in the dialog's layer (z-index -1): the dialog repaints its
-   background above it, within its own box, so a click on its blank space does not close it */
-dialog.export-dialog::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
 .export-body { gap: 12px; padding-top: 14px; }
 .export-formats { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .export-formats legend { padding: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
@@ -1038,19 +1091,26 @@ dialog.export-dialog a.btn { text-decoration: none;
 .rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--accent-strong);
   cursor: pointer; }
 .rowpick:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
-.sel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-bg); color: var(--hi); font-size: 13px; }
+.sel-bar { position: relative; display: flex; align-items: center; gap: 6px 10px; margin-left: auto; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-bg); color: var(--hi); font-size: 13px; }
 /* always shown; nothing in it changes size between 0, 1, 20 and 21 selected: the count has a
-   reserved width and the message keeps its place, hidden until the cap is passed */
+   reserved width, and the message, hidden until the cap is passed, stands in the space under
+   the bar, so the bar has room on the filter row and no row of its own */
 .sel-bar .sel-count { display: inline-block; min-width: 7.5em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sel-bar .sel-msg { margin: 0; font-size: 12.5px; white-space: nowrap; visibility: hidden; }
+.sel-bar .sel-msg { position: absolute; top: 100%; right: 0; margin: 0; font-size: 12.5px; line-height: 24px; white-space: nowrap; visibility: hidden; }
 .sel-bar .sel-msg.on { visibility: visible; }
 /* nothing selected: the whole bar is invisible but keeps its place; a hidden element can be
    neither clicked nor focused, and the message stays hidden even if it were marked on */
 .sel-bar.off, .sel-bar.off .sel-msg.on { visibility: hidden; }
 .sel-bar button[disabled] { opacity: .55;
   cursor: not-allowed; }
-@media (max-width: 760px) {
-  .sel-bar { margin-left: 0; width: 100%; }
+/* a window too narrow for the bar beside the account: it stands at the window's bottom edge
+   while something is selected, under the header and every dialog, with room below the page's
+   end so that it covers nothing that cannot be scrolled clear of it */
+@media (max-width: 740px) {
+  .sessions-page .sel-bar { position: fixed; z-index: 10; left: 16px; right: 16px; bottom: 12px; margin: 0; background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--card-solid); box-shadow: var(--shadow-lg); }
+  .sel-bar .sel-count { flex: 1; }
+  .sel-bar .sel-msg { top: auto; bottom: 100%; left: 0; right: auto; padding: 0 8px; background: var(--card-solid); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 4px; }
+  .sessions-page:has(.sel-bar:not(.off)) { padding-bottom: 3rem; }
 }
 
 /* spec 061: the Storage section of Settings and its confirm dialog. Everything the section
