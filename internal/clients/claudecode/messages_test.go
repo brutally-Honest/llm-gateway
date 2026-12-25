@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -44,6 +45,12 @@ func TestReadMessage(t *testing.T) {
 		{"a bare notice", "user", notice("b7", "", "completed", "ok"), []string{"report b7  completed"}},
 		{"two notices in a system message", "system", noticeTop + notice("a1", "t1", "completed", "x") + "\n\n" + noticeTop + notice("a2", "t2", "stopped", "y") + "\nMore for the model.", []string{"report a1 t1 completed", "report a2 t2 stopped"}},
 		{"a report that quotes a notice's end", "system", noticeTop + notice("a1", "t1", "completed", "it prints </task-notification> last"), []string{"report a1 t1 completed"}},
+		{"typed text that names a notice's end", "user", notice("a1", "t1", "completed", "x") + "\nWhy do I see </task-notification> in the log?",
+			[]string{"report a1 t1 completed", "typed Why do I see </task-notification> in the log?"}},
+		{"typed text that names a message's end", "user", fromAgent + "\nWhat does </agent-message> mean?",
+			[]string{"message a1 The build is green.", "typed What does </agent-message> mean?"}},
+		{"two headed notices, then typed text", "user", noticeTop + notice("a1", "t1", "completed", "x") + "\n\n" + noticeTop + notice("a2", "t2", "stopped", "y") + "\nGo on",
+			[]string{"report a1 t1 completed", "report a2 t2 stopped", "typed Go on"}},
 		{"a subagent's message", "user", fromAgent + underIt, []string{"message a1 The build is green."}},
 		{"a subagent's message, then typed text", "user", fromAgent + underIt + "\nGood. Stop here.", []string{"message a1 The build is green.", "typed Good. Stop here."}},
 		{"a message while working", "user", strings.Replace(fromAgent, "message:", "message while you were working:", 1) + underIt, []string{"message a1 The build is green."}},
@@ -88,6 +95,42 @@ func TestReadMessage(t *testing.T) {
 	}
 }
 
+// A message is another program's text and may be large, so splitting one must cost memory in
+// step with its size: a session holding one that did not would stop the gateway at every start.
+func TestReadMessage_MemoryGrowsWithTheText(t *testing.T) {
+	cost := func(text string) (total, kept float64) {
+		var a, b, c runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&a)
+		parts := Profile{}.ReadMessage("user", text)
+		runtime.ReadMemStats(&b)
+		runtime.GC()
+		runtime.ReadMemStats(&c)
+		runtime.KeepAlive(parts)
+		return float64(b.TotalAlloc - a.TotalAlloc), float64(c.HeapAlloc) - float64(a.HeapAlloc)
+	}
+	for name, unit := range map[string]string{
+		"notices":              notice("a1", "t1", "completed", "x") + "\n",
+		"headed notices":       noticeTop + notice("a1", "t1", "completed", "x") + "\n",
+		"notices on one line":  "<task-notification><task-id>a</task-id></task-notification> ",
+		"messages":             fromAgent + "\n",
+		"orders":               coordinatorOpen + "\n",
+		"commands":             ran + "\n",
+		"commands, no stderr":  "<bash-input>ls</bash-input><bash-stdout></bash-stdout>\n",
+		"images":               sized + "\n",
+		"caveats":              caveat,
+		"notices in reminders": "<system-reminder>\n" + notice("a1", "t1", "completed", "x") + "\n</system-reminder>\n",
+	} {
+		const size = 64 << 10
+		small, _ := cost(strings.Repeat(unit, size/len(unit)))
+		big, kept := cost(strings.Repeat(unit, 4*size/len(unit)))
+		// four times the text: about 4 times the memory, 16 times when it grows with the square
+		if big > 8*small+1<<20 || kept > 100*4*size {
+			t.Errorf("%s: %.0f KB for 64 KB, %.0f KB for 256 KB, %.0f KB kept", name, small/1024, big/1024, kept/1024)
+		}
+	}
+}
+
 // 070 AC5: the two ends of an Agent call, a cut input included.
 func TestAgentCall(t *testing.T) {
 	for in, want := range map[string]string{
@@ -118,6 +161,8 @@ func TestHelperCallOf(t *testing.T) {
 		{[]string{"Perform a web search for the query: go 1.26"}, 1, "web search"},
 		{[]string{webPageOpening + "\n---\nA page.\n---\nSummarise it."}, 0, "web page summary"},
 		{[]string{"<tools-used-before-summary>Bash</tools-used-before-summary>\nCurrent state: working\nTool calls so far: Bash"}, 0, "state summary"},
+		{[]string{"Perform a web search for the query: go 1.26, then fix it"}, 17, ""},
+		{[]string{"Describe your most recent action in detail."}, 17, ""},
 		{[]string{"Fix it"}, 17, ""},
 		{[]string{"<task>Do this</task>"}, 0, ""},
 		{[]string{"Current state: broken. Please fix."}, 0, ""},
