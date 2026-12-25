@@ -1,0 +1,8 @@
+{
+ "format": "llm-gateway.error",
+ "version": 1,
+ "error": {
+  "code": "session_not_found",
+  "message": "session not found"
+ }
+}

@@ -1,0 +1,29 @@
+{
+ "path": "/home/me/app/src/api.go",
+ "folder": "~/app/src",
+ "name": "api.go",
+ "items": [
+  {
+   "effect_id": 31,
+   "at": "2026-12-20T10:08:00Z",
+   "change": "modified",
+   "size": 812,
+   "has_diff": true,
+   "has_copy": true,
+   "session_id": "s-two",
+   "also_ids": [
+    30
+   ]
+  },
+  {
+   "effect_id": 12,
+   "at": "2026-12-20T10:02:00Z",
+   "change": "created",
+   "size": 640,
+   "has_diff": true,
+   "has_copy": true,
+   "session_id": "s-one"
+  }
+ ],
+ "next_after": null
+}

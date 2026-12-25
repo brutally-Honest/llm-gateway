@@ -1,0 +1,103 @@
+{
+ "session_id": "s-one",
+ "has_hooks": true,
+ "items": [
+  {
+   "name": "Bash",
+   "kind": "command",
+   "calls": 2,
+   "failed": 0,
+   "timed": 2,
+   "approx": 0,
+   "median_ms": 81500,
+   "longest_ms": 160000,
+   "total_ms": 163000
+  },
+  {
+   "name": "Agent",
+   "kind": "agent",
+   "calls": 2,
+   "failed": 0,
+   "timed": 0,
+   "approx": 0,
+   "median_ms": null,
+   "longest_ms": null,
+   "total_ms": null
+  },
+  {
+   "name": "Grep",
+   "kind": "search",
+   "calls": 1,
+   "failed": 0,
+   "timed": 1,
+   "approx": 1,
+   "median_ms": 1200,
+   "longest_ms": 1200,
+   "total_ms": 1200
+  }
+ ],
+ "agents": [
+  {
+   "id": "",
+   "name": "Main agent",
+   "items": [
+    {
+     "name": "Agent",
+     "kind": "agent",
+     "calls": 2,
+     "failed": 0,
+     "timed": 0,
+     "approx": 0,
+     "median_ms": null,
+     "longest_ms": null,
+     "total_ms": null
+    },
+    {
+     "name": "Bash",
+     "kind": "command",
+     "calls": 1,
+     "failed": 0,
+     "timed": 1,
+     "approx": 0,
+     "median_ms": 3000,
+     "longest_ms": 3000,
+     "total_ms": 3000
+    }
+   ]
+  },
+  {
+   "id": "a1f0c2d3",
+   "name": "Map the API routes",
+   "items": [
+    {
+     "name": "Grep",
+     "kind": "search",
+     "calls": 1,
+     "failed": 0,
+     "timed": 1,
+     "approx": 1,
+     "median_ms": 1200,
+     "longest_ms": 1200,
+     "total_ms": 1200
+    }
+   ]
+  },
+  {
+   "id": "a7b1d5e6",
+   "name": "Run the slow tests",
+   "items": [
+    {
+     "name": "Bash",
+     "kind": "command",
+     "calls": 1,
+     "failed": 0,
+     "timed": 1,
+     "approx": 0,
+     "median_ms": 160000,
+     "longest_ms": 160000,
+     "total_ms": 160000
+    }
+   ]
+  }
+ ]
+}

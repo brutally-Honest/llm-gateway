@@ -1,0 +1,717 @@
+{
+ "overview": {
+  "turns": 5,
+  "prompts": 3,
+  "user_commands": 2,
+  "split": {
+   "main": {
+    "calls": 6,
+    "tool_calls": 3,
+    "failed": 0,
+    "run_ms": 95000,
+    "model_ms": 70000,
+    "tool_ms": 8000,
+    "tokens": {
+     "input": 900,
+     "output": 2100,
+     "cache_write": 6000,
+     "cache_read": 40000,
+     "incomplete": false,
+     "cost": {
+      "usd": "0.2200",
+      "source": "published",
+      "priced": 1,
+      "no_price": 0,
+      "no_price_models": [],
+      "no_usage": 0,
+      "errored": 0,
+      "estimated": 0,
+      "at_least": 0,
+      "partial": false
+     }
+    }
+   },
+   "subagents": {
+    "calls": 5,
+    "tool_calls": 3,
+    "failed": 0,
+    "run_ms": 355000,
+    "model_ms": 105000,
+    "tool_ms": 202000,
+    "tokens": {
+     "input": 470,
+     "output": 1220,
+     "cache_write": 2900,
+     "cache_read": 8900,
+     "incomplete": false,
+     "cost": {
+      "usd": "0.0370",
+      "source": "published",
+      "priced": 1,
+      "no_price": 0,
+      "no_price_models": [],
+      "no_usage": 0,
+      "errored": 0,
+      "estimated": 0,
+      "at_least": 0,
+      "partial": false
+     }
+    }
+   },
+   "agents": 3
+  }
+ },
+ "agents": [
+  {
+   "id": "a1f0c2d3",
+   "hash": "h1",
+   "name": "Map the API routes",
+   "type": "Explore",
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "depth": 0,
+   "tool_id": "t1",
+   "turn": 1,
+   "state": {
+    "glyph": "✓",
+    "word": "done"
+   },
+   "from": "2026-12-20T10:01:00Z",
+   "to": "2026-12-20T10:06:00Z",
+   "totals": {
+    "calls": 3,
+    "tool_calls": 2,
+    "failed": 0,
+    "run_ms": 150000,
+    "model_ms": 60000,
+    "tool_ms": 42000,
+    "tokens": {
+     "input": 300,
+     "output": 900,
+     "cache_write": 2000,
+     "cache_read": 8000,
+     "incomplete": false,
+     "cost": {
+      "usd": "0.0310",
+      "source": "published",
+      "priced": 1,
+      "no_price": 0,
+      "no_price_models": [],
+      "no_usage": 0,
+      "errored": 0,
+      "estimated": 0,
+      "at_least": 0,
+      "partial": false
+     }
+    }
+   },
+   "runs": [
+    {
+     "n": 1,
+     "kind": "task",
+     "turn": 1,
+     "from": "2026-12-20T10:01:00Z",
+     "to": "2026-12-20T10:03:00Z",
+     "offset_ms": 60000,
+     "run_ms": 120000,
+     "model_ms": 50000,
+     "tool_ms": 42000,
+     "calls": 2,
+     "tool_calls": 2,
+     "failed": 0,
+     "prompt": "List every route.",
+     "answer": "There are 14 routes.",
+     "steps": [
+      {
+       "n": 3,
+       "exchange_id": "ex-3",
+       "at": "2026-12-20T10:01:00Z",
+       "dur_ms": 20000,
+       "did": "wrote",
+       "tools": [
+        {
+         "id": "t3",
+         "name": "Grep",
+         "state": {
+          "glyph": "✓",
+          "word": "ok"
+         },
+         "chip": "ok",
+         "kind": "search",
+         "summary": "mount",
+         "added": 0,
+         "removed": 0,
+         "dur_ms": 1200
+        },
+        {
+         "id": "t9",
+         "name": "Agent",
+         "state": {
+          "glyph": "✓",
+          "word": "ok"
+         },
+         "chip": "ok",
+         "kind": "agent",
+         "summary": "Check the docs",
+         "added": 0,
+         "removed": 0,
+         "dur_ms": 40000,
+         "spawned": {
+          "id": "a4c9e8b7",
+          "name": "Check the docs",
+          "model": "claude-sonnet-5-6",
+          "calls": 1,
+          "tool_calls": 0,
+          "run_ms": 30000,
+          "state": {
+           "glyph": "✓",
+           "word": "done"
+          },
+          "cost": {
+           "usd": "0.0040",
+           "source": "published",
+           "priced": 1,
+           "no_price": 0,
+           "no_price_models": [],
+           "no_usage": 0,
+           "errored": 0,
+           "estimated": 0,
+           "at_least": 0,
+           "partial": false
+          }
+         }
+        }
+       ]
+      },
+      {
+       "n": 6,
+       "exchange_id": "ex-6",
+       "at": "2026-12-20T10:02:30Z",
+       "dur_ms": 30000,
+       "did": "wrote"
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "kind": "message",
+     "turn": 2,
+     "from": "2026-12-20T10:05:30Z",
+     "to": "2026-12-20T10:06:00Z",
+     "offset_ms": 330000,
+     "run_ms": 30000,
+     "model_ms": 10000,
+     "tool_ms": 0,
+     "calls": 1,
+     "tool_calls": 0,
+     "failed": 0,
+     "prompt": "Also count the POST routes.",
+     "answer": "One POST route.",
+     "steps": [
+      {
+       "n": 9,
+       "exchange_id": "ex-9",
+       "at": "2026-12-20T10:05:30Z",
+       "dur_ms": 10000,
+       "did": "wrote"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "a4c9e8b7",
+   "hash": "h2",
+   "name": "Check the docs",
+   "type": "Explore",
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "parent": "a1f0c2d3",
+   "depth": 1,
+   "tool_id": "t9",
+   "turn": 1,
+   "state": {
+    "glyph": "✓",
+    "word": "done"
+   },
+   "from": "2026-12-20T10:01:25Z",
+   "to": "2026-12-20T10:01:55Z",
+   "totals": {
+    "calls": 1,
+    "tool_calls": 0,
+    "failed": 0,
+    "run_ms": 30000,
+    "model_ms": 30000,
+    "tool_ms": 0,
+    "tokens": {
+     "input": 80,
+     "output": 200,
+     "cache_write": 500,
+     "cache_read": 900,
+     "incomplete": false,
+     "cost": {
+      "usd": "0.0040",
+      "source": "published",
+      "priced": 1,
+      "no_price": 0,
+      "no_price_models": [],
+      "no_usage": 0,
+      "errored": 0,
+      "estimated": 0,
+      "at_least": 0,
+      "partial": false
+     }
+    }
+   },
+   "runs": [
+    {
+     "n": 1,
+     "kind": "task",
+     "turn": 1,
+     "from": "2026-12-20T10:01:25Z",
+     "to": "2026-12-20T10:01:55Z",
+     "offset_ms": 85000,
+     "run_ms": 30000,
+     "model_ms": 30000,
+     "tool_ms": 0,
+     "calls": 1,
+     "tool_calls": 0,
+     "failed": 0,
+     "prompt": "Do the docs list every route?",
+     "answer": "Yes.",
+     "steps": [
+      {
+       "n": 5,
+       "exchange_id": "ex-5",
+       "at": "2026-12-20T10:01:25Z",
+       "dur_ms": 30000,
+       "did": "wrote"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "a7b1d5e6",
+   "hash": "h3",
+   "name": "Run the slow tests",
+   "type": "general-purpose",
+   "models": [
+    "claude-haiku-5-5"
+   ],
+   "depth": 0,
+   "tool_id": "t2",
+   "turn": 1,
+   "state": {
+    "glyph": "●",
+    "word": "running"
+   },
+   "from": "2026-12-20T10:01:05Z",
+   "to": "2026-12-20T10:04:00Z",
+   "totals": {
+    "calls": 1,
+    "tool_calls": 1,
+    "failed": 0,
+    "run_ms": 175000,
+    "model_ms": 15000,
+    "tool_ms": 160000,
+    "tokens": {
+     "input": 90,
+     "output": 120,
+     "cache_write": 400,
+     "cache_read": 0,
+     "incomplete": false,
+     "cost": {
+      "usd": "0.0020",
+      "source": "published",
+      "priced": 1,
+      "no_price": 0,
+      "no_price_models": [],
+      "no_usage": 0,
+      "errored": 0,
+      "estimated": 0,
+      "at_least": 0,
+      "partial": false
+     }
+    }
+   },
+   "runs": [
+    {
+     "n": 1,
+     "kind": "task",
+     "turn": 1,
+     "from": "2026-12-20T10:01:05Z",
+     "to": "2026-12-20T10:04:00Z",
+     "offset_ms": 65000,
+     "run_ms": 175000,
+     "model_ms": 15000,
+     "tool_ms": 160000,
+     "calls": 1,
+     "tool_calls": 1,
+     "failed": 0,
+     "prompt": "Run the slow tests.",
+     "answer": "",
+     "steps": [
+      {
+       "n": 4,
+       "exchange_id": "ex-4",
+       "at": "2026-12-20T10:01:05Z",
+       "dur_ms": 15000,
+       "did": "wrote",
+       "tools": [
+        {
+         "id": "t4",
+         "name": "Bash",
+         "state": {
+          "glyph": "✓",
+          "word": "ok"
+         },
+         "chip": "ok",
+         "kind": "command",
+         "summary": "make test",
+         "added": 0,
+         "removed": 0,
+         "dur_ms": 160000
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "turns": [
+  {
+   "n": 1,
+   "hash": "t1",
+   "prompt": "Map the API and run the slow tests.",
+   "title": "Map the API and run the slow tests.",
+   "at": "2026-12-20T10:00:00Z",
+   "models": [
+    "claude-opus-5-6"
+   ],
+   "clock_ms": 240000,
+   "model_ms": 30000,
+   "tool_ms": 2000,
+   "wait_ms": 208000,
+   "counts": {
+    "calls": 2,
+    "tools": 2,
+    "changed": 0,
+    "read": 0,
+    "searched": 0,
+    "sites": 0,
+    "failed": 0
+   },
+   "agents": [
+    "a1f0c2d3",
+    "a7b1d5e6"
+   ],
+   "steps": [
+    {
+     "n": 1,
+     "exchange_id": "ex-1",
+     "at": "2026-12-20T10:00:00Z",
+     "dur_ms": 20000,
+     "did": "wrote",
+     "tools": [
+      {
+       "id": "t1",
+       "name": "Agent",
+       "state": {
+        "glyph": "✓",
+        "word": "ok"
+       },
+       "chip": "ok",
+       "kind": "agent",
+       "summary": "Map the API routes",
+       "added": 0,
+       "removed": 0,
+       "dur_ms": 1000,
+       "spawned": {
+        "id": "a1f0c2d3",
+        "name": "Map the API routes",
+        "model": "claude-sonnet-5-6",
+        "calls": 3,
+        "tool_calls": 2,
+        "run_ms": 150000,
+        "state": {
+         "glyph": "✓",
+         "word": "done"
+        },
+        "cost": {
+         "usd": "0.0310",
+         "source": "published",
+         "priced": 1,
+         "no_price": 0,
+         "no_price_models": [],
+         "no_usage": 0,
+         "errored": 0,
+         "estimated": 0,
+         "at_least": 0,
+         "partial": false
+        }
+       }
+      },
+      {
+       "id": "t2",
+       "name": "Agent",
+       "state": {
+        "glyph": "✓",
+        "word": "ok"
+       },
+       "chip": "ok",
+       "kind": "agent",
+       "summary": "Run the slow tests",
+       "added": 0,
+       "removed": 0,
+       "dur_ms": 1000,
+       "spawned": {
+        "id": "a7b1d5e6",
+        "name": "Run the slow tests",
+        "model": "claude-haiku-5-5",
+        "calls": 1,
+        "tool_calls": 1,
+        "run_ms": 175000,
+        "state": {
+         "glyph": "✓",
+         "word": "done"
+        },
+        "cost": {
+         "usd": "0.0020",
+         "source": "published",
+         "priced": 1,
+         "no_price": 0,
+         "no_price_models": [],
+         "no_usage": 0,
+         "errored": 0,
+         "estimated": 0,
+         "at_least": 0,
+         "partial": false
+        }
+       }
+      }
+     ]
+    },
+    {
+     "n": 7,
+     "exchange_id": "ex-7",
+     "at": "2026-12-20T10:03:00Z",
+     "dur_ms": 10000,
+     "did": "wrote",
+     "reads": [
+      {
+       "kind": "report",
+       "agent": "a1f0c2d3",
+       "name": "Map the API routes",
+       "text": "Read the report from Map the API routes"
+      }
+     ]
+    }
+   ],
+   "answer": "The API has 14 routes.",
+   "answer_call": 7,
+   "figure": "boxes"
+  },
+  {
+   "n": 2,
+   "hash": "t2",
+   "prompt": "Ask it to count the POST routes too.",
+   "title": "Ask it to count the POST routes too.",
+   "at": "2026-12-20T10:05:00Z",
+   "models": [
+    "claude-opus-5-6"
+   ],
+   "clock_ms": 70000,
+   "model_ms": 25000,
+   "tool_ms": 3000,
+   "wait_ms": 42000,
+   "counts": {
+    "calls": 2,
+    "tools": 1,
+    "changed": 0,
+    "read": 0,
+    "searched": 0,
+    "sites": 0,
+    "failed": 0
+   },
+   "steps": [
+    {
+     "n": 8,
+     "exchange_id": "ex-8",
+     "at": "2026-12-20T10:05:00Z",
+     "dur_ms": 15000,
+     "did": "wrote",
+     "tools": [
+      {
+       "id": "t5",
+       "name": "SendMessage",
+       "state": {
+        "glyph": "✓",
+        "word": "ok"
+       },
+       "chip": "ok",
+       "kind": "other",
+       "summary": "count the POST routes",
+       "added": 0,
+       "removed": 0,
+       "dur_ms": 3000
+      }
+     ]
+    },
+    {
+     "n": 10,
+     "exchange_id": "ex-10",
+     "at": "2026-12-20T10:06:00Z",
+     "dur_ms": 10000,
+     "did": "wrote",
+     "reads": [
+      {
+       "kind": "message",
+       "agent": "a1f0c2d3",
+       "name": "Map the API routes",
+       "text": "Read a message from Map the API routes"
+      }
+     ]
+    }
+   ],
+   "answer": "One.",
+   "answer_call": 10,
+   "figure": "boxes"
+  },
+  {
+   "n": 3,
+   "hash": "t3",
+   "kind": "command",
+   "command": {
+    "text": "git status --short",
+    "stdout": " M api.go\n",
+    "waited": true
+   },
+   "prompt": "",
+   "title": "! git status --short",
+   "at": "2026-12-20T10:08:00Z",
+   "clock_ms": 0,
+   "model_ms": 0,
+   "tool_ms": 0,
+   "wait_ms": 0,
+   "counts": {
+    "calls": 0,
+    "tools": 0,
+    "changed": 0,
+    "read": 0,
+    "searched": 0,
+    "sites": 0,
+    "failed": 0
+   }
+  },
+  {
+   "n": 4,
+   "hash": "t4",
+   "prompt": "Commit that.",
+   "title": "Commit that.",
+   "at": "2026-12-20T10:08:00Z",
+   "models": [
+    "claude-opus-5-6"
+   ],
+   "clock_ms": 15000,
+   "model_ms": 10000,
+   "tool_ms": 3000,
+   "wait_ms": 2000,
+   "counts": {
+    "calls": 1,
+    "tools": 1,
+    "changed": 0,
+    "read": 0,
+    "searched": 0,
+    "sites": 0,
+    "failed": 0
+   },
+   "steps": [
+    {
+     "n": 11,
+     "exchange_id": "ex-11",
+     "at": "2026-12-20T10:08:00Z",
+     "dur_ms": 10000,
+     "did": "wrote",
+     "tools": [
+      {
+       "id": "t6",
+       "name": "Bash",
+       "state": {
+        "glyph": "✓",
+        "word": "ok"
+       },
+       "chip": "ok",
+       "kind": "command",
+       "summary": "git commit -am x",
+       "added": 0,
+       "removed": 0,
+       "dur_ms": 3000
+      }
+     ]
+    }
+   ],
+   "figure": "boxes",
+   "running": true
+  },
+  {
+   "n": 5,
+   "hash": "t5",
+   "kind": "command",
+   "command": {
+    "text": "ls",
+    "stdout": "api.go\n",
+    "stderr": "",
+    "replied": true
+   },
+   "prompt": "",
+   "title": "! ls",
+   "at": "2026-12-20T10:09:00Z",
+   "models": [
+    "claude-opus-5-6"
+   ],
+   "clock_ms": 5000,
+   "model_ms": 5000,
+   "tool_ms": 0,
+   "wait_ms": 0,
+   "counts": {
+    "calls": 1,
+    "tools": 0,
+    "changed": 0,
+    "read": 0,
+    "searched": 0,
+    "sites": 0,
+    "failed": 0
+   },
+   "steps": [
+    {
+     "n": 12,
+     "exchange_id": "ex-12",
+     "at": "2026-12-20T10:09:00Z",
+     "dur_ms": 5000,
+     "did": "wrote"
+    }
+   ],
+   "answer": "One file.",
+   "answer_call": 12,
+   "figure": "boxes"
+  }
+ ],
+ "commands": {
+  "yours": [
+   {
+    "turn": 3,
+    "text": "git status --short",
+    "stdout": " M api.go\n"
+   },
+   {
+    "turn": 5,
+    "text": "ls",
+    "stdout": "api.go\n"
+   }
+  ]
+ }
+}
