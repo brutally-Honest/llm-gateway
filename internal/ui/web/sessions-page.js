@@ -233,7 +233,7 @@ export function todayCells(t) {
 }
 
 // uncapturedText is the line under the tiles for runs that missed the gateway in the range
-// (spec 051 AC21), or "" when there is nothing to say: no answer, a count the gateway does
+// (spec 051 AC21), whose place is always kept (spec 066 AC10), or "" when there is nothing to say: no answer, a count the gateway does
 // not know (an install from before 051, E14), or zero runs.
 export function uncapturedText(u) {
   if (!u || !u.known || !(u.count > 0)) return "";
@@ -649,7 +649,10 @@ export function createSessionsPage(handlers) {
   title.append(h1, rangePicker);
   const today = document.createElement("p");
   today.className = "today";
-  head.append(title, today);
+  // the line under the tiles for runs that missed the gateway; empty, it keeps its place
+  const missed = document.createElement("p");
+  missed.className = "uncaptured";
+  head.append(title, today, missed);
   const bar = document.createElement("div");
   bar.className = "filter-bar";
   const input = document.createElement("input");
@@ -1024,12 +1027,16 @@ export function createSessionsPage(handlers) {
       rangePressed.set(r, on);
       b.setAttribute("aria-pressed", on);
     }
-    setText(when, RANGE_WORDS[range]);
-    when.title = RANGE_TITLES[range];
-    // While a range loads the tiles keep their places but show no numbers: the old range's
-    // figures never sit under the new range's label (spec 051).
-    const loading = Boolean(state.todayLoading);
-    today.setAttribute("aria-busy", String(loading));
+    // While a range loads, the button says what was picked and the rest stays as it is: the
+    // numbers and the words that name their range (spec 066 AC9), so figures never sit under
+    // another range's label (spec 051). They change together when the answer is here. With
+    // nothing to keep (a page opened on a stored range) the tiles show "…".
+    const busy = Boolean(state.todayLoading);
+    today.setAttribute("aria-busy", String(busy));
+    const loading = busy && !state.today;
+    const of = busy && state.today && RANGES.includes(state.today.range) ? state.today.range : range;
+    setText(when, RANGE_WORDS[of]);
+    setTitle(when, RANGE_TITLES[of]);
     // compared by value: a refetch returns a new object with equal totals (spec 042)
     const key = loading ? "loading" : JSON.stringify(state.today ?? null);
     if (key === builtToday) return;
@@ -1062,14 +1069,9 @@ export function createSessionsPage(handlers) {
     stat(compact(t.input), "input", t.input);
     stat(compact(t.output), "output", t.output);
     stat(t.cost.text, `${LABEL} cost`, t.cost.title);
-    const missed = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
-    if (missed) {
-      const p = document.createElement("p");
-      p.className = "uncaptured";
-      p.textContent = missed;
-      p.title = "Runs of your LLM client while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.";
-      today.append(p);
-    }
+    const runs = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
+    setText(missed, runs);
+    setTitle(missed, runs && "Runs of your LLM client while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
   }
 
   // drawStatus writes the status line; each part only when it changed (spec 042 AC3)

@@ -237,6 +237,36 @@ test("dialogsCloseOnAClickOutsideAndHoldThePage", () => {
   assert.equal(rule("html:has(dialog:modal), html:has(dialog.call-details[open])").overflow, "hidden", "the call panel holds the page too");
 });
 
+// spec 066 AC11: the cards fill the width evenly at every width, by fixed steps. auto-fit with
+// the full-width line in the same grid kept columns open that had no card.
+test("theSevenCardsFillTheirRowsEvenly", () => {
+  assert.doesNotMatch(css, /\.today \{[^}]*auto-fi/);
+  const steps = [...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \.sp-head \.today \{[^}]*grid-template-columns: repeat\((\d+), 1fr\)/g)].map((m) => [Number(m[1] || 0), Number(m[2])]);
+  assert.deepEqual(steps, [[0, 7], [1279, 12], [640, 2]]);
+  // four and three share the twelve columns: 4 x 3 and 3 x 4, no hole at the end
+  assert.equal(rule(".sessions-page .today .stat")["grid-column"], "span 3");
+  assert.equal(rule(".sessions-page .today .stat:nth-child(n+5)")["grid-column"], "span 4");
+  assert.equal(rule(".sessions-page .today .stat:last-child")["grid-column"], "1 / -1", "two in a row: the seventh takes the last row");
+  assert.equal(rule(".sp-head .today .stat b")["white-space"], "nowrap", "a value never breaks");
+  assert.equal((css.match(/\.today \.stat \{[^}]*padding: 10px 14px/g) || []).length, 1, "one padding for every card");
+});
+
+// spec 066 AC12: the space between the cards and the filter row, and between it and the table,
+// is the same with and without the "not captured" line, which stands inside the first one
+test("theSpaceAroundTheFilterRowIsEven", () => {
+  const px = (v) => v.split(" ").map((x) => Number.parseInt(x, 10));
+  const gap = px(rule(".sessions-page, .page").gap)[0];
+  const [above, side] = px(rule(".sessions-page > .filter-bar").margin);
+  assert.equal(side, 0);
+  const space = gap + above;
+  const line = rule(".sp-head .uncaptured");
+  const headGap = px(rule(".sessions-page .sp-head").gap)[0];
+  const [top, , bottom] = px(line.margin);
+  assert.equal(px(line.height)[0], space, "the line is as high as the space");
+  assert.equal(headGap + top + px(line.height)[0] + bottom, 0, "and adds nothing to it");
+  assert.equal(rule(".sel-bar .sel-msg").position, "absolute", "the 'at most' note stands in the space below, so the bar fits on the filter row");
+});
+
 // spec 027 C6a: a whole session row opens the session. The title stays the row's one real
 // link and stretches over the row, rather than a click handler on the row.
 test("wholeSessionRowOpensTheSession", () => {
