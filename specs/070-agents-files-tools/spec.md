@@ -3,7 +3,7 @@ feature: 070-agents-files-tools
 kind: feat
 created: 2026-12-25
 branch: feat/070-agents-files-tools
-status: draft
+status: done
 ---
 
 ## Problem
