@@ -45,7 +45,7 @@ const ratio = (a, b) => {
 // every text colour against every background it is drawn on (spec 016 AC14): the text,
 // status and diff colours on the page, card and panel shades and on the tinted rows they sit
 // in, and the button text on the strong accent
-const TEXTS = ["text", "hi", "muted", "accent", "ok", "bad", "warn", "add", "del", "model", "toolc"];
+const TEXTS = ["text", "hi", "muted", "accent", "active", "ok", "bad", "warn", "add", "del", "model", "toolc"];
 const BACKS = ["bg", "card", "panel", "panel2", "accent-bg", "ok-bg", "bad-bg", "warn-bg", "add-bg", "del-bg", "tool-bg"];
 const PAIRS = [...TEXTS.flatMap((fg) => BACKS.map((bg) => [fg, bg])), ["on-accent", "accent-strong"]];
 // spec 027 C6a: the see-through surfaces that hold text (the header and key bar, the dialogs).
@@ -66,6 +66,19 @@ test("everyStyleBlockIsChecked", () => {
   const found = [...css.matchAll(/:root\[data-style="([a-z]+)"\]\[data-theme="([a-z]+)"\]/g)].map((m) => [m[1], m[2]]);
   assert.ok(found.length >= 2, "the style blocks are found");
   for (const [style, theme] of found) assert.ok(STYLES.includes(style) && THEMES.includes(theme), `${style} ${theme} is not checked`);
+});
+
+// spec 066 AC13: a running session's dot in the list is one green in every style. Stark's --ok is
+// ink, so the dot has a colour of its own.
+test("aRunningSessionsDotIsTheSameGreenInEveryStyle", () => {
+  assert.match(css, /\.sicon-active \{ color: var\(--active\); \}/);
+  for (const theme of THEMES) {
+    const [lean, stark] = STYLES.map((s) => merged(s, theme));
+    assert.equal(stark.active, lean.active, theme);
+    assert.equal(lean.active, lean.ok, `${theme}: Lean's dot keeps the green it had`);
+    const [r, g, b] = rgb(stark.active);
+    assert.ok(g > r && g > b, `${theme}: ${stark.active} is a green`);
+  }
 });
 
 test("allTextPairsMeet4_5InBothThemes", () => {
