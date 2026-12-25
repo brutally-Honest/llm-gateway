@@ -60,6 +60,14 @@ an agent that has no terminal:
 - **Listed.** `docs/ui.md` lists each UI write and its command. A new UI write ships with its
   command, or it does not ship.
 
+**Every UI feature has a command** (amended 2026-12-25, spec 070). The rule above covers reads
+too. Every feature the UI shows or changes has a command with `--json`, reads included: `gateway
+files`, `tools`, `costs`, `sessions`, `turns` and `agents`, beside `prune` and `export`. The same
+checks apply. A read command opens the store read-only, so it works with the gateway running or
+stopped, and it never reads stdin. Its `--json` document carries `format` and `version`, and a
+failure is one error document with a stable `code`. `docs/ui.md` lists each feature and its
+command.
+
 Today the one write is the cleanup: `POST /api/prune` and `gateway prune`. `gateway export`
 writes no data, but it is what the page's Export does, so it follows the same rule for its
 errors (`--json`) and never reads stdin.

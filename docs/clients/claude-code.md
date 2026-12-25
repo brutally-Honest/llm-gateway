@@ -196,7 +196,8 @@ To pick up new gateway changes later, see [Updating the service](#updating-the-s
 (`ANTHROPIC_BASE_URL`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, and `NODE_USE_ENV_PROXY=1` so
 Node 22.21+ or 24+ uses the proxy too: see [Known limits](../install.md#known-limits), and
 `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, which makes Claude Code send the headers that label its
-subagents and helper calls) and a
+subagents and helper calls; `gateway install` sets it too, and `gateway doctor` reports it when
+it is missing) and a
 `sandbox` block, which turns the sandbox on only with `effects.network.sandbox: true` (see
 [The sandbox](#the-sandbox-optional)).
 It writes no file; save it as a file of its own, not in `~/.claude/settings.json`:

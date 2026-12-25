@@ -18,6 +18,13 @@ about. Each topic has one owning page; this one only points to it.
   Read, Grep and Glob tools read, and network connections made through the gateway's
   proxy. HTTPS shows host, port, bytes, timing and outcome; it is never decrypted.
   Detail: [claude-code.md](clients/claude-code.md#what-is-and-is-not-seen).
+- **Subagents and `!` commands.** Each call belongs to the main agent or to one
+  subagent, and a subagent's calls are kept apart from the turns you typed. A subagent's
+  report or message to the main agent is a step in the turn that was open when it arrived,
+  not a turn of its own. A `!` command you ran is a turn of its own, with its output and
+  Claude's reply. The exit code, start time and duration of a `!` command are never sent, so
+  they are never stored; the pages and the commands say "not reported". Detail:
+  [capture.md](capture.md#2-what-is-in-it).
 - **"Needs a look".** A list on the session page of things worth a second look. An item
   goes there when it is one of these:
   - [a secret file touched, or a secret in a prompt or in tool output](capture.md#secret-alerts);
@@ -202,3 +209,10 @@ The data lives in `capture.dir`. By default that is `$XDG_DATA_HOME/llm-gateway`
 size, run `du -sh` on that folder. The folder also holds a disposable `view-cache` the UI
 trims itself. Where the store lives and what is in it:
 [capture.md](capture.md#1-where-the-store-lives).
+
+## Upgrading to store schema 8
+
+Version 8 of the store adds a run time for hook events and an index for file changes. A
+gateway older than 1.2.0 cannot open the store after the upgrade, so back up the store before
+you upgrade and do not run an older gateway against it. The steps and the reason are in
+[capture.md](capture.md#2-what-is-in-it) and [Back up the store](capture.md#7-back-up-the-store).
