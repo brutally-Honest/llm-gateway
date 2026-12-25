@@ -709,6 +709,7 @@ func TestPrune_CrashAtEachStep(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				defer func() { _ = s.Close() }() // also when the step is never reached and the test skips
 				buildCrashFixture(t, s)
 				if step == "repair-tx" {
 					// Make the next run have something to repair: a run stopped after a
