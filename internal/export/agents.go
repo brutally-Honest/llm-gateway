@@ -89,7 +89,7 @@ func whoDidWhat(b *strings.Builder, v timeline.View) {
 	for _, a := range AgentTree(v.Agents) {
 		name := cell(code(a.Name))
 		if a.Depth > 0 {
-			name = strings.Repeat("&nbsp;&nbsp;", a.Depth) + "↳ " + name
+			name = strings.Repeat("&nbsp;&nbsp;", min(a.Depth, maxIndent)) + "↳ " + name
 		}
 		runs += len(a.Runs)
 		row(name, cell(code(a.Type)), cell(codeList(a.Models)), fmt.Sprint(len(a.Runs)), a.Totals, esc(a.State.Word))
@@ -100,6 +100,9 @@ func whoDidWhat(b *strings.Builder, v timeline.View) {
 	row(totalName, "", "", fmt.Sprint(runs), total, "")
 	b.WriteString("\n")
 }
+
+// maxIndent is the deepest indent of the table: rows below it stand at it, as on the page.
+const maxIndent = 4
 
 // subagents writes each sub-agent's runs and their steps, a nested one under the name of
 // the agent that started it.
