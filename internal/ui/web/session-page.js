@@ -4,7 +4,9 @@ import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
 import { termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
-import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, updateTurn } from "./story.js";
+import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
+import { createToolsTab } from "./tools-tab.js";
+import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
 
 // The session page (spec 016, laid out as chapters in spec 027 C4): one page that scrolls,
 // the turns as contents on the left (they stay in view), then the overview and the tabs
@@ -25,7 +27,17 @@ export function mergeView(held, ev) {
   const byN = new Map((held.turns || []).map((t) => [t.n, t]));
   for (const t of ev.turns || []) byN.set(t.n, t);
   const turns = (ev.order || []).map((n) => byN.get(n)).filter(Boolean);
-  return { ...held, ...ev, turns };
+  const out = { ...held, ...ev, turns };
+  // agents merge as turns do (spec 070); an event without an order has none
+  if (ev.agents_order) {
+    const byId = new Map((held.agents || []).map((a) => [a.id, a]));
+    for (const a of ev.agents || []) byId.set(a.id, a);
+    out.agents = ev.agents_order.map((id) => byId.get(id)).filter(Boolean);
+  } else {
+    delete out.agents;
+    delete out.agents_order;
+  }
+  return out;
 }
 
 // waitingOverview holds the overview's place until the session's data arrives (spec 066): the
@@ -69,7 +81,7 @@ function waitingOverview(withExport) {
 
 // createSessionPage builds the page once; setView(view) and applyEvent(event) redraw it.
 // ctx: { sessionId, callHref(exchangeId), loadTool(id), loadDiff(id), loadContent(id),
-// noteOpener(node), openCall(exchangeId, opener) } — callHref links a model call to the call
+// noteOpener(node), openCall(exchangeId, opener), loadTools() } — callHref links a model call to the call
 // details dialog (spec 017 AC5).
 export function createSessionPage(ctx = {}) {
   const root = el("div", "cols");
@@ -77,7 +89,11 @@ export function createSessionPage(ctx = {}) {
   toc.setAttribute("aria-label", "Turns");
   const tocHead = el("div", "colhead");
   const tocSub = el("span", "sub");
-  tocHead.append(el("h2", "", "Turns"), tocSub);
+  const tocTitle = el("h2", "", "Turns");
+  // Main agent | Agents (spec 070): in the head, which keeps its height with and without it
+  const headSwitch = agentSwitch((m) => pickSide(m));
+  const barSwitch = agentSwitch((m) => pickSide(m));
+  tocHead.append(tocTitle, headSwitch.el, tocSub);
   const tocScroll = el("div", "scroll");
   const tocList = el("ol");
   tocScroll.append(tocList);
@@ -99,6 +115,8 @@ export function createSessionPage(ctx = {}) {
   const btwEls = new Map(); // after -> { sig, node }
   const opened = new Set(); // the story's folds the user opened, kept across redraws
   let entries = []; // the turn list's entries: { id, button }
+  let mode = "main"; // which side the list and the story show: "main" or "agents"
+  let agentsBox = null; // built the first time it is needed
 
   const page = {
     el: root,
@@ -110,8 +128,24 @@ export function createSessionPage(ctx = {}) {
   // place scrolls the story to an element id and highlights the row; a turn or between
   // block also becomes the current entry.
   function place(id, { flash = true } = {}) {
-    const target = globalThis.document.getElementById ? globalThis.document.getElementById(id) : null;
+    const find = () => (globalThis.document.getElementById ? globalThis.document.getElementById(id) : null);
+    let target = find();
+    // a row in a subagent's run is built when its group is first opened
+    if (!target && hasAgents()) {
+      buildAgents();
+      agentsBox.show(id);
+      target = find();
+    }
     if (!target) return false;
+    for (let n = target; n; n = n.parentNode) {
+      if (n === story) {
+        // turn to the side that holds the row
+        let inAgents = false;
+        for (let m = target; m && m !== story; m = m.parentNode) if (agentsBox && m === agentsBox.el) inAgents = true;
+        setMode(inAgents ? "agents" : "main");
+        break;
+      }
+    }
     // a place in the story is shown on the Story tab
     if (side && side.selected() !== "story") {
       for (let n = target; n; n = n.parentNode) {
@@ -121,7 +155,7 @@ export function createSessionPage(ctx = {}) {
         }
       }
     }
-    const section = typeof target.closest === "function" ? target.closest(".turn, .btwentry") : null;
+    const section = typeof target.closest === "function" ? target.closest(".turn, .btwentry, .agent-group") : null;
     if (section) setCurrentById(section.id, true);
     reveal(target);
     if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: target === section ? "start" : "center" });
@@ -142,6 +176,7 @@ export function createSessionPage(ctx = {}) {
     callHref: ctx.callHref,
     place,
   });
+  const tools = createToolsTab({ load: ctx.loadTools });
   // the story is the first tab, with no count: the turn list says how many prompts (027 C4)
   const side = createSideCard({
     open: (key, opener) => dialog.open(key, opener),
@@ -149,6 +184,8 @@ export function createSessionPage(ctx = {}) {
     noteOpener: ctx.noteOpener,
     loadDiff: ctx.loadDiff,
     loadContent: ctx.loadContent,
+    showTurn: (n) => showTurn(n),
+    tools,
     lead: { id: "story", label: "Story", count: () => null, el: story },
   });
   // one Preview / Raw switch for every prompt and answer in the story (027 C4)
@@ -168,7 +205,8 @@ export function createSessionPage(ctx = {}) {
     modes.append(b);
   }
   markMode();
-  storyBar.append(el("span", "muted-note", "Prompts and answers as"), modes);
+  // the second switch is for a window too narrow for the turns list
+  storyBar.append(barSwitch.el, el("span", "muted-note", "Prompts and answers as"), modes);
   storyCard.append(heroSlot, side.el);
   root.append(dialog.el);
   // Export (spec 060): a button in the overview opens the export dialog; without a session
@@ -207,7 +245,59 @@ export function createSessionPage(ctx = {}) {
     noteOpener: ctx.noteOpener,
     isOpen: (key) => opened.has(key),
     setOpen: (key, open) => (open ? opened.add(key) : opened.delete(key)),
+    openAgent: (id) => openAgent(id),
+    showTurn: (n) => showTurn(n),
   };
+
+  const hasAgents = () => Boolean(view && (view.agents || []).length);
+  function buildAgents() {
+    if (!agentsBox) agentsBox = createAgentsBox(storyCtx);
+    agentsBox.update(view);
+    agentsBox.el.hidden = mode !== "agents";
+    if (agentsBox.el.parentNode !== story) story.append(agentsBox.el);
+  }
+  function showMode() {
+    story.className = mode === "agents" ? "story on-agents" : "story";
+    if (agentsBox) agentsBox.el.hidden = mode !== "agents";
+    const on = hasAgents();
+    const n = ((view && view.overview && view.overview.split) || {}).agents ?? ((view && view.agents) || []).length;
+    for (const s of [headSwitch, barSwitch]) s.set(on ? n : 0, mode);
+    tocHead.className = on ? "colhead has-agents" : "colhead";
+    storyBar.className = on ? "story-bar has-agents" : "story-bar";
+    const what = mode === "agents" ? "Agents" : "Turns";
+    toc.setAttribute("aria-label", what);
+    if (tocTitle.textContent !== what) tocTitle.textContent = what;
+  }
+  function setMode(next) {
+    const want = next === "agents" && hasAgents() ? "agents" : "main";
+    if (want === mode) return;
+    mode = want;
+    if (mode === "agents") buildAgents();
+    current = 0;
+    pinned = false;
+    showMode();
+    drawTurnList();
+  }
+  // pickSide is the switch: it shows the story, on the side picked
+  function pickSide(next) {
+    if (side.selected() !== "story") side.select("story");
+    setMode(next);
+  }
+  function openAgent(id) {
+    if (!hasAgents()) return;
+    side.select("story");
+    setMode("agents");
+    agentsBox.open(id);
+    place(`agent-${id}`);
+    // the control that was pressed is on the hidden side
+    agentsBox.focus(id);
+  }
+  function showTurn(n) {
+    if (!place(turnId(n))) return;
+    const k = turnEls.get(n);
+    const h = k && turnTitle(k.node);
+    if (h) h.focus({ preventScroll: true });
+  }
 
   function setCurrentById(id, pin) {
     const i = entries.findIndex((e) => e.id === id);
@@ -252,11 +342,15 @@ export function createSessionPage(ctx = {}) {
   const railClocks = new Map();
 
   function drawTurnList() {
+    const held = entries.find((e) => e.button === globalThis.document.activeElement);
     railClocks.clear();
     const items = [];
     const next = [];
-    const entry = (id, cls) => {
-      const b = button(cls, undefined, () => select(next.findIndex((x) => x.id === id)));
+    const entry = (id, cls, also) => {
+      const b = button(cls, undefined, () => {
+        select(next.findIndex((x) => x.id === id));
+        if (also) also();
+      });
       next.push({ id, button: b });
       const li = el("li");
       li.append(b);
@@ -265,11 +359,13 @@ export function createSessionPage(ctx = {}) {
     };
     // an edit between turns is in the story and in Needs a look, not in the turn list (027 C4);
     // the newest turn comes first, as in the story (027 C8)
-    for (const t of [...(view.turns || [])].reverse()) {
-      const b = entry(turnId(t.n), "toc-item");
+    for (const t of mode === "agents" ? [] : [...(view.turns || [])].reverse()) {
+      const command = t.kind === "command";
+      const b = entry(turnId(t.n), command ? "toc-item command" : "toc-item");
       const meta = el("span", "m");
       if (t.background) meta.append(el("span", "", "background task"));
-      const turnTime = el("span", "", t.hooks_only ? "hooks only" : dur(t.clock_ms ?? 0));
+      const unknown = command && !(t.steps || []).length;
+      const turnTime = el("span", "", t.hooks_only ? "hooks only" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
       if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
       else if (t.running) railClocks.set(t.n, turnTime);
       meta.append(turnTime);
@@ -287,14 +383,51 @@ export function createSessionPage(ctx = {}) {
       if (t.end) mark(t.end.word === "ended by error" ? "bad" : "", t.end.glyph, t.end.word);
       const prompt = el("span", "p clamp", t.title || t.prompt || "(no prompt text)");
       prompt.title = prompt.textContent; // the line is cut where the list is narrow (spec 068)
+      if (command) {
+        // a ! row's own mark, before the command itself
+        const sign = el("span", "cmd-sign", "!");
+        sign.setAttribute("aria-label", "Your ! command");
+        prompt.textContent = "";
+        prompt.append(sign, ` ${String(t.title || "").replace(/^! ?/, "")}`);
+      }
       b.append(el("span", "n", t.n ? String(t.n) : "·"), prompt, meta);
+    }
+    for (const a of mode === "agents" ? view.agents || [] : []) {
+      const b = entry(`agent-${a.id}`, "toc-item agent-item", () => agentsBox.open(a.id));
+      b.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
+      const state = a.state || { glyph: "·", word: "" };
+      const sign = el("span", "n", state.glyph);
+      sign.title = state.word;
+      sign.setAttribute("aria-label", state.word);
+      const name = el("span", "p clamp", a.name);
+      name.title = a.depth ? `${a.name} (nested ${a.depth} deep)` : a.name;
+      const meta = el("span", "m");
+      meta.append(el("span", "", dur((a.totals || {}).run_ms)));
+      b.append(sign, name, meta);
     }
     entries = next;
     tocList.replaceChildren(...items);
-    // a background task's turn is no prompt the user typed (018)
-    tocSub.textContent = plural((view.turns || []).filter((t) => t.n > 0 && !t.background).length, "prompt");
+    const count = countText();
+    tocSub.textContent = count;
+    tocSub.title = count; // cut where the switch leaves it little room
     if (current >= entries.length) current = Math.max(0, entries.length - 1);
     entries.forEach((e, j) => e.button.setAttribute("aria-current", String(j === current)));
+    // the list is drawn anew: the entry that held the focus gets it back
+    const again = held && entries.find((e) => e.id === held.id);
+    if (again && typeof again.button.focus === "function") again.button.focus({ preventScroll: true });
+  }
+
+  // countText is what the list's head counts: the prompts the user typed and their !
+  // commands (spec 070), or the subagents.
+  function countText() {
+    if (mode === "agents") return plural((view.agents || []).length, "subagent");
+    const o = view.overview || {};
+    if (o.prompts !== undefined || o.user_commands) {
+      const commands = o.user_commands ? ` · ${plural(o.user_commands, "! command")}` : "";
+      return `${plural(o.prompts || 0, "prompt")}${commands}`;
+    }
+    // a background task's turn is no prompt the user typed (018)
+    return plural((view.turns || []).filter((t) => t.n > 0 && !t.background).length, "prompt");
   }
 
   // createHero builds the summary card once; update() changes only the text and attributes
@@ -338,6 +471,37 @@ export function createSessionPage(ctx = {}) {
     // Files, Commands and Sites are tabs below with their counts and lines (027 C4)
     const ctxK = kpi("Context", "context");
     ctxK.s.textContent = "tokens in the last call";
+
+    // main and subagents apart (spec 070); the other tiles keep the session's totals. It is
+    // built only for a session with subagents, and its lines are one each, so it is never
+    // taller than its neighbours
+    let splitTile = null;
+    // the line holds the time and the cost, which fit a narrow tile; the calls are in its hover
+    const splitLine = (name, t = {}) => {
+      const cost = totalCost((t.tokens || {}).cost).text;
+      return `${name} ${dur(t.run_ms)} · ${cost === "—" ? "cost unknown" : cost}`;
+    };
+    function updateSplit(split) {
+      const base = [...kpis.children].filter((c) => !splitTile || c !== splitTile.k);
+      if (split && !splitTile) {
+        const k = button("kpi split", undefined, () => pickSide("agents"));
+        splitTile = { k, v: el("span", "v"), main: el("span", "one"), sub: el("span", "one") };
+        // both lines are one part, as in the Time tile, so no extra gap makes this one taller
+        const lines = el("span", "s");
+        lines.append(splitTile.main, splitTile.sub);
+        k.append(el("span", "l", "Agents"), splitTile.v, lines);
+      }
+      if (split) {
+        setText(splitTile.v, plural(split.agents, "subagent"));
+        for (const [node, name, t] of [[splitTile.main, "main", split.main || {}], [splitTile.sub, "agents", split.subagents || {}]]) {
+          const text = splitLine(name, t);
+          setText(node, text);
+          node.title = `${text} · ${plural(t.calls, "call")}`;
+        }
+      }
+      reconcile(kpis, split ? [...base, splitTile.k] : base);
+      kpis.className = split ? "kpis has-split" : "kpis";
+    }
 
     const attn = el("div", "attn");
     const attnUl = el("ul");
@@ -422,7 +586,7 @@ export function createSessionPage(ctx = {}) {
         setText(r.a, `#${s.n} ${s.name}`);
         const href = ctx.callHref ? ctx.callHref(s.exchange_id) : "#";
         if (r.a.href !== href) r.a.href = href;
-        setText(r.tail, ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}`);
+        setText(r.tail, ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}${s.agent ? ` · ${s.agent}` : ""}`);
         next.set(key, r);
       }
       sideRecs.clear();
@@ -457,6 +621,7 @@ export function createSessionPage(ctx = {}) {
       setText(timeK.v, dur(time.clock_ms ?? 0));
       setText(timeK.s, `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}`);
       setText(ctxK.v, num((o.context || {}).last));
+      updateSplit(o.split);
 
       const running = (view.turns || []).some((t) => t.running);
       if (!shownLook || !running) shownLook = { items: o.needs_look || [], more: o.more_look || 0 };
@@ -542,7 +707,11 @@ export function createSessionPage(ctx = {}) {
       seq.push(k.node);
       if (t.n > 0) btw(t.n);
     }
-    const want = [storyBar, status, ...seq.reverse()];
+    if (!hasAgents()) mode = "main";
+    else if (mode === "agents") buildAgents();
+    if (agentsBox && mode !== "agents") agentsBox.update(view);
+    const want = [storyBar, status, ...seq.reverse(), ...(agentsBox && hasAgents() ? [agentsBox.el] : [])];
+    showMode();
     turnEls.clear();
     for (const [n, k] of next) turnEls.set(n, k);
     btwEls.clear();
@@ -607,6 +776,7 @@ export function createSessionPage(ctx = {}) {
     const follow = view !== null && atTop();
     view = next;
     release();
+    if (!hasAgents()) mode = "main";
     drawTurnList();
     drawStory();
     tickClocks();

@@ -1,0 +1,365 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { all, installDom, textOf, withClass } from "./dom-stub.js";
+
+// Spec 070 on the session page: the Main agent | Agents switch, the subagents' groups, `!`
+// commands and the Tools tab. The view is samples/view-additions.json: made-up data.
+
+installDom();
+const { createSessionPage, mergeView } = await import("../web/session-page.js");
+
+const samples = new URL("../../../specs/070-agents-files-tools/samples/", import.meta.url);
+const sample = (name) => JSON.parse(readFileSync(new URL(name, samples), "utf8"));
+
+function view() {
+  const add = sample("view-additions.json");
+  return {
+    version: "v1",
+    overview: { title: "Routes", status: { glyph: "■", word: "ended" }, client: "c", key: "k", models: ["m1"], time: { clock_ms: 600000, model_ms: 1, tool_ms: 1, wait_ms: 0, between_ms: 0 }, context: { last: 1 }, needs_look: [], tokens: {}, ...add.overview },
+    side_calls: [],
+    agents: add.agents,
+    turns: add.turns,
+    between: [],
+    files: { coverage: "", changed: [], read: [], searches: [] },
+    commands: { coverage: "", items: [], empty: "No command ran.", ...add.commands },
+    sites: { coverage: "", items: [] },
+    context: { coverage: "", now: 1, first: 1, growth: 0, peak: 1, main: [], subs: [] },
+  };
+}
+const plain = () => {
+  const v = view();
+  delete v.agents;
+  delete v.overview.split;
+  return v;
+};
+
+function mount(v = view(), extra = {}) {
+  const page = createSessionPage({ callHref: (id) => `#/sessions/s1/call/${id}`, ...extra });
+  globalThis.document.getElementById = (id) => all(page.el).find((e) => e.id === id) || null;
+  // out of the document, so the sample's running turn starts no one-second clock
+  page.el.isConnected = false;
+  page.setView(v);
+  return page;
+}
+const byId = (page, id) => all(page.el).find((e) => e.id === id);
+const headSwitch = (page) => withClass(withClass(page.el, "colhead")[0], "agent-switch")[0];
+const press = (box, i) => box.children[i].fire("click");
+const story = (page) => withClass(page.el, "story")[0];
+const rail = (page) => withClass(page.el, "toc-item");
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+test("aSessionWithNoSubagentsHasNoSwitch", () => {
+  const page = mount(plain());
+  assert.equal(headSwitch(page).hidden, true);
+  assert.equal(withClass(page.el, "colhead")[0].className, "colhead", "the head keeps its title");
+  assert.equal(withClass(page.el, "agents").length, 0);
+  assert.equal(withClass(page.el, "split").length, 0);
+});
+
+test("theCountReadsTruePromptsAndCommands", () => {
+  const page = mount();
+  assert.equal(withClass(withClass(page.el, "colhead")[0], "sub")[0].textContent, "3 prompts · 2 ! commands");
+});
+
+test("theSwitchChangesTheListAndTheStory", () => {
+  const page = mount();
+  const sw = headSwitch(page);
+  assert.equal(sw.hidden, false);
+  assert.equal(sw.children[1].textContent, "Agents 3");
+  assert.equal(rail(page).length, 5);
+  press(sw, 1);
+  assert.equal(story(page).className, "story on-agents");
+  assert.equal(sw.children[1].attrs["aria-pressed"], "true");
+  assert.deepEqual(rail(page).map((b) => withClass(b, "p")[0].textContent), ["Map the API routes", "Check the docs", "Run the slow tests"]);
+  assert.equal(rail(page)[1].styleProps["--depth"], "1", "a nested agent is indented");
+  press(sw, 0);
+  assert.equal(story(page).className, "story");
+  assert.equal(rail(page).length, 5);
+});
+
+test("anAgentCallIsOneLineThatOpensItsGroup", () => {
+  const page = mount();
+  const line = byId(page, "tool-t1");
+  assert.match(textOf(line).replace(/\s+/g, " "), /Agent .*Map the API routes .*claude-sonnet-5-6 · 3 calls · 2m 30s · \$0\.03/);
+  withClass(line, "agent-link")[0].fire("click");
+  assert.equal(story(page).className, "story on-agents");
+  assert.equal(byId(page, "agent-body-a1f0c2d3").hidden, false, "its group is open");
+  assert.equal(byId(page, "agent-body-a7b1d5e6").hidden, true, "the others stay folded");
+});
+
+test("aReportIsAStepLineLinkingItsAgent", () => {
+  const page = mount();
+  const read = withClass(byId(page, "turn-1"), "read")[0];
+  assert.equal(textOf(read).trim(), "Read the report from Map the API routes");
+  withClass(read, "agent-link")[0].fire("click");
+  assert.equal(byId(page, "agent-body-a1f0c2d3").hidden, false);
+});
+
+test("aGroupHasItsRunsBarsAndAWayBack", () => {
+  const v = view();
+  v.agents[2].guessed = true;
+  const page = mount(v);
+  press(headSwitch(page), 1);
+  const group = byId(page, "agent-a1f0c2d3");
+  withClass(group, "fold")[0].fire("click");
+  const runs = withClass(group, "run");
+  assert.equal(runs.length, 2);
+  assert.match(textOf(runs[1]), /Run 2: a message to it · turn 2/);
+  assert.match(textOf(runs[0]), /List every route\..*There are 14 routes\./s);
+  const bars = withClass(group, "bar-run");
+  assert.deepEqual(bars.map((b) => [b.styleProps["--at"], b.styleProps["--len"]]), [["60000", "120000"], ["330000", "30000"]]);
+  assert.equal(withClass(page.el, "agents")[0].styleProps["--all"], "600000");
+  assert.equal(byId(page, "agent-a4c9e8b7").styleProps["--depth"], "1");
+  withClass(byId(page, "agent-a7b1d5e6"), "fold")[0].fire("click");
+  assert.match(textOf(byId(page, "agent-a7b1d5e6")), /guessed .*did not name their agent/s);
+  withClass(group, "linkish").find((b) => b.textContent === "Started in turn 1").fire("click");
+  assert.equal(story(page).className, "story", "back on the main agent's side");
+});
+
+test("aRowInAnAgentsRunIsShownThere", () => {
+  const page = mount();
+  assert.equal(page.place("tool-t4"), true, "found before the Agents side was ever opened");
+  assert.equal(story(page).className, "story on-agents");
+  assert.equal(byId(page, "agent-body-a7b1d5e6").hidden, false);
+  assert.equal(page.place("turn-2"), true);
+  assert.equal(story(page).className, "story");
+});
+
+test("aLiveUpdateKeepsTheSideTheFoldsAndTheFocus", () => {
+  const page = mount();
+  press(headSwitch(page), 1);
+  const toggle = withClass(byId(page, "agent-a1f0c2d3"), "fold")[0];
+  toggle.fire("click");
+  const other = byId(page, "agent-a7b1d5e6");
+  const step = byId(page, "steps-ex-3") || withClass(byId(page, "agent-a1f0c2d3"), "step")[0];
+  const link = byId(page, "tool-t9") && withClass(byId(page, "tool-t9"), "agent-link")[0];
+  link.focus();
+  assert.ok(link, "a link in a step");
+  const base = view();
+  const changed = { ...base.agents[0], hash: "h9", name: "Map every route" };
+  const same = { ...base.agents[2], name: "not redrawn" };
+  page.applyEvent({ ...base, full: false, order: [1, 2, 3, 4, 5], turns: [], agents_order: base.agents.map((a) => a.id), agents: [changed, same] });
+  assert.equal(story(page).className, "story on-agents");
+  assert.match(textOf(byId(page, "agent-a1f0c2d3")), /Map every route/);
+  assert.equal(byId(page, "agent-body-a1f0c2d3").hidden, false, "the fold stays open");
+  assert.equal(withClass(byId(page, "agent-a1f0c2d3"), "fold")[0], toggle, "the same control");
+  assert.ok(step, "a step was there");
+  assert.equal(byId(page, "agent-a7b1d5e6"), other);
+  assert.doesNotMatch(textOf(other), /not redrawn/, "an unchanged hash is not redrawn");
+  assert.equal(globalThis.document.activeElement, link, "a step that did not change keeps the focus");
+});
+
+test("theFirstSubagentKeepsTheSideAndTheTiles", () => {
+  const page = mount(plain());
+  const kpis = withClass(page.el, "kpis")[0];
+  const before = [...kpis.children];
+  page.setView(view());
+  assert.equal(story(page).className, "story", "the page stays on the main agent");
+  assert.equal(headSwitch(page).hidden, false);
+  assert.deepEqual(kpis.children.slice(0, 2), before, "the tiles are the same nodes");
+  const tile = withClass(kpis, "split")[0];
+  assert.match(textOf(tile), /3 subagents .*main 1m 35s · \$0\.22 .*agents 5m 55s · \$0\.04/s);
+});
+
+test("mergeViewKeepsUnchangedAgents", () => {
+  const held = view();
+  const next = { ...held.agents[1], hash: "h9" };
+  const out = mergeView(held, { full: false, order: [1], turns: [], agents_order: ["a4c9e8b7", "a1f0c2d3"], agents: [next] });
+  assert.deepEqual(out.agents, [next, held.agents[0]]);
+  assert.equal(mergeView(held, { full: false, order: [], turns: [] }).agents, undefined);
+});
+
+test("aCommandRowHasItsOwnMarkAndSaysWhatIsNotReported", () => {
+  const page = mount();
+  const turn = byId(page, "turn-3");
+  const text = textOf(turn).replace(/\s+/g, " ");
+  assert.match(text, /! your command/);
+  assert.match(text, /! git status --short .*M api\.go/);
+  assert.match(text, /Exit code: not reported · Time: not reported · It reached Claude together with your next prompt/);
+  assert.equal(withClass(turn, "answer").length, 0, "no answer");
+  assert.match(textOf(byId(page, "turn-5")), /Claude’s reply/);
+  const item = rail(page).find((b) => b.className.includes("command") && textOf(b).includes("git status"));
+  assert.equal(withClass(item, "cmd-sign")[0].attrs["aria-label"], "Your ! command");
+  assert.match(textOf(item), /not reported/);
+});
+
+test("aMessageFromAnotherSessionSaysSo", () => {
+  const v = view();
+  v.turns[1] = { ...v.turns[1], kind: "message" };
+  const page = mount(v);
+  assert.match(textOf(byId(page, "turn-2")), /another session .*Message from another session/s);
+});
+
+test("theCommandsTabListsWhatYouRan", () => {
+  const page = mount();
+  const panel = byId(page, "tp-commands");
+  const text = textOf(panel).replace(/\s+/g, " ");
+  assert.match(text, /You ran · 2 .*git status --short .*not reported .*turn 3 · M api\.go/);
+  const row = withClass(panel, "row").find((r) => textOf(r).includes("git status"));
+  page.side.select("commands");
+  row.fire("click");
+  assert.equal(page.side.selected(), "story");
+});
+
+test("theToolsTabLoadsWhenOpenedAndAfterAChange", async () => {
+  let calls = 0;
+  const page = mount(view(), { loadTools: async () => (calls++, sample("session-tools.json")) });
+  const tabs = withClass(page.el, "tab").map((t) => t.id);
+  assert.deepEqual(tabs.slice(-2), ["tab-tools", "tab-context"]);
+  await settle();
+  assert.equal(calls, 0, "not before the tab is opened");
+  page.side.select("tools");
+  await settle();
+  assert.equal(calls, 1);
+  const panel = byId(page, "tp-tools");
+  const text = textOf(panel).replace(/\s+/g, " ");
+  assert.match(text, /Tool Calls Failed Typical Longest Total/);
+  assert.match(text, /Bash 2 0 1m 22s 2m 40s 2m 43s/);
+  assert.match(text, /Agent 2 0 — — —/);
+  assert.match(text, /Grep 1 0 ≈1\.2s/);
+  assert.match(text, /Main agent .*Map the API routes .*Run the slow tests/);
+  page.setView(view());
+  await settle();
+  assert.equal(calls, 1, "the same session is not read again");
+  const v = view();
+  v.turns[0].hash = "t1b";
+  page.side.select("files");
+  page.setView(v);
+  await settle();
+  assert.equal(calls, 1, "a hidden tab does not load");
+  page.side.select("tools");
+  await settle();
+  assert.equal(calls, 2);
+});
+
+test("theToolsTabSaysWhenThereAreNoHooksOrNoAnswer", async () => {
+  let fail = true;
+  const page = mount(view(), {
+    loadTools: async () => {
+      if (fail) throw new Error("boom");
+      return { ...sample("session-tools.json"), has_hooks: false };
+    },
+  });
+  page.side.select("tools");
+  await settle();
+  const panel = byId(page, "tp-tools");
+  assert.match(textOf(panel), /Could not load the tool figures: boom/);
+  fail = false;
+  withClass(panel, "btn")[0].fire("click");
+  await settle();
+  assert.match(textOf(panel), /Run times need the hooks/);
+  assert.equal(withClass(panel, "tools-status")[0].children.length, 0);
+});
+
+test("theSwitchAndTheTileKeepTheirPlace", () => {
+  const parts = (n) => n.children.map((c) => c.className || c.tagName);
+  const without = mount(plain());
+  const head = withClass(without.el, "colhead")[0];
+  assert.deepEqual(parts(head), ["h2", "seg-group agent-switch", "sub"], "the switch's place is there with no subagents");
+  const page = mount();
+  assert.deepEqual(parts(withClass(page.el, "colhead")[0]), parts(head));
+  const [time, , split] = withClass(page.el, "kpis")[0].children;
+  assert.equal(split.children.length, time.children.length, "as many parts as the Time tile, so as many gaps");
+  assert.deepEqual(parts(split.children[2]), ["one", "one"]);
+});
+
+const openGroup = (page, id) => withClass(byId(page, `agent-${id}`), "fold")[0].fire("click");
+const event = (v, agents = []) => ({ ...v, full: false, order: v.turns.map((t) => t.n), turns: [], agents_order: v.agents.map((a) => a.id), agents });
+const focused = () => globalThis.document.activeElement;
+
+test("aGroupsRunsAreBuiltWhenItFirstOpens", () => {
+  const page = mount();
+  press(headSwitch(page), 1);
+  assert.equal(withClass(page.el, "run").length, 0, "folded groups build nothing");
+  openGroup(page, "a1f0c2d3");
+  assert.equal(withClass(page.el, "run").length, 2);
+});
+
+test("aRedrawnStepKeepsTheFocus", () => {
+  const page = mount();
+  press(headSwitch(page), 1);
+  openGroup(page, "a1f0c2d3");
+  const step = () => withClass(withClass(byId(page, "agent-a1f0c2d3"), "step")[0], "fold")[0];
+  const held = step();
+  held.focus();
+  const v = view();
+  v.agents[0].hash = "h9";
+  v.agents[0].runs[0].steps[0].dur_ms = 21000; // the step is built again
+  page.applyEvent(event(v, [v.agents[0]]));
+  assert.notEqual(step(), held);
+  assert.equal(focused(), step());
+  assert.deepEqual(step().focusOptions, { preventScroll: true });
+});
+
+test("anAgentThatMovesVanishesOrChangesParent", () => {
+  const page = mount();
+  press(headSwitch(page), 1);
+  const toggle = withClass(byId(page, "agent-a7b1d5e6"), "fold")[0];
+  toggle.focus();
+  const v = view();
+  v.agents = [v.agents[2], v.agents[0], v.agents[1]];
+  page.applyEvent(event(v));
+  const ids = () => withClass(page.el, "agent-group").map((g) => g.id);
+  assert.deepEqual(ids(), ["agent-a7b1d5e6", "agent-a1f0c2d3", "agent-a4c9e8b7"]);
+  assert.equal(focused(), toggle, "a moved group keeps its focus");
+  assert.deepEqual(toggle.focusOptions, { preventScroll: true });
+
+  v.agents[2] = { ...v.agents[2], hash: "moved", parent: "a7b1d5e6", depth: 6 };
+  page.applyEvent(event(v, [v.agents[2]]));
+  const child = byId(page, "agent-a4c9e8b7");
+  assert.equal(child.styleProps["--depth"], "4", "indented no further than four levels");
+  assert.match(textOf(child), /nested 6 deep/);
+
+  v.agents = v.agents.filter((a) => a.id !== "a1f0c2d3");
+  page.applyEvent(event(v));
+  assert.deepEqual(ids(), ["agent-a7b1d5e6", "agent-a4c9e8b7"]);
+  assert.equal(rail(page).length, 2);
+  assert.equal(focused(), toggle);
+});
+
+test("theListKeepsTheFocusOnAnEntryItDrawsAgain", () => {
+  const page = mount();
+  press(headSwitch(page), 1);
+  const entry = rail(page)[2];
+  entry.focus();
+  page.applyEvent(event(view()));
+  assert.notEqual(rail(page)[2], entry);
+  assert.equal(focused(), rail(page)[2]);
+  assert.deepEqual(rail(page)[2].focusOptions, { preventScroll: true });
+  assert.equal(all(withClass(page.el, "colhead")[0]).find((n) => n.tagName === "h2").textContent, "Agents");
+});
+
+test("openingAnAgentOrItsTurnMovesTheFocusThere", () => {
+  const page = mount();
+  withClass(byId(page, "tool-t1"), "agent-link")[0].fire("click");
+  assert.equal(focused(), withClass(byId(page, "agent-a1f0c2d3"), "fold")[0]);
+  withClass(byId(page, "agent-a1f0c2d3"), "linkish").find((b) => b.textContent === "Started in turn 1").fire("click");
+  assert.equal(focused(), byId(page, "h-1"));
+});
+
+test("whatIsNotKnownIsSaidSo", () => {
+  const v = view();
+  v.agents[0].runs = [];
+  v.agents[0].totals.tokens.cost = { priced: 0, no_price: 1, no_price_models: ["x"] };
+  v.agents[2].runs[0].offset_ms = null;
+  v.turns[0].steps[1].reads = [{ kind: "report", agent: "", name: "make", text: "Read the report from make" }];
+  v.turns[2].command = { ...v.turns[2].command, omitted_bytes: 2048 };
+  v.side_calls = [{ n: 2, exchange_id: "q", name: "title", at: v.turns[0].at, dur_ms: 5, status: "ok", agent: "Check the docs" }];
+  const page = mount(v);
+  assert.equal(withClass(withClass(byId(page, "turn-1"), "reads")[0], "agent-link").length, 0, "no agent, no link");
+  assert.match(textOf(byId(page, "turn-3")), /2\.0 KB of this command are not shown/);
+  assert.match(textOf(withClass(page.el, "side")[0]), /· Check the docs/);
+  press(headSwitch(page), 1);
+  const group = byId(page, "agent-a1f0c2d3");
+  assert.match(textOf(group), /cost unknown/);
+  assert.match(withClass(group, "track")[0].attrs["aria-label"], /: not known$/);
+  assert.equal(withClass(byId(page, "agent-a7b1d5e6"), "bar-run").length, 0, "no offset, no bar");
+});
+
+test("onlyYourCommandsAreCountedAndSaid", () => {
+  const page = mount();
+  assert.match(textOf(byId(page, "tab-commands")), /2/);
+  assert.match(textOf(byId(page, "tp-commands")), /Claude ran no commands\./);
+  assert.doesNotMatch(textOf(byId(page, "tp-commands")), /No command ran/);
+});
