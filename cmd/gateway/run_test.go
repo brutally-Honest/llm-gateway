@@ -160,6 +160,11 @@ func heldListener(t *testing.T) net.Listener {
 	return ln
 }
 
+// refusedAddr is a loopback address where nothing listens, so a dial to it is refused, on
+// Linux and on macOS. Port 1 is never given to a listener that asks for any free port, unlike
+// one that a test opened and closed.
+const refusedAddr = "127.0.0.1:1"
+
 func startGateway(t *testing.T, o options) *gateway {
 	t.Helper()
 	// First, so its cleanup is registered first and runs last: a hang in any later

@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -238,14 +237,8 @@ func TestProxy_SecretsNotLogged(t *testing.T) {
 	live.waitCount("request", 3)
 	live.waitCount("panic recovered", 1)
 
-	// A dead upstream: a loopback port nothing listens on.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadAddr := ln.Addr().String()
-	_ = ln.Close()
-	dead, deadURL := servedWith(t, map[string]string{"GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": "http://" + deadAddr})
+	// A dead upstream.
+	dead, deadURL := servedWith(t, map[string]string{"GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": "http://" + refusedAddr})
 	if code, err := do(t, http.MethodPost, deadURL+"/anthropic/v1/messages"+query, header, body); err != nil || code != http.StatusBadGateway {
 		t.Errorf("502: status %d, err %v", code, err)
 	}
