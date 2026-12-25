@@ -166,7 +166,8 @@ test("theSessionsTableIsFixedWithExplicitWidthsAtBothBreakpoints", () => {
 });
 
 test("onlyTheSessionsTableIsFixedAndNoColumnHasAFloorAnyMore", () => {
-  assert.equal(css.split("\n").filter((l) => /^[^/ ].*table-layout: fixed/.test(l)).length, 1, "one fixed table");
+  // the cards under the list have the second one, so a live update moves no column (spec 070)
+  assert.deepEqual(css.split("\n").filter((l) => /^[^/ ].*table-layout: fixed/.test(l)).map((l) => l.split(" {")[0]), [".sessions-page > .sp-list table", ".sp-card-body table"], "the two fixed tables");
   // the unassigned connections table sits under .sp-unassigned, not directly in .sessions-page
   assert.doesNotMatch(css, /sp-unassigned[^{]*table-layout/);
   assert.match(ruleBody(".sp-unassigned .sp-list table"), /min-width: 0/);

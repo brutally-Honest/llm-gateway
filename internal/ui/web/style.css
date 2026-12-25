@@ -1219,6 +1219,39 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 /* ==== end of lane 1 ==== */
 
 /* ==== spec 070, lane 2: the tool and cost cards ==== */
+/* two cards side by side under the sessions table, one above the other in a narrow window.
+   Their height is fixed and their tables scroll inside, so loading, an empty range, an error
+   and a live update move nothing. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.sp-cards.off { visibility: hidden; }
+/* nothing above the cards changes height: the list's status line has one height with and
+   without its words, and a pager that has nothing to page keeps its place */
+.sessions-page > .sp-status { height: 26px; flex-wrap: nowrap; white-space: nowrap; }
+.sessions-page > .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sessions-page > .sp-pager[hidden] { display: flex !important; visibility: hidden; }
+@media (max-width: 1099px) {
+.sp-cards { grid-template-columns: minmax(0, 1fr); }
+}
+.sp-card { display: flex; flex-direction: column; height: 300px; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+:root[data-style="lean"] .sp-card { background-image: var(--card-sheen); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow); }
+.sp-card-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 6px; white-space: nowrap; overflow: hidden; }
+.sp-card-head h2 { margin: 0; font-size: 14px; font-weight: 700; color: var(--hi); }
+.sp-card-range { font-size: 12px; color: var(--muted); }
+.sp-card-body { flex: 1; min-height: 0; overflow: auto; padding: 0 6px; font-size: 13px; }
+.sp-card-body:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.sp-card-body > p { margin: 8px; }
+.sp-card-body > .btn { margin: 0 8px; }
+/* set column widths, the name column taking the rest: a value that grows moves no column */
+.sp-card-body table { table-layout: fixed; min-width: 30rem; }
+.sp-card-body th, .sp-card-body td { padding: .3rem .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-card-body th.w-calls { width: 3.5rem; }
+.sp-card-body th.w-failed { width: 4rem; }
+.sp-card-body th.w-time { width: 5.5rem; }
+.sp-card-body th.w-cost { width: 6.5rem; }
+.sp-card-body th { position: sticky; top: 0; background: var(--card-solid); }
+.sp-card-body .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-card-body td.bad { color: var(--bad); font-weight: 600; }
+.sp-card-note { height: 28px; margin: 0; padding: 0 14px; font-size: 12px; line-height: 28px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* ==== end of lane 2 ==== */
 
 /* ==== spec 070, lane 3: agents, ! commands and the Tools tab ==== */
