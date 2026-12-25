@@ -42,6 +42,7 @@ type Env struct {
 	verbatim     map[string]bool
 	GOOS, GOARCH string
 	Home         string
+	Dir          string // the folder the command runs in; "" when it is not known
 	User         string
 	UID          int
 	Root         bool // running as root: package commands get no sudo
@@ -67,9 +68,11 @@ type Env struct {
 	// AppArmorRestrict is the path of kernel.apparmor_restrict_unprivileged_userns and
 	// AppArmorDir where profiles live; "" means the real ones.
 	AppArmorRestrict, AppArmorDir string
-	In                            io.Reader
-	Out                           io.Writer
-	Interactive                   bool // In is a terminal a person answers on
+	// System is put before the path of a system file of the client's; "" outside tests.
+	System      string
+	In          io.Reader
+	Out         io.Writer
+	Interactive bool // In is a terminal a person answers on
 	// Style says colour, bold, boxes and the spinner are used: Out is a terminal and
 	// NO_COLOR is unset or empty (spec 053 F). Off, the output is plain text.
 	Style bool
@@ -122,6 +125,10 @@ type Client struct {
 	// TagsLaunches says whether the text of a shell function gives each launch a settings
 	// file of its own, so its connections name their session (spec 065).
 	TagsLaunches func(fn string) bool
+	// SandboxOn names the client's settings files, written by the user or an organization,
+	// that turn its sandbox on whatever the gateway's own settings say (spec 065 AC16). Nil
+	// for a client without one.
+	SandboxOn func(e *Env) []UserSetting
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -130,6 +137,12 @@ type Client struct {
 	// Routed says why the process running the installer is itself a client session
 	// routed through the gateway in cfg (so stopping the gateway cuts it off), or "".
 	Routed func(getenv func(string) string, cfg config.Config) string
+}
+
+// UserSetting is a settings file of the client's that the gateway does not write.
+type UserSetting struct {
+	Path string
+	Dir  string // the one folder it counts for, "" when it counts everywhere
 }
 
 // Paths are where the installer reads and writes, the same on both OSes but for the

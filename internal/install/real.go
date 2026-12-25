@@ -44,9 +44,10 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 		name = u.Username
 	}
 	exe, _ := os.Executable()
+	dir, _ := os.Getwd()
 	e := &Env{
 		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH,
-		Home: home, User: name, UID: uid, Root: uid == 0,
+		Home: home, Dir: dir, User: name, UID: uid, Root: uid == 0,
 		Getenv:     os.Getenv,
 		LookPath:   exec.LookPath,
 		Run:        execRunner{},

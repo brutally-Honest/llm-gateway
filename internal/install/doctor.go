@@ -230,6 +230,13 @@ func Diagnose(e *Env, c Client) []Result {
 		add("settings", c.Name+" settings", Pass, p.tilde(p.Settings)+" matches what this config and machine give (points at "+cfg.ListenAddr+")", "")
 	}
 
+	// A sandbox the user turned on themselves (spec 065 AC16).
+	if cfgOK {
+		if r, found := userSandboxCheck(e, c, p, cfg); found {
+			out = append(out, r)
+		}
+	}
+
 	// The shell function.
 	out = append(out, functionChecks(e, c, p, st)...)
 	if r, found := launchCheck(e, c, p, cfg); found {
@@ -563,6 +570,49 @@ func functionChecks(e *Env, c Client, p Paths, st *State) []Result {
 		}
 	}
 	return []Result{r}
+}
+
+// sandboxConflict says why commands' network traffic does not reach the gateway although
+// network effects are on, and what to do: a settings file the gateway does not write turns
+// the client's sandbox on, and the gateway's config leaves it off, so the sandbox runs with a
+// network filter of its own. "" when there is no such file. The other way round, the config
+// on and the user's settings silent, is what the gateway's settings file is for.
+func sandboxConflict(e *Env, c Client, p Paths, cfg config.Config) (why, fix string) {
+	if c.SandboxOn == nil || !config.ProxiesServed(cfg) || cfg.Effects.Network.Sandbox {
+		return "", ""
+	}
+	var files []string
+	for _, f := range c.SandboxOn(e) {
+		s := p.tilde(f.Path)
+		if f.Dir != "" {
+			s += " (for sessions started in " + p.tilde(f.Dir) + ")"
+		}
+		files = append(files, s)
+	}
+	if len(files) == 0 {
+		return "", ""
+	}
+	return "the sandbox is on in " + strings.Join(files, " and in ") + ", but the gateway's sandbox setting is off, so commands' network traffic is blocked or not seen",
+		"set effects.network.sandbox: true in " + p.tilde(p.Config) + " and run gateway install (the gateway's proxy then lets every host through), or turn the sandbox off in the file named"
+}
+
+// userSandboxCheck is sandboxConflict as a check. found is false when network effects are
+// off: then nothing of a command's traffic is expected here.
+func userSandboxCheck(e *Env, c Client, p Paths, cfg config.Config) (Result, bool) {
+	if c.SandboxOn == nil || !config.ProxiesServed(cfg) {
+		return Result{}, false
+	}
+	r := Result{ID: "user-sandbox", Name: "Sandbox setting", Link: anchor("user-sandbox"), Level: Pass}
+	why, fix := sandboxConflict(e, c, p, cfg)
+	switch {
+	case why != "":
+		r.Level, r.Detail, r.Fix = Warn, why, fix
+	case cfg.Effects.Network.Sandbox:
+		r.Detail = "effects.network.sandbox is true: the gateway's settings file sets the sandbox up"
+	default:
+		r.Detail = "off in the gateway's config, and no settings file of yours turns it on"
+	}
+	return r, true
 }
 
 // launchCheck says whether the installed function tags each launch, so that a connection
