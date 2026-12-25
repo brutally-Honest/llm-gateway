@@ -327,6 +327,7 @@ func (b *builder) turnTimes(vt *vturn, mains []*vcall) {
 		end = last.end
 		t.Answer = strings.Join(last.texts, "\n\n")
 		t.AnswerCall = last.n
+	case t.Command != nil && t.Command.Waited: // its answer is the next row's
 	case isLast && b.in.Active:
 		t.End = &Mark{"◷", "running"}
 	case last != nil && last.errored:

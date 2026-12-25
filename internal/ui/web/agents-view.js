@@ -1,4 +1,4 @@
-import { button, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
+import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
 import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
 import { termHelp } from "./terms.js";
@@ -103,6 +103,11 @@ function holds(a, id) {
 
 const kindWord = (kind) => (kind === "message" ? "a message to it" : "its task");
 
+// leftOut says how much of a long text the page does not show, or nothing.
+function leftOut(n) {
+  return n ? [el("p", "muted small", `The last ${bytes(n)} are not shown here. The stored request is complete: open the call’s details to read it.`)] : [];
+}
+
 // createRun builds one run of a subagent; update() keeps every part that did not change.
 function createRun(ctx) {
   const node = el("section", "run");
@@ -112,11 +117,11 @@ function createRun(ctx) {
   const update = (r) => {
     setText(head, [`Run ${r.n}: ${kindWord(r.kind)}`, r.turn ? `turn ${r.turn}` : "", clock(r.from), dur(r.run_ms), plural(r.calls, "call")].filter(Boolean).join(" · "));
     const want = [head];
-    if (r.prompt) want.push(keep(cache, "prompt", r.prompt, () => textBlock("prompt", r.kind === "message" ? "Message" : "Prompt", r.prompt, [], null, { shared: true })));
+    if (r.prompt) want.push(keep(cache, "prompt", r.prompt, () => textBlock("prompt", r.kind === "message" ? "Message" : "Prompt", r.prompt, leftOut(r.prompt_omitted_bytes), null, { shared: true })));
     const list = (r.steps || []).map((s) => keep(cache, `step:${s.exchange_id}`, JSON.stringify(s), () => stepNode(s, ctx)));
     reconcile(steps, list);
     if (list.length) want.push(steps);
-    if (r.answer) want.push(keep(cache, "answer", r.answer, () => textBlock("answer", "Answer", r.answer, [], null, { shared: true })));
+    if (r.answer) want.push(keep(cache, "answer", r.answer, () => textBlock("answer", "Answer", r.answer, leftOut(r.answer_omitted_bytes), null, { shared: true })));
     reconcile(node, want);
   };
   return { node, update };

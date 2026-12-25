@@ -821,9 +821,9 @@ func (b *builder) renderAgents(v *View) {
 			if b.in.Rules != nil {
 				prompt = b.in.Rules.StripReminders(prompt)
 			}
-			y.Prompt, _ = cut(strings.TrimSpace(prompt), b.in.textLimit())
+			y.Prompt, y.PromptOmitted = cut(strings.TrimSpace(prompt), b.in.textLimit())
 			if last := r.calls[len(r.calls)-1]; finished(last) {
-				y.Answer, _ = cut(strings.Join(last.texts, "\n\n"), b.in.textLimit())
+				y.Answer, y.AnswerOmitted = cut(strings.Join(last.texts, "\n\n"), b.in.textLimit())
 			}
 			for j, c := range r.calls {
 				y.Steps = append(y.Steps, b.step(c, j == len(r.calls)-1))

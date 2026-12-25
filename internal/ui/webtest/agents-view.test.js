@@ -179,12 +179,26 @@ test("aCommandRowHasItsOwnMarkAndSaysWhatIsNotReported", () => {
   const text = textOf(turn).replace(/\s+/g, " ");
   assert.match(text, /! your command/);
   assert.match(text, /! git status --short .*M api\.go/);
-  assert.match(text, /Exit code: not reported · Time: not reported · It reached the agent together with your next prompt/);
+  assert.match(text, /Exit code: not reported · Time: not reported · It reached the agent together with what you typed next/);
   assert.equal(withClass(turn, "answer").length, 0, "no answer");
   assert.match(textOf(byId(page, "turn-5")), /The reply/);
   const item = rail(page).find((b) => b.className.includes("command") && textOf(b).includes("git status"));
   assert.equal(withClass(item, "cmd-sign")[0].attrs["aria-label"], "Your ! command");
-  assert.match(textOf(item), /not reported/);
+  assert.match(textOf(item), /before this prompt/);
+  const next = view();
+  next.turns.find((t) => t.n === 4).at = "2026-12-20T10:09:00Z"; // no prompt came with it
+  const alone = rail(mount(next)).find((b) => textOf(b).includes("git status"));
+  assert.match(textOf(alone), /not reported/);
+  assert.doesNotMatch(textOf(alone), /before this prompt/);
+});
+
+test("aRunSaysHowMuchOfALongTextIsNotShown", () => {
+  const v = view();
+  v.agents[0].runs[0].prompt_omitted_bytes = 2048;
+  const page = mount(v);
+  press(headSwitch(page), 1);
+  rail(page)[0].fire("click");
+  assert.match(textOf(byId(page, `agent-${v.agents[0].id}`)), /The last 2(\.0)? K[iB]*.* are not shown here/);
 });
 
 test("aMessageFromAnotherSessionSaysSo", () => {
