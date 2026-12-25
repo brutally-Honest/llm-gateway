@@ -71,7 +71,8 @@ func LoopbackHost(host string) bool {
 
 // sameListen reports whether two host:port addresses name the same listener. Ports are
 // compared as numbers, hosts in canonical form. No name is looked up: localhost is
-// taken as the two loopback addresses it is set to resolve to, 127.0.0.1 and ::1.
+// taken as the two loopback addresses it is set to resolve to, 127.0.0.1 and ::1. Port 0
+// is never the same: each listener on it gets a free port of its own.
 func sameListen(a, b string) bool {
 	ha, pa, errA := net.SplitHostPort(a)
 	hb, pb, errB := net.SplitHostPort(b)
@@ -80,7 +81,7 @@ func sameListen(a, b string) bool {
 	}
 	na, errA := strconv.ParseUint(pa, 10, 16)
 	nb, errB := strconv.ParseUint(pb, 10, 16)
-	if errA != nil || errB != nil || na != nb {
+	if errA != nil || errB != nil || na != nb || na == 0 {
 		return false
 	}
 	ca, cb := canonicalHost(ha), canonicalHost(hb)

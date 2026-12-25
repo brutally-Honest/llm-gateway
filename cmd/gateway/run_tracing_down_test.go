@@ -1,26 +1,10 @@
 package main
 
 import (
-	"net"
 	"net/http"
 	"testing"
 	"time"
 )
-
-// closedLoopbackURL is an http URL on a loopback port that was free a moment ago and has
-// no listener: a dial to it is refused at once, as with a collector that is down.
-func closedLoopbackURL(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return "http://" + addr
-}
 
 // Spec 059 AC7: with tracing on and the collector down (connection refused), calls still
 // return 200 and the stop is bounded by traceFlushTimeout. otlptracehttp 1.48 retries a
@@ -33,7 +17,7 @@ func TestRun_TracingCollectorDownDoesNotSlowCallsOrStop(t *testing.T) {
 	up := jsonUpstream(t)
 	g, url := startCapturing(t, captureEnv(t.TempDir(), up, map[string]string{
 		"GATEWAY_TRACING_ENABLED":       "true",
-		"GATEWAY_TRACING_OTLP_ENDPOINT": closedLoopbackURL(t),
+		"GATEWAY_TRACING_OTLP_ENDPOINT": "http://" + refusedAddr,
 	}), nil)
 
 	// A few calls, all within the batch interval (5 s), so their spans are still queued
