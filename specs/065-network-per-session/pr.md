@@ -7,6 +7,8 @@ With several `claude` sessions at once, each one's network connections are now s
 - **If the file cannot be written**, for any reason, `claude` starts exactly as today, with one line on stderr.
 - **Without a tag** today's rule decides: the one active session, else unassigned. A function from an earlier install keeps working unchanged until you reinstall.
 - **`gateway doctor`** has a new check, Launch tags: whether the installed function tags launches, and whether their files can be written. `gateway uninstall` deletes the files.
+- **A sandbox of your own** (found in your first Mac check). If your Claude Code settings turn the sandbox on, its network filter refused every hook of the gateway with 403, on 1.1.0 too; only SessionEnd's failure was printed. Without hooks nothing links a launch to its session. The settings file now allows the gateway's own address and port in that filter, and nothing else. It turns no sandbox on.
+- **Doctor and install warn** when a settings file of yours or your organization's turns the sandbox on while `effects.network.sandbox` is false: commands' network traffic is then blocked or not seen. They name the file and what to set, and change nothing themselves.
 - **Privacy.** The launch id and the proxy credentials are never logged, stored or forwarded; only the session they lead to is kept.
 - `internal/core/` is unchanged. No new dependency, no store change, no change to the page or the API. The connections were already in the session view, the exports and the API; they are now under the right session.
 
@@ -30,8 +32,12 @@ The first commit is the rule you asked for in `AGENTS.md`: a permission rule or 
 | AC12 uninstall | `TestUninstallLaunches` |
 | AC13 nothing logged, stored, forwarded | `TestRun_ConnectionsPerLaunch` (reads the log and every file of the store), `TestHandler_LaunchHeader`, `TestNetProxy_PlainHTTPRecordsURL` |
 | AC14 an old function | `TestRun_ConnectionsPerLaunch` (`old`), the run below |
+| AC15 hooks through the user's sandbox | `TestSettings_AllowTheHooksThroughASandbox`, `TestMergeAllowsTheHooksAddress`, `TestHooksPrint_SettingsDoc`, the second run below |
+| AC16 the warning | `TestSandboxOn`, `TestDoctorUserSandbox`, `TestInstallWarnsOfUserSandbox` |
 
 **With the real Claude Code** (2.1.358, Linux, a stub provider, a made-up key, `.invalid` hosts): three `claude -p` at once, two with the new function (bash and zsh), one with the old. Each new one had its own curl, Node and git connections on its page, and the old one's three were unassigned. While they ran there were two files of mode 0600; afterwards none.
+
+**The 403, reproduced and fixed** with the same setup and the sandbox on in the user's settings, as on your Mac: 0 of 3 hooks arrived on 1.1.0 and on the earlier build of this branch, 3 of 3 with this one (Claude Code's log: "via sandbox proxy", then 200), launch header included. With another port allowed: 0 of 3.
 
 On a terminal, in bash 5.3 and zsh 5.9: Ctrl-C, suspend and `fg`, and the exit status are the same as with today's function.
 
@@ -39,13 +45,16 @@ On a terminal, in bash 5.3 and zsh 5.9: Ctrl-C, suspend and `fg`, and the exit s
 
 This changes install, so the function reaches you only when you run `gateway install` again and open a new terminal.
 
-**Mac check, for you to run:** `docs/manual-checks/065-network-per-session.md`. Two sessions at once with the sandbox off and on, curl, Node, git, SOCKS, and an old function. No `$` in its commands.
+**Mac check, for you to run:** `docs/manual-checks/065-network-per-session.md`. After your first try: redo steps 4 and 5, then go on with 6 to 11. Two sessions at once with the sandbox off and on, curl, Node, git, SOCKS, and an old function. No `$` in its commands.
 
 **Parts of the full Mac check (`macos-v1.md`) that apply:** step 3 (`--check`, `--dry-run`), steps 4 and 5 (install, doctor), step 6's "Network effects" and "Unassigned" rows, step 7's sandbox rows with V1 and V3, and step 8's "Install again", "Uninstall from plain session" and "doctor after uninstall". Not needed: the release archives, `shasum`, Gatekeeper and launchd setup, cost and file changes, `kickstart` and `kill -9`, and the Prometheus, Grafana and Jaeger stack. `install.sh` is unchanged.
 
 ## Not tested, and known limits
 
 - **Sandbox on.** Sandboxed commands cannot run on this machine. They probably carry no tag, since the sandbox gives them proxy settings of its own, and then today's rule holds for them. The Mac check finds out.
+- **What the new entry opens.** A sandboxed command can reach the gateway's API port too. That gives it no key, and no other local port.
+- **What doctor does not see:** a sandbox turned on in a project other than the folder it runs in, or by a policy from an MDM profile or Anthropic's console. If your organization sets `allowManagedDomainsOnly`, the hooks stay refused.
+- **With `effects.network.sandbox: true`** the gateway's proxy lets every host through, so Claude Code's own list of allowed hosts no longer applies. That is how it was; the docs now say it.
 - **SOCKS** carries no tag: nothing sends a user name over it. Today's rule holds.
 - **bash 3.2**, macOS's own, only through CI and the Mac check.
 - A connection made before the first prompt is listed nowhere until that prompt, or until 5 minutes after it ended. If no prompt comes by then, today's rule decides, so it can land on the one other active session, as it does today.
