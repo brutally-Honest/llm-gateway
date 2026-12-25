@@ -49,6 +49,16 @@ type Exchange struct {
 	Query               string
 }
 
+// AfterWrite, when set, runs after every call and hook a fixture stores, so a test can read
+// the session at each point of its life.
+var AfterWrite func()
+
+func written() {
+	if AfterWrite != nil {
+		AfterWrite()
+	}
+}
+
 // Save stores e as a Claude Code call to the Messages API, parsed by the real parser.
 func Save(t testing.TB, s *store.Store, e Exchange) {
 	t.Helper()
@@ -90,6 +100,7 @@ func Save(t testing.TB, s *store.Store, e Exchange) {
 	if err := s.SaveParse(t.Context(), e.ID, core.PrincipalLocal, res.Status, events, contents); err != nil {
 		t.Fatal(err)
 	}
+	written()
 }
 
 func body(b []byte) core.Body {
@@ -104,6 +115,7 @@ func Hook(t testing.TB, s *store.Store, seq int64, at time.Time, payload []byte)
 	if err := s.SaveHook(t.Context(), rec); err != nil {
 		t.Fatal(err)
 	}
+	written()
 }
 
 // obj is one JSON object of a request or an answer.
