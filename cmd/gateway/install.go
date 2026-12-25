@@ -207,6 +207,7 @@ func claudeClient() install.Client {
 		},
 		MergeSettings: claudecode.MergeSettings,
 		OwnedSettings: claudecode.OwnedSettings,
+		HintAdvice:    claudecode.HintAdvice,
 		ShellFunc:     claudecode.ShellFunc,
 		TagsLaunches:  claudecode.TagsLaunches,
 		SandboxOn: func(e *install.Env) []install.UserSetting {

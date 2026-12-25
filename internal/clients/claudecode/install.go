@@ -36,7 +36,7 @@ func InstallSettings(hooksAddr, baseURL string, net *NetSettings) []byte {
 	}
 	var doc map[string]any
 	_ = json.Unmarshal(HookSnippet(hooksAddr), &doc)
-	doc["env"] = map[string]any{"ANTHROPIC_BASE_URL": baseURL}
+	doc["env"] = map[string]any{"ANTHROPIC_BASE_URL": baseURL, HintHeadersKey: hintHeadersValue}
 	out, _ := json.MarshalIndent(doc, "", "  ")
 	return append(out, '\n')
 }
@@ -44,7 +44,28 @@ func InstallSettings(hooksAddr, baseURL string, net *NetSettings) []byte {
 // ownedEnv are the env variables the gateway writes (SettingsDoc): one present in the file
 // but absent from the expected document is stale, and is named with its value, a proxy
 // address. Any other variable is the user's own and is ignored.
-var ownedEnv = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"}
+var ownedEnv = []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY", HintHeadersKey}
+
+// HintAdvice says why a settings file lacks the hint headers variable, or "" when it has
+// it as the gateway writes it. The variable only improves what is recorded, so doctor
+// reports a gap as a warning and never as a failure (spec 070 AC19, ADR 0026). data that is
+// not valid JSON gives "": CheckSettings already says so.
+func HintAdvice(data []byte) string {
+	var doc struct {
+		Env map[string]any `json:"env"`
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return ""
+	}
+	v, ok := doc.Env[HintHeadersKey]
+	switch {
+	case !ok:
+		return HintHeadersKey + " is not set, the config gives " + hintHeadersValue
+	case v != hintHeadersValue:
+		return fmt.Sprintf("%s is %v, the config gives %s", HintHeadersKey, v, hintHeadersValue)
+	}
+	return ""
+}
 
 // CheckSettings says why a settings file differs from what the current config produces,
 // or "" when it matches. want is that document (InstallSettings for the config). Only what
@@ -72,6 +93,9 @@ func diffSettings(got, exp map[string]any) string {
 	ge, _ := got["env"].(map[string]any)
 	ee, _ := exp["env"].(map[string]any)
 	for _, k := range slices.Sorted(maps.Keys(ee)) {
+		if k == HintHeadersKey {
+			continue // a gap is a warning, HintAdvice's to say, never a failure here
+		}
 		g, ok := ge[k]
 		switch {
 		case !ok:
