@@ -295,6 +295,14 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 		return timeline.View{}, false, err
 	}
 	if degraded {
+		// Out of time halfway through the texts: the rows without one would look like real
+		// ones. The build of a session at rest goes on in the background, for the next request.
+		if err := ctx.Err(); errors.Is(err, context.DeadlineExceeded) {
+			if built.ver == ver && !active && d.Disk != nil && d.Views != nil {
+				d.Views.jobs.submit(d.Log, ident, key, func() { d.fullViewToDisk(who, ident, ver, ev, key) })
+			}
+			return timeline.View{}, false, err
+		}
 		return v, false, nil // served, kept nowhere (D16)
 	}
 	from, to := activityRange(built.bs, hooks)
