@@ -1298,7 +1298,8 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 .cmd-out.err .l { color: var(--bad); }
 .cmd-out pre { margin: 4px 0 0; max-height: 16rem; overflow: auto; }
 /* the split between main and subagents: one line each, so the tile is never the tallest */
-.kpi.split { cursor: pointer; }
+.kpi.split {
+  cursor: pointer; }
 .kpi.split:hover { background: var(--panel); }
 .kpi.split:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .kpi .s .one { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

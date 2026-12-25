@@ -23,7 +23,7 @@ export function userCommandNode(t) {
   if (!c.stdout && !c.stderr) box.append(el("p", "muted small", "No output."));
   if (c.omitted_bytes) box.append(el("p", "muted small", `${bytes(c.omitted_bytes)} of this command are not shown here. The stored request is complete: open the call’s details to read it.`));
   const facts = ["Exit code: not reported", "Time: not reported"];
-  if (c.waited) facts.push("It reached Claude together with your next prompt");
+  if (c.waited) facts.push("It reached the agent together with your next prompt");
   box.append(el("p", "muted small cmd-facts", facts.join(" · ")));
   return box;
 }
