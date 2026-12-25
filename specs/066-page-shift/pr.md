@@ -1,6 +1,8 @@
 ## What
 
-Session pages no longer move while they load (spec [066](specs/066-page-shift/spec.md)).
+Session pages no longer move while they load, and four fixes from a check on a Mac (spec [066](specs/066-page-shift/spec.md)): how dialogs close, the range switch, the spacing of the sessions page, and the live dot in Stark.
+
+### Session pages
 
 **The bug.** The page drew its tabs and a loader at the top at once. The overview came with the data and pushed them down by 300 to 1,000 pixels, on every reload and every session opened from the list.
 
@@ -11,6 +13,17 @@ Session pages no longer move while they load (spec [066](specs/066-page-shift/sp
 - "building session…" takes the place of "Loading the session…" instead of adding a line.
 - Both fonts load with the stylesheet. Before, the turn list's times jumped 4 px when the monospace font came late.
 - Found on the way: the "Nothing so far" row of a running session was 12 px taller than the first item that replaces it, so that item moved the page. It is now the same height.
+
+### Dialogs
+
+Every dialog now closes on its ×, on Esc and on a click outside it, and never on a click or a drag that touches the inside. The details of a tool call, a file or a site ignored a click outside; Settings, the Legend and the shortcuts had no ×. The ways out are written once, in `modal.js`.
+
+### The sessions page
+
+- **Range switch.** Today / 7 days / 30 days keeps the old numbers, under their own range's name, until the new ones arrive, then changes both in one step. The "runs not captured" line has a fixed place.
+- **Cards.** That line kept empty columns open beside the cards, so on a machine with such runs they were 123 px wide with 400 px empty on the right, and "≥ $157.33" broke onto two lines. They now fill the width evenly: seven from 1280 px, 4 + 3 below, two in a row on a phone. A value never breaks.
+- **Spacing.** 24 px above and below the filter row at every width. The invisible selection bar had a row of its own below about 1,320 px; it now fits on the filter row, and on a phone it stands at the window's bottom edge while something is selected.
+- **Live dot.** Green in Stark too, the same as in Lean.
 
 Only the page changes: no API, store or `internal/core/` change, no new dependency.
 
@@ -24,6 +37,12 @@ Only the page changes: no API, store or `internal/core/` change, no new dependen
 | 760 px | 0.26 to 0.42 | 0 | 0 |
 | 420 px | 0.34 to 0.38 | 0 | 0 |
 
+| Range switch on the sessions page | Before | After |
+|---|---|---|
+| 1400 px | 0.015 to 0.031 | 0 |
+| 760 px | 0.021 to 0.060 | 0 |
+| 420 px | 0.027 to 0.154 | 0 |
+
 Also 0: opened from the list, a session still being built (504, then the answer), two running sessions with their live stream open for 6 s, an error, and a session that does not exist. Nothing covers the sticky header and nothing scrolls sideways.
 
 ## Acceptance criteria
@@ -36,8 +55,14 @@ Also 0: opened from the list, a session still being built (504, then the answer)
 | AC4 "building session…" | `aWaitingCardHoldsTheOverviewsPlace`; the 504 run above |
 | AC5 errors | `aFailedLoadLeavesNoWaitingCard`, `sessionPageShowsASkeletonUntilItsViewArrivesAndAnErrorReplacesIt` |
 | AC6 screen readers | `aWaitingCardHoldsTheOverviewsPlace` |
+| AC7, AC8 dialogs | `modal-close.test.js`: opens all ten and tries every way out, inside clicks and drags; 1,884 checks with real mouse and keys in Chrome |
+| AC9 range switch | `aRangeSwitchKeepsNumbersAndWordsUntilTheAnswer`, `pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArrives`; the table above |
+| AC10 the line's place | `theUncapturedLineSaysSoOnlyWhenThereAreRunsAndKeepsItsPlace` |
+| AC11 cards | `theSevenCardsFillTheirRowsEvenly`; measured at eleven widths |
+| AC12 spacing | `theSpaceAroundTheFilterRowIsEven`, `theListBoxHasAFixedHeightThatDoesNotDependOnItsContent`; ticking a row moves nothing at seven widths |
+| AC13 live dot | `aRunningSessionsDotIsTheSameGreenInEveryStyle`, `allTextPairsMeet4_5InBothThemes` |
 
-Each test was checked against a planted mistake (tabs not hidden, a note on its own line, the card left after an error, no delay, the taller row) and failed as it should.
+Each test was checked against a planted mistake (tabs not hidden, a note on its own line, the card left after an error, no delay, the taller row) and failed as it should; the tests of AC7 to AC13 caught all 13 planted in them.
 
 `sessionPageShowsLoadersUntilItsView` now expects "building session…" instead of, not above, "Loading the session…" (AC4).
 
@@ -45,4 +70,6 @@ Each test was checked against a planted mistake (tabs not hidden, a note on its 
 
 - When the answer takes longer than 0.2 s, the overview's lower edge changes once as the content comes: 107 px shorter with nothing to look at, taller with several items. Nothing else is on screen below it, so nothing is pushed.
 - The shift is measured by hand with headless Chrome. CI has no browser, so the web tests guard the causes, not the number.
+- With scroll bars that are always shown, the 15 px strip at the window's edge beside a model call's panel does not close it. Esc, the × and the rest of the page do.
+- In Stark, the word "active" on a session page is still plain ink; only the list's dot was changed.
 - Measured in Chrome only.
