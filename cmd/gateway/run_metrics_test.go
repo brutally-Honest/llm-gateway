@@ -304,14 +304,7 @@ func TestRun_MetricsUpstreamErrors(t *testing.T) {
 	_ = resp.Body.Close()
 	waitCount(t, url+"/metrics", "gateway_upstream_errors_total", map[string]string{"protocol": "anthropic", "kind": "status_5xx"})
 
-	// Nothing listens at the closed upstream's address.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dead := "http://" + ln.Addr().String()
-	_ = ln.Close()
-	_, url2 := startCapturing(t, map[string]string{"GATEWAY_CAPTURE_DIR": t.TempDir(), "GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": dead}, nil)
+	_, url2 := startCapturing(t, map[string]string{"GATEWAY_CAPTURE_DIR": t.TempDir(), "GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": "http://" + refusedAddr}, nil)
 	resp, err = http.Post(url2+"/anthropic/v1/messages", "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)

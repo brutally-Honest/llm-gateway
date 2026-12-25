@@ -41,9 +41,7 @@ func TestCheckReasons(t *testing.T) {
 		return s.URL
 	}
 	good := tokenFile(t, tok)
-	dead := httptest.NewServer(nil)
-	deadURL := dead.URL
-	dead.Close()
+	const deadURL = "http://127.0.0.1:1" // refused: no test's listener is ever given port 1
 
 	mode := func(m os.FileMode) string {
 		p := tokenFile(t, tok)
