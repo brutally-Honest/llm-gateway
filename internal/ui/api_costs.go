@@ -3,8 +3,10 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -86,12 +88,18 @@ func costCell(calls []timeline.CallUsage) CostCell {
 // would take a build of every session.
 func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 	c := d.Reader.WithContext(ctx)
-	exs, usages, err := d.callsSince(ctx, c, q.Since)
+	exs, err := c.ExchangeStubsSince(q.Since.UnixNano())
 	if err != nil {
 		return CostsPage{}, err
 	}
-	subs, err := d.subagentCalls(c, exs, usages)
-	if err != nil {
+	var usages []*timeline.CallUsage
+	var subs map[string]bool
+	var usagesErr, subsErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { usages, usagesErr = d.callUsages(ctx, c, exs) })
+	wg.Go(func() { subs, subsErr = d.subagentCalls(c, exs) })
+	wg.Wait()
+	if err := errors.Join(usagesErr, subsErr); err != nil {
 		return CostsPage{}, err
 	}
 	var all splitCalls
@@ -136,33 +144,33 @@ func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 // subagentCalls says, by request id, which of the model calls a subagent sent: those whose
 // client reads an agent id from their headers. Headers are read only for calls the memo
 // does not know yet, and only where the client can tell.
-func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub, usages []*timeline.CallUsage) (map[string]bool, error) {
+func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub) (map[string]bool, error) {
 	out := map[string]bool{}
 	readers := map[string]core.CallAgentReader{} // by request id, the calls still to read
-	var first int64                              // the start of the first call still to read
+	var read []int                               // their places in exs
 	for i, ex := range exs {
-		if usages[i] == nil {
-			continue
+		if !ex.Parsed {
+			continue // no usage yet, and it is read again then
 		}
 		if sub, known := d.Calls.owner(ex.RequestID); known {
 			out[ex.RequestID] = sub
 		} else if r, ok := d.Rules[ex.Client].(core.CallAgentReader); ok {
-			if len(readers) == 0 {
-				first = ex.StartedAt // exs is in start order
-			}
 			readers[ex.RequestID] = r
+			read = append(read, i)
 		}
 	}
-	if len(readers) == 0 {
-		return out, nil
-	}
-	err := c.EachRequestHeader(first, func(id []byte) bool {
-		_, ok := readers[string(id)]
-		return ok
-	}, func(id string, h http.Header) {
-		sub := readers[id].CallAgent(h).ID != ""
-		d.Calls.putOwner(id, sub)
-		out[id] = sub
+	var mu sync.Mutex
+	err := eachSpan(exs, read, func(from, to int64, _ []int) error {
+		return c.EachRequestHeader(from, to, func(id []byte) bool {
+			_, ok := readers[string(id)]
+			return ok
+		}, func(id string, h http.Header) {
+			sub := readers[id].CallAgent(h).ID != ""
+			d.Calls.putOwner(id, sub)
+			mu.Lock()
+			defer mu.Unlock()
+			out[id] = sub
+		})
 	})
 	return out, err
 }

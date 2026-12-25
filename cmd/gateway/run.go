@@ -499,6 +499,7 @@ func startUI(ctx context.Context, capt *captureRun, uiLn net.Listener, health fu
 		metrics.Warmup(warm)
 		log.Info("ui ready", zap.Int64("warm_ms", warm.Milliseconds()))
 		logging.Go(log, "ui_prefill", func() error { ui.Prefill(deps.Ctx, deps); return nil })
+		logging.Go(log, "ui_warm_calls", func() error { ui.WarmCalls(deps.Ctx, deps, 3*time.Second); return nil })
 		return uiSrv.Serve(uiLn)
 	})
 	log.Info("ui started", zap.String("addr", uiLn.Addr().String()))
@@ -848,6 +849,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 	return ui.Deps{
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: c.view.Rules, Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
+		Calls:           ui.NewCallMemo(), // one for the handler and WarmCalls
 		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
 	}
 }
