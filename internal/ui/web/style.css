@@ -513,9 +513,24 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 /* what is tied to no session: one quiet line at the end */
 .sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
 /* the guided empty page */
-.sp-list > .sp-guide { padding: var(--s5) var(--s4); }
-.sp-guide > p { margin: var(--s2) 0; padding: 0; }
-.sp-guide > ol { margin: var(--s2) 0; padding-left: var(--s5); }
+
+/* the first run: it stands where the list would be, for a store with no session yet */
+.sessions-page.first > .title-row, .sessions-page.first > .sl-totals, .sessions-page.first > .sl-filters, .sessions-page.first > .sp-list, .sessions-page.first > .sl-foot, .sessions-page.first > .sp-cards { display: none; }
+.sessions-page.first > .sl-untied { width: 100%; max-width: 45rem; margin-inline: auto; }
+.sl-first { width: 100%; max-width: 45rem; margin: var(--s5) auto 0; }
+.sl-first h1 { margin: 0 0 var(--s3); font-size: var(--fs-xl); }
+.sl-first .sl-lead { margin: 0 0 var(--s5); font-size: var(--fs-md); line-height: 1.6; }
+.sl-steps { margin: 0 0 var(--s4); padding: 0; list-style: none; counter-reset: step; }
+.sl-steps > li { position: relative; padding: var(--s4) 0 var(--s4) calc(var(--s6) + var(--s3)); border-top: 1px solid var(--line); counter-increment: step; }
+.sl-steps > li::before { content: counter(step); position: absolute; left: 0; top: var(--s4); width: 28px; height: 28px; border-radius: 50%; background: var(--sel); text-align: center; line-height: 28px; font-weight: 600; }
+.sl-steps h2 { margin: 0; padding: var(--s1) 0; font-size: var(--fs-md); line-height: 20px; }
+.sl-steps p { margin: 0; color: var(--muted); }
+.sl-command { display: flex; align-items: center; gap: var(--s3); max-width: 26rem; margin-top: var(--s2); padding: var(--s1) var(--s1) var(--s1) var(--s3); background: var(--sel); border: 1px solid var(--border); border-radius: var(--radius); }
+.sl-command code { flex: 1; min-width: 0; }
+.sl-command .btn { justify-content: center; min-width: 6.5rem; }
+.sl-recording { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sl-recording .sl-where { margin-left: auto; color: var(--muted); }
+.sl-first-missed { color: var(--muted); }
 
 /* ---- the pages that still use pageHead, card and tableWithHead (sessions-page.js) ---- */
 .sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); }
