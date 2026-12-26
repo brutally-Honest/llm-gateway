@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createSessionsPage, rowCells } from "../web/sessions-page.js";
 import { createToolsCard, noHooksText, toolRows } from "../web/tools-card.js";
+import { createToolsTab } from "../web/tools-tab.js";
+import { setClients } from "../web/terms.js";
 import { costRows, createCostsCard, noPriceText } from "../web/costs-card.js";
 import { byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
@@ -38,6 +40,22 @@ test("toolRowsShowTimesAndMarkTheApproximateOnes", () => {
   assert.deepEqual(grep.slice(3), ["≈1.2s", "≈1.2s", "≈1.2s"]);
   assert.equal(noHooksText(tools()), "1 of 4 sessions had no hooks, so its tool calls are not counted.");
   assert.equal(noHooksText(tools({ sessions_without_hooks: 0 })), "");
+});
+
+// The tool that starts a subagent is called what it does, by the client's own word; the data keeps
+// the client's name for it.
+test("theToolTablesUseTheClientsWordForATool", async (t) => {
+  t.after(() => setClients([]));
+  installDom();
+  const names = (items) => toolRows(items).map((r) => [r[0][0], r[0][2]]);
+  assert.deepEqual(names([stat({ name: "Agent" })]), [["Agent", "Agent"]], "with no word from a client the name stays");
+  setClients([{ id: "client-b", name: "Client B" }, { id: "client-a", name: "Client A", tool_labels: { Agent: "Subagent" } }]);
+  assert.deepEqual(names([stat({ name: "Agent" }), stat()]), [["Subagent", "Subagent"], ["Bash", "Bash"]]);
+  const tab = createToolsTab({ load: async () => ({ has_hooks: true, items: [stat({ name: "Agent" })], agents: [] }) });
+  tab.setOpen(true);
+  await tick();
+  await tick();
+  assert.equal(byTag(tab.el, "th").at(-1).textContent, "Subagent");
 });
 
 test("costRowsSplitEachModelAndTotalThem", () => {

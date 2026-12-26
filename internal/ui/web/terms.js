@@ -5,7 +5,8 @@
 
 import { AT_LEAST_SAMPLE } from "./cost.js";
 
-// clients are the clients that say what they are called: { id, name, command } of GET /api/clients.
+// clients are the clients that say what they are called: { id, name, command, tool_labels } of
+// GET /api/clients.
 let clients = [];
 export function setClients(items) {
   clients = items || [];
@@ -13,6 +14,10 @@ export function setClients(items) {
 
 // theClient is the one client there is to name, null when the server named none or several.
 export const theClient = () => (clients.length === 1 ? clients[0] : null);
+
+// toolLabel is what a table of tools calls a tool: a client's own word for it ("Subagent" for the
+// tool that starts one), else its name.
+export const toolLabel = (name) => clients.map((c) => (c.tool_labels || {})[name]).find(Boolean) || name;
 
 // named says a sentence about "your coding agent" with the client's name, and leaves it as it is
 // when there is no one name to say.
