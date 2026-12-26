@@ -97,7 +97,7 @@ export function createHelpPage() {
       }
       const k = [...sections.children].findIndex((s) => inView.has(s));
       if (!picked && k >= 0) mark(links[k]);
-    }, { rootMargin: "-64px 0px -50% 0px" });
+    }, { rootMargin: "-64px 0px 0px 0px" });
     for (const s of sections.children) watch.observe(s);
   }
   const grid = el("div", "help-grid");
