@@ -1,7 +1,7 @@
 import { FILTERS } from "./filters.js";
 import { button, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
-import { shownTitle, termHelp } from "./terms.js";
+import { named, shownTitle, termHelp, theClient } from "./terms.js";
 import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
@@ -535,17 +535,29 @@ export function createSessionsPage(handlers) {
     const box = el("div", "sl-first");
     box.hidden = true;
     const steps = el("ol", "sl-steps");
-    for (const [head, text, command] of [
-      ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
-      ["Start your coding agent and ask it something", "", ""],
-      ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
-    ]) {
-      const step = el("li");
-      step.append(el("h2", "", head));
-      if (text) step.append(el("p", "", text));
-      if (command) step.append(commandLine(command));
-      steps.append(step);
+    const lead = el("p", "sl-lead");
+    // word writes the parts that name the client and the command that starts it, which come from
+    // the server; until then, and when it names none, they say "your coding agent"
+    let wordedAs = null;
+    function word() {
+      const c = theClient();
+      const key = c ? `${c.name}|${c.command}` : "";
+      if (key === wordedAs) return;
+      wordedAs = key;
+      lead.textContent = named("The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself.");
+      steps.replaceChildren(...[
+        ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
+        [named("Start your coding agent and ask it something"), "", c ? c.command : ""],
+        ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
+      ].map(([head, text, command]) => {
+        const step = el("li");
+        step.append(el("h2", "", head));
+        if (text) step.append(el("p", "", text));
+        if (command) step.append(commandLine(command));
+        return step;
+      }));
     }
+    word();
     const card = el("div", "sl-recording");
     const mark = el("span", "sl-state");
     mark.setAttribute("aria-live", "polite");
@@ -558,7 +570,7 @@ export function createSessionsPage(handlers) {
     const runs = el("p", "sl-first-missed");
     box.append(
       el("h1", "", "Waiting for your first session"),
-      el("p", "sl-lead", "The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself."),
+      lead,
       steps,
       card,
       runs,
@@ -576,6 +588,7 @@ export function createSessionsPage(handlers) {
       setText(up, r.up);
     };
     function show(on, missed) {
+      word();
       setText(runs, missed);
       setHidden(runs, !missed);
       if (on === shownNow) return;
@@ -833,7 +846,7 @@ export function createSessionsPage(handlers) {
     totals.set(totalsFacts(t, of));
     const runs = uncapturedText(t && t.uncaptured);
     setText(missed, runs);
-    setTitle(missed, runs && "Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
+    setTitle(missed, runs && named("Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too."));
   }
 
   // drawUntied writes the last line: what is not tied to a session, each part a link to it.

@@ -1403,6 +1403,9 @@ func (c *captureRun) stop(ctx context.Context, log *zap.Logger) {
 // without a failing test (046 P3-d).
 var _ timeline.PromptTitler = claudecode.Profile{}
 
+// The page finds the client's name and start command the same way (GET /api/clients).
+var _ ui.ClientNamer = claudecode.Profile{}
+
 // uiRules maps each client with UI rules to them.
 func uiRules() map[string]ui.ClientRules {
 	return map[string]ui.ClientRules{claudecode.Name: claudecode.Profile{}}

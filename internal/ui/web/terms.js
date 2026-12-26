@@ -1,9 +1,25 @@
 // The one source of the words on screen (073 AC9, AC25): the Help page, every tooltip that
 // explains a word or a mark, and the labels of the marks read this file, so they cannot drift.
 // Each sentence says what the code does; docs/ui.md and docs/clients/ hold the details. No client
-// is named here (internal/core/purity_test.go): a client's name comes with the data, clientName.
+// is named here (internal/core/purity_test.go): a client's name comes from the server, setClients.
 
 import { AT_LEAST_SAMPLE } from "./cost.js";
+
+// clients are the clients that say what they are called: { id, name, command } of GET /api/clients.
+let clients = [];
+export function setClients(items) {
+  clients = items || [];
+}
+
+// theClient is the one client there is to name, null when the server named none or several.
+export const theClient = () => (clients.length === 1 ? clients[0] : null);
+
+// named says a sentence about "your coding agent" with the client's name, and leaves it as it is
+// when there is no one name to say.
+export function named(text) {
+  const c = theClient();
+  return c ? text.replace(/\b[Yy]our coding agent\b/g, () => c.name) : text;
+}
 
 // The words of the Help page's "Words", in its order.
 const WORDS = {
@@ -76,7 +92,7 @@ export const HELP = [
 ];
 
 // termHelp is a term's explanation; "" for a key with none.
-export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
+export const termHelp = (key) => (TERMS[key] ? named(TERMS[key].text) : "");
 
 // shownTitle is a session's title in the page's words: the server names a session that only the
 // hooks reported "Hooks only · <folder>".
@@ -118,8 +134,9 @@ export function ownTraffic(label) {
 // worded puts a fixed sentence or label of the server's in the page's words.
 export const worded = (text) => SERVER_WORDS.reduce((s, [from, to]) => s.replace(from, to), String(text || ""));
 
-// clientName is a client's id as people write a name: "some-client" is "Some Client".
-export const clientName = (id) => String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+// clientName is a client's name; of one the server does not name, its id as people write a name:
+// "some-client" is "Some Client".
+export const clientName = (id) => (clients.find((c) => c.id === id) || {}).name || String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 // chipTitle is the hover for a tool call's state mark: its word and, for the marks that need
 // it (? unmatched, – no hooks), the explanation. "" for a mark with no help.
