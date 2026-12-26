@@ -25,7 +25,7 @@
   keep request bodies and response headers, not request headers. Limit: Claude Code's native
   build runs on Bun, whose fetch was not probed (no `bun` on this machine); a manual run through
   the gateway after merge is the check for that runtime.
-  Update (2026-12-02, Karthik's manual check): closed. The native Bun build
+  Update (2026-12-02, the owner's manual check): closed. The native Bun build
   (`~/.local/bin/claude`) ran `claude -p "say hi"` through the gateway at 4fec3c0; the request
   was proxied, not refused, and the session shows in the UI. So Bun's fetch sends neither
   `Origin` nor `Sec-Fetch-Site` on Claude Code's calls, and the guard lets it through.
@@ -36,7 +36,7 @@
   `Origin`, but current Chrome, Firefox and Safari send `Sec-Fetch-Site: same-origin` on it, so
   it is still refused. Only a browser without Fetch Metadata could read `/metrics` by rebinding
   — accepted, it holds counters only. `/healthz` keeps the Host check.
-  Update (2026-12-02, Karthik's manual check): confirmed on the running gateway at 4fec3c0 with
+  Update (2026-12-02, the owner's manual check): confirmed on the running gateway at 4fec3c0 with
   curl — a request with an `Origin` header got 403, a non-loopback Host got 421, and `/metrics`
   with `Host: host.docker.internal:7197` got 200.
 - **D5** (2026-11-30) — #7: the guard is middleware in `internal/server` (no provider or client

@@ -29,7 +29,7 @@ the B13 note).
   shows the job loaded but not running and points at the log, and 0 (no throttle at all)
   was rejected because nothing would then bound a crash loop. 2 s was rejected because
   the re-test's own pattern (a reinstall 1.5 s after a start) would still wait.
-  Update (2026-11-21, Karthik's review): the once-a-second crash loop was not accepted,
+  Update (2026-11-21, the owner's review): the once-a-second crash loop was not accepted,
   as it floods `~/Library/Logs/llm-gateway/`. The trade-off is now D7's: a failed start
   under the service waits 10 s before it exits and logs the same error at most once per
   10 minutes, so a crash loop restarts about every 11 s and a reinstall still is not held.
@@ -65,7 +65,7 @@ the B13 note).
   listener ports (7195, 7197, 7198, 7199) are its own; 7196 still never is. D5's known
   limit widens to 7199: a foreign process on it while this gateway answers on 7197 is
   taken for the gateway.
-- D7 (2026-11-21) — Crash-loop backoff, asked in Karthik's review (spec AC5), in the
+- D7 (2026-11-21) — Crash-loop backoff, asked in the owner's review (spec AC5), in the
   failure path only. Under the gateway's own service, `cmd/gateway` holds the start's
   log lines until the gateway serves. If the start fails first (any non-zero exit before
   "gateway started", not a signal), it writes the held lines only if the error differs

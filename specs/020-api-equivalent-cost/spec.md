@@ -13,8 +13,8 @@ branch: feat/020-api-equivalent-cost
 
 ## Goal
 PLAN §7 Phase 9. Every model call and session shows what its captured tokens would
-cost at the provider's published API prices: "API-equivalent", not money charged (the
-user is on a subscription plan). The gateway prices each call from its stored usage
+cost at the provider's published API prices: "API-equivalent", not money charged (a
+subscription plan has no bill per call). The gateway prices each call from its stored usage
 and a price table checked into the repo, when the page is read, so a fix to the table
 re-prices history. The server computes every amount; the browser only formats it.
 

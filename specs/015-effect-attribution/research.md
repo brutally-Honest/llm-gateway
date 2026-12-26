@@ -16,7 +16,7 @@ feature: 015-effect-attribution
   test client. — options: A) unassigned connections ask every profile's `HarnessHost` and
   read `harness` if any says yes (the label names no client); B) keep them unlabelled and
   change AC9 to say so (via /al-change).
-  - Answer (Karthik, 2026-11-10): A, but name the client. For an unassigned connection, ask
+  - Answer (the owner, 2026-11-10): A, but name the client. For an unassigned connection, ask
     every registered client profile through one interface whether the host is on its
     harness list; on a match, label it `harness` and name that client. No client name in
     `core/`. The attribution test covers it with the real Claude Code profile and a row
@@ -26,7 +26,7 @@ feature: 015-effect-attribution
 - D1 (2026-11-10) — Built outside the agent-loop kit, like 014: one branch, feature tasks
   first, the seed early, functional tests together near the end (one or two per part),
   `make verify` green after every commit, leaks patched as found and logged here as dated
-  lines; no `/al-*` commands, no `loop.sh`, no approval fingerprints — Karthik's choice.
+  lines; no `/al-*` commands, no `loop.sh`, no approval fingerprints — the owner's choice.
 - D2 (2026-11-10) — Evidence is stored at write time, labels are computed on the server per
   effects request, never in the browser and never stored (plan.md A1 vs A2): late hooks and
   rule churn favour read time; flip to write time if 016 needs counts or filters by label.
@@ -38,14 +38,14 @@ feature: 015-effect-attribution
   data in T003.
 - D5 (2026-11-10) — Replaces D4's list: the start harness host list is `downloads.claude.ai`,
   `http-intake.logs.us5.datadoghq.com`, `api.anthropic.com` and `mcp-proxy.anthropic.com`;
-  not `registry.npmjs.org`. It lives in the Claude Code profile — Karthik's answer 1.
+  not `registry.npmjs.org`. It lives in the Claude Code profile — the owner's answer 1.
 - D6 (2026-11-10) — `named` beats `harness`: when a candidate's input names the host, the
   connection is `named`, not `harness` (spec AC5/AC6 swapped from the draft) — answer 1.
 - D7 (2026-11-10) — A Bash path is `named` for a file change only as a whole word in the
   command (relative paths resolved against the stored `work_dir`) and only when the change's
   window overlaps that call's span widened by the skew; no shell parsing; otherwise timing
   labels — answer 4 (refines K6).
-- D8 (2026-11-10) — T003's fresh session is run by Karthik from a prompt and commands
+- D8 (2026-11-10) — T003's fresh session is run by the owner from a prompt and commands
   given to him; the skew is set from its measurements — answer 2.
 - D9 (2026-11-10) — Unassigned connections are labelled by `effects.Unassigned` through a
   `HarnessLookup` that `internal/ui` builds from every registered profile's
@@ -54,9 +54,9 @@ feature: 015-effect-attribution
 - D10 (2026-11-10) — `bridge.claudeusercontent.com` joins the Claude Code harness host list:
   it is Claude Code's own long-lived Chrome extension bridge, and one connection carries
   every browser action, so per-tool attribution does not apply. Seen unassigned on the
-  login store (one connection, 75 min) — Karthik's decision.
+  login store (one connection, 75 min) — the owner's decision.
 
-## Decisions for Karthik
+## Decisions for the owner
 Choices made while drafting that you were not asked about. Each has a recommendation; say if
 you want one changed.
 - K1 — The checkpoint window is stored as two **times** (previous checkpoint's scan start →
@@ -92,10 +92,10 @@ you want one changed.
   after a restart or eviction the window starts at the session's last hook before the
   trigger (E7). The other way is one small write on every checkpoint. Recommended: memory.
 
-Karthik's answers (2026-11-10):
+The owner's answers (2026-11-10):
 - Q1 → A, with `api.anthropic.com` and `mcp-proxy.anthropic.com` added (D5) and named beating
   harness (D6).
-- Q2 → A: Karthik runs the T003 session (D8).
+- Q2 → A: the owner runs the T003 session (D8).
 - Q3 → `#n` is the model call that asked for the tool (K5 as recommended).
 - Q4 → yes, with the whole-word and window conditions (D7).
 - K1–K12 → accepted; none conflicts with the answers (K6 refined by D7). Spec, plan and tasks
@@ -138,16 +138,16 @@ Karthik's answers (2026-11-10):
   `○ outside any tool call`); turn 5's `notes/manual.txt` reads outside; no `#n` (no model
   calls, E11); the diff link opens inline as in 014; the unassigned page lists the seed's
   `127.0.0.1` connection with no label; no console errors. Step 7 is T003 (above). GIF:
-  `~/Downloads/015-attribution-2026-11-10.gif`. Not a pass record; Karthik decides.
+  `~/Downloads/015-attribution-2026-11-10.gif`. Not a pass record; the owner decides.
 - 2026-11-10 — After the Q5 fix (02d0fef), the unassigned page of a scratch copy of the
   login store shows `⚙ harness: claude-code` on every `api.anthropic.com`,
   `mcp-proxy.anthropic.com`, Datadog and `downloads.claude.ai` row; `api.github.com`,
   `registry.npmjs.org` and `bridge.claudeusercontent.com` stay unlabelled.
-- 2026-11-10 — Manual check `docs/manual-checks/015-attribution.md`: passed, Karthik's
+- 2026-11-10 — Manual check `docs/manual-checks/015-attribution.md`: passed, the owner's
   verdict after reviewing the GIF (`~/Downloads/015-attribution-2026-11-10.gif`).
 
 ### T003 — fresh Claude Code session (2026-11-10)
-- 2026-11-10 — Session `63999a51…` (working folder `~/fx015-t003`), run by Karthik on the
+- 2026-11-10 — Session `63999a51…` (working folder `~/fx015-t003`), run by the owner on the
   login service at d24c8b8 (skew 250ms). All hook rows carry `work_dir`.
 - 2026-11-10 — Skew. Gap from the tool's PreToolUse receive time to its connection start:
   Bash `curl -sI https://example.com` +593ms; WebFetch `https://example.org` +782ms (its

@@ -85,7 +85,7 @@ From the Node.js docs (v26.13.1, `cli.html` and `http.html`, read 2026-11-21):
   window, where a freed port is taken by another test before the gateway binds it. The
   failure message now includes stdout, where a "cannot bind" line would show, so a repeat
   names its cause.
-- D12 (2026-11-21) — B7 follow-up (Karthik: if the flake is the free-port race, bind port
+- D12 (2026-11-21) — B7 follow-up (the owner: if the flake is the free-port race, bind port
   0 or keep the listener open). Neither is possible without changing a rule: the config
   refuses two listeners on the same host and port, so `127.0.0.1:0` four times is refused,
   and exempting port 0 would loosen config validation (AGENTS.md); the gateway binds its
@@ -94,13 +94,13 @@ From the Node.js docs (v26.13.1, `cli.html` and `http.html`, read 2026-11-21):
   so no port-0 listener of another test can be given that port in the window. Only a
   process that binds that exact port on purpose could still take it.
   `TestBinary_SignalShutdown` under `-race`, 50 runs: ok.
-- D13 (2026-11-21) — Karthik accepted the restart gap: an upgrade restarts the gateway, and
+- D13 (2026-11-21) — the owner accepted the restart gap: an upgrade restarts the gateway, and
   its ports refuse connections for a sub-second gap (about 80 ms and 53 ms in the real
   check), which Claude Code retries. Zero-gap upgrades (socket hand-over) stay out of
   scope. `docs/install.md`, Upgrade, says so.
 - D14 (2026-11-21) — With two routed sessions active (this build's own session and the
   check's prompt), the prompt's connections were stored as unassigned (014 AC10). That is
-  the rule working, not a 024 bug. Karthik put per-session attribution on the roadmap's
+  the rule working, not a 024 bug. The owner put per-session attribution on the roadmap's
   Later list; `docs/install.md`, Known limits, names it.
 
 ## Real check (Linux, 2026-11-21, build 7cd17e4)
@@ -123,7 +123,7 @@ restricts unprivileged user namespaces, no bwrap profile), so Node was checked t
 Only the Mac re-test can confirm: the launchd reinstall against real `launchctl`
 (bootout wait, EIO retries, kickstart-only path); Node's fetch under Seatbelt; hook traffic
 through the sandbox proxy not recorded; doctor's launchd states; and the macOS-only test
-paths (`/var` symlink, a second listener, EADDRNOTAVAIL, en_IN locale).
+paths (`/var` symlink, a second listener, EADDRNOTAVAIL, a non-US locale).
 
 ## Wrap-up (2026-11-21)
 
