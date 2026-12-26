@@ -3,23 +3,22 @@
 // under them moves (074). In a wide window they stand beside the list with fewer columns: what
 // goes is in each row's hover, read out with its name, and in the heading's line for the row the
 // arrow keys are on.
-import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
 import { failedBox, keepFocus, loadingBox, stateBox, table } from "./parts.js";
-import { RANGE_WORDS, rangeSince } from "./range.js";
+import { RANGE_WORDS } from "./range.js";
+import { createRangeRead, ofQuery } from "./range-read.js";
 import { toolLabel } from "./terms.js";
 
 // the heights of style.css: a header, a closing row and a row of two lines
 const [HEAD_PX, FOOT_PX, TWO_PX] = [32, 36, 56];
 
-// createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
+// createRangeCard builds a part that reads /api/<path> for a range and an account. title is its
 // heading, words(data, range) the quiet words beside it, which start with how many rows there
 // are, draw(data) the nodes of its body and note(data) what its numbers leave out, as [a few
-// words for the heading's line, all of it for their hover], or null. load(range) reads it again: the numbers on
-// screen stay, under the words of their own range, until the new ones are here. Another range
-// is read at once and the old read's answer is dropped; more calls for the range being read
-// end in one more read.
-export function createRangeCard({ cls, title, path, draw, note, words = (_, range) => RANGE_WORDS[range] ?? "", getJSON = apiGet }) {
+// words for the heading's line, all of it for their hover], or null. load({ range, account }) reads
+// it again (range-read.js): the numbers on screen stay, under the words of their own range, until
+// the new ones are here, and change with the page's other parts (together).
+export function createRangeCard({ cls, title, path, draw, note, words = (_, range) => RANGE_WORDS[range] ?? "", getJSON, together }) {
   const box = el("section", `sp-card ${cls}`);
   box.setAttribute("aria-label", title);
   const head = el("div", "sp-card-head");
@@ -68,22 +67,21 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     line(tr.dataset.more);
   };
 
-  let want = ""; // the range last asked for
-  let shown = ""; // the range and answer on screen
-  let shownRange = "";
-  let reading = ""; // the range of the read whose answer is awaited, "" when none
-  let turn = 0; // that read's number; an older one's answer is dropped
-  let again = false;
+  let want = null; // the query last asked for: { range, account }
+  let shown = ""; // the query and answer on screen
+  let shownOf = ""; // that query
   let failedWith = null; // the words of the failed read the body shows
 
-  function show(range, data) {
-    const key = `${range} ${JSON.stringify(data)}`;
+  function show(query, data) {
+    const of = ofQuery(query.range, query.account);
+    const key = `${of} ${JSON.stringify(data)}`;
     if (key === shown) return;
-    const top = shownRange === range ? body.scrollTop : 0; // another range starts at its first row
+    const top = shownOf === of ? body.scrollTop : 0; // other numbers start at their first row
     shown = key;
-    shownRange = range;
+    shownOf = of;
     failedWith = null;
-    say(words(data, range), note(data));
+    delete box.dataset.old;
+    say(words(data, query.range), note(data));
     keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays on its row, or in the part
     roomForTwo();
     body.scrollTop = top;
@@ -91,13 +89,14 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     if (on) line(on.dataset.more);
   }
 
-  // fail keeps the numbers of this range; without them it says what happened and offers to
+  // fail keeps the numbers of this query; without them it says what happened and offers to
   // try again. The box stays in place while that is tried and if it fails the same way.
-  function fail(range, err) {
-    if (shownRange === range) return;
+  function fail(query, err) {
+    if (shownOf === ofQuery(query.range, query.account)) return;
     shown = "";
-    shownRange = "";
-    say(RANGE_WORDS[range] ?? "", null);
+    shownOf = "";
+    delete box.dataset.old;
+    say(RANGE_WORDS[query.range] ?? "", null);
     if (failedWith === err.message) return;
     const fresh = failedBox(`the ${what}`, err, () => load(want));
     // a box already there takes the new words and keeps its button, and the focus on it
@@ -106,37 +105,22 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     failedWith = err.message;
   }
 
-  async function read(range) {
-    reading = range;
-    again = false;
-    const mine = ++turn;
-    let data;
-    let failed = null;
-    try {
-      data = await getJSON(path, { since: rangeSince(range) });
-    } catch (err) {
-      failed = err;
-    }
-    if (mine !== turn) return;
-    if (stillReading(failed)) {
-      // the box waits as it is; a page left behind asks no more
-      askAgain(() => {
-        if (mine === turn && box.isConnected !== false) read(range);
-      });
-      return;
-    }
-    reading = "";
-    if (failed) fail(range, failed);
-    else show(range, data);
-    if (again) read(range);
-    else box.setAttribute("aria-busy", "false");
-  }
-
-  function load(range) {
-    want = range;
-    box.setAttribute("aria-busy", "true");
-    if (reading === range) again = true;
-    else read(range);
+  const read = createRangeRead({
+    path,
+    together,
+    getJSON,
+    gone: () => box.isConnected === false,
+    onAnswer: show,
+    onFail: fail,
+    onBusy: (on) => box.setAttribute("aria-busy", String(on)),
+  });
+  // load marks numbers of another query as old: they stay until the new ones are here, and fade
+  // when that takes long
+  function load(query) {
+    want = query;
+    if (shownOf && shownOf !== ofQuery(query.range, query.account)) box.dataset.old = "1";
+    else delete box.dataset.old;
+    read(query);
   }
 
   return { el: box, load };
@@ -225,13 +209,14 @@ export function noHooksText(data) {
   return `${num(n)} of ${plural(data.sessions, "session")} had no hooks, so ${n === 1 ? "its" : "their"} tool calls are not counted.`;
 }
 
-// createToolsCard builds the part; load(range) reads it for "today", "7d" or "30d".
-export function createToolsCard(getJSON) {
+// createToolsCard builds the part; load({ range, account }) reads it.
+export function createToolsCard(getJSON, together) {
   return createRangeCard({
     cls: "sp-tools",
     title: "Tools",
     path: "tools",
     getJSON,
+    together,
     words: (data, range) => rangeLine(plural((data.items || []).length, "tool"), range, (data.items || []).some((s) => s.approx) ? "run times are approximate" : ""),
     draw: (data) => {
       if (!(data.items || []).length) return [stateBox({ title: "No tool calls seen by hooks in this range." })];

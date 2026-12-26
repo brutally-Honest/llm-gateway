@@ -19,6 +19,9 @@ const costs = (o = {}) => ({
   ...o,
 });
 
+const times = (o = {}) => ({ since: "2026-01-01T00:00:00Z", sessions: 1, turns: 2, clock_ms: 90000, model_ms: 60000, tools_ms: 20000, waiting_ms: 10000, ...o });
+const ANSWERS = { time: times, costs, tools };
+
 // reads is a getJSON whose answers the test gives by hand.
 function reads() {
   const asked = [];
@@ -74,7 +77,7 @@ test("aCardKeepsItsNumbersAndWordsUntilTheNewRangeAnswers", async () => {
   const { asked, getJSON } = reads();
   const card = createToolsCard(getJSON);
   assert.match(textOf(body(card)), /Loading/);
-  card.load("today");
+  card.load({ range: "today" });
   assert.equal(asked[0].path, "tools");
   assert.ok(asked[0].params.since);
   assert.equal(card.el.attrs["aria-busy"], "true");
@@ -87,13 +90,13 @@ test("aCardKeepsItsNumbersAndWordsUntilTheNewRangeAnswers", async () => {
   assert.equal(card.el.attrs["aria-busy"], "false");
 
   const table = body(card).children[0];
-  card.load("today"); // a live update with the same numbers leaves the table alone
+  card.load({ range: "today" }); // a live update with the same numbers leaves the table alone
   asked[1].resolve(tools());
   await tick();
   assert.equal(body(card).children[0], table);
 
-  card.load("7d");
-  card.load("30d"); // another range is read at once, not after the old read
+  card.load({ range: "7d" });
+  card.load({ range: "30d" }); // another range is read at once, not after the old read
   assert.equal(asked.length, 4);
   assert.equal(words(card), "1 tool, today", "the old numbers keep the old words");
   asked[3].resolve(tools({ sessions_without_hooks: 0, items: [] }));
@@ -106,9 +109,9 @@ test("aCardKeepsItsNumbersAndWordsUntilTheNewRangeAnswers", async () => {
   assert.doesNotMatch(textOf(body(card)), /Stale/);
   assert.equal(words(card), "last 30 days");
 
-  card.load("30d");
-  card.load("30d");
-  card.load("30d"); // calls for the range being read end in one more read
+  card.load({ range: "30d" });
+  card.load({ range: "30d" });
+  card.load({ range: "30d" }); // calls for the range being read end in one more read
   assert.equal(asked.length, 5);
   asked[4].resolve(tools());
   await tick();
@@ -124,7 +127,7 @@ test("aFailedReadOffersARetryAndKeepsTheSameRangesNumbers", async () => {
   installDom();
   const { asked, getJSON } = reads();
   const card = createCostsCard(getJSON);
-  card.load("today");
+  card.load({ range: "today" });
   const failure = (message) => Object.assign(new Error(message), { status: 500 });
   asked[0].reject(failure("the store could not be read"));
   await tick();
@@ -145,7 +148,7 @@ test("aFailedReadOffersARetryAndKeepsTheSameRangesNumbers", async () => {
   assert.match(textOf(body(card)), /model-a/);
   assert.equal(byTag(body(card), "th")[3].title, "Subagent calls captured without an agent id count as main agent.");
   assert.equal(note(card).textContent, "", "every model has a price");
-  card.load("today");
+  card.load({ range: "today" });
   asked[3].reject(new Error("gone"));
   await tick();
   assert.match(textOf(body(card)), /model-a/, "a failed refresh keeps what is shown");
@@ -172,10 +175,10 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   assert.match(textOf(box), /Loading cost by model… .*Loading tools…/s);
   const rows = [{ id: "a", title: "alpha", last_at: "2026-01-01T00:00:00Z" }];
   page.update({ loaded: true, items: rows, total: 1 });
-  assert.deepEqual(asked.map((a) => a.path), ["costs", "tools"], "cost first");
+  assert.deepEqual(asked.map((a) => a.path), ["time", "costs", "tools"], "the chart, then cost");
   let answered = 0;
   const answer = async () => {
-    for (const a of asked.slice(answered)) a.resolve(a.path === "tools" ? tools() : costs());
+    for (const a of asked.slice(answered)) a.resolve(ANSWERS[a.path]());
     answered = asked.length;
     await tick();
   };
@@ -185,30 +188,30 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   const same = totals();
   page.update(same);
   page.update(same);
-  assert.equal(asked.length, 2, "the first totals, and no new ones, read nothing");
+  assert.equal(asked.length, 3, "the first totals, and no new ones, read nothing");
 
   page.update(totals()); // a hook event: the same numbers, but the tool card must follow
   t.mock.timers.tick(5000);
   page.update(totals());
-  assert.equal(asked.length, 2, "not before 30 s");
+  assert.equal(asked.length, 3, "not before 30 s");
   t.mock.timers.tick(24999);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 3);
   t.mock.timers.tick(1);
-  assert.equal(asked.length, 4, "one trailing read");
+  assert.equal(asked.length, 6, "one trailing read");
   await answer();
   t.mock.timers.tick(60000);
-  assert.equal(asked.length, 4, "no event, no read");
+  assert.equal(asked.length, 6, "no event, no read");
   page.update(totals());
-  assert.equal(asked.length, 6, "an event after a quiet time reads at once");
+  assert.equal(asked.length, 9, "an event after a quiet time reads at once");
   await answer();
 
   page.update(totals()); // a trailing read is now waiting
   page.update({ range: "7d" });
-  assert.equal(asked.length, 8, "another range reads at once");
+  assert.equal(asked.length, 12, "another range reads at once");
   await answer();
   page.update(totals("7d"));
   t.mock.timers.tick(60000);
-  assert.equal(asked.length, 8, "the new range's first totals read nothing, and the old wait is gone");
+  assert.equal(asked.length, 12, "the new range's first totals read nothing, and the old wait is gone");
 
   page.update(totals("7d"));
   await answer();
@@ -221,7 +224,7 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   hide(false);
   assert.equal(asked.length, before, "being seen alone reads nothing");
   page.update(totals("7d"));
-  assert.equal(asked.length, before + 2, "the totals read again on return bring the cards with them");
+  assert.equal(asked.length, before + 3, "the totals read again on return bring the chart and the cards with them");
 });
 
 test("aRowCountsPromptsCommandsAndSubagents", () => {
@@ -260,7 +263,7 @@ test("theToolTableHoldsEveryRowAndKeepsItsPlace", async () => {
   const { asked, getJSON } = reads();
   const card = createToolsCard(getJSON);
   const items = (n) => Array.from({ length: n }, (_, i) => stat({ name: `t${i}` }));
-  card.load("today");
+  card.load({ range: "today" });
   asked[0].resolve(tools({ items: items(7) }));
   await tick();
   const rows = () => byTag(byTag(body(card), "tbody")[0], "tr").length;
@@ -268,12 +271,12 @@ test("theToolTableHoldsEveryRowAndKeepsItsPlace", async () => {
   assert.equal(words(card), "7 tools, today");
   assert.equal(byTag(body(card), "button").length, 0);
   body(card).scrollTop = 90;
-  card.load("today");
+  card.load({ range: "today" });
   asked[1].resolve(tools({ items: items(8) }));
   await tick();
   assert.equal(rows(), 8);
   assert.equal(body(card).scrollTop, 90);
-  card.load("7d");
+  card.load({ range: "7d" });
   asked[2].resolve(tools({ items: items(9) }));
   await tick();
   assert.equal(rows(), 9);
@@ -286,7 +289,7 @@ test("aRowSaysWhatItsColumnsLeaveOut", async () => {
   installDom();
   const { asked, getJSON } = reads();
   const card = createCostsCard(getJSON);
-  card.load("today");
+  card.load({ range: "today" });
   asked[0].resolve(costs());
   await tick();
   const rows = () => byTag(body(card), "tr").slice(1).filter((r) => r.className !== "fill");
@@ -301,7 +304,7 @@ test("aRowSaysWhatItsColumnsLeaveOut", async () => {
   press("ArrowDown");
   press("ArrowDown");
   assert.equal(document.activeElement, rows()[1], "the closing row is the last");
-  card.load("today");
+  card.load({ range: "today" });
   asked[1].resolve(costs({ total: { main: cell("0.30", 7), subagents: cell("0", 0), total: cell("0.30", 7) } }));
   await tick();
   assert.equal(document.activeElement, rows()[1], "a live update keeps the row");
@@ -329,7 +332,7 @@ test("theClosingRowStaysAtTheEndAndTheRowsUseTheRoom", async () => {
   const two = () => body(card).classes.has("two-line");
   const show = async (n, height) => {
     body(card).clientHeight = height;
-    card.load("today");
+    card.load({ range: "today" });
     asked.at(-1).resolve(models(n));
     await tick();
   };
@@ -369,7 +372,7 @@ test("theNotesOfTheCostsAreInTheHeadingsLine", async () => {
   installDom();
   const { asked, getJSON } = reads();
   const card = createCostsCard(getJSON);
-  card.load("7d");
+  card.load({ range: "7d" });
   const none = cell("0", 2, { priced: 0, no_price: 2, no_price_models: ["model-x", "model-y"] });
   asked[0].resolve(costs({ total: { main: none, subagents: none, total: none } }));
   await tick();
@@ -386,17 +389,17 @@ test("theCardsAreReadBesideAFailedListAndWithTheFirstSession", async () => {
   const failed = createSessionsPage({ getJSON });
   failed.update({ items: [], loaded: false, range: "today" });
   failed.update({ error: "too slow", errorStatus: 504 });
-  assert.deepEqual(asked.map((a) => a.path), ["costs", "tools"]);
+  assert.deepEqual(asked.map((a) => a.path), ["time", "costs", "tools"]);
   asked.length = 0;
   const page = createSessionsPage({ getJSON });
   page.update({ items: [], loaded: true, total: 0, range: "today" });
   assert.equal(page.el.className, "sessions-page first");
-  assert.equal(asked.length, 2);
-  for (const a of asked) a.resolve(a.path === "tools" ? tools({ items: [] }) : costs({ items: [] }));
+  assert.equal(asked.length, 3);
+  for (const a of asked) a.resolve(ANSWERS[a.path]({ items: [] }));
   await tick();
   page.update({ items: [{ id: "a", title: "alpha", last_at: "2026-01-01T00:00:00Z" }], total: 1 });
   assert.equal(page.el.className, "sessions-page");
-  assert.equal(asked.length, 4, "read again at once");
+  assert.equal(asked.length, 6, "read again at once");
 });
 
 // 074: a range the gateway is still reading is asked for again; the box keeps what it shows.
@@ -406,7 +409,7 @@ test("aCardAsksAgainWhileTheGatewayIsStillReading", async (t) => {
   const { asked, getJSON } = reads();
   const card = createCostsCard(getJSON);
   const still = () => Object.assign(new Error("still reading"), { status: 504, code: "still_reading" });
-  card.load("30d");
+  card.load({ range: "30d" });
   asked[0].reject(still());
   await tick();
   assert.match(textOf(body(card)), /Loading/, "no error");
@@ -418,12 +421,12 @@ test("aCardAsksAgainWhileTheGatewayIsStillReading", async (t) => {
   assert.match(textOf(body(card)), /model-a/);
   assert.equal(card.el.attrs["aria-busy"], "false");
   // another range picked while the first is still being read: only that one is asked for
-  card.load("7d");
+  card.load({ range: "7d" });
   asked[2].reject(still());
   await tick();
   assert.match(textOf(body(card)), /model-a/, "the numbers stay");
   assert.match(words(card), /last 30 days/);
-  card.load("today");
+  card.load({ range: "today" });
   assert.equal(asked.length, 4);
   t.mock.timers.tick(5000);
   assert.equal(asked.length, 4, "the range left behind is not asked for");

@@ -423,6 +423,8 @@ func TestView_Times(t *testing.T) {
 		if got != [4]int64{w.clock, w.model, w.tool, w.wait} {
 			t.Errorf("turn %d clock/model/tool/wait = %v, want %v", tr.N, got, w)
 		}
+		// no model call runs beside a tool here, so the tools' time without one is all of it (074)
+		eq(t, fmt.Sprintf("turn %d tools alone", tr.N), tr.ToolOnlyMS, w.tool)
 	}
 	for id, ms := range map[string]int64{"t1": 1000, "t2": 400, "t3": 200, "t4": 650, "t5": 80, "h1": 1500} {
 		l := mustTool(t, v, id)

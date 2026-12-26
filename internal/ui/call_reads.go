@@ -38,9 +38,9 @@ const (
 // roundTimeout bounds one round, so a store that does not answer cannot hold the reader.
 const roundTimeout = 30 * time.Second
 
-// errReading is the answer to a request whose calls are still being read when its time is up.
-// The reading goes on, so asking again gets further each time.
-var errReading = errors.New("ui: still reading the calls")
+// errReading is the answer to a request whose calls or sessions are still being read when its time
+// is up. The reading goes on, so asking again gets further each time.
+var errReading = errors.New("ui: still reading the range")
 
 // CallMemo remembers, per request id, what a parsed call contributes to the totals (nil:
 // the exchange is not a model call). A parse lands once, in one transaction with its

@@ -340,6 +340,7 @@ func (b *builder) turnTimes(vt *vturn, mains []*vcall) {
 	t.ToolMS = ms(union(toolSpans, vt.at, end))
 	busy := ms(union(append(append([][2]int64{}, modelSpans...), toolSpans...), vt.at, end))
 	t.WaitMS = max(0, t.ClockMS-busy)
+	t.StartNS, t.ToolOnlyMS = vt.at, busy-t.ModelMS
 }
 
 // countTurn is a turn's chips: model calls, tool calls, distinct files changed and read,

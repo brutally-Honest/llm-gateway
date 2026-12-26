@@ -61,6 +61,7 @@ export function askAgain(fn, moment = 500) {
   };
   const timer = setTimeout(go, moment);
   return () => {
+    if (off) return; // it has run
     off = true;
     clearTimeout(timer);
   };

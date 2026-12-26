@@ -53,6 +53,7 @@ func TestReadCommands_JSONIsByteIdentical(t *testing.T) {
 		"tools":              {"tools", "--since", since},
 		"tools_of_a_session": {"tools", "--session", ids["parallel_subagents"]},
 		"costs":              {"costs", "--since", since},
+		"time":               {"time", "--since", since},
 		"unknown_session":    {"turns", sessionURLID("local", "claude-code", "nope")},
 	} {
 		t.Run(name, func(t *testing.T) {

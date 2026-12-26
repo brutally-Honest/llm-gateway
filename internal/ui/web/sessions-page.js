@@ -4,7 +4,8 @@ import { LABEL_LONG, totalCost } from "./cost.js";
 import { named, shownTitle, termHelp, theClient } from "./terms.js";
 import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
-import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
+import { RANGES, RANGE_BUTTONS, RANGE_TITLES, RANGE_WORDS } from "./range.js";
+import { createTimeChart } from "./time-chart.js";
 import { createToolsCard } from "./tools-card.js";
 import { createCostsCard } from "./costs-card.js";
 
@@ -108,33 +109,6 @@ export function todayCells(t) {
 export function uncapturedText(u) {
   if (!u || !u.known || !(u.count > 0)) return "";
   return `${u.count} ${u.count === 1 ? "run" : "runs"} not captured: the gateway was down`;
-}
-
-// sparkCounts is the server's per-hour counts (per-day for a range over two days, spec 051)
-// and peak for one tile ("sessions" or "calls"), or null when there is nothing to draw: no
-// buckets, or a peak of 0.
-export function sparkCounts(t, name) {
-  const h = (t && (t.daily || t.hourly)) || {};
-  const counts = h[name];
-  const peak = h[`peak_${name}`];
-  if (!Array.isArray(counts) || counts.length === 0 || !(peak > 0)) return null;
-  return { counts, peak };
-}
-
-// sparkline is a row of thin bars, one per hour (one per day for a range over two days). Heights are set by CSS from --v and
-// --peak, both the server's numbers; nothing is computed here. Null when empty.
-export function sparkline(spec) {
-  if (!spec) return null;
-  const el = document.createElement("span");
-  el.className = "spark";
-  el.setAttribute("aria-hidden", "true");
-  el.style.setProperty("--peak", String(spec.peak));
-  for (const n of spec.counts) {
-    const bar = document.createElement("i");
-    bar.style.setProperty("--v", String(n));
-    el.append(bar);
-  }
-  return el;
 }
 
 // recordingState is the first run's recording card (073 AC26): what /api/health said. health is
@@ -393,26 +367,12 @@ function loader(late) {
   return box;
 }
 
-// chartNode is the strip's one small chart, one bar per hour or per day.
-function chartNode(spec, by) {
-  const box = el("span", "sl-chart");
-  const bars = sparkline(spec);
-  if (bars) {
-    box.append(bars);
-    box.title = `Model calls by ${by}, at most ${num(spec.peak)}`;
-  }
-  return box;
-}
-
-const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
-
 // totalsFacts is the strip's items for the totals t of a range, or grey bars while there are
 // none. A count that is not known reads "—".
 export function totalsFacts(t, range) {
   const loading = !t;
   const x = todayCells(t);
   const exactOf = (v) => (v === DASH ? "not reported" : num(Number(v)));
-  const by = t && t.daily ? "day" : "hour";
   const since = RANGE_TITLES[range];
   const fact = (key, value, label, title = "") => ({ key, value, label, title: loading ? "" : [title, since].filter(Boolean).join("\n"), loading });
   return [
@@ -422,8 +382,6 @@ export function totalsFacts(t, range) {
     fact("changed", x.changed, x.changed === "1" ? "file changed" : "files changed"),
     fact("input", tokens(x.input), "tokens in", `Tokens in: ${exactOf(x.input)}`),
     fact("output", tokens(x.output), "tokens out", `Tokens out: ${exactOf(x.output)}`),
-    // the chart's place is empty until its numbers are here: a grey bar of another width would move
-    { key: "chart", value: chartNode(sparkCounts(t, "calls"), by), label: `model calls by ${by}`, cls: "end hide-m" },
   ];
 }
 
@@ -531,9 +489,10 @@ export function createSessionsPage(handlers) {
   status.append(checkingMsg, stalledMsg, stalledRetry);
   foot.append(pages.el, status);
 
-  // the cost and tool tables of the range (spec 070): beside the list in a wide window, under the
-  // pager in others (074); their places are there from the start, and they are read once the rows
-  // are here
+  // the chart in the totals, and the cost and tool tables of the range (spec 070): beside the list
+  // in a wide window, under the pager in others (074). Their places are there from the start, and
+  // they are read once the rows are here
+  const chart = createTimeChart(handlers);
   const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
   const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
@@ -859,7 +818,7 @@ export function createSessionsPage(handlers) {
     if (key === builtToday) return;
     builtToday = key;
     totals.el.setAttribute("aria-label", `Totals, ${RANGE_WORDS[of]}`);
-    totals.set(totalsFacts(t, of));
+    totals.set([...totalsFacts(t, of), { key: "chart", node: chart.el }]);
     const runs = uncapturedText(t && t.uncaptured);
     setText(missed, runs);
     setTitle(missed, runs && named("Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too."));
@@ -906,7 +865,7 @@ export function createSessionsPage(handlers) {
     const was = root.className;
     root.className = on ? "sessions-page first" : "sessions-page";
     // the first session is here: the cards, read while there was none, are read again now
-    if (cardRange && !on && was !== root.className) readCards();
+    if (cardQuery && !on && was !== root.className) readCards();
     first.show(on, uncapturedText(state.today && state.today.uncaptured));
   }
 
@@ -978,11 +937,12 @@ export function createSessionsPage(handlers) {
     }
   }
 
-  // loadCards reads the cards once the rows, or what went wrong with them, are here and at once for another range. Each new
-  // totals object is a session event the app has seen, a hook event with no new call too, so
-  // the cards are read again, at most once per CARDS_EVERY_MS with one trailing read.
-  let cardRange = "";
-  let cardTotals = null; // the last totals of cardRange seen
+  // loadCards reads the chart and the cards once the rows, or what went wrong with them, are here,
+  // and at once for another range. Each new totals object is a session event the app has
+  // seen, a hook event with no new call too, so they are read again, at most once per
+  // CARDS_EVERY_MS with one trailing read.
+  let cardQuery = null; // the range they were last read for
+  let cardTotals = null; // the last totals of it seen
   let cardRead = 0; // when the cards were last read
   let cardTimer = null;
   let cardHidden = 0; // timesHidden at the last read
@@ -992,14 +952,14 @@ export function createSessionsPage(handlers) {
     cardTimer = null;
     cardHidden = timesHidden;
     cardRead = Date.now();
-    for (const c of cards) c.load(cardRange);
+    for (const c of [chart, ...cards]) c.load(cardQuery);
   }
   function loadCards() {
     if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
     const t = state.today && (state.today.range ?? range) === range ? state.today : null;
-    if (range !== cardRange) {
-      cardRange = range;
+    if (!cardQuery || range !== cardQuery.range) {
+      cardQuery = { range };
       cardTotals = t;
       readCards();
       return;

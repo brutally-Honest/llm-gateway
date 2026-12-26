@@ -328,7 +328,12 @@ type Turn struct {
 	ModelMS        int64    `json:"model_ms"`
 	ToolMS         int64    `json:"tool_ms"`
 	WaitMS         int64    `json:"wait_ms"`
-	HooksOnly      bool     `json:"hooks_only,omitempty"`
+	// StartNS is At as unix nanoseconds, and ToolOnlyMS the time a tool ran and no model call
+	// did, so that ModelMS, ToolOnlyMS and WaitMS add up to ClockMS (074). Both are 0 in a turn
+	// without times, and neither is a part of the view as it is served, exported or hashed.
+	StartNS    int64 `json:"-"`
+	ToolOnlyMS int64 `json:"-"`
+	HooksOnly  bool  `json:"hooks_only,omitempty"`
 	// Background marks a turn the client started itself to hand the model a finished
 	// background task's result: its prompt is that notice, not text the user typed (018).
 	Background bool         `json:"background,omitempty"`

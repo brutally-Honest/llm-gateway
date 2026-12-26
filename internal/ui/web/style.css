@@ -381,13 +381,25 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-totals > .strip { grid-template-columns: repeat(6, minmax(0, 1fr)) 22rem; }
 .sl-totals .strip .fact, .sl-totals .strip .fact.first { padding: var(--s2) var(--s2) var(--s2) var(--s4); }
 }
-.sl-chart { display: flex; justify-content: flex-end; align-items: flex-end; width: 196px; height: 22px; }
-.spark { display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px; width: 196px; height: 22px; border-bottom: 1px solid var(--border); }
-.spark i { flex: 0 1 6px; min-width: 1px; height: calc(var(--v) / var(--peak) * 100%); min-height: 2px; background: var(--bar); }
-.strip .fact.end { padding-right: var(--s5); }
-.strip .fact.end > b { line-height: 22px; }
-/* "by hour" and "by day" start at the same place */
-.strip .fact.end > span { min-width: 6.75rem; text-align: left; }
+/* where the time went (074): a title and the total, one bar in three parts, and each part's name
+   and time. Model is ink, Tools is grey and Waiting is hatched, so no colour is needed. */
+.strip .fact.time-chart { align-items: stretch; justify-content: space-between; gap: 0; }
+.tc-head, .tc-parts { display: flex; justify-content: space-between; gap: var(--s2); height: 16px; line-height: 16px; white-space: nowrap; }
+.tc-title { overflow: hidden; text-overflow: ellipsis; color: var(--hi); }
+.tc-total, .tc-part { flex: none; font-variant-numeric: tabular-nums; }
+.tc-part b { font-weight: 600; color: var(--hi); }
+.tc-bar { display: flex; gap: 2px; height: 16px; }
+.tc-bar > span { flex: 1 1 0; min-width: 3px; }
+.tc-mark { display: inline-block; width: 8px; height: 8px; margin-right: var(--s1); }
+.tc-model { background: var(--hi); }
+.tc-tools { background: var(--bar); }
+.tc-waiting { border: 1px solid var(--bar); background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 4px); }
+.tc-mark.tc-waiting { background: linear-gradient(to top left, transparent 44%, var(--muted) 44% 56%, transparent 56%); }
+/* no parts: grey while the range is being read, an empty track when nothing ran */
+.time-chart:is(.none, .wait) .tc-bar { border-radius: var(--radius); background: var(--panel); }
+.time-chart.wait .tc-bar { background: linear-gradient(90deg, var(--panel) 0, var(--sel) 40%, var(--panel) 80%); background-size: 200% 100%; animation: skel 1.4s linear infinite; }
+.time-chart.failed { position: relative; }
+.time-chart.failed .tc-parts { position: absolute; inset: auto var(--s3) var(--s2) var(--s4); align-items: center; height: var(--ctl-sm); }
 @media (max-width: 959px) {
 .strip .fact.hide-m { display: none; }
 }
@@ -541,13 +553,16 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .card-t th.w-calls { width: 3.5rem; }
 .card-t th.w-failed { width: 4rem; }
 .card-t th.w-time { width: 4.5rem; }
-.card-t th.w-cost { width: 5rem; }
+.card-t th.w-cost { width: 5.25rem; }
+.card-t th.w-main { width: 5.75rem; }
 }
 .card-t td.bad { color: var(--bad); font-weight: 600; }
 .card-t td.muted { color: var(--muted); }
 .card-t tbody td.name, .tools-t tbody th { font-weight: 600; color: var(--hi); }
 /* what the columns of the narrow table leave out, in the row's own words */
 .card-t .more { display: none; }
+/* the numbers of the range or account before, when the picked one's are slow to come */
+.sp-card[data-old] > .sp-card-body > table { opacity: .55; transition: opacity .15s linear .4s; }
 /* what is tied to no session: one quiet line at the end */
 .sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
 

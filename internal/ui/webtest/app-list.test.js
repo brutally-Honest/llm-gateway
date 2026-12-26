@@ -45,7 +45,7 @@ class FakeEventSource {
 // holds the answer back), or null for 404
 const sessionReqs = [];
 let serve = () => ({ items: [], next_after: null, total: 0, scanned: 0 });
-const other = { "/api/today": { sessions: 0, calls: 0, changed: 0 }, "/api/ungrouped": { items: [], next_after: null } };
+const other = { "/api/today": { sessions: 0, calls: 0, changed: 0 }, "/api/time": { sessions: 0, turns: 0, clock_ms: 0, model_ms: 0, tools_ms: 0, waiting_ms: 0 }, "/api/ungrouped": { items: [], next_after: null } };
 const replies = {};
 const todayReqs = []; // every /api/today request
 const todayAt = []; // the virtual time of each, ms since the test's start

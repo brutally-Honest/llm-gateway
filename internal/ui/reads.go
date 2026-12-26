@@ -19,7 +19,7 @@ import (
 // query and returns the documented shape; its route and its command both call that method.
 func ReadDeps(ctx context.Context, r *store.Reader, vs ViewSettings) Deps {
 	return Deps{Ctx: ctx, Reader: r, Rules: vs.Rules, AttributionSkew: vs.Skew, Secrets: vs.Secrets,
-		Accounts: vs.Accounts, OrgLabel: vs.OrgLabel}.withCaches()
+		Accounts: vs.Accounts, OrgLabel: vs.OrgLabel, waitRuns: true}.withCaches()
 }
 
 // ParseSince reads the RFC 3339 time a range starts at. A time the store cannot compare,

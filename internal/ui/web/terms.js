@@ -57,6 +57,13 @@ const COST = {
   approx: { label: "≈0.4s", text: "The agent did not report how long it ran, so this was measured from outside. Waiting for your approval can be included." },
 };
 
+// The parts of "Where the time went", in the order the chart draws them.
+const TIME = {
+  "time-model": { label: "Model", text: "A model call was running." },
+  "time-tools": { label: "Tools", text: "A tool was running and no model call was." },
+  "time-waiting": { label: "Waiting", text: "The rest of the turn: approvals, hooks and your coding agent's own work." },
+};
+
 // Words that only a tooltip explains.
 const HOVERS = {
   "tools-only-hooks": { label: "Reported only by the hooks", text: "Tool calls that the hooks reported and no recorded model call asked for." },
@@ -66,7 +73,7 @@ const HOVERS = {
   "not-reported": { label: "not reported", text: "The agent does not say when a ! command started, how long it ran or how it ended." },
 };
 
-export const TERMS = { ...WORDS, ...MARKS, ...COST, ...HOVERS };
+export const TERMS = { ...WORDS, ...MARKS, ...COST, ...TIME, ...HOVERS };
 
 // LOOK is the kinds of the server's "Needs a look" items (internal/timeline, LookKind): the word
 // for one and for several, and which chip counts it: "bad" is a failure, "secret" says so by
@@ -91,6 +98,7 @@ export const HELP = [
   { id: "words", title: "Words", terms: terms(WORDS) },
   { id: "marks", title: "Marks and colors", terms: terms(MARKS) },
   { id: "cost", title: "Cost and tokens", terms: terms(COST) },
+  { id: "time", title: "Where the time went", text: ["The bar on the Sessions page splits the time inside the turns that started in the range into three parts, which add up to all of it. Sessions that run side by side each count. The time between turns is not counted."], terms: terms(TIME) },
   { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE, or started while the gateway was not running. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
   { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box, on Sessions and Files."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["↑ ↓", "Previous and next call, while a call is open."], ["Esc", "Close a dialog or an open call, or leave a search box."], ["Backspace", "Go to Sessions, from any page but Sessions and a session."], ["?", "Open this page."]] },
   { id: "commands", title: "Commands", text: ["Is something missing? Run `gateway doctor` in a terminal. It checks the setup and says how to fix it.", "Most of what these pages show is also there as a command: run `gateway help`."] },

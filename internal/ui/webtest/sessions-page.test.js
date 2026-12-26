@@ -627,8 +627,8 @@ test("rowShowsApiEquivalentCost", () => {
 test("eachTotalIsOneFactOfTheStrip", () => {
   const p = livePage([session()]);
   p.page.update({ today: { sessions: 1, calls: 1, changed: 1, sites: 1, input: counter(3707), output: counter(null) } });
-  assert.deepEqual(facts(p).map(said), ["— API-equivalent cost", "1 session", "1 model call", "1 file changed", "3.7k tokens in", "— tokens out", "model calls by hour"]);
-  for (const f of facts(p)) assert.equal(byTag(f, "b").length, 1, "each fact has one number");
+  assert.deepEqual(facts(p).map(said), ["— API-equivalent cost", "1 session", "1 model call", "1 file changed", "3.7k tokens in", "— tokens out", "Where the time went"]);
+  for (const f of facts(p).slice(0, 6)) assert.equal(byTag(f, "b").length, 1, "each fact has one number");
 });
 
 // spec 027 C7b item 7, 073: the range switch names the range, with the since-midnight hover.
@@ -649,35 +649,6 @@ test("cacheWriteAndReadAreOnTheCostHover", () => {
   assert.equal(p.cell("s1", 3), "— 3.7k in · 999 out");
   assert.match(hover(dataCells(p.row("s1"))[3]), /Cache write: 94,487\nCache read: 15,074,885/);
   assert.equal(withClass(p.page.el, "tokbar").length, 0);
-});
-
-// spec 027 C6b: the sessions and model-calls tiles carry a sparkline of the server's hourly
-// counts: one bar per bucket with --v from the count, --peak on the container, hidden from
-// assistive tech (the numbers are in text). No other tile gets one.
-const hourlyToday = (h) => ({ sessions: 2, calls: 5, changed: 7, sites: 1, input: counter(3), output: counter(1), hourly: h });
-
-test("theOneChartShowsOneBarPerBucketFromServerNumbers", () => {
-  const p = livePage([session()]);
-  p.page.update({ today: hourlyToday({ start: "2026-01-01T00:00:00Z", calls: [3, 0, 12], sessions: [1, 0, 2], peak_calls: 12, peak_sessions: 2 }) });
-  const sparks = withClass(p.page.el, "spark");
-  assert.equal(sparks.length, 1, "one chart, of model calls");
-  assert.equal(sparks[0].attrs["aria-hidden"], "true");
-  assert.equal(sparks[0].styleProps["--peak"], "12");
-  assert.deepEqual(byTag(sparks[0], "i").map((b) => b.styleProps["--v"]), ["3", "0", "12"]);
-  assert.equal(said(facts(p).at(-1)), "model calls by hour");
-  assert.equal(withClass(p.page.el, "sl-chart")[0].title, "Model calls by hour, at most 12");
-});
-
-test("theChartIsEmptyWhenPeakIsZeroOrHourlyMissing", () => {
-  for (const h of [undefined, { calls: [0, 0], sessions: [0, 0], peak_calls: 0, peak_sessions: 0 }, { calls: [], sessions: [], peak_calls: 0, peak_sessions: 0 }]) {
-    const p = livePage([session()]);
-    p.page.update({ today: hourlyToday(h) });
-    assert.equal(withClass(p.page.el, "spark").length, 0);
-    assert.equal(facts(p).length, 7, "its place is kept");
-  }
-  const p = livePage([session()]);
-  p.page.update({ today: hourlyToday({ calls: [0, 4], sessions: [0, 0], peak_calls: 4, peak_sessions: 0 }) });
-  assert.equal(withClass(p.page.el, "spark").length, 1);
 });
 
 // 073 AC5: an unknown cost is "—", never 0.
@@ -762,12 +733,13 @@ test("theStripIsNotRedrawnWhenTheTotalsDidNotChange", () => {
   const p = livePage(rows);
   const day = { sessions: 2, calls: 5, changed: 7, sites: 1, input: counter(3707), output: counter(null) };
   p.page.update({ today: day });
-  const chart = withClass(p.page.el, "sl-chart")[0];
+  const chart = withClass(p.page.el, "time-chart")[0];
   const fact = facts(p)[1];
   // a refetch brings a new object with equal totals (spec 042)
   p.page.update({ items: [...rows].reverse(), today: structuredClone(day) });
-  assert.equal(withClass(p.page.el, "sl-chart")[0], chart, "same totals, nothing rebuilt");
+  assert.equal(facts(p)[1], fact, "same totals, nothing rebuilt");
   p.page.update({ today: { ...day, sessions: 3 } });
+  assert.equal(facts(p).at(-1), chart, "the chart draws itself and stays in the page");
   assert.equal(facts(p)[1], fact, "new totals keep the fact's node");
   assert.equal(said(fact), "3 sessions");
 });

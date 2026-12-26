@@ -62,6 +62,9 @@ type Deps struct {
 	unassigned *unassignedMemo
 	// prune holds the cleanup routes' tokens and memo (spec 061); newRouter sets it.
 	prune *pruneState
+	// waitRuns: a read of a range waits until its sessions are read. A command prints once
+	// (ReadDeps); the page asks again.
+	waitRuns bool
 	// AttributionSkew widens each tool call's span when effects are labelled
 	// (effects.attribution.skew, spec 015).
 	AttributionSkew time.Duration
@@ -188,6 +191,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountFiles(api, d)
 			mountTools(api, d)
 			mountCosts(api, d)
+			mountTime(api, d)
 		}
 		mountPrune(api, d)
 		if d.Hub != nil {

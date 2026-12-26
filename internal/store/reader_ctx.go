@@ -110,6 +110,12 @@ func (c *CtxReader) SessionPage(after *SessionAfter, limit int) ([]SessionRow, e
 	return c.r.sessionsOn(c.q(), c.ctx, q, args...)
 }
 
+// SessionsSince lists the sessions whose last activity is at or after since (unix ns), in
+// SessionPage's order.
+func (c *CtxReader) SessionsSince(since int64) ([]SessionRow, error) {
+	return c.r.sessionsOn(c.q(), c.ctx, sessionSelect+` AND last >= ?`+sessionOrder, since)
+}
+
 // SessionPageAt lists up to limit sessions in SessionRows order after skipping offset
 // rows, the same order SessionPage walks. offset must not be negative and limit must be
 // positive; an offset at or past the last row gives no rows.

@@ -97,7 +97,7 @@ test("theHelpPageNamesOnlyTermsThatExistAndLeavesNoneOfItsWordsOut", () => {
   const keys = T.HELP.flatMap((s) => s.terms || []);
   assert.equal(new Set(keys).size, keys.length);
   for (const k of keys) assert.ok(T.TERMS[k], k);
-  assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "What is not here", "Keyboard", "Commands"]);
+  assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "Where the time went", "What is not here", "Keyboard", "Commands"]);
 });
 
 // the server's fixed phrases are said in the page's words; the same letters in a name, a path or an

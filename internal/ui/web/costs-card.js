@@ -8,7 +8,7 @@ import { cardTable, createRangeCard, rangeLine, roomy } from "./tools-card.js";
 // HEADERS_ONLY says what the split cannot tell: it reads each call's agent id, nothing more.
 export const HEADERS_ONLY = "Subagent calls captured without an agent id count as main agent.";
 
-const COLUMNS = [["Model", "name"], ["Calls", "r w-calls roomy"], ["Main agent", "r w-cost roomy"], ["Subagents", "r w-cost", HEADERS_ONLY], ["Total", "r w-cost w-total"]];
+const COLUMNS = [["Model", "name"], ["Calls", "r w-calls roomy"], ["Main agent", "r w-cost w-main roomy"], ["Subagents", "r w-cost", HEADERS_ONLY], ["Total", "r w-cost w-total"]];
 
 // costCell is one amount; its hover names the calls behind it and what was left out.
 function costCell(cell, cls = "r") {
@@ -35,13 +35,14 @@ export function noPriceText(data) {
   return models.length ? `No price for ${models.join(", ")}: not in the amounts.` : "";
 }
 
-// createCostsCard builds the part; load(range) reads it for "today", "7d" or "30d".
-export function createCostsCard(getJSON) {
+// createCostsCard builds the part; load({ range, account }) reads it.
+export function createCostsCard(getJSON, together) {
   return createRangeCard({
     cls: "sp-costs",
     title: "Cost by model",
     path: "costs",
     getJSON,
+    together,
     words: (data, range) => rangeLine(plural((data.items || []).length, "model"), range, LABEL_LONG),
     draw: (data) => {
       if (!(data.items || []).length) return [stateBox({ title: "No model calls in this range." })];

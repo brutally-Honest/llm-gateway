@@ -365,7 +365,7 @@ export function focusable(node) {
 // strip is a page's numbers. set(items) draws them and keeps each fact's node, so a live update
 // moves nothing and keeps the focus. An item is { key, value, label, title, loading, onClick,
 // expanded, controls, cls }: value is text or a node, loading shows a grey bar, never a 0, and
-// onClick makes the fact a button.
+// onClick makes the fact a button. An item with a node is that node, which draws itself.
 export function strip(label) {
   const root = el("section", "strip");
   root.setAttribute("aria-label", label);
@@ -377,6 +377,7 @@ export function strip(label) {
       const keep = new Set(items.map((i) => `${i.key}|${Boolean(i.onClick)}`));
       for (const k of [...made.keys()]) if (!keep.has(`${k}|${made.get(k).clicks}`)) made.delete(k);
       const nodes = items.map((i) => {
+        if (i.node) return i.node;
         let m = made.get(i.key);
         if (!m) {
           m = { clicks: Boolean(i.onClick), sig: "" };

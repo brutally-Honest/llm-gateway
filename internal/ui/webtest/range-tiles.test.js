@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSessionsPage, sparkCounts } from "../web/sessions-page.js";
+import { createSessionsPage } from "../web/sessions-page.js";
 import { StubElement, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // spec 051 (#22): the range picker on the sessions page tiles.
@@ -83,24 +83,11 @@ test("theStripShowsGreyBarsWhileTheFirstRangeLoads", () => {
   assert.equal(today.attrs["aria-busy"], "true");
   assert.equal(facts(page).length, 7, "the facts keep their places");
   for (const f of facts(page).slice(0, 6)) assert.equal(withClass(f, "skel").length, 1, "a grey bar, no number");
-  assert.equal(withClass(facts(page)[6], "sl-chart")[0].children.length, 0, "the chart's place, empty");
+  assert.ok(facts(page)[6].className.endsWith("time-chart wait"), "the chart's place, grey too");
   assert.ok(!/\d/.test(textOf(today)), "no figures at all");
   // the answer replaces the bars
   page.update({ today: totals({ sessions: 9, calls: 40 }), todayLoading: false });
   assert.equal(today.attrs["aria-busy"], "false");
   assert.match(tileTexts(page)[1], /^9 sessions/);
   assert.equal(withClass(today, "skel").length, 0);
-});
-
-// A ranged answer carries "daily"; the sparklines draw it the way they draw "hourly".
-test("sparklinesReadTheDailySeriesWhenThereIsOne", () => {
-  const daily = { calls: [1, 4, 2], sessions: [1, 1, 1], peak_calls: 4, peak_sessions: 1 };
-  assert.deepEqual(sparkCounts({ daily }, "calls"), { counts: [1, 4, 2], peak: 4 });
-  assert.deepEqual(sparkCounts({ hourly: { calls: [3], peak_calls: 3 } }, "calls"), { counts: [3], peak: 3 });
-  assert.equal(sparkCounts({ daily: { calls: [0, 0], peak_calls: 0 } }, "calls"), null);
-  const page = mount();
-  page.update({ range: "7d", today: totals({ daily }), todayLoading: false });
-  assert.equal(withClass(todayEl(page), "spark").length, 1, "the one chart draws them");
-  assert.equal(byTag(withClass(todayEl(page), "spark")[0], "i").length, 3);
-  assert.match(tileTexts(page).at(-1), /model calls by day$/);
 });

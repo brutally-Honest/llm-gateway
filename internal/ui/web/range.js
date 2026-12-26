@@ -5,8 +5,10 @@ export const RANGES = ["today", "7d", "30d"];
 // the picker's button text and the heading's words for each range
 export const RANGE_BUTTONS = { today: "Today", "7d": "7 days", "30d": "30 days" };
 export const RANGE_WORDS = { today: "today", "7d": "last 7 days", "30d": "last 30 days" };
+// what a range starts at, as the end of a sentence
+export const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
 const RANGE_DAYS = { today: 1, "7d": 7, "30d": 30 };
-// a range over this many days gets daily buckets for its sparklines; Today keeps hourly
+// a range over this many days gets daily buckets; Today keeps hourly
 const DAILY_OVER_DAYS = 2;
 const STORAGE_NAME = "range";
 

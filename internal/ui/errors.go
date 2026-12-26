@@ -35,7 +35,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 func writeStoreErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errReading):
-		writeErr(w, http.StatusGatewayTimeout, "still_reading", "the gateway is still reading these calls; ask again")
+		writeErr(w, http.StatusGatewayTimeout, "still_reading", "the gateway is still reading this range; ask again")
+	case errors.Is(err, errFacts):
+		writeErr(w, http.StatusInternalServerError, "session_unreadable", "a session of this range could not be read, so it cannot be added up")
 	case errors.Is(err, context.DeadlineExceeded):
 		writeErr(w, http.StatusGatewayTimeout, "timeout", "the store did not answer in time")
 	case errors.Is(err, context.Canceled):

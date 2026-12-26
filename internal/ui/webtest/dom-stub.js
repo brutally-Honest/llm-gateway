@@ -108,6 +108,15 @@ function asNode(n) {
   return t;
 }
 
+// a page left on screen by a test may have a wait of 30 s before its next read, which must not
+// keep the run open
+const setTimer = globalThis.setTimeout;
+globalThis.setTimeout = (...args) => {
+  const timer = setTimer(...args);
+  timer.unref();
+  return timer;
+};
+
 export function installDom() {
   globalThis.document = {
     activeElement: null,

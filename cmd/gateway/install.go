@@ -33,6 +33,7 @@ Usage:
   gateway files [<path>]       files changed in a range, or one file's history (--json)
   gateway tools [flags]        tool calls and run times (--since 7d or --session <id>; --json)
   gateway costs [flags]        cost by model, main agent and subagents (--since 30d; --json)
+  gateway time [flags]         where the time inside turns went (--since 7d; --json)
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
   gateway help                 this text (also -h, --help)
