@@ -1,0 +1,17 @@
+# The flags of every full Go test run, and of the related tests an agent runs while it works:
+# make test (so make verify and the pre-push hook) and go-test-ci.sh both read them here.
+# Lines starting with # are comments; the flags are the one other line, split at spaces.
+#
+# SQLite here is C translated to Go (modernc.org), and -race made it take most of the test
+# time: internal/store ran 264 s with plain -race. Two things are off there, nowhere else:
+# - checkptr, the check of unsafe pointer conversions that -race turns on, in all of
+#   modernc.org. It cost more than the race detection itself.
+# - race detection, in modernc.org/sqlite/lib only, the translated SQLite. The last flag that
+#   matches a package wins, so the order matters.
+# Never turn -race off for modernc.org/sqlite (the driver) or modernc.org/libc: they compile
+# their own copies of sync.Map and atomic.Pointer methods, the linker may keep those copies
+# for the whole test binary, and correct code elsewhere is then reported as a race, at random.
+# ADR 0019 says what is no longer covered.
+#
+# This file is part of the key of the Go cache in verify.yml: a change here builds a new one.
+-race -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false

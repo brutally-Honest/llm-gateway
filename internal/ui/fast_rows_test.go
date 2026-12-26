@@ -354,10 +354,12 @@ func TestFastRows_UndecidedRowsReadVersionsAfterTheAnswer(t *testing.T) {
 	if len(p.Items) != 0 || p.Checking != 6 || p.Scanned != 6 {
 		t.Fatalf("look+q = %v checking %d scanned %d, want none, 6 and 6", p.keys(), p.Checking, p.Scanned)
 	}
+	// the held builds fill every slot; until then which of them has started is up to the scheduler
+	slots := min(gateSlots, 6)
 	deadline := time.Now().Add(5 * time.Second)
-	for stub.count.Load() == 0 {
+	for int(stub.count.Load()) < slots {
 		if time.Now().After(deadline) {
-			t.Fatal("the undecided rows' builds were never queued")
+			t.Fatalf("%d of the undecided rows' builds started, want %d", stub.count.Load(), slots)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -368,8 +370,8 @@ func TestFastRows_UndecidedRowsReadVersionsAfterTheAnswer(t *testing.T) {
 	// the builds queue in row order: the first started are the newest rows
 	got := stub.startedKeys()
 	sort.Sort(sort.Reverse(sort.StringSlice(got)))
-	if want := []string{"s005", "s004", "s003", "s002", "s001", "s000"}; len(got) == 0 || !reflect.DeepEqual(got, want[:len(got)]) {
-		t.Errorf("started builds = %v, want the first rows of the request", got)
+	if want := []string{"s005", "s004", "s003", "s002", "s001", "s000"}; !reflect.DeepEqual(got, want[:slots]) {
+		t.Errorf("started builds = %v, want the first %d rows of the request", got, slots)
 	}
 	stub.hold(false)
 	if p = e.settled("?kind=look&q=title-s"); fmt.Sprint(p.keys()) != "[s003]" || p.Checking != 0 {

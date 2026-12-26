@@ -55,3 +55,13 @@ other code runs Linux, and Go, go.mod, go.sum, install.sh, the Makefile, testdat
 night on main. The macOS version is fixed (`macos-26`). A second workflow,
 `verify-retry.yml`, restarts a macOS job that GitHub had no machine for; it is the only one
 with a write permission, `actions: write` (067 D1-D10).
+
+2026-12-25: `-race` no longer covers `modernc.org/sqlite/lib`, the SQLite code itself (C
+translated to Go), and no code of `modernc.org` has its unsafe pointer conversions checked
+(`checkptr`, which `-race` turns on). The two took most of the test time. What is lost: a data
+race on SQLite's own global variables, and a bad pointer conversion inside SQLite, its driver or
+its C library, are no longer reported. SQLite's heap was never covered, since the detector watches
+only memory Go allocates. That code is upstream's, pinned in `go.mod`. Our packages, the driver,
+the standard library and every other dependency are still checked in full. The flags, and why
+`-race` stays on for the driver, are in `.github/scripts/go-test-flags`; to check SQLite too, run
+`go test -race ./internal/store`.
