@@ -307,7 +307,7 @@ docs/manual-checks/demo-screenshots.sh
 ```
 
 It also makes `docs/images/session-turn-{light,dark}.png`, one turn of a session in full, and
-`docs/images/session-agents-{light,dark}.png`, the Agents view. It needs go, git, node 22.12+
+`docs/images/session-agents-{light,dark}.png`, the Subagents view. It needs go, git, node 22.12+
 and Chrome or Chromium (`CHROME=/path/to/chrome` picks one), and takes about six minutes. It
 builds the gateway and starts a throwaway one on ports the system picks, with a temp config
 copied from `config.example.yaml` and a fresh store in a temp folder. Everything goes to a
@@ -325,7 +325,7 @@ the internet. It seeds six sessions:
 
 Then `docs/manual-checks/screenshots.mjs` (headless Chrome over the DevTools protocol, no
 packages) takes the sessions list and the shop-api page at 1440×900, billing-service's
-turn at 1440×1480 with its steps opened, and agents-demo's Agents view at 1440×920, each in
+turn at 1440×1480 with its steps opened, and agents-demo's Subagents view at 1440×920, each in
 light and dark. Last, it stops that gateway and deletes its store and the demo home. The seeds' scratch repos live in `data/demo-home` (git-ignored;
 the gateway never watches a temp folder), and the gateway runs with `HOME` set there, so the
 pages show `~/shop-api` and no real path. Your real config, store, ports and service are

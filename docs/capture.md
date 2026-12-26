@@ -101,13 +101,13 @@ by their text alone.
 output. Claude Code does not send its exit code, its start time or its duration, so the gateway
 never stores them. The pages and the commands say "not reported" for each.
 
-### Unassigned connections
+### Connections not tied to a session
 
 A network connection that no session claims is kept with no session. The web UI groups
-these by host and port. The UI's **harness** label (the client's own traffic) is worked out
+these by host and port. The mark for the client's own traffic (`harness` in the API) is worked out
 when a page is read, from the client profile's attribution rules. It is never stored, so
 changing a rule changes the label on rows already captured. How the page shows them is in
-[ui.md](ui.md#below-the-list). The rule that links a connection to a session is in
+[ui.md](ui.md#what-is-not-tied-to-a-session). The rule that links a connection to a session is in
 [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
 
 ## 3. What is redacted, and what isn't
@@ -156,8 +156,8 @@ item shows the file, never the command), or when a file change or read is seen o
 are found only for a client whose tool calls the gateway can read (Claude Code today).
 
 **Attempts.** A tool call that did not go through touched nothing. It is listed on its own, as
-information: "Tried to read .env (blocked)". The list counts it as "1 secret attempt", never
-as a secret touched. The word at the end says why:
+information: "Tried to read .env (blocked)". The sessions list counts it in its "! secrets" mark, and
+the hover names it apart from a secret touched. The word at the end says why:
 
 - `blocked`: the call was denied or never ran, or its output says the file was not allowed
   ("cat: .env: Operation not permitted"), as a sandboxed command's does. This also holds when
@@ -177,7 +177,7 @@ output always counts, also when the call was blocked or failed.
 **Not pointed out:**
 
 - a value in a model's reply, a system prompt or a tool's input;
-- a sub-agent's prompt, which the model wrote (its tool results are still checked);
+- a subagent's prompt, which the model wrote (its tool results are still checked);
 - generic rules such as `password=`, or random-looking text;
 - whether a key is live. Nothing is sent anywhere to check.
 
@@ -274,7 +274,7 @@ and writes a diff for each. A copy that is missing, binary or too big is written
 file with the reason, so no change is skipped silently. The diff text is capped at 4 MiB per
 export, and the file says when the cap was hit. The statuses, the JSON layout (format
 `llm-gateway.session-export`, version 1) and the limits are in
-[ui.md](ui.md#session-export).
+[reference.md](reference.md#diffs).
 
 The session id is the one in the page's address, `#/sessions/<id>`. Flags may come
 before or after it. With `-o` the file is created with mode `0600` and the command
@@ -388,8 +388,7 @@ There are three ways to run it:
   space given back to the disk, the space free inside the database, and the time taken.
   `--json` gives the same as one JSON document, for scripts and agents (see
   [below](#gateway-prune---json)).
-- **Web UI.** The Storage section of Settings (the gear in the header) previews and deletes
-  the same way. See [ui.md](ui.md#storage-and-cleanup).
+- **Web UI.** The **Clean up** section of the Settings page previews and deletes the same way. See [ui.md](ui.md#storage-and-cleanup).
 - **On a schedule.** Set `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) to a number
   from 1 to 36500. The gateway runs the same cleanup one minute after it starts, then every
   24 hours, and logs what it deleted. It is off when the setting is absent, which is the

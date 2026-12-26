@@ -1,7 +1,7 @@
 # Claude Code harness hooks
 
 Claude Code can report its own hook events to the gateway: each tool call it asks for,
-whether the permission check ran, each tool result, sub-agents, session start and stop.
+whether the permission check ran, each tool result, subagents, session start and stop.
 The gateway stores them next to the captured model calls, so the
 web UI can show whether a tool the model asked for actually ran.
 
@@ -103,7 +103,7 @@ Two more labels appear beside these:
   with no final answer yet), because the hook often arrives before the exchange is stored.
   It raises no "Needs a look" item until the turn ends.
 
-Sessions known only from hook events are listed as `hooks only` (◇; ● while active), and one whose only hook events are `SessionEnd` is never shown as active.
+A session known only from hook events is marked "No model calls" in the sessions list (`gateway sessions` prints `hooks only`), and "Active" while it is active. One whose only hook events are `SessionEnd` is never shown as active.
 
 Two viewer texts come from hook events. They appear in the web UI:
 
@@ -120,16 +120,16 @@ Two viewer texts come from hook events. They appear in the web UI:
   That event was not seen in the test runs, so a denied call can show `not run` instead.
 - **What is reported:** the gateway sees what Claude Code reports, not the real effect of
   a tool on the file system or network (see [PLAN.md §3](../../PLAN.md#3-client-support)).
-- **Sub-agents:** their events carry an agent id and type. Each subagent has its own group on
+- **Subagents:** their events carry an agent id and type. Each subagent has its own card on
   the session page, with its runs and its own tool calls. A subagent that another subagent
-  started is nested under that parent's group. The Agent call that started a subagent links
-  to its group. An agent type with no agent id does not make a call a subagent's.
+  started follows it, with "Started by <name>". The Agent call that started a subagent links
+  to its card. An agent type with no agent id does not make a call a subagent's.
 - **Run time:** PostToolUse and PostToolUseFailure carry `duration_ms`: how long the tool ran,
   with any wait for an approval left out. The gateway stores it in `hook_events.duration_ms`
   for hooks that send it. For a call without one, the gap between its hooks is used, and the
   page marks that time with `≈`.
 - **Hook events with no session id (known v1 gap):** they are stored, but not visible in the web UI:
-  its ungrouped list has no hook entries.
+  its list of calls not tied to a session has no hook entries.
   A session id known from an exchange or a hook event is listed normally.
 - **Capture off:** with `capture.enabled: false`, hook events are counted but not stored,
   so the web UI has nothing to show.

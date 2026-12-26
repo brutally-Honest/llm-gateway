@@ -1,7 +1,8 @@
 # Roadmap
 
 What comes next, in order. PLAN.md §7 holds the phases; this is the short list of
-features. Update it when the order changes.
+features. Update it when the order changes. What each release changed is in
+[CHANGELOG.md](../CHANGELOG.md).
 
 v1 is complete (PLAN §7: every phase in the v1 order is done) apart from the Later items
 below and AC44, the API-key smoke test of Phase 1.
@@ -9,31 +10,15 @@ below and AC44, the API-key smoke test of Phase 1.
 ## Next
 Nothing is planned here yet.
 
-## Done
-What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
-- [x] 060 export and noise (`specs/060-export-and-noise/`): export a session from its page as
-  Markdown or JSON, with optional file diffs; unassigned connections grouped by host and
-  port, with the client's own traffic hidden by default — merged in #102.
-- [x] 061 cleanup of old data (`specs/061-cleanup/`): delete sessions, calls and blobs older
-  than N days from `gateway prune`, the Storage section of the web UI's Settings, or
-  `capture.keep_days` on a schedule — see [ADR 0028](decisions/0028-one-write-route-for-cleanup.md) and
-  [capture.md](capture.md#6-cleanup).
-- [x] 062 dead code (`specs/062-dead-code/`): every tracked file checked for what needs it;
-  finished manual checks and unused code removed, stale text corrected, and a
-  [backup how-to](capture.md#7-back-up-the-store) added.
-- [x] 063 secret alerts (`specs/063-secret-alerts/`): a session that touched a secret file or
-  holds a key says so first — see [capture.md](capture.md#secret-alerts).
-- [x] 064 account labels (`specs/064-account-labels/`): each session names the account it came
-  from — see [claude-code.md](clients/claude-code.md#more-than-one-account).
-- [x] 065 network per session (`specs/065-network-per-session/`): each launch is tagged, so its
-  connections go to its own session — see
-  [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
-- [x] 070 agents, files and tools (`specs/070-agents-files-tools/`): each subagent has its own
-  group, and the main agent and the subagents add up to the session; the turns hold only what
-  you typed and your `!` commands; file history on the Files page; tool and cost cards on the
-  Sessions page; read-only commands with `--json`, see [ui.md](ui.md#read-commands).
-
 ## Later
+- Request bodies stored as deltas. Each call sends the whole conversation again; storing only
+  what is new would make the store smaller (by how much is not measured). A schema change; it
+  replaces part of
+  [ADR 0004](decisions/0004-capture-store.md).
+- Decide from real counts which alerts belong in "Needs a look".
+- "You" in a file's history, for changes you made yourself.
+- A total for calls not tied to a session.
+- The cost of side calls: it is in a session's cost, but not shown on its own.
 - JSON export version 2: new turn numbers and an agents list in place of steps nested in the Agent call; then remove the old grouping. Scripts that read version 1 must be updated.
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).
 - Fast-mode and US-only inference prices (020 D6, D16): nothing captured uses them yet;
@@ -44,19 +29,16 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
 - On Ubuntu, test `sandbox.network.allowAllUnixSockets: true` as the workaround for the
   sandbox bug (014 D17).
 - Network connections of sandboxed commands and over SOCKS carry no launch tag, so with several
-  sessions at once they stay unassigned. Idea: a proxy listener per launch (ADR 0030).
-- The speed follow-ups, re-measured after 016.
+  sessions at once they are not tied to a session. Idea: a proxy listener per launch (ADR 0030).
+- The speed follow-ups.
   - Cold view build for large sessions (2.3 s server build at 2,000 calls; 016 research
     2026-11-13).
-  - `/api/today` takes ~930 ms at 500 sessions (10,000 calls), unchanged from before 017;
-    the hook_events scan slice 1 added to it (017 D30) is not measured yet
-    (`specs/017-sessions-list-and-call-details/research.md`, Notes).
-  - The today query scans the effects table, which has no index on time (017 D25).
-  - These two may share one fix (a time index, or running totals); neither is chosen.
-  - Measured in 051 (D12): the slow part of `/api/today` is not the missing index. It is
-    reading each call's usage one by one (`callUsageOf`, about 200 µs a call). On a store of
-    6,000 calls, the first 30-day answer after a restart takes about 1.9 s; later ones take
-    about 70 ms. Reading usage in one batch would fix the first answer.
+  - A long range on a large store is now read on after its request has ended, newest first, so
+    the page fills instead of failing. What was read is kept in memory, so the first load after a
+    restart reads it all again: 6.2 s for 30 days on a seeded store of 65,000 calls (11.6 GB),
+    2.2 s for 7 days (074).
+  - The today totals still scan the effects table, which has no index on time (017 D25), and the
+    hook events. A time index or running totals could fix it; neither is chosen.
 - A session-summary table in the store: per-session totals (calls, tokens, cost, effects)
   kept as calls land, so the sessions list and `/api/today` read one row per session
   instead of rebuilding from every call. A store change, so it needs an ADR.

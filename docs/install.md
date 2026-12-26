@@ -574,7 +574,7 @@ its own session when several run at once
 ([how](clients/claude-code.md#one-settings-file-per-launch)). **Pass** when it does, or when
 network effects are off and nothing needs a tag. **Warn** for a function from before this
 version, or a hand-written one: everything works as before, but with two or more sessions at
-once their connections are listed as unassigned. **Fix:** `gateway install`, then open a new
+once their connections are not tied to a session. **Fix:** `gateway install`, then open a new
 terminal; a terminal that is already open keeps the old function. **Warn** also when the
 function tags launches but the folder for their settings files,
 `~/.local/state/llm-gateway/launches`, cannot be written, with the reason. Claude Code then
@@ -659,10 +659,10 @@ install first.
 
 ## Known limits
 
-- **Several sessions at once: some connections show as unassigned.** The `claude` function tags
+- **Several sessions at once: some connections are not tied to a session.** The `claude` function tags
   each launch, so its connections go to its own session. Commands in Claude Code's sandbox and
   SOCKS connections carry no tag: they are linked only while exactly one session is active, and
-  are listed under "unassigned connections" otherwise
+  are not tied to a session otherwise
   ([details](what-gets-recorded.md#several-sessions-at-once)).
 
 - **Node needs 22.21 or later, or 24 or later, for network effects.** The settings file
