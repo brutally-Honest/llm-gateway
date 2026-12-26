@@ -785,8 +785,9 @@ export function createSessionsPage(handlers) {
       const onlySearch = kind === "all" && !state.account;
       emptyBox = stateBox({
         title: text,
+        text: onlySearch ? "Try fewer words, or show all sessions." : "",
         action: {
-          text: onlySearch ? "Clear the search" : "Show all sessions",
+          text: onlySearch ? "Clear search" : "Show all sessions",
           onClick: () => {
             search.cancel();
             input.value = "";

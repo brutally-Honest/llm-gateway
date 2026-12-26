@@ -172,7 +172,7 @@ test("aLoadingListHoldsRowsAndAnEmptyOneOffersTheNextStep", async () => {
 
   const none = createFilesPage(route({ q: "zz" }), s);
   await settle();
-  rangeButton(none, "Clear the search").fire("click");
+  rangeButton(none, "Clear search").fire("click");
   await settle();
   assert.equal(byTag(none.el, "input")[0].value, "");
   assert.equal(s.asked.at(-1).params.q, undefined);

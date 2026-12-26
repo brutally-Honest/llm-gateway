@@ -211,7 +211,7 @@ export function createFilesPage(route, ctx = {}) {
         title: "No file matches",
         text: `No changed file has “${askedQ}” in its path.`,
         action: {
-          text: "Clear the search",
+          text: "Clear search",
           onClick: () => {
             input.value = "";
             q = "";
