@@ -252,3 +252,36 @@ test("aRedrawHandsTheFocusToTheSameControl", () => {
   P.keepFocus(box, draw(link("#/y")), box);
   assert.equal(focused(), outside, "a focus elsewhere is left alone");
 });
+
+// "Try again" goes with its box: the focus goes to the heading over it, a page's h1 or a dialog's
+// title, unless the page puts it somewhere itself.
+test("tryAgainLeavesTheFocusOnTheHeadingOverIt", () => {
+  const press = (box) => {
+    const b = box.children.find((c) => c.tagName === "button");
+    b.focus();
+    b.fire("click");
+  };
+  const page = new StubElement("div");
+  const top = P.titleRow({ title: "Files" });
+  const place = new StubElement("div");
+  page.append(top.el, place);
+  const failed = P.failedBox("the files", { status: 500, message: "boom" }, () => place.replaceChildren());
+  place.append(failed);
+  press(failed);
+  assert.equal(document.activeElement, top.h1);
+  // an answer that comes later finds the focus already there
+  const slow = P.failedBox("the files", null, () => {});
+  place.append(slow);
+  press(slow);
+  assert.equal(document.activeElement, top.h1);
+  const row = new StubElement("a");
+  const own = P.failedBox("the files", null, () => row.focus());
+  place.append(own);
+  press(own);
+  assert.equal(document.activeElement, row, "the page knows better");
+  const frame = P.dialogFrame({ id: "t", title: "Edit", close() {} });
+  const inDialog = P.failedBox("the call", null, () => {});
+  frame.body.append(inDialog);
+  press(inDialog);
+  assert.equal(document.activeElement, frame.title);
+});

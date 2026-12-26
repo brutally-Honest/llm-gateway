@@ -828,7 +828,13 @@ async function showUnassigned() {
   const mine = ++seq;
   let state = { groups: null, files: [], loading: true, err: null };
   const draw = () => pg.render({ ...state, showHarness: store.get().showHarness, onToggleHarness: setShowHarness });
-  const pg = createUnassignedPage({ getJSON, retry: () => reloadAll() });
+  const pg = createUnassignedPage({
+    getJSON,
+    retry: () => {
+      reloadAll();
+      app.focus({ preventScroll: true }); // the button that was pressed is gone with its page
+    },
+  });
   app.replaceChildren(pg.el);
   draw();
   let shownHarness = store.get().showHarness;
