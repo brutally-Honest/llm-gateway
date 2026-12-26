@@ -66,9 +66,9 @@ see [More than one account](clients/claude-code.md#more-than-one-account). Pick 
 page is about it: the totals, the chart, both tables and the list. They all change at the same
 moment.
 
-A session belongs to one account. Model calls and connections that are tied to no session have none,
-so they count under **All accounts** only. The numbers of all accounts add up to those of **All
-accounts**, except sites: two accounts can use the same one.
+A session belongs to one account, so the sessions of all accounts add up to those of **All
+accounts**, and so do their turns and files. Model calls that are tied to no session have no account:
+they, their tokens and their cost count under **All accounts** only.
 
 ### Tools and cost cards
 
@@ -80,8 +80,7 @@ list and are as high as it is. In a narrower one they are under the list. Each s
 
 - **Cost by model** shows each model's calls and cost, split into main agent and subagents. A
   subagent call that carries no agent id counts as main agent. A model with no price is left out
-  of the amounts, and the heading says so. With two models or more, **All models** at the end adds
-  them up.
+  of the amounts, and the heading says so. **All models** at the end of the box adds them up.
 - **Tools** shows each tool's calls, failed calls, and its typical, longest and total run time.
   "≈" marks a time measured from outside, which can include your approval. The tool that starts
   a subagent is called **Subagent** and has no time. Sessions that sent no hook reports are not
