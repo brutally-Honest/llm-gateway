@@ -747,7 +747,7 @@ ul.effs .linkish code { color: var(--link); }
 /* positioned, so a hidden heading in a wide table scrolls with it and never widens the page */
 .tbox { position: relative; overflow-x: auto; }
 .tabp .show-all { align-self: flex-start; margin-top: 0; }
-.t.list { min-width: 36rem; }
+.t.list { min-width: 34rem; }
 .t.list .c-what { width: 8.5rem; }
 .t.list .c-num { width: 6rem; }
 .t.list .c-bytes { width: 12rem; }
