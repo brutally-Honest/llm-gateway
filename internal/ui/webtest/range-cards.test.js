@@ -244,6 +244,8 @@ test("theCardsHaveOneHeight", () => {
   assert.match(css, /\n\.sp-card-body > \.state \{ height: 100%/, "loading, empty or failed");
   assert.match(css, /\.sp-card-head \{[^}]*height: var\(--ctl\)/, "as high as the filters it stands beside");
   assert.match(css, /\.sp-card-note \{ flex: none/, "what is left out is never cut");
+  const half = css.slice(css.indexOf("@media (min-width: 960px) and (max-width: 1279px) {\n.sp-cards"), css.indexOf(".card-t td.bad {"));
+  assert.match(half, /\n\.sp-costs \.card-t td\.name \{ white-space: normal; overflow-wrap: anywhere; line-height: 16px; \}/, "nor is a model's name in two half-width tables");
   assert.match(css, /\n\.sp-cards \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.match(css, /@media \(max-width: 959px\) \{\n\.sp-cards \{ grid-template-columns: minmax\(0, 1fr\); \}\n\}/, "one above the other");
   const wide = css.match(/@media \(min-width: 1400px\) \{\n([\s\S]*?)\n\}\n/)[1];

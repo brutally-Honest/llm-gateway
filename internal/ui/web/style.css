@@ -562,6 +562,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .card-t th.w-time { width: 4.5rem; }
 .card-t th.w-cost { width: 5.25rem; }
 .card-t th.w-main { width: 5.75rem; }
+.sp-costs .card-t td.name { white-space: normal; overflow-wrap: anywhere; line-height: 16px; }
 }
 .card-t td.bad { color: var(--bad); font-weight: 600; }
 .card-t td.muted { color: var(--muted); }
