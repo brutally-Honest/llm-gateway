@@ -441,7 +441,7 @@
 
 ### #27 BenchmarkSinkProcess (2026-12-05)
 `go test -run '^$' -bench BenchmarkSinkProcess -benchmem -count 5 ./internal/capture/`, an
-8.8 MB request body in 32 KiB chunks and a 4 KiB reply, AMD Ryzen 5 5600G. Medians:
+8.8 MB request body in 32 KiB chunks and a 4 KiB reply, a Linux desktop. Medians:
 
 | | B/op | allocs/op | ns/op |
 |---|---|---|---|
@@ -452,7 +452,7 @@ Bytes allocated per exchange halve (AC22). Time is noisy (5.2-13.0 ms per run af
 not claimed as a win.
 
 ### #23 BenchmarkCheckpointScan and BenchmarkSnapshotBatch (2026-12-05)
-Synthetic non-git tree in `b.TempDir()`, 100 files per folder; Ryzen 5 5600G, warm page
+Synthetic non-git tree in `b.TempDir()`, 100 files per folder; a Linux desktop, warm page
 cache. Old code, no limits:
 
 | files | first checkpoint | repeat | first, memory |

@@ -53,7 +53,7 @@ differences from the approved plan are listed under "As built".
 - **Live by parts.** The hub rebuilds the view when the timeline version or effect version
   moves and sends a `view` event with the overview, the lists and only the turns whose
   content hash changed; the browser renders turns by key and replaces only the changed
-  turn's node (Decisions for Karthik 11, as answered).
+  turn's node (Decisions for the owner 11, as answered).
 
 ## Alternatives considered
 ### A1 — Server builds a view; the browser renders it (chosen)
@@ -178,7 +178,7 @@ Rules, each one function with a table test:
    as the story's effect line: label glyph and word, then the tool call(s) it points at
    (`by`); Commands = tool lines of kind `command`, hooks-only ones included; Sites groups
    connections by host; Context per thread (D12).
-7. **Title** (D10) and **needs-a-look** (Decisions for Karthik 5).
+7. **Title** (D10) and **needs-a-look** (Decisions for the owner 5).
 
 ### API (`internal/ui/api_view.go`)
 - `GET /api/sessions/{id}/view` → `View` JSON; built by `internal/ui/view.go` (the loader,
@@ -211,7 +211,7 @@ generation` line. `-json` = the API's view JSON. Old flat output behind `-entrie
 
 ### Web (`internal/ui/web/`)
 - `style.css`: the mockup's tokens, type, cards, badges, app shell; every page takes the
-  tokens (Decisions for Karthik 9).
+  tokens (Decisions for the owner 9).
 - New `session-page.js` (three-column layout, overview, turn list with the current mark,
   keyed live updates via `mergeView`), `story.js` (turn cards, steps, tool and effect lines,
   between blocks), `side-card.js` (tabs), `dialog.js` (one dialog shape, Back stack, Show in
@@ -251,7 +251,7 @@ effect and between block. `--fast` shrinks the 2-minute Bash to 5 s.
   the drawer's tests are hosted by `webtest/drawer-host.js`.
 - `internal/ui/webtest/contrast.test.js`: its pairs move to the new tokens (text, muted,
   accent, ok, bad, warn, add, del on bg, card and panel, both themes), all ≥ 4.5:1.
-- Retired with the code they test (research Decisions for Karthik 15, as answered): `turns`,
+- Retired with the code they test (research Decisions for the owner 15, as answered): `turns`,
   `strip`, `stats`, `context`, `keybar`, `filters`, `tool-card` and the placement half of
   `effects`. Each one is removed in the same commit as the code it covered and listed in
   research.md with the Go test that now covers the same fact or the AC that drops the
@@ -279,7 +279,7 @@ Differences from the plan as approved (D14), each folded into the sections above
   tool); the Commands card clamps to one line.
 - The tools endpoint gained `hook_omitted_bytes`.
 - AC15 amended: the CLI's `-json` matches `/view` in every field except `version`.
-- After Karthik's review (2026-11-13, research.md): the story scrolls inside its own card
+- After the owner's review (2026-11-13, research.md): the story scrolls inside its own card
   (`.storycol`); a turn's steps sit on a stepper, folded behind one line each, with the
   open folds kept in the page across live redraws and opened by `place()` through
   `story.js` `reveal()`; `Turn.Models` and the header's model tag; Files rows are the name

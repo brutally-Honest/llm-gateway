@@ -11,7 +11,7 @@ branch: feat/027-ui-polish
 
 > 2026-11-22: Built without the agent-loop kit.
 
-Styles, theming and small UI changes, each proposed by Karthik, shown in light and dark at
+Styles, theming and small UI changes, each proposed by the owner, shown in light and dark at
 1,440 and 2,560 px, and accepted one at a time. Built outside the agent loop. One line per
 accepted change; decisions are in `research.md`.
 

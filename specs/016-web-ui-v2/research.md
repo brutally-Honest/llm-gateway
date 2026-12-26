@@ -10,37 +10,37 @@ feature: 016-web-ui-v2
   call or tool end seen in the turn, and "running" while the session is active (recommended:
   honest, never counts idle time) B) at the next prompt (simple, but counts the time the user
   spent reading)
-  - Answer (Karthik, 2026-11-11): A. Plus: a turn with no final answer shows its end state as
+  - Answer (the owner, 2026-11-11): A. Plus: a turn with no final answer shows its end state as
     glyph + word: running (session active), interrupted, or ended by error.
 - **Q2** (answered) T007 — What does `gateway timeline` print by default once it follows the
   view? — options: A) the turn view in text, `-json` the API's view object, today's flat
   entry list behind a new `-entries` flag (recommended: one source of truth, old output still
   reachable for scripts) B) keep the flat list as default and add `-turns`
-  - Answer (Karthik, 2026-11-11): A.
+  - Answer (the owner, 2026-11-11): A.
 - **Q3** (answered) T006 — How much does one view response carry for a 2,000-call session? —
   options: A) every turn at once with tool lines and effects, but no tool inputs, results,
   diffs or thinking (fetched when a dialog opens); measure against the 1.2× budget before
   and after (recommended) B) page turns (first 50, then "Load more") from the start
-  - Answer (Karthik, 2026-11-11): A. Measure both cold (fresh gateway, no cache) and warm
+  - Answer (the owner, 2026-11-11): A. Measure both cold (fresh gateway, no cache) and warm
     against the budget, and keep 013's constraint: a 2,000-call session renders within 2 s
     of its data arriving. Record the numbers here.
 - **Q4** (answered) T008 — The chosen mockup drops 013's key bar and most shortcuts (`e` next
   error, `t` next tool, `h` hooks, `/` filter, Backspace). Keep any? — options: A) no key bar;
   keep `j`/`k` for turns, arrow keys in tabs, Esc in dialogs (recommended; written into AC13)
   B) keep the key bar and all 013 shortcuts that still have a target
-  - Answer (Karthik, 2026-11-11): A. Every action stays reachable by Tab/Enter on real buttons
+  - Answer (the owner, 2026-11-11): A. Every action stays reachable by Tab/Enter on real buttons
     and links.
 - **Q5** (answered) T009 — 013's text filter and tool-name picker over turns have no place in
   the mockup. Drop them? — options: A) drop in 016; the right card's lists cover "where did
   this file / command / site come from" (recommended) B) keep a filter box above the story
-  - Answer (Karthik, 2026-11-11): A.
+  - Answer (the owner, 2026-11-11): A.
 
 ## Decisions
 - D1 (2026-11-10) — Built outside the agent-loop kit, like 014 and 015: one branch, feature
   tasks first, the seed early, functional tests near the end, `make verify` green after every
   commit, a git note per commit, leaks patched as found and logged here as dated lines; no
-  `/al-*` commands, no `loop.sh`, no approval fingerprints — Karthik's choice.
-- D2 (2026-11-10) — Reference: `mockups/v4-story.html`, chosen by Karthik after two rounds of
+  `/al-*` commands, no `loop.sh`, no approval fingerprints — the owner's choice.
+- D2 (2026-11-10) — Reference: `mockups/v4-story.html`, chosen by the owner after two rounds of
   feedback; variants 1–3 removed (in git history at 36233f6). The spec wins where they differ.
   mockups removed in 031, see git history
 - D3 (2026-11-10) — Split: 016 is the session page (15 ACs), 017 the sessions list and the
@@ -62,7 +62,7 @@ feature: 016-web-ui-v2
 - D9 (2026-11-10) — An edit between turns gets its own block only when it is an `outside`
   file change whose checkpoint window starts before the next turn's prompt; it is worded
   "seen between turns N and N+1", since the gateway sees when a change was found, not when it
-  was made (mockup choice, refined by Karthik).
+  was made (mockup choice, refined by the owner).
 - D10 (2026-11-10) — A session with no captured prompt is titled from what is known, never
   its key: generated title → first prompt → "Hooks only · <folder>" or "No prompt ·
   <folder>" → "Hooks only · <client> · <start time>" (mockup choice).
@@ -71,16 +71,16 @@ feature: 016-web-ui-v2
   mockup accuracy bug.
 - D12 (2026-11-10) — Context is per thread: each row says what was added since the previous
   call of the same thread; side calls are separate requests and left out (mockup choice).
-- D14 (2026-11-11) — 016 spec, plan and tasks approved by Karthik with Q1–Q5 and the 15
+- D14 (2026-11-11) — 016 spec, plan and tasks approved by the owner with Q1–Q5 and the 15
   recommendations folded in; 017 stays spec-only until 016 is built. Build rules: no
   agent-loop kit, feature tasks first, one or two functional tests per part near the end,
   `make verify` green after every commit, a git note per commit, no push without his OK, the
   gateway service is never restarted by the agent (commands are printed for him).
 - D13 (2026-11-10) — `gateway timeline` follows the server view; its pinned tests
   (`internal/timeline/render_test.go`, `cmd/gateway/viewer*_test.go`) are updated in the open
-  in T007, each change noted under Notes with why (Karthik's rule).
+  in T007, each change noted under Notes with why (the owner's rule).
 
-## Decisions for Karthik
+## Decisions for the owner
 Choices made while drafting that you were not asked about. Each has a recommendation; say if
 you want another.
 
@@ -132,7 +132,7 @@ you want another.
     test is weakened. *Recommend: yes.* Alternative: keep the old modules alive for their
     tests — dead code kept to keep tests green.
 
-Answer (Karthik, 2026-11-11): all 15 accepted. #11 adds: the browser also renders turns by
+Answer (the owner, 2026-11-11): all 15 accepted. #11 adds: the browser also renders turns by
 key and replaces only the changed turn's node. #15 is accepted on these conditions: each
 retired web test is removed in the same commit as the code it covered; this file lists each
 one with either the Go test that now covers the same fact or the AC that drops the feature;
@@ -178,7 +178,7 @@ no test is retired for any other reason.
   usage tests pass unchanged. `internal/timeline/render_test.go` needed no change: the flat
   renderers it pins are unchanged and still used by `-entries`.
 
-### Retired and changed tests (Decisions for Karthik 15, as answered)
+### Retired and changed tests (Decisions for the owner 15, as answered)
 Each retired test is removed in the commit that removes the code it covered, with the Go or
 web test that now covers the same fact, or the AC that drops the feature.
 
@@ -272,7 +272,7 @@ web test that now covers the same fact, or the AC that drops the feature.
   `omittedNote(det.hook_omitted_bytes)`), and `view.test.js` (T014) renders them; the hook
   input still has no raw link, the input and result keep theirs.
 - 2026-11-11 — T016: `docs/manual-checks/016-session-page.md` run with the `ui-check` skill in
-  Chrome (1,440 × 900, then 1,000 × 800), Karthik watching, on a throwaway gateway (ports
+  Chrome (1,440 × 900, then 1,000 × 800), the owner watching, on a throwaway gateway (ports
   17195–17199, stub upstream) seeded with `seed-session.mjs --fast`. GIF:
   `~/Downloads/016-session-page-2026-11-11.gif`. Expected against seen:
   | step | expected | seen | match |
@@ -295,13 +295,13 @@ web test that now covers the same fact, or the AC that drops the feature.
   | 21 contrast | every pair ≥ 4.5:1 both themes | in-page snippet: dark 474 text nodes, min 6.24:1 (519 with a file dialog open, min 6.24); light 474, min 5.90:1 (519 with a file dialog, min 5.90; tool dialog 30 nodes, min 6.29); none below 4.5. Lighthouse not run (not reachable from the extension) | yes (snippet); Lighthouse NOT EXERCISED |
   | 22 CLI | text and `-json` match the page and `/view` | text matched the seed's lines; `-json` equals `/view` in every field except `version` (CLI `""`, API the cache build key) | yes, `version` differs |
   | 23 2,000 calls ≤ 2 s | | warm reload: 200 turns, 2,000 `#n` links drawn by 586 ms after navigation start (`/view` answered at 67 ms). Cold first open: `/view` 2.31 s (1.3 MB, the server build measured in T006) then drawn ≤ 0.38 s after it, ≈ 2.7 s in all | warm yes; cold over by the server build |
-  Open for Karthik: (a) a command's tool line sums the line counts of the changes labelled to it
+  Open for the owner: (a) a command's tool line sums the line counts of the changes labelled to it
   (turn 4 `Bash … +7 −1`); the mockup shows counts on Edit/Write only — keep or drop? (b) the
   CLI's `-json` sends `version: ""` where the API sends its build key — AC15 says "the same
   view object"; fill it in the CLI or accept? (c) the cold 2,000-call open is ≈ 2.7 s, of which
   2.3 s is the server build (within the 1.2× budget of T006); the browser render alone is
   ≤ 0.6 s.
-- 2026-11-11 — Attribution wording, Files tab against the story (asked by Karthik before the
+- 2026-11-11 — Attribution wording, Files tab against the story (asked by the owner before the
   final report). They differed: the story's effect lines show spec 015's label as glyph and
   word (`● named`, `◐ only one running`, `◌ several running`, `○ outside any tool call`,
   `⚙ harness`), while the Files tab's rows said it in other words (`by #10 Edit …`,
@@ -318,7 +318,7 @@ web test that now covers the same fact, or the AC that drops the feature.
 - 2026-11-11 — Light theme: the mockup's `--ok`/`--add` (#15803d) and `--warn` (#a16207)
   read 4.29–4.49:1 on the panel shades; darkened to #166534 and #854d0e. Probed: restoring
   #a16207 fails `contrast.test.js` (`light: warn on panel is 4.48`).
-- 2026-11-12 — Time card split (asked by Karthik before the browser look). `6e680d9` counted
+- 2026-11-12 — Time card split (asked by the owner before the browser look). `6e680d9` counted
   every second outside a turn's model and tool time as waiting, gaps between turns included
   (21.8 s = 5.5 + 1.48 + 14.82 in `TestView_Times`), so idle time between prompts read as
   waiting. Waiting and between turns are now two parts: **waiting** is the sum of the turn
@@ -332,7 +332,7 @@ web test that now covers the same fact, or the AC that drops the feature.
   while a non-Agent tool runs would be counted in both). Pinned by `TestView_Times`,
   `TestView_TimeLineText` (CLI line) and `view.test.js` (card text); each fails without the
   change.
-- 2026-11-13 — Karthik's answers to the three open points of the T016 run and the one in
+- 2026-11-13 — the owner's answers to the three open points of the T016 run and the one in
   the T003 notes:
   1. **Line counts on a command's tool line** (point a): kept, summed only from file changes
      labelled `named` or `only one running`; `several running` changes are not counted. No
@@ -369,7 +369,7 @@ web test that now covers the same fact, or the AC that drops the feature.
   call`); turn 5's two Bash lines carry no line counts (answer 1). Contrast snippet: dark
   474 text nodes, min 6.24:1; light 474, min 5.90:1; none below 4.5.
 - 2026-11-13 — Manual check `docs/manual-checks/016-session-page.md` (T016): passed,
-  Karthik's verdict after reviewing the GIF (`~/Downloads/016-session-page-2026-11-11.gif`).
+  the owner's verdict after reviewing the GIF (`~/Downloads/016-session-page-2026-11-11.gif`).
 
 - 2026-11-13 — Answer 1 is now pinned: `TestView_CommandLineCountsLeaveOutSeveral`
   (`internal/timeline/view_test.go`) has one Bash call with a `named` and an `only one
@@ -377,7 +377,7 @@ web test that now covers the same fact, or the AC that drops the feature.
   line reads `+4 −1`, the second has no counts. Probed: counting several-running changes
   on each candidate's line makes it fail (`9 3, want 4 1`; `5 2, want -1 -1`).
 
-- 2026-11-13 — Karthik's review of the merged page (PR #44), on his own session in the
+- 2026-11-13 — the owner's review of the merged page (PR #44), on his own session in the
   real gateway, four changes; built on `feat/016-session-page-feedback` outside the kit
   (D1), spec amended in place:
   1. **The story in its own card** (AC3): the middle column scrolled with its scrollbar at
@@ -418,7 +418,7 @@ web test that now covers the same fact, or the AC that drops the feature.
   check; `dc421b1` dialog reopen fix; `7584cc3` T016 record. After it: `6e680d9`, `e1cd236`
   (Time card), `320966f` (Commands clamp), `8b406f8` (Files wording).
 - Build rules (D14): `make verify` green after every commit, a git note per commit, PLAN §11
-  subjects, no AI attribution, no push without Karthik's OK, his gateway service never
+  subjects, no AI attribution, no push without the owner's OK, his gateway service never
   restarted by the agent (commands printed instead).
 - A commit subject containing `: approve ` is blocked by the kit guard; approval is
   recorded as D14 and the spec/plan approval fields stay empty (as in 015).

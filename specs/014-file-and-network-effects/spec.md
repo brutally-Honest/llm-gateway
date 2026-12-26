@@ -177,4 +177,4 @@ This changes earlier features:
 ## Open questions
 
 ## Changelog
-- v1 (2026-11-08) — first draft, with Karthik's answers to K1–K10 (research.md)
+- v1 (2026-11-08) — first draft, with the owner's answers to K1–K10 (research.md)

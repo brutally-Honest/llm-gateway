@@ -7,7 +7,7 @@ status: done
 ---
 
 ## Problem
-Seen on a Mac with Claude Code 2.1.340 in auto mode, under the company's managed settings.
+Seen on a Mac with Claude Code 2.1.340 in auto mode, under managed settings.
 One short typed prompt ("run this curl with Bash") showed on the session page as
 "3 prompts":
 
@@ -47,15 +47,15 @@ Two more problems found while preparing v1.0.0:
 
 ### What the Linux reproduction found (item 1)
 A throwaway gateway (ports 17495–17499, temp config, temp store) and Claude Code 2.1.340
-on this Linux machine, using the owner's personal login, `--permission-mode auto` (every
+on this Linux machine, using this account's login, `--permission-mode auto` (every
 hook payload said `"permission_mode":"auto"`), and `claude` run by its full path, never
 through the installed `claude` function. Four prompts were tried: a curl GET and a curl
 POST with `-p`, then the same POST and a "write a file outside the folder, then POST it"
 command in an interactive session. **The classifier never ran.** No captured call held
 `<user_claude_md>`, `<transcript>` or `<severity>`, none used `claude-sonnet-5`, and no
 `PermissionRequest` hook fired. Each run was one clean turn, and none was "interrupted".
-The likely reason is that the classifier is switched on by the work Mac's managed settings
-and is off for this personal account. Items 3–5 therefore wait for a sanitised capture
+The likely reason is that the classifier is switched on by the Mac's managed settings
+and is off for this account. Items 3–5 therefore wait for a sanitised capture
 from the Mac (see the last section).
 
 The cause of the missing prompt did reproduce, by reading the code:

@@ -7,9 +7,9 @@ feature: 020-api-equivalent-cost
 <!-- Answer by changing "(open)" to "(answered)" and writing the answer underneath. -->
 
 ## Decisions
-- D1 (2026-11-15) — Karthik: built by hand, no agent-loop kit (no /al-* commands), so
+- D1 (2026-11-15) — the owner: built by hand, no agent-loop kit (no /al-* commands), so
   spec.md stays a draft with no approval stamps and there is no tasks.md. Decided by
-  Karthik before the build: a checked-in price table with effective dates; the 5m/1h
+  the owner before the build: a checked-in price table with effective dates; the 5m/1h
   split from usage, else all at 5m and marked estimated; the four places; "— no price
   for <model>" with partial totals ("≥"); server computes, browser formats; computed on
   read, no stored cost; side calls count; no-usage calls cost "—".
@@ -81,7 +81,7 @@ feature: 020-api-equivalent-cost
   every file, allows money only in `cost.js` (no other file writes a currency sign, a
   `$`-amount or reads an amount field), and requires `cost.js` to label amounts
   "API-equivalent … not what was charged" and every file that reads a cost to go through
-  it. Flagged to Karthik in the report, since it edits an older feature's check.
+  it. Flagged to the owner in the report, since it edits an older feature's check.
 - D13 (2026-11-15) — Sessions list: the cost is a column of its own after Tokens, "API-eq.
   cost", one line, its header hover saying what the amount is. The page overview puts
   "API-equivalent cost: $X" in its foot after the tokens line; the Today line ends with
@@ -92,13 +92,13 @@ feature: 020-api-equivalent-cost
   column off (the Session column stayed at its 20rem, 280 px at the 14 px root). The cost
   is now the Tokens cell's second line, "$X API-eq.", with its hover; the Tokens header's
   hover explains the line. No width is added.
-- D15 (2026-11-15) — Correction to D12, on Karthik's question: the money regex existed on
+- D15 (2026-11-15) — Correction to D12, on the owner's question: the money regex existed on
   main (013, since 409ed1d). D12's first replacement dropped two of its patterns, so a
   "$5" in the middle of a string in another file would have passed. They are restored
   (`[$€£]\s*\d`, `\$\{[^}]*\}\s*usd`), so the money check is a superset of main's for
   every file but cost.js; a planted "Total: $5" in session-page.js fails it. What it no
   longer bans is the words "cost" and "price", which the labels need.
-- D16 (2026-11-15) — Karthik: price fast mode from the published fast rates if any capture
+- D16 (2026-11-15) — the owner: price fast mode from the published fast rates if any capture
   marks it, else keep D6. Checked on a fresh read-only copy of the real store (2,494
   exchanges, to 16:10): none of the 2,474 request bodies has a `speed` field, no request
   sends a fast-mode beta header, and all 2,457 usage events report `speed: standard`
@@ -106,7 +106,7 @@ feature: 020-api-equivalent-cost
   stands: a call whose usage reports a non-standard speed stays "no price for <model>
   (fast)" rather than priced from rates the table does not hold. Adding it later is a
   `speed` column in the table and a row per fast rate.
-- D17 (2026-11-15) — Karthik: fix the 1,440 px Tokens overflow (Notes, check) on this
+- D17 (2026-11-15) — the owner: fix the 1,440 px Tokens overflow (Notes, check) on this
   branch. Below 1,600 px the Tokens cell wraps at its " · " separators like Work and
   Changes (017 D49): each count is an unbreakable `.seg` part with the dots as text
   between them, in the same media query; the cost stays a line of its own that never
@@ -137,7 +137,7 @@ all protocol `anthropic`:
 ### Check on the real gateway (2026-11-15)
 `docs/manual-checks/020-cost.md`, Chrome, the real service on this branch's build
 (`~/.local/bin/gateway`, the old binary kept as `gateway.bak-020`) and a throwaway gateway
-for the seeded session. Karthik accepted the 2,560 px pass (with D15) and asked for the
+for the seeded session. The owner accepted the 2,560 px pass (with D15) and asked for the
 header alignment, the fast-mode check (D16) and the 1,440 pass.
 
 - 2,560 px (`innerWidth` 2560), light and dark, build bbffe91: every step of §1–§3 as
@@ -173,5 +173,5 @@ Sessions list, real store, 15 rows, scanned in the page (widths from the DOM):
 
 Work and Changes stay on one line at 2,560 too. The Session column's own lines shorten
 with "…" by 017's design (1,440: 3 titles, 13 folder lines, 7 needs-a-look; 2,560: 1
-title, 7 needs-a-look). Karthik accepted the 1,440 pass and the ellipsis; the 2,560 pass
+title, 7 needs-a-look). The owner accepted the 1,440 pass and the ellipsis; the 2,560 pass
 showed nothing different from before, so the re-check is accepted on his instruction.

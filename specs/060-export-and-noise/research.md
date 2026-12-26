@@ -17,7 +17,7 @@
 - **D14** (2026-12-19) — The "show harness" choice is in memory, shared by the section and the page, and not saved: a saved choice would make the default no longer the default on the next visit.
 
 ## Notes
-- Baseline on main (42214be), `BenchmarkUnassigned10k`, 500 sessions + 10,000 unassigned connections (9 in 10 to the harness host), `-benchtime 20x`, Ryzen 5 5600G:
+- Baseline on main (42214be), `BenchmarkUnassigned10k`, 500 sessions + 10,000 unassigned connections (9 in 10 to the harness host), `-benchtime 20x`, a Linux desktop:
   - sessions list (`/api/sessions?limit=50`): 9.43 ms/op
   - list's section (`/api/effects/unassigned?limit=10`): 0.16 ms/op, 2.7 KB
   - unassigned page (three pages of 5000): 36.1 ms/op, 2.73 MB of JSON, 35.8 MB allocated

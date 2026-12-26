@@ -12,7 +12,7 @@
   made: quota probe (429, `max_tokens:1`, user text `quota`), title generation, two main
   calls. Still no classifier for a POST, nor for writing `../outside/note.txt` and
   uploading it. No `PermissionRequest` hook fired. Conclusion: classifier off for this
-  account/device. The Mac is under company managed settings, which most likely turn it on.
+  account/device. The Mac is under managed settings, which most likely turn it on.
 - (2026-12-09) The missing prompt: capture stores the whole body (32 MiB limit). The cut is
   `timeline.cut` at `Options.Cut`, which the UI sets to `entryCut` = 16 KiB
   (`internal/ui/entries.go:12`), applied to every entry's text in `exchangeBody` before
