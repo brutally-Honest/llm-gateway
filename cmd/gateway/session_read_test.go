@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,6 +151,28 @@ next:
 	return d.String() + strings.Join(parts, ",") + closing
 }
 
+// modelsByName is a row with its models sorted by name and every other byte as it was. The
+// fixtures' models are all known.
+func modelsByName(t *testing.T, row json.RawMessage) json.RawMessage {
+	t.Helper()
+	var r struct {
+		Models json.RawMessage `json:"models"`
+	}
+	var names []string
+	if err := json.Unmarshal(row, &r); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(r.Models, &names); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(names)
+	sorted, err := json.Marshal(names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Replace(row, append([]byte(`"models":`), r.Models...), append([]byte(`"models":`), sorted...), 1)
+}
+
 type readDocument struct {
 	Format  string            `json:"format"`
 	Version int               `json:"version"`
@@ -173,7 +196,8 @@ func readJSON(t *testing.T, dir string, args ...string) (readDocument, string) {
 
 const allTime = "2026-01-01T00:00:00Z"
 
-// 070 AC17: the rows of `gateway sessions --json` are the bytes of GET /api/sessions.
+// 070 AC17: the rows of `gateway sessions --json` are the bytes of GET /api/sessions, but for
+// the order of the models: by name here, the main agent's most used first in the list (074).
 func TestSessionsCommand_RowsAreTheAPIs(t *testing.T) {
 	dir, _ := sessionReadStore(t)
 	doc, out := readJSON(t, dir, "sessions", "--since", allTime)
@@ -187,6 +211,17 @@ func TestSessionsCommand_RowsAreTheAPIs(t *testing.T) {
 	if doc.Format != "llm-gateway.sessions" || doc.Since != allTime || doc.Total != page.Total || len(doc.Items) != len(page.Items) ||
 		!strings.HasPrefix(out, `{"format":"llm-gateway.sessions","version":1,"since":"`+allTime+`","items":[`) {
 		t.Fatalf("doc %+v, api %d of %d rows\n%.300s", doc, len(page.Items), page.Total, out)
+	}
+	reordered := 0
+	for i := range page.Items {
+		row := modelsByName(t, page.Items[i])
+		if !bytes.Equal(row, page.Items[i]) {
+			reordered++
+		}
+		page.Items[i] = row
+	}
+	if reordered == 0 {
+		t.Error("the list names every session's models by name")
 	}
 	for i := range doc.Items {
 		if !bytes.Equal(doc.Items[i], page.Items[i]) {

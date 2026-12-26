@@ -65,6 +65,8 @@ type rowFacts struct {
 	lookKinds  []timeline.LookKind
 	// heldLook is what a live view holds back while the last turn runs (051 D39)
 	heldLook []timeline.LookKind
+	// models are the session's known models, the main agent's most used first, then by use
+	models []string
 	// account is not named: a row gets the user's name for it when it is served (spec 064)
 	account timeline.Account
 }
@@ -80,7 +82,7 @@ func rowFactsOf(v timeline.View) rowFacts {
 		prompts: o.Prompts, ran: o.UserCommands, agents: agents, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
 		commands: o.Commands.Count, clockMS: o.Time.ClockMS,
 		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds, heldLook: o.HeldLook,
-		account: o.Account,
+		account: o.Account, models: o.ModelsByOwner,
 	}
 }
 
@@ -202,7 +204,7 @@ func cloneMemo(m digestMemo) digestMemo {
 	m.digest = cloneDigest(m.digest)
 	m.row.lookKinds = append([]timeline.LookKind(nil), m.row.lookKinds...)
 	m.row.heldLook = append([]timeline.LookKind(nil), m.row.heldLook...)
-	m.row.account.Orgs = slices.Clone(m.row.account.Orgs)
+	m.row.account.Orgs, m.row.models = slices.Clone(m.row.account.Orgs), slices.Clone(m.row.models)
 	return m
 }
 
