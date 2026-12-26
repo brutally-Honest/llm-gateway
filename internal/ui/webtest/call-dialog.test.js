@@ -274,7 +274,7 @@ test("callDialogShowsFactsAndContext", async () => {
   for (const re of [/Model m1/, /Duration 1\.0s/, /Stop reason end turn/, /Context 160/]) assert.match(t, re);
   // the thread is said once, under the title (027 C4)
   assert.doesNotMatch(textOf(withClass(h.root, "call-top")[0]), /Thread/);
-  assert.match(t, /Model call · turn 1/);
+  assert.match(t, /model call · turn 1/);
   assert.match(t, /Call #2/);
   assert.match(t, /2 of 3 · main/);
   const ctx = byTag(h.root, "section").find((s) => /^Context/.test(textOf(s).trim()));
@@ -533,7 +533,7 @@ test("callDialogMissingDataSaysWhy", async () => {
   assert.equal(byTag((await openOne(detail("a"))).root, "a").filter((a) => /cut short/.test(a.textContent)).length, 0, "a whole reply has no such link");
   const failed = host({ start: [null, "b"], load: async () => { throw new Error("boom"); } });
   await tick();
-  assert.match(failed.text(), /Call details unavailable: boom/);
+  assert.match(failed.text(), /Could not load the call details.*Try again/s);
   assert.ok(byTag(failed.root, "a").some((a) => a.href === "#/exchanges/b"), "the raw links need only the id");
 });
 
@@ -541,7 +541,7 @@ test("callDialogMissingDataSaysWhy", async () => {
 test("sideCallIsNotRed", async () => {
   const d = detail("a", { turn: 0, facts: { model: "m1", dur_ms: 100, start: "", stop: { word: "429 Too Many Requests" }, thread: { kind: "side", label: "quota probe" }, ctx: 10 } });
   const h = await openOne(d);
-  assert.match(h.text(), /Side call/);
+  assert.match(h.text(), /side call/);
   assert.match(h.text(), /1 of 3 · quota probe/);
   assert.match(h.text(), /429 Too Many Requests/);
   assert.equal(withClass(h.root, "bad").length, 0, "not marked bad");

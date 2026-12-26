@@ -270,7 +270,7 @@ test("callDetailSecond504ShowsTheReason", async () => {
   const r = await openCall("d2", [504, 504]);
   assert.deepEqual(r.delays, [1000]);
   assert.equal(r.detailAsks(), 2, "one retry only");
-  assert.match(r.text(), /Call details unavailable: store timed out/);
+  assert.match(r.text(), /Could not load the call details .*store timed out\./s);
 });
 
 // E3: a URL naming a call the session does not have shows the "no such call" note and no
