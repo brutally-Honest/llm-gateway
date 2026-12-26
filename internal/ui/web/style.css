@@ -426,7 +426,6 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-table th.dur { width: 88px; }
 .sl-table th.last { width: 120px; }
 @media (max-width: 1279px) {
-.sl-table th.look { width: 190px; }
 .sl-table th.did { width: 170px; }
 .sl-table th.cost { width: 128px; }
 .sl-table th.dur { width: 76px; }
@@ -586,7 +585,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .toc-item .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc-item .m { display: flex; gap: var(--s1); font-size: var(--fs-xs); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .toc-item .m .bad { color: var(--bad); font-weight: 600; }
-.toc-item .m .warn { color: var(--warn); }
+.toc-item .m .ok { color: var(--ok); }
 
 /* the tabs: their row stays under the header; the Formatted / Raw switch ends it */
 .sesstabs > .tabs-row { position: sticky; top: var(--head-h); z-index: 5; display: flex; align-items: center; gap: var(--s3); background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -829,6 +828,7 @@ ul.effs .linkish code { color: var(--link); }
    Main agent | Subagents switch above it */
 @media (max-width: 959px) {
   .cols { grid-template-columns: 15.5rem minmax(0, 1fr); gap: var(--s4); }
+  .tabs-row > .tabs { flex-wrap: wrap; gap: 0 var(--s4); }
   .session-page .strip .fact { padding-left: var(--s3); padding-right: var(--s3); }
   .session-page .strip .look-fact { min-width: 12rem; }
 }

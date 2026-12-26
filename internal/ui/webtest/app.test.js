@@ -348,6 +348,33 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   assert.equal(crumbs, "Sessions /", "the page's heading says which page it is; the crumb is the way back");
 });
 
+// 073 AC13, D21: when another page of the calls does not load, the rows on screen stay and the
+// pager says so; pressing it again asks for the same page.
+test("anotherPageOfUngroupedCallsThatFailsKeepsTheRows", async () => {
+  const u = { value: 1, unreported: 0 };
+  const item = (id, title) => ({ id, client: "unknown", models: ["m1"], first_at: "2026-01-01T00:00:00Z", errors: 0, title, usage: { input: u, output: u, cache_read: u } });
+  replies["/api/ungrouped"] = { items: [item("x1", "first page")], next_after: "p2" };
+  location.hash = "#/";
+  for (const fn of listeners.hashchange) fn();
+  location.hash = "#/ungrouped";
+  for (const fn of listeners.hashchange) fn();
+  for (let i = 0; i < 6; i++) await settle();
+  const page = withClass(byId("app"), "ungrouped-page")[0];
+  const [, next] = byTag(withClass(page, "pager")[0], "button");
+  const words = () => textOf(page).replace(/\s+/g, " ");
+  plans["/api/ungrouped"] = [{ status: 500, statusText: "Internal Server Error", message: "store broke" }];
+  next.fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(words(), /first page/, "the rows stay");
+  assert.match(words(), /Page 1 .*Could not load page 2: store broke/);
+  replies["/api/ungrouped"] = { items: [item("x2", "second page")], next_after: null };
+  next.fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(words(), /second page/);
+  assert.doesNotMatch(words(), /Could not load/);
+  assert.match(words(), /Page 2/);
+});
+
 // AC12, research D43: the full exchange page sits in the sessions list's column, titled with
 // its call's number, its status as glyph and word and its facts labelled; the breadcrumb
 // names its session and call, or the calls not tied to one for a call no session claims; the call

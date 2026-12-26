@@ -27,6 +27,7 @@ export function titleRow({ title = "", trail = [], right = null } = {}) {
   const row = el("div", "title-row");
   const back = el("span", "title-trail");
   const h1 = el("h1", "", title);
+  h1.tabIndex = -1; // takes the focus when the control that had it is gone
   const setTrail = (parts) => {
     const c = crumbs(parts);
     back.replaceChildren(...(c ? [c] : []));
@@ -233,8 +234,9 @@ export function pathNode(path, full = path) {
 }
 
 // pager ends a page's main list: Previous, "Page N of M", Next and the count. go(delta) is asked
-// for -1 or 1. set({ page, pages, count, busy }) draws it; pages null means not known yet.
-export function pager({ go, label = "Pages" }) {
+// for -1 or 1. set({ page, pages, count, busy }) draws it; pages null means not known yet. rest
+// returns what takes the focus when neither button can; tells reads the count and say() out.
+export function pager({ go, label = "Pages", tells = false, rest = () => null }) {
   const root = el("nav", "pager");
   root.setAttribute("aria-label", label);
   const prev = button("btn sm", "‹ Previous", () => go(-1));
@@ -242,12 +244,18 @@ export function pager({ go, label = "Pages" }) {
   const at = el("span", "pg-label");
   at.setAttribute("role", "status");
   const total = el("span", "pg-count");
+  if (tells) total.setAttribute("role", "status");
   root.append(prev, at, next, total);
   return {
     el: root,
     prev,
     next,
+    // say puts a note in the count's place, such as why another page did not load
+    say(text) {
+      if (total.textContent !== text) total.textContent = text;
+    },
     set({ page, pages = null, more = false, count = "", busy = false }) {
+      const was = document.activeElement;
       const text = pages === null ? `Page ${page}` : `Page ${page} of ${pages}`;
       if (at.textContent !== text) at.textContent = text;
       if (total.textContent !== count) total.textContent = count;
@@ -257,6 +265,11 @@ export function pager({ go, label = "Pages" }) {
         if (busy && !off) b.setAttribute("aria-disabled", "true");
         else b.removeAttribute("aria-disabled");
       }
+      // a button that has just become disabled cannot keep the focus
+      if ((was !== prev && was !== next) || !was.disabled) return;
+      const other = was === prev ? next : prev;
+      const to = other.disabled ? rest() : other;
+      if (to) to.focus({ preventScroll: true });
     },
   };
 }
@@ -289,7 +302,7 @@ export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = nul
 
 // keepFocus runs redraw, which draws box's content anew, and hands the focus to the control that
 // is what the focused one was: of the same data-k or address, and of several the one at the same
-// place. fallback takes the focus when there is none.
+// place. fallback, a node or what returns it, takes the focus when there is none.
 export function keepFocus(box, redraw, fallback = null) {
   const at = document.activeElement;
   const keyOf = (n) => (n.dataset && n.dataset.k) || n.href || "";
@@ -298,9 +311,9 @@ export function keepFocus(box, redraw, fallback = null) {
   const key = held && keyOf(at);
   const place = key ? named(box, key).indexOf(at) : 0;
   redraw();
-  if (!held) return;
+  if (!held || box.contains(document.activeElement)) return; // it is still there, or moved on
   const now = key ? named(box, key) : [];
-  const twin = now[Math.min(place, now.length - 1)] || fallback;
+  const twin = now[Math.min(place, now.length - 1)] || (typeof fallback === "function" ? fallback() : fallback);
   if (twin) twin.focus({ preventScroll: true });
 }
 

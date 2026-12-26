@@ -69,6 +69,7 @@ const media = (query) => [...css.matchAll(new RegExp(`@media \\(${query}\\) \\{\
 // Narrower windows give the contents less room; on a phone they go and the story is alone.
 test("narrowWindowFallsBackToOnePage", () => {
   assert.match(media("max-width: 959px"), /\.cols \{ grid-template-columns: 15\.5rem minmax\(0, 1fr\);/);
+  assert.match(media("max-width: 959px"), /\.tabs-row > \.tabs \{ flex-wrap: wrap;/, "seven tabs beside the turn list take a second row before the page scrolls sideways");
   const narrow = media("max-width: 639px");
   assert.match(narrow, /grid-template-areas: "story"/);
   assert.match(narrow, /\.toc \{ display: none; \}/);

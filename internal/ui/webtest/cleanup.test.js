@@ -459,12 +459,14 @@ test("the indicator is a status, not a control: invisible until a run goes on, t
   assert.equal(ind.attrs["aria-hidden"], undefined);
   assert.match(said.textContent, /^A cleanup is running since .*: deleting sessions, 3 of 33 sessions done…$/);
   assert.equal(ind.title, said.textContent, "the tooltip says the same");
+  assert.equal(t.pick("set-status").attrs["aria-live"], "off", "the progress is read out once, by the header");
   assert.doesNotMatch(ind.title, /Open Storage/);
   const ring = withClass(ind, "cleanup-ring")[0];
   assert.equal(ring.styleProps["--p"], String(3 / 33));
   await settle();
   assert.match(ind.className, /\boff\b/, "gone once the run ends");
   assert.equal(said.textContent, "");
+  assert.equal(t.pick("set-status").attrs["aria-live"], "polite", "the section reads the result out");
   assert.deepEqual(t.calls.standIn, [true, false], "it takes the live dot's place while the run goes on, then gives it back; the first idle status tells nothing");
 });
 

@@ -1,5 +1,5 @@
 import { el, plural, timeNode, tokens } from "./fmt.js";
-import { cell, chip, failedBox, loadingBox, pager, stateBox, table, titleRow } from "./parts.js";
+import { cell, chip, failedBox, keepFocus, loadingBox, pager, stateBox, table, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { counter } from "./sessions-page.js";
 import { clientName, termHelp } from "./terms.js";
@@ -25,14 +25,15 @@ export function ungroupedRow(x) {
 }
 
 // createUngroupedPage returns { el, render(state) }; state = { page, items, more, loading, busy,
-// err }: loading is the first read, busy a page on its way, more says another page follows. go(d)
+// err, problem }: loading is the first read, busy a page on its way, more says another page
+// follows, problem why another page did not load (the rows on screen stay). go(d)
 // asks for the page before or after; retry reads again.
 export function createUngroupedPage({ go, retry }) {
   const root = el("div", "page loose-page ungrouped-page");
   const head = titleRow({ title: "Calls not tied to a session", trail: breadcrumb({ name: "ungrouped" }) });
   const lead = el("p", "lead", `${termHelp("not-tied")} Most are single requests that were sent without a session id.`);
   const box = el("div");
-  const pages = pager({ go, label: "Pages of calls" });
+  const pages = pager({ go, label: "Pages of calls", tells: true });
   root.append(head.el, lead, box, pages.el);
 
   function rows(items) {
@@ -61,7 +62,7 @@ export function createUngroupedPage({ go, retry }) {
 
   return {
     el: root,
-    render({ page = 1, items = [], more = false, loading = false, busy = false, err = null }) {
+    render({ page = 1, items = [], more = false, loading = false, busy = false, err = null, problem = "" }) {
       const body = err
         ? failedBox("the calls", err, retry)
         : loading
@@ -71,9 +72,9 @@ export function createUngroupedPage({ go, retry }) {
             : stateBox({ title: "Every model call is tied to a session", action: { text: "All sessions", href: "#/" } });
       const bare = err || loading || !items.length;
       box.className = bare ? "card" : "";
-      box.replaceChildren(body);
+      keepFocus(box, () => box.replaceChildren(body), head.h1);
       pages.el.hidden = Boolean(bare && page === 1) || (page === 1 && !more);
-      pages.set({ page, more, busy, count: items.length ? plural(items.length, "call on this page", "calls on this page") : "" });
+      pages.set({ page, more, busy, count: problem || (items.length ? plural(items.length, "call on this page", "calls on this page") : "") });
     },
   };
 }

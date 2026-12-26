@@ -106,6 +106,20 @@ test("aPagerSaysWhereItIsAndStopsAtItsEnds", () => {
   assert.equal(p.next.disabled, false, "a page on its way keeps the button and its focus");
 });
 
+// A button that goes off cannot keep the focus: the other one takes it, else what the page names.
+test("aPagersFocusMovesOnWhenItsButtonGoesOff", () => {
+  const list = new StubElement("div");
+  const p = P.pager({ go() {}, rest: () => list });
+  p.set({ page: 1, pages: 2 });
+  p.next.focus();
+  p.set({ page: 2, pages: 2 });
+  assert.equal(document.activeElement, p.prev);
+  p.set({ page: 1, pages: 1 });
+  assert.equal(document.activeElement, list);
+  p.set({ page: 1, pages: 3 });
+  assert.equal(document.activeElement, list, "a focus elsewhere is left alone");
+});
+
 test("aLongListShowsItsFirstRowsAndTheRestOnAClick", () => {
   const nodes = Array.from({ length: 12 }, () => { const a = document.createElement("a"); a.href = "#/"; return a; });
   let drawn = null;
@@ -229,6 +243,10 @@ test("aRedrawHandsTheFocusToTheSameControl", () => {
 
   P.keepFocus(box, draw(link("#/z")), box);
   assert.equal(focused(), box, "the fallback, when the control is gone");
+  box.children[0].focus();
+  const kept = box.children[0];
+  P.keepFocus(box, () => box.append(link("#/new")), box);
+  assert.equal(focused(), kept, "a control that stayed keeps it");
   const outside = new StubElement("button");
   outside.focus();
   P.keepFocus(box, draw(link("#/y")), box);

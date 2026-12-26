@@ -1,6 +1,6 @@
 import { getBody } from "./api.js";
 import { DASH, dur, el, exactTokens, skeleton, timeNode, tokens } from "./fmt.js";
-import { cell, chip, factList, failedBox, loadingBox, stateBox, strip, table, titleRow } from "./parts.js";
+import { cell, chip, factList, failedBox, keepFocus, loadingBox, stateBox, strip, table, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { clientName } from "./terms.js";
 import { copyButton } from "./tool-card.js";
@@ -124,61 +124,64 @@ export function createExchangePage() {
     c.append(node);
     return c;
   };
+  let h1 = null; // takes the focus when "Try again" is gone
   return {
     el: box,
-    render({ exchange: x, err = null, focus = "", retry = null }) {
-      const trail = breadcrumb({ name: "exchange", id: x ? x.id : "" }, x ? { sessionId: x.session_id || "", sessionTitle: x.session_title || "" } : null);
-      const head = titleRow({ title: exchangeTitle(x), trail });
-      if (err) {
-        const gone = err.status === 404;
-        const state = gone
-          ? stateBox({ title: "This call is not here", text: "It was deleted by a cleanup, or the address is wrong.", action: { text: "All sessions", href: "#/" } })
-          : failedBox("this call", err, retry);
-        return box.replaceChildren(head.el, carded(state));
-      }
-      if (!x) return box.replaceChildren(head.el, carded(loadingBox("Loading the call…")));
-      const st = statusOf(x);
-      head.el.append(chip(st.tone, st.text, { glyph: st.glyph }), el("code", "", `${x.method} ${x.path}`));
-
-      const numbers = strip("The call in numbers");
-      numbers.set([
-        ...usageFacts(x.usage),
-        { key: "ttfb", value: dur(x.ttfb_ms), label: "to the first byte" },
-        { key: "took", value: dur(x.duration_ms), label: "in all" },
-      ]);
-      let session = "none";
-      if (x.session_id) {
-        session = el("a", "", x.session_title || "this session");
-        session.href = `#/sessions/${encodeURIComponent(x.session_id)}`;
-      }
-      const problems = captureFacts(x);
-      const details = factList([
-        ["Session", session],
-        ["Model", x.model || "none recorded"],
-        ["Client", x.client && x.client !== "unknown" ? clientName(x.client) : "unknown", x.client],
-        ["Protocol", x.protocol || "unknown"],
-        ["Started", timeNode(x.started_at)],
-        ["Ended", timeNode(x.ended_at)],
-        ["Answer", x.stream ? "streamed" : "sent in one piece"],
-        x.parse === "ok" ? null : ["Read by the gateway", parseText(x.parse)],
-        ...(problems.length ? problems : [["Recorded", "in full"]]),
-      ]);
-      const reqHead = headersSection("Request headers", x.request_headers, "headers");
-      const folds = el("div", "card xp-folds");
-      folds.append(
-        reqHead,
-        headersSection("Response headers", x.response_headers),
-        bodySection(x.id, "request", x.request_body_stored, x.request_truncated),
-        bodySection(x.id, "response", x.response_body_stored, x.response_truncated),
-      );
-      box.replaceChildren(head.el, numbers.el, details, folds);
-      if (focus === "headers") {
-        reqHead.open = true; // the Headers link asked for them
-        if (typeof reqHead.scrollIntoView === "function") reqHead.scrollIntoView({ block: "start" });
-        if (typeof reqHead.focus === "function") reqHead.focus();
-      }
-    },
+    render: (state) => keepFocus(box, () => draw(state), () => h1),
   };
+  function draw({ exchange: x, err = null, focus = "", retry = null }) {
+    const trail = breadcrumb({ name: "exchange", id: x ? x.id : "" }, x ? { sessionId: x.session_id || "", sessionTitle: x.session_title || "" } : null);
+    const head = titleRow({ title: exchangeTitle(x), trail });
+    h1 = head.h1;
+    if (err) {
+      const gone = err.status === 404;
+      const state = gone
+        ? stateBox({ title: "This call is not here", text: "It was deleted by a cleanup, or the address is wrong.", action: { text: "All sessions", href: "#/" } })
+        : failedBox("this call", err, retry);
+      return box.replaceChildren(head.el, carded(state));
+    }
+    if (!x) return box.replaceChildren(head.el, carded(loadingBox("Loading the call…")));
+    const st = statusOf(x);
+    head.el.append(chip(st.tone, st.text, { glyph: st.glyph }), el("code", "", `${x.method} ${x.path}`));
+
+    const numbers = strip("The call in numbers");
+    numbers.set([
+      ...usageFacts(x.usage),
+      { key: "ttfb", value: dur(x.ttfb_ms), label: "to the first byte" },
+      { key: "took", value: dur(x.duration_ms), label: "in all" },
+    ]);
+    let session = "none";
+    if (x.session_id) {
+      session = el("a", "", x.session_title || "this session");
+      session.href = `#/sessions/${encodeURIComponent(x.session_id)}`;
+    }
+    const problems = captureFacts(x);
+    const details = factList([
+      ["Session", session],
+      ["Model", x.model || "none recorded"],
+      ["Client", x.client && x.client !== "unknown" ? clientName(x.client) : "unknown", x.client],
+      ["Protocol", x.protocol || "unknown"],
+      ["Started", timeNode(x.started_at)],
+      ["Ended", timeNode(x.ended_at)],
+      ["Answer", x.stream ? "streamed" : "sent in one piece"],
+      x.parse === "ok" ? null : ["Read by the gateway", parseText(x.parse)],
+      ...(problems.length ? problems : [["Recorded", "in full"]]),
+    ]);
+    const reqHead = headersSection("Request headers", x.request_headers, "headers");
+    const folds = el("div", "card xp-folds");
+    folds.append(
+      reqHead,
+      headersSection("Response headers", x.response_headers),
+      bodySection(x.id, "request", x.request_body_stored, x.request_truncated),
+      bodySection(x.id, "response", x.response_body_stored, x.response_truncated),
+    );
+    box.replaceChildren(head.el, numbers.el, details, folds);
+    if (focus === "headers") {
+      reqHead.open = true; // the Headers link asked for them
+      if (typeof reqHead.scrollIntoView === "function") reqHead.scrollIntoView({ block: "start" });
+      if (typeof reqHead.focus === "function") reqHead.focus();
+    }
+  }
 }
 
 // createUnknownPage is what an address that names no page shows: what happened and the way on.

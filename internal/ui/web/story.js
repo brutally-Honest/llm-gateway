@@ -747,7 +747,7 @@ function turnHead(t, ctx, st) {
   if (t.background) head.append(el("span", "chip bg", "background task"));
   if (t.kind === "command") head.append(el("span", "chip cmd-mark", "! your command"));
   if (t.kind === "message") head.append(el("span", "chip bg", "another session"));
-  if (t.end) head.append(el("span", `chip ${t.end.word === "ended by error" ? "bad" : "warn"} end`, markText(t.end)));
+  if (t.end) head.append(el("span", `chip ${t.end.word === "ended by error" ? "bad" : "ok"} end`, markText(t.end)));
   if (t.hooks_only) head.append(statusChip("", "No model calls", { title: termHelp("no-model-calls") }));
   // the models are named here only when they are not the same on every turn
   const models = t.models || [];
