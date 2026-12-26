@@ -596,6 +596,10 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .toc-item .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .toc-item .n.bad { color: var(--bad); } .toc-item .n.ok { color: var(--ok); }
 .toc-item .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-item .pp { display: flex; flex-direction: column; min-width: 0; }
+/* a subagent another one started says so under its name */
+.toc-item.two { height: var(--row-two); }
+.toc-item .p.by { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 .toc-item .m { display: flex; gap: var(--s1); font-size: var(--fs-xs); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .toc-item .m .bad { color: var(--bad); font-weight: 600; }
 .toc-item .m .ok { color: var(--ok); }
@@ -810,7 +814,7 @@ ul.effs .linkish code { color: var(--link); }
 .story.on-agents > .turn, .story.on-agents > .btwentry { display: none; }
 .agents[hidden] { display: none; }
 .agents { display: flex; flex-direction: column; gap: var(--s3); }
-.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
+.agent-group { overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
 .agent-head { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
 .agent-head h2 { font-size: var(--fs-md); }
 .agent-head .fold { text-align: left; overflow-wrap: anywhere; color: var(--hi); }
@@ -819,8 +823,6 @@ ul.effs .linkish code { color: var(--link); }
 .agent-state.bad { color: var(--bad); } .agent-state.ok { color: var(--ok); }
 .guess-mark { border: 1px dashed var(--border); border-radius: var(--radius); padding: 0 var(--s1); color: var(--muted); }
 .agent-guess { padding: var(--s2) var(--s4) 0; }
-/* a nested agent's words are indented and its bars are not: every track is one clock */
-.agent-head > :not(.track), .agent-group > .fold-body { margin-left: var(--in); }
 .agent-none { padding: var(--s3) var(--s4); }
 /* one bar per run, placed on the session's clock, so agents that ran at once line up */
 .track { position: relative; height: 6px; border-radius: var(--radius); background: var(--sel); }
@@ -829,7 +831,6 @@ ul.effs .linkish code { color: var(--link); }
 .run h3 { font-size: var(--fs-xs); color: var(--muted); }
 .run .tx { display: flex; flex-direction: column; gap: var(--s1); }
 .agent-group .fold-body > .steps { padding-block: var(--s2); }
-.toc-item.agent-item { padding-left: calc(var(--s2) + var(--depth, 0) * var(--s3)); }
 .reads p { margin: var(--s1) 0 0; }
 .spawned { white-space: normal; }
 /* a ! command: its own mark in the list and on its card */
@@ -862,7 +863,6 @@ ul.effs .linkish code { color: var(--link); }
   .strip .look-fact { min-width: 0; }
   .look-list li { flex-wrap: wrap; }
   ul.effs > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .agent-group { --in: calc(var(--depth, 0) * 8px); }
 }
 /* ==== end: session ==== */
 
