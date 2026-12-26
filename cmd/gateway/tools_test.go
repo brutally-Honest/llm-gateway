@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -140,6 +142,31 @@ func TestTools_CommandMatchesAPI(t *testing.T) {
 	}
 	if code, text, _ := runRead(t, runTools, dir, "tools"); code != exitOK || !strings.Contains(text, "Bash") {
 		t.Errorf("default range = %d %s", code, text)
+	}
+}
+
+// The tool that starts a subagent is "Subagent" in the tables, as on the page; --json keeps the
+// client's own name for it.
+func TestTools_TextSaysSubagentAndJSONKeepsTheName(t *testing.T) {
+	dir := statsStore(t)
+	s, err := store.Open(dir, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: claudecode.Name, Seq: 99, ReceivedAt: statsNow.Add(-time.Hour),
+		Payload: []byte(`{}`), Event: core.HarnessEvent{Phase: core.PhasePreTool, SessionKey: "k", ToolCallID: "t9", ToolName: "Agent"}}
+	if err := errors.Join(s.SaveHook(t.Context(), h), s.Close()); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"tools"}, {"tools", "--session", statsSessionID}} {
+		_, text, _ := runRead(t, runTools, dir, args...)
+		if !regexp.MustCompile(`(?m)^Subagent +1 `).MatchString(text) || regexp.MustCompile(`(?m)^Agent `).MatchString(text) {
+			t.Errorf("%v: want a Subagent row and no Agent row:\n%s", args, text)
+		}
+		_, doc, _ := runRead(t, runTools, dir, append(args, "--json")...)
+		if !strings.Contains(doc, `"name":"Agent"`) || strings.Contains(doc, `"name":"Subagent"`) {
+			t.Errorf("%v --json: want the client's name Agent: %s", args, doc)
+		}
 	}
 }
 

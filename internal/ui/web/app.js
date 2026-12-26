@@ -60,13 +60,16 @@ let tpage = null; // the session page and its call dialog while a session is sho
 let help = null; // the Help page while it is shown
 // what the clients are called and what starts them, for the sentences that name one; without an
 // answer those say "your coding agent"
-getJSON("clients")
+const worded = getJSON("clients")
   .then((p) => {
     setClients(p.items);
     store.set({ clients: p.items });
     if (help) help.draw();
   })
   .catch(() => {});
+// inWords is a read whose answer the page shows in the clients' words: it waits for them, so no
+// name on screen changes a moment later
+const inWords = (path, params) => Promise.all([getJSON(path, params), worded]).then(([data]) => data);
 let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
@@ -742,7 +745,7 @@ async function showSession(id) {
     noteOpener: (node) => calls.noteOpener(node),
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
     loadTool: (tid) => getJSON(`sessions/${enc(id)}/tools/${enc(tid)}`),
-    loadTools: () => getJSON(`sessions/${enc(id)}/tools`),
+    loadTools: () => inWords(`sessions/${enc(id)}/tools`),
     // the list already read says how many accounts there are; a page opened on its own asks
     loadAccounts: async () => (store.get().sessionsLoaded ? store.get().sessionsAccounts : (await getJSON("sessions", { limit: 1 })).accounts),
     loadDiff: (eid) => getJSON(`effects/${enc(eid)}/diff`),
@@ -1013,6 +1016,7 @@ function showSessions() {
     },
     onRange: pickTodayRange,
     onRetryTotals: retryTotals,
+    getJSON: inWords, // the cost and tool tables read by themselves
     // the search box reports once typing settles (parts.js); the current history entry is then
     // replaced, so Back steps through filter changes, not keystrokes
     onQuery: (text) => {

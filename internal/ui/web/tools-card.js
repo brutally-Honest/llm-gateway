@@ -5,6 +5,7 @@ import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
 import { TOOL_ROWS, failedBox, keepFocus, loadingBox, showAll, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
+import { toolLabel } from "./terms.js";
 
 // createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
 // heading, words(data, range) the quiet words beside it, draw(data) the nodes of its body and
@@ -138,7 +139,7 @@ function time(ms, stat) {
 // toolRows are the cells of the tool table, in the server's order. No failure is a quiet 0.
 export function toolRows(items) {
   return (items || []).map((s) => [
-    [s.name, "name", s.name],
+    [toolLabel(s.name), "name", toolLabel(s.name)],
     [num(s.calls), "r"],
     s.failed ? [`✗ ${num(s.failed)}`, "r bad"] : ["0", "r muted"],
     time(s.median_ms, s),

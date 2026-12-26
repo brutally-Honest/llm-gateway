@@ -1405,6 +1405,7 @@ var _ timeline.PromptTitler = claudecode.Profile{}
 
 // The page finds the client's name and start command the same way (GET /api/clients).
 var _ ui.ClientNamer = claudecode.Profile{}
+var _ ui.ToolLabeler = claudecode.Profile{}
 
 // uiRules maps each client with UI rules to them.
 func uiRules() map[string]ui.ClientRules {
