@@ -79,42 +79,19 @@ test("theLiveStateIsADotAndItsWord", () => {
   // the colours are checked in liveDotIsGreenOrRedAndRoundInBothStyles
 });
 
-// item 6: no key bar; the "?" key opens the page's shortcuts. The header's Help
-// (spec 061 round 4, item 3) opens the Legend, never the shortcuts
-test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
+// item 6: no key bar; the "?" key opens the Help page, which lists the shortcuts (073 AC17)
+test("theShortcutsAreOnTheHelpPage", async () => {
+  const { HELP } = await import("../web/terms.js");
   assert.doesNotMatch(html, /keybar/);
   assert.doesNotMatch(css, /keybar/);
-  const { head, m } = shell();
-  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "Help");
-  assert.equal(qs.length, 1, "one Help button in the header");
-  const dlg = find(head, (e) => e.tagName === "dialog" && e.className === "settings help");
-  const legend = find(head, (e) => e.tagName === "dialog" && e.className.includes("legend"));
-  legend.showModal = () => { legend.open = true; };
-  qs[0].fire("click");
-  assert.equal(legend.open, true, "it opens the Legend");
-  assert.equal(dlg.open, false, "not the shortcuts");
-  legend.open = false;
-  m.setKeyBar({ name: "sessions" }, { index: 2, total: 5 });
-  dlg.showModal = () => { dlg.open = true; };
-  dlg.close = () => { dlg.open = false; };
-  m.openHelp();
-  assert.equal(dlg.open, true);
-  assert.equal(m.modalOpen(), true);
-  const rows = withClass(dlg, "shortcut").map((r) => textOf(r).replace(/\s+/g, " ").trim());
-  assert.deepEqual(rows, ["↑/↓ select", "Enter open", "/ filter"]);
-  assert.match(textOf(dlg), /session 2\/5/);
-  const scrim = withClass(dlg, "call-scrim")[0];
-  assert.equal(scrim.tagName, "button", "a click outside lands on a real button");
-  scrim.fire("click");
-  assert.equal(dlg.open, false, "a click outside closes it");
-  // another page's shortcuts replace them
-  m.setKeyBar({ name: "ungrouped" }, null);
-  m.openHelp();
-  assert.deepEqual(withClass(dlg, "shortcut").map((r) => textOf(r).replace(/\s+/g, " ").trim()), ["Backspace Sessions"]);
-  dlg.open = false;
-  m.setKeyBar({ name: "session", id: "s", call: null }, null);
-  m.openHelp();
-  assert.equal(dlg.open, false, "no shortcuts, nothing to open");
+  const { head } = shell();
+  const help = all(head).filter((e) => e.tagName === "a" && e.textContent === "Help");
+  assert.equal(help.length, 1, "one Help link in the header");
+  assert.equal(help[0].href, "#/help");
+  const keys = HELP.find((s) => s.id === "keyboard").keys.map(([k]) => k);
+  assert.deepEqual(keys, ["/", "↑ ↓ then Enter", "j k", "↑ ↓", "Esc", "Backspace", "?"]);
+  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  assert.match(app, /querySelector\?\.\("dialog\[open\]"\)\) location\.hash = "#\/help"/, "never over a dialog");
 });
 
 // the stream's dot is green while connected and red otherwise, in both styles, and round
@@ -325,29 +302,15 @@ test("theContextBarTellsItsPartsApart", () => {
   assert.equal(new Set(["in", "cr", "cw"].map(colour)).size, 3, "input, cache read and cache write have a shade each");
 });
 
-// the header's text dialogs take focus themselves, so nothing shows a ring on open
-test("dialogsFocusThemselvesOnOpen", () => {
+// the header has no dialog of its own: Help and Settings are pages
+test("theHeaderHoldsNoDialogOfItsOwn", () => {
   const { head } = shell();
-  const dialogs = byTag(head, "dialog");
-  assert.equal(dialogs.length, 2, "the shortcuts and the legend (spec 051)");
-  for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
+  assert.equal(byTag(head, "dialog").length, 0);
 });
 
-// a click outside a header dialog closes it, as with the other dialogs; a click on its own blank
-// space does not (its ::after covers the scrim within its box)
-test("headerDialogClosesOnAClickOutside", () => {
-  const { head } = shell();
-  const legend = byTag(head, "dialog").find((d) => d.className.split(" ").includes("legend"));
-  legend.showModal = () => { legend.open = true; };
-  legend.close = () => { legend.open = false; };
-  find(head, (e) => e.className === "help-open").fire("click");
-  assert.equal(legend.open, true);
-  const scrim = withClass(legend, "call-scrim")[0];
-  assert.equal(scrim.tagName, "button", "a real button");
-  assert.equal(scrim.attrs.tabindex, "-1", "out of the Tab order");
-  scrim.fire("click");
-  assert.equal(legend.open, false);
-  const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
+// a dialog's own blank space is not a click outside it: its ::after covers the scrim within its box
+test("aDialogsBoxCoversItsScrim", () => {
+  const cover = css.match(/dialog\.details::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
 });
 

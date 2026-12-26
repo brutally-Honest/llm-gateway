@@ -36,7 +36,6 @@ const { createCallDialog } = await import("../web/call-dialog.js");
 const { createSessionPage } = await import("../web/session-page.js");
 const { createSessionsPage } = await import("../web/sessions-page.js");
 const { createStorage } = await import("../web/cleanup.js");
-const { mountShell } = await import("../web/shell.js");
 const { handleKey } = await import("../web/keys.js");
 
 const IN = { clientX: 200, clientY: 200 };
@@ -95,14 +94,6 @@ const details = (key) => () => {
   return { dlg: root, open: () => page.dialog.open(key, null) };
 };
 
-function shell() {
-  const head = new StubElement("header");
-  const m = mountShell({ head, root: new StubElement("html") });
-  const dlg = (cls) => byTag(head, "dialog").find((d) => d.className === cls);
-  const press = (cls) => () => all(head).find((e) => e.className === cls).fire("click", {});
-  return { m, dlg, press };
-}
-
 // cleanup is the cleanup's confirm dialog; the answer to its Delete is held back until release()
 async function cleanup() {
   let release = () => {};
@@ -153,15 +144,6 @@ const DIALOGS = {
     return { dlg: page.exporter.el, open: () => byText(page.el, "Export selected").fire("click", {}) };
   },
   "the cleanup's confirm step": cleanup,
-  "the Legend": () => {
-    const s = shell();
-    return { dlg: s.dlg("settings help legend"), open: s.press("help-open") };
-  },
-  "the shortcuts": () => {
-    const s = shell();
-    s.m.setKeyBar({ name: "sessions" }, null);
-    return { dlg: s.dlg("settings help"), open: () => s.m.openHelp() };
-  },
 };
 
 for (const [what, make] of Object.entries(DIALOGS)) {
@@ -229,20 +211,19 @@ test("no way out works while the cleanup's request is on its way, and all do aft
 });
 
 // a dialog on top takes the key alone: the call under it stays
-test("Esc in a dialog over a call closes only that dialog", () => {
+test("Esc in a dialog over a call closes only that dialog", async () => {
   const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
   const keys = app.slice(app.indexOf('window.addEventListener("keydown"'));
-  assert.match(keys, /if \(shell\.modalOpen\(\) \|\| storageArea\.dialogOpen\(\)\) return;/);
+  assert.match(keys, /if \(storageArea\.dialogOpen\(\)\) return;/);
   assert.match(keys, /act\.type === "close"\) \{\s*if \(tpage\.page\.dialogOpen\(\)\) return;/);
-  const s = shell();
-  s.press("help-open")();
-  const dlg = s.dlg("settings help legend");
+  const d = await cleanup();
+  await d.open();
   let seen = null;
   // the page hears the key before the browser closes the dialog, so it still finds it open
-  dlg.addEventListener("keydown", () => { seen = s.m.modalOpen(); });
-  escape(dlg, dlg);
+  d.dlg.addEventListener("keydown", () => { seen = d.area.dialogOpen(); });
+  escape(d.dlg, d.dlg);
   assert.equal(seen, true);
-  assert.equal(dlg.open, false);
+  assert.equal(d.dlg.open, false);
 });
 
 // the ways out are written once: a dialog built without them, or with its own, fails here
@@ -258,9 +239,8 @@ test("every dialog in the page gets its ways out from modal.js", () => {
     if (f === "modal.js") continue;
     assert.doesNotMatch(src, /call-scrim|"cancel"/, `${f} wires its own way out`);
   }
-  assert.equal(dialogs, 5, "the shared frame, details, call, export, and the two text dialogs from one place");
+  assert.equal(dialogs, 4, "the shared frame, details, call and export");
   assert.doesNotMatch(readFileSync(new URL("index.html", web), "utf8"), /<dialog/);
   // each opens a dialog in the list above
-  assert.equal(Object.keys(DIALOGS).length, 9);
-  assert.ok(textOf(shell().dlg("settings help legend")).length > 0);
+  assert.equal(Object.keys(DIALOGS).length, 7);
 });

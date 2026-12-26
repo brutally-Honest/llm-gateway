@@ -63,12 +63,15 @@ test("theTopBarNamesFourPagesAndMarksTheOneShown", async () => {
   assert.deepEqual(nav.children.map((e) => e.textContent), ["Sessions", "Files", "Help", "Settings"], "by name, on every page (073 AC1)");
   const current = () => nav.children.filter((e) => e.attrs["aria-current"]).map((e) => `${e.textContent} ${e.attrs["aria-current"]}`);
   assert.equal(nav.children[1].href, "#/files");
-  assert.equal(nav.children[3].tagName, "a", "Settings is a link like the others");
+  assert.equal(nav.children[2].href, "#/help");
+  assert.ok(nav.children.every((e) => e.tagName === "a"), "all four are links");
   assert.equal(nav.children[3].href, "#/settings");
   shell.setRoute({ name: "files", path: "" });
   assert.deepEqual(current(), ["Files page"]);
   shell.setRoute({ name: "sessions" });
   assert.deepEqual(current(), ["Sessions page"]);
+  shell.setRoute({ name: "help" });
+  assert.deepEqual(current(), ["Help page"]);
   shell.setRoute({ name: "settings" });
   assert.deepEqual(current(), ["Settings page"]);
   for (const name of ["session", "exchange", "ungrouped", "unassigned"]) {

@@ -50,3 +50,12 @@ test("turnKeysMoveAndFindErrors", () => {
   assert.deepEqual(handleKey(call, { key: "ArrowDown" }), { type: "call", delta: 1 });
   assert.equal(handleKey(call, { key: "t" }), null);
 });
+
+// 073 AC17: "?" opens the Help page from every page; the Files list has a search box of its own
+test("helpOpensEverywhereAndTheFilesSearchTakesTheSlash", () => {
+  for (const route of [sessions, turns, call, { name: "files", path: "" }, { name: "help" }, { name: "settings" }]) assert.deepEqual(handleKey(route, { key: "?" }), { type: "help" });
+  assert.equal(handleKey(turns, { key: "?", inInput: true }), null, "not while typing");
+  assert.deepEqual(handleKey({ name: "files", path: "" }, { key: "/" }), { type: "filter" });
+  assert.equal(handleKey({ name: "files", path: "/w/a" }, { key: "/" }), null);
+  for (const name of ["files", "settings", "help"]) assert.deepEqual(handleKey({ name, path: "" }, { key: "Backspace" }), { type: "toSessions" });
+});

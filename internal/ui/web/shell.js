@@ -1,13 +1,11 @@
-import { keyBar } from "./keys.js";
 import { healthBanner, bannerVisible, dismissalStore } from "./health.js";
-import { closable } from "./modal.js";
-import { TERMS } from "./terms.js";
 
 // PAGES is the top bar: every page of it, by name, on every page (073 AC1). under are the routes
 // that belong to a page without being it.
 const PAGES = [
   { name: "sessions", text: "Sessions", href: "#/", under: ["session", "exchange", "ungrouped", "unassigned"] },
   { name: "files", text: "Files", href: "#/files", under: [] },
+  { name: "help", text: "Help", href: "#/help", under: [] },
   { name: "settings", text: "Settings", href: "#/settings", under: [] },
 ];
 
@@ -16,50 +14,6 @@ function el(tag, text, cls) {
   if (text) e.textContent = text;
   if (cls) e.className = cls;
   return e;
-}
-
-// textDialog is a small dialog of the header with one text to read: its heading, content and a
-// Close button beside the ways out all dialogs have (modal.js).
-function textDialog(cls, id, heading, content) {
-  const dlg = el("dialog", "", cls);
-  dlg.tabIndex = -1;
-  dlg.setAttribute("aria-labelledby", id);
-  const { x, leave } = closable(dlg, { close: () => dlg.open && dlg.close() });
-  const title = el("h2", heading);
-  title.id = id;
-  const close = el("button", "Close");
-  close.type = "button";
-  close.addEventListener("click", leave);
-  const foot = el("div", "", "settings-foot");
-  foot.append(close);
-  dlg.append(x, title, content, foot);
-  return dlg;
-}
-
-// helpDialog is the header's "?" panel: the current page's shortcuts, the same content the
-// bottom key bar used to show.
-function helpDialog() {
-  const list = el("div", "", "shortcuts");
-  return { dlg: textDialog("settings help", "help-title", "Keyboard shortcuts", list), list };
-}
-
-// legendDialog is what the header's Help button opens: each on-screen term with its plain explanation, read
-// from the same map as the hover titles (spec 051 AC6).
-function legendDialog() {
-  const list = el("div", "", "legend-list");
-  for (const t of Object.values(TERMS)) {
-    const row = el("div", "", "legend-row");
-    row.append(el("b", t.label), el("span", t.text));
-    list.append(row);
-  }
-  return textDialog("settings help legend", "legend-title", "Legend", list);
-}
-
-// openDialog opens a header dialog as a modal and puts focus on the dialog itself, not on
-// its first option, so nothing looks chosen by a focus ring (027 C7a).
-function openDialog(dlg) {
-  dlg.showModal();
-  if (typeof dlg.focus === "function") dlg.focus();
 }
 
 // mountShell fills the header and returns the updaters the page uses. dialogs are kept in the
@@ -89,29 +43,6 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
     live.title = busy ? "" : state.title;
     dot.className = `live-dot live-${state.tone}`;
     liveSlot.className = busy ? "live-slot standin" : "live-slot";
-  };
-  // Help opens the words and marks of the pages
-  const legend = legendDialog();
-  const legendOpen = el("button", "Help", "help-open");
-  legendOpen.type = "button";
-  legendOpen.setAttribute("aria-haspopup", "dialog");
-  legendOpen.addEventListener("click", () => openDialog(legend));
-  // the page's shortcuts open with the "?" key (no button in the header, 027 C7a)
-  const help = helpDialog();
-  let bar = { level: "", position: "", shortcuts: [] };
-  const showHelp = () => {
-    if (!bar.level || help.dlg.open) return;
-    const frag = document.createDocumentFragment();
-    const lead = el("p", "", "muted");
-    lead.append(document.createTextNode(bar.position ? `${bar.level} · ${bar.position}` : bar.level));
-    frag.append(lead);
-    for (const s of bar.shortcuts) {
-      const row = el("div", "", "shortcut");
-      row.append(el("kbd", s.key), el("span", s.label));
-      frag.append(row);
-    }
-    help.list.replaceChildren(frag);
-    openDialog(help.dlg);
   };
   // the brand is a logo-only home link: no visible text, a name for assistive tech
   const brand = el("a", "", "brand");
@@ -150,9 +81,8 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
     a.href = p.href;
     return { ...p, a };
   });
-  // Help stands before Settings, the last page
-  nav.append(...links.slice(0, -1).map((l) => l.a), legendOpen, links.at(-1).a);
-  head.replaceChildren(brand, nav, live, help.dlg, legend, health, ...dialogs);
+  nav.append(...links.map((l) => l.a));
+  head.replaceChildren(brand, nav, live, health, ...dialogs);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -160,11 +90,6 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
   }
 
   return {
-    // modalOpen is true while the Legend or the shortcuts dialog is up: the page takes no keys
-    modalOpen() {
-      return Boolean(help.dlg.open || legend.open);
-    },
-    openHelp: showHelp,
     // setRoute marks the page of the top bar the route is, or belongs to.
     setRoute(route) {
       for (const l of links) {
@@ -200,10 +125,6 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
       if (health.hidden !== !visible) health.hidden = !visible;
       if (healthText.textContent !== b.text) healthText.textContent = b.text;
       if (healthReason.textContent !== reason) healthReason.textContent = reason;
-    },
-    // setKeyBar records the page's shortcuts for the "?" dialog.
-    setKeyBar(route, pos) {
-      bar = keyBar(route, pos);
     },
   };
 }
