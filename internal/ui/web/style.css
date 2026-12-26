@@ -523,7 +523,11 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .card-t tbody tr { scroll-margin: 32px 0 var(--row); }
 .card-t tr:focus { outline: none; }
 .card-t tr:focus-visible > td { background: var(--sel); }
-/* the band stands over the closing row, which stays in view */
+/* The closing row stands at the box's lower edge, with one model or with many: the table is at
+   least as high as the box, and an empty row takes what the models leave, so none of them is
+   stretched. The band stands over it. */
+.sp-costs .card-t { height: 100%; }
+.card-t tr.fill > td { height: auto; padding: 0; border: 0; }
 .sp-costs > .sp-card-body::after { bottom: var(--row); }
 .card-t th.w-calls { width: 4rem; }
 .card-t th.w-failed { width: 4.5rem; }
@@ -563,15 +567,16 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sp-card { flex: 1 1 0; min-height: 0; }
 .sp-card-body { flex: 1 1 0; height: auto; min-height: 0; }
 /* where a scrollbar takes room, both boxes keep it free, so that their columns stand in one line; the
-   header's colour goes on beside it */
+   header's and the closing row's colour go on beside it */
 .sp-card-body { scrollbar-gutter: stable; background: linear-gradient(var(--panel) 31px, var(--border) 31px 32px, transparent 32px), var(--card); }
-.sp-card-body:has(> .state) { background: var(--card); }
+.sp-costs > .sp-card-body { background: linear-gradient(var(--panel) 31px, var(--border) 31px 32px, transparent 32px), linear-gradient(to top, var(--panel) 35px, var(--border) 35px 36px, transparent 36px), var(--card); }
+.sp-card > .sp-card-body:has(> .state) { background: var(--card); }
 /* the list is narrower beside the tables: closer columns, so that Session keeps room */
-.sl-table th.look { width: 188px; }
-.sl-table th.did { width: 212px; }
+.sl-table th.look { width: 184px; }
+.sl-table th.did { width: 208px; }
 .sl-table th.cost { width: 128px; }
 .sl-table th.dur { width: 72px; }
-.sl-table th.last { width: 104px; }
+.sl-table th.last { width: 112px; }
 /* six numbers over the list and the chart over the tables: it starts on their left edge, and the
    line before it stands on the list's right edge */
 .sl-totals > .strip { grid-template-columns: repeat(6, minmax(0, 1fr)) calc(22rem + var(--s5) - 1px); }
@@ -589,6 +594,13 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .card-t th.w-total { width: 5.75rem; }
 .sp-costs .card-t td.name { white-space: normal; overflow-wrap: anywhere; line-height: 16px; }
 .card-t .more { display: block; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* when every model has room for it, a row has a second line, which says the same. It may go on under
+   the next column, whose amount is on the right: "over" marks the rows where that one is short. */
+.sp-costs > .two-line tbody tr:not(.fill) > td { height: var(--row-two); }
+.sp-costs > .two-line tbody td.name { padding-right: 0; }
+.sp-costs > .two-line tbody td.over { overflow: visible; }
+.sp-costs > .two-line tbody .more { position: static; width: auto; height: auto; clip-path: none; text-overflow: ellipsis; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+.sp-costs > .two-line tbody td.over > .more { width: calc(100% + var(--s4)); }
 }
 /* the guided empty page */
 

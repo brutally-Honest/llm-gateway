@@ -19,7 +19,8 @@ function costCell(cell, cls = "r") {
 function row(name, split) {
   const main = costCell(split.main);
   const more = `${plural(split.total.calls, "call")} · main agent ${main[0]}`;
-  return [[name, "name", name, more], [num(split.total.calls), "r roomy"], roomy(main), costCell(split.subagents), costCell(split.total, "r strong")];
+  const subs = costCell(split.subagents);
+  return [[name, subs[0].length > 7 ? "name" : "name over", name, more], [num(split.total.calls), "r roomy"], roomy(main), subs, costCell(split.total, "r strong")];
 }
 
 // costRows are the cells of the table: the models in the server's order, then all of them.

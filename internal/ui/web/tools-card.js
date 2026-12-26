@@ -9,6 +9,9 @@ import { failedBox, keepFocus, loadingBox, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
 import { toolLabel } from "./terms.js";
 
+// the heights of style.css: a header, a closing row and a row of two lines
+const [HEAD_PX, FOOT_PX, TWO_PX] = [32, 36, 56];
+
 // createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
 // heading, words(data, range) the quiet words beside it, which start with how many rows there
 // are, draw(data) the nodes of its body and note(data) what its numbers leave out, as [a few
@@ -42,6 +45,12 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   const what = title.toLowerCase();
   body.append(loadingBox(`Loading ${what}…`));
   box.append(head, body);
+  // roomForTwo gives the rows of a narrow table a second line when all of them have room for it
+  const roomForTwo = () => {
+    const n = cardRows(body).length - 1; // without the closing row
+    body.classList[n > 0 && body.clientHeight - HEAD_PX - FOOT_PX >= n * TWO_PX ? "add" : "remove"]("two-line");
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(roomForTwo).observe(body);
   // say writes the heading's line; both parts of it can be cut, so each says all of it on hover
   let said = "";
   const line = (text) => {
@@ -76,6 +85,7 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     failedWith = null;
     say(words(data, range), note(data));
     keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays on its row, or in the part
+    roomForTwo();
     body.scrollTop = top;
     const on = cardRows(body).find((tr) => tr === document.activeElement);
     if (on) line(on.dataset.more);
@@ -136,8 +146,9 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
 const cardRows = (body) => Array.from(body.children[0].children).flatMap((part) => Array.from(part.children)).filter((tr) => tr.dataset.more);
 
 // cardTable builds a table from columns [text, class, title], rows of cells [text, class,
-// title, more] and, when given, one closing row of totals. more is what the row's other cells say
-// in columns that a narrow table leaves out (class "roomy").
+// title, more] and, when given, one closing row of totals, over which an empty row takes the room
+// that is left. more is what the row's other cells say in columns that a narrow table leaves out
+// (class "roomy").
 export function cardTable(label, columns, rows, total = null) {
   const t = table({ label, columns: columns.map(([text, cls]) => ({ text, cls })), cls: "card-t" });
   columns.forEach(([, , title], i) => {
@@ -163,6 +174,10 @@ export function cardTable(label, columns, rows, total = null) {
   };
   t.body.append(...rows.map(row));
   if (total) {
+    const fill = el("tr", "fill");
+    fill.setAttribute("aria-hidden", "true");
+    fill.append(el("td"));
+    t.body.append(fill);
     const foot = el("tfoot");
     foot.append(row(total));
     t.el.append(foot);

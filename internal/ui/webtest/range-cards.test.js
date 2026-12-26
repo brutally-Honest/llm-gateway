@@ -237,7 +237,7 @@ test("aRowCountsPromptsCommandsAndSubagents", () => {
 test("theCardsHaveOneHeight", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   assert.match(css, /\n\.sp-card-body \{ height: calc\(34px \+ 4 \* var\(--row\)\); overflow: auto;[^}]*border: 1px solid var\(--border\)/, "a header and four rows, with their border");
-  assert.doesNotMatch(css, /\.sp-(costs|tools)[^{]*\{[^}]*(?<!line-)height/, "neither has a height of its own");
+  assert.doesNotMatch(css, /\.sp-(costs|tools) > \.sp-card-body( \{|,)[^}]*(?<!-)height/, "neither has a height of its own");
   assert.match(css, /\n\.sp-card-body > \.state \{ height: 100%/, "loading, empty or failed");
   assert.match(css, /\.sp-card-head \{[^}]*height: var\(--ctl\)/, "as high as the filters it stands beside");
   assert.match(css, /\.sp-card-note \{ flex: none/, "what is left out is never cut");
@@ -289,7 +289,7 @@ test("aRowSaysWhatItsColumnsLeaveOut", async () => {
   card.load("today");
   asked[0].resolve(costs());
   await tick();
-  const rows = () => byTag(body(card), "tr").slice(1);
+  const rows = () => byTag(body(card), "tr").slice(1).filter((r) => r.className !== "fill");
   assert.deepEqual(rows().map((r) => r.title), ["model-a\n6 calls · main agent $0.22", "All models\n6 calls · main agent $0.22"]);
   assert.equal(withClass(rows()[0], "more")[0].textContent, "6 calls · main agent $0.22");
   assert.deepEqual(byTag(body(card), "th").filter((h) => /roomy/.test(h.className)).map((h) => h.textContent), ["Calls", "Main agent"]);
@@ -317,6 +317,38 @@ test("aRowSaysWhatItsColumnsLeaveOut", async () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   assert.match(css, /\n\.card-t \.more \{ display: none; \}/);
   assert.match(css.match(/@media \(min-width: 1400px\) \{\n([\s\S]*?)\n\}\n/)[1], /\n\.card-t \.roomy \{ display: none; \}[\s\S]*\n\.card-t \.more \{ display: block; position: absolute;/);
+});
+
+// 074: "All models" stands at the box's lower edge with one model or many: an empty row over it takes
+// what is left, so no model's row is stretched. Rows get their second line when all have room for it.
+test("theClosingRowStaysAtTheEndAndTheRowsUseTheRoom", async () => {
+  installDom();
+  const { asked, getJSON } = reads();
+  const card = createCostsCard(getJSON);
+  const models = (n) => costs({ items: Array.from({ length: n }, (_, i) => ({ model: `m${i}`, main: cell("1", 1), subagents: cell("0", 0), total: cell("1", 1) })) });
+  const two = () => body(card).classes.has("two-line");
+  const show = async (n, height) => {
+    body(card).clientHeight = height;
+    card.load("today");
+    asked.at(-1).resolve(models(n));
+    await tick();
+  };
+  await show(2, 248);
+  const rows = byTag(byTag(body(card), "tbody")[0], "tr");
+  assert.deepEqual(rows.map((r) => r.className), ["", "", "fill"]);
+  assert.equal(rows[2].attrs["aria-hidden"], "true");
+  assert.equal(textOf(rows[2]).trim(), "");
+  assert.equal(rows[2].children.length, 1, "one cell: more would add columns that the narrow table has not");
+  assert.ok(two(), "2 rows of 56 px between the header and the closing row");
+  await show(4, 248);
+  assert.ok(!two(), "4 of them do not fit in 180 px");
+  await show(3, 32 + 36 + 3 * 56);
+  assert.ok(two(), "3 fit exactly");
+  await show(5, 32 + 36 + 5 * 56 - 1);
+  assert.ok(!two(), "one pixel short");
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert.match(css, /\n\.sp-costs \.card-t \{ height: 100%; \}\n\.card-t tr\.fill > td \{ height: auto;/);
+  for (const px of [/\.t thead th \{[^}]*height: 32px/, /--row: 36px/, /--row-two: 56px/]) assert.match(css, px, "the heights that tools-card.js reckons with");
 });
 
 // 074: with the focus in a box the arrow keys go through its rows; the page's own arrow keys, which
