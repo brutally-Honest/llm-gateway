@@ -2,6 +2,8 @@ import { getBody } from "./api.js";
 import { card, note, pageBox, tableWithHead } from "./sessions-page.js";
 import { copyButton } from "./tool-card.js";
 import { skeleton, timeNode } from "./fmt.js";
+import { crumbs } from "./parts.js";
+import { breadcrumb } from "./route.js";
 
 // The full exchange page (spec 013, restyled by spec 017 AC12): one stored exchange in the
 // sessions list's column — its title and status as glyph and word, its facts as labelled
@@ -162,7 +164,8 @@ export function createExchangePage() {
       const st = statusOf(x);
       const line = el("p", "stats");
       line.append(el("span", `st st-${st.key}`, st.text), el("code", "xp-path", `${x.method} ${x.path}`));
-      head.append(el("h1", "", exchangeTitle(x)), line);
+      const back = crumbs(breadcrumb({ name: "exchange", id: x.id }, { sessionId: x.session_id || "", sessionTitle: x.session_title || "" }));
+      head.append(back, el("h1", "", exchangeTitle(x)), line);
 
       let session = "none";
       if (x.session_id) {

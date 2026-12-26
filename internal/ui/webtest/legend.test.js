@@ -95,10 +95,7 @@ function shellWith() {
 test("legendDialogListsEveryTermAndClosesWithItsButton", () => {
   const { open, dlg } = shellWith();
   assert.ok(open && dlg, "a Help button and its dialog");
-  // round 4, item 3: a "?" icon named Help by its label and its tooltip
-  assert.equal(open.textContent, "?");
-  assert.equal(open.attrs["aria-label"], "Help");
-  assert.equal(open.title, "Help");
+  assert.equal(open.textContent, "Help", "by its name (073 AC1)");
   assert.equal(open.attrs["aria-haspopup"], "dialog");
   open.fire("click");
   assert.equal(dlg.open, true);

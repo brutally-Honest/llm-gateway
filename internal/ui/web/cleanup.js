@@ -121,6 +121,13 @@ export function resultText(r) {
   return `${head}. ${bytes(r.blob_bytes)} given back to the disk, ${bytes(r.free_bytes)} free inside the database for reuse.`;
 }
 
+// shortProgress is the same for the top bar: "Cleaning up 3 of 33", or without the count while
+// it is not known.
+export function shortProgress(st) {
+  const n = st.sessions_total || 0;
+  return n && st.phase !== "prepare" && st.phase !== "hide" ? `Cleaning up ${num(st.sessions_done || 0)} of ${num(n)}` : "Cleaning up";
+}
+
 // errorText is the page's words for a refused or failed cleanup request.
 export function errorText(err) {
   const status = err && err.status;
@@ -176,6 +183,7 @@ export function createStorage(deps) {
   // It is a plain status, not a control: hovering shows the progress, a click does nothing,
   // and keyboard focus skips it; screen readers hear the progress through its live text.
   let standIn = false;
+  let standInWords = "";
   const indicator = el("span", "cleanup-ind off");
   indicator.setAttribute("role", "status");
   indicator.setAttribute("aria-live", "polite");
@@ -188,9 +196,11 @@ export function createStorage(deps) {
     indicator.className = on ? "cleanup-ind" : "cleanup-ind off";
     // only a change is told, so the first (idle) call, made while the header is not built
     // yet, tells nothing
-    if (on !== standIn) {
+    const short = on ? shortProgress(st) : "";
+    if (on !== standIn || short !== standInWords) {
       standIn = on;
-      if (deps.showStandIn) deps.showStandIn(on);
+      standInWords = short;
+      if (deps.showStandIn) deps.showStandIn(on, short);
     }
     if (!on) {
       indicator.setAttribute("aria-hidden", "true");

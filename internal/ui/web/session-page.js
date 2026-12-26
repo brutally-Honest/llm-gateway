@@ -3,6 +3,8 @@ import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
 import { shownTitle, termHelp } from "./terms.js";
+import { crumbs } from "./parts.js";
+import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
 import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
 import { createToolsTab } from "./tools-tab.js";
@@ -451,6 +453,7 @@ export function createSessionPage(ctx = {}) {
     box.setAttribute("aria-label", "Session overview");
     const pill = el("span", "status-pill active");
     const h1 = el("h1");
+    const trail = crumbs(breadcrumb({ name: "session" }));
     const meta = el("div", "meta");
     const facts = new Map(); // key -> the item of one fact, kept across updates
     // fact is one item of plain text, not a control: a quiet label, the value, and a quiet note after it (spec 064 AC12)
@@ -670,7 +673,7 @@ export function createSessionPage(ctx = {}) {
       // the badge is for a session still running; an ended one says nothing
       const want = [];
       if (active) want.push(pill);
-      want.push(h1, meta);
+      want.push(trail, h1, meta);
       if (exportBar) want.push(exportBar);
       want.push(kpis);
       if (items.length || active) want.push(attn);

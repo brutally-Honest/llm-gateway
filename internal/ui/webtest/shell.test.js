@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { breadcrumb } from "../web/shell.js";
+import { breadcrumb } from "../web/route.js";
 
 test("breadcrumbStartsAtSessions", () => {
-  assert.deepEqual(breadcrumb({ name: "sessions" }, ""), [], "the list itself shows no trail (027 C7a item 3)");
+  for (const name of ["sessions", "files", "settings", "help"]) assert.deepEqual(breadcrumb({ name }), [], `${name} is in the top bar, with no trail`);
   for (const route of [{ name: "ungrouped" }, { name: "exchange", id: "e" }, { name: "session", id: "s", call: null }]) {
-    const b = breadcrumb(route, "t");
+    const b = breadcrumb(route);
     assert.deepEqual(b[0], { text: "Sessions", href: "#/" });
   }
 });
@@ -14,13 +14,12 @@ test("breadcrumbStartsAtSessions", () => {
 // link back; no crumb repeats the heading
 test("breadcrumbDropsTheCrumbThatRepeatsTheHeading", () => {
   const back = { text: "Sessions", href: "#/" };
-  assert.deepEqual(breadcrumb({ name: "session", id: "s1", call: null }, "Fix the bug"), [back]);
-  assert.deepEqual(breadcrumb({ name: "ungrouped" }, ""), [back]);
-  assert.deepEqual(breadcrumb({ name: "unassigned" }, ""), [back]);
-  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, ""), [back]);
-  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, "", { sessionId: "", callN: 0 }), [back, { text: "Calls not tied to a session", href: "#/ungrouped" }]);
-  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, "", { sessionId: "s 1", sessionTitle: "Seeded", callN: 2 }), [back, { text: "Seeded", href: "#/sessions/s%201" }]);
-  assert.deepEqual(breadcrumb({ name: "sessions" }, ""), []);
+  assert.deepEqual(breadcrumb({ name: "session", id: "s1", call: null }), [back]);
+  assert.deepEqual(breadcrumb({ name: "ungrouped" }), [back]);
+  assert.deepEqual(breadcrumb({ name: "unassigned" }), [back]);
+  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }), [back]);
+  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, { sessionId: "" }), [back, { text: "Calls not tied to a session", href: "#/ungrouped" }]);
+  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, { sessionId: "s 1", sessionTitle: "Seeded" }), [back, { text: "Seeded", href: "#/sessions/s%201" }]);
 });
 
 // spec 027 C2: the header's Settings button opens a dialog with a Theme and a Style picker;
@@ -120,20 +119,29 @@ test("settingsTakesSectionsAndStepsAndOpensAtOne", async () => {
   assert.equal(shell.modalOpen(), false);
 });
 
-// spec 070: every page's header links to the Files page, and marks it while it is shown.
-test("headerLinksToFiles", async () => {
-  const { StubElement, all, installDom } = await import("./dom-stub.js");
+// 073 AC1: every page's header names the four pages, and marks the one that is shown.
+test("theTopBarNamesFourPagesAndMarksTheOneShown", async () => {
+  const { StubElement, all, installDom, textOf } = await import("./dom-stub.js");
   installDom();
   const { mountShell } = await import("../web/shell.js");
   const head = new StubElement("header");
   const storage = { getItem: () => null, setItem: () => {} };
-  globalThis.document.createDocumentFragment = () => new StubElement("#fragment");
   const shell = mountShell({ head, storage, root: new StubElement("html"), theme: "dark" });
-  const link = all(head).find((e) => e.className === "nav-files");
-  assert.equal(link.href, "#/files");
-  assert.equal(link.textContent, "Files");
-  shell.setRoute({ name: "files", path: "" }, "");
-  assert.equal(link.attrs["aria-current"], "page");
-  shell.setRoute({ name: "sessions" }, "");
-  assert.equal(link.attrs["aria-current"], undefined);
+  const nav = all(head).find((e) => e.tagName === "nav");
+  assert.equal(nav.attrs["aria-label"], "Pages");
+  assert.deepEqual(nav.children.map((e) => e.textContent), ["Sessions", "Files", "Help", "Settings"], "by name, on every page (073 AC1)");
+  const current = () => nav.children.filter((e) => e.attrs["aria-current"]).map((e) => `${e.textContent} ${e.attrs["aria-current"]}`);
+  assert.equal(nav.children[1].href, "#/files");
+  shell.setRoute({ name: "files", path: "" });
+  assert.deepEqual(current(), ["Files page"]);
+  shell.setRoute({ name: "sessions" });
+  assert.deepEqual(current(), ["Sessions page"]);
+  for (const name of ["session", "exchange", "ungrouped", "unassigned"]) {
+    shell.setRoute({ name, id: "x" });
+    assert.deepEqual(current(), ["Sessions true"], `${name} is under Sessions, and not the page itself`);
+  }
+  shell.setRoute({ name: "notfound" });
+  assert.deepEqual(current(), []);
+  assert.equal(all(head).filter((e) => e.className === "crumbs").length, 0, "the way back is in the page's own title row");
+  assert.ok(textOf(nav).trim());
 });

@@ -44,77 +44,54 @@ test("brandIsALogoOnlyHomeLink", () => {
   assert.match(css, /:root\[data-style="stark"\] \{ --radius: 0;/);
 });
 
-// item 3: the sessions list shows no crumb, a deeper page keeps "Sessions /"
-test("sessionsListHasNoBreadcrumbAndDeeperPagesKeepTheWayBack", () => {
-  const { head, m } = shell();
-  const nav = find(head, (e) => e.tagName === "nav");
-  m.setRoute({ name: "sessions" }, "");
-  assert.equal(textOf(nav).trim(), "");
-  m.setRoute({ name: "session", id: "s" }, "Title");
-  assert.equal(textOf(nav).replace(/\s+/g, " ").trim(), "Sessions /");
+// item 3, 073: the way back stands in front of a deeper page's own heading
+test("aPagesTitleRowStartsWithTheWayBackAndATopPagesDoesNot", async () => {
+  const { crumbs, titleRow } = await import("../web/parts.js");
+  const { breadcrumb } = await import("../web/route.js");
+  assert.equal(crumbs(breadcrumb({ name: "sessions" })), null);
+  assert.equal(textOf(crumbs(breadcrumb({ name: "session", id: "s" }))).replace(/\s+/g, " ").trim(), "Sessions /");
+  const row = titleRow({ title: "Fix it", trail: breadcrumb({ name: "session", id: "s" }) });
+  assert.equal(textOf(row.el).replace(/\s+/g, " ").trim(), "Sessions / Fix it");
+  assert.equal(byTag(row.el, "h1").length, 1);
+  row.setTrail([]);
+  assert.equal(textOf(row.el).trim(), "Fix it");
 });
 
 // item 2: the live dot
-test("liveIndicatorIsADotWithItsWordAsNameAndTitle", () => {
+test("theLiveStateIsADotAndItsWord", () => {
   const { head, m } = shell();
-  const dot = find(head, (e) => e.attrs.role === "status");
-  assert.equal(dot.hidden, true, "no stream, nothing shown");
-  m.setLive("Live updates connected", "ok");
-  assert.equal(dot.hidden, false);
+  const live = find(head, (e) => e.className === "live");
+  const dot = find(live, (e) => e.className.startsWith("live-dot"));
+  const word = find(live, (e) => e.className === "live-word");
+  assert.equal(live.hidden, true, "nothing known yet, nothing shown");
+  m.setLive("Live", "It updates by itself.", "ok");
+  assert.equal(live.hidden, false);
   assert.equal(dot.className, "live-dot live-ok");
-  assert.equal(dot.title, "Live updates connected");
-  assert.equal(dot.attrs["aria-label"], "Live updates connected", "its name says what it means (spec 061 round 5, item 3)");
-  assert.equal(textOf(dot).trim(), "Live updates connected", "the word stays as hidden text");
-  assert.ok(withClass(dot, "sr-only").length);
-  m.setLive("live: disconnected, retrying", "warn");
+  assert.equal(word.textContent, "Live", "the word is on screen, not only in a tooltip (073 AC20)");
+  assert.equal(word.attrs.role, "status", "a change of it is read out");
+  assert.equal(dot.attrs["aria-hidden"], "true", "the word speaks for the dot");
+  assert.equal(live.title, "It updates by itself.");
+  m.setLive("Reconnecting", "It is down.", "warn");
   assert.equal(dot.className, "live-dot live-warn");
+  assert.equal(word.textContent, "Reconnecting");
   m.setLive("");
-  assert.equal(dot.hidden, true);
-  assert.equal(dot.attrs["aria-label"], undefined);
+  assert.equal(live.hidden, true);
   // the colours are checked in liveDotIsGreenOrRedAndRoundInBothStyles
 });
 
-// spec 046 U9: a dropped stream shows a short note beside the dot until it is back
-test("aDroppedStreamShowsAReconnectingNoteUntilItIsBack", () => {
-  const { head, m } = shell();
-  const note = find(head, (e) => e.className === "live-note");
-  assert.ok(note, "the note sits in the header");
-  m.setLive("live", "ok");
-  assert.equal(note.hidden, true, "no note while live");
-  m.setLive("live: disconnected, retrying", "warn", "reconnecting…");
-  assert.equal(note.hidden, false, "shown while the stream is down");
-  assert.equal(textOf(note).trim(), "reconnecting…");
-  assert.equal(note.attrs["aria-hidden"], "true", "the dot's word already speaks for it");
-  m.setLive("live", "ok");
-  assert.equal(note.hidden, true, "gone once the stream is back");
-  m.setLive("live: disconnected, retrying", "warn", "reconnecting…");
-  m.setLive("");
-  assert.equal(note.hidden, true, "gone with the dot");
-});
-
-// item 5: Settings is the gear alone, named for assistive tech
-test("settingsButtonIsTheGearWithAnAccessibleName", () => {
-  const { head } = shell();
-  const b = find(head, (e) => e.className === "settings-open");
-  assert.equal(b.textContent, "⚙");
-  assert.equal(b.attrs["aria-label"], "Settings");
-  assert.equal(b.title, "Settings");
-});
-
-// item 6: no key bar; the "?" key opens the page's shortcuts. The header's one "?" button is
-// Help (spec 061 round 4, item 3): it opens the Legend, never the shortcuts
+// item 6: no key bar; the "?" key opens the page's shortcuts. The header's Help
+// (spec 061 round 4, item 3) opens the Legend, never the shortcuts
 test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
   assert.doesNotMatch(html, /keybar/);
   assert.doesNotMatch(css, /keybar/);
   const { head, m } = shell();
-  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "?");
-  assert.equal(qs.length, 1, "one ? button in the header");
-  assert.equal(qs[0].attrs["aria-label"], "Help");
+  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "Help");
+  assert.equal(qs.length, 1, "one Help button in the header");
   const dlg = find(head, (e) => e.tagName === "dialog" && e.className === "settings help");
   const legend = find(head, (e) => e.tagName === "dialog" && e.className.includes("legend"));
   legend.showModal = () => { legend.open = true; };
   qs[0].fire("click");
-  assert.equal(legend.open, true, "the ? button opens the Legend");
+  assert.equal(legend.open, true, "it opens the Legend");
   assert.equal(dlg.open, false, "not the shortcuts");
   legend.open = false;
   m.setKeyBar({ name: "sessions" }, { index: 2, total: 5 });
@@ -152,7 +129,7 @@ test("liveDotIsGreenOrRedAndRoundInBothStyles", () => {
 
 // no underline on header links, at rest or on hover
 test("headerLinksAreNeverUnderlined", () => {
-  assert.match(css, /header#shell-head a, header#shell-head a:hover \{ text-decoration: none; \}/);
+  assert.match(css, /\.nav a:hover, \.nav button:hover \{[^}]*text-decoration: none; \}/);
 });
 
 test("questionMarkKeyAsksForHelpOnEveryPageButNotInAnInput", () => {
@@ -385,18 +362,22 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   const head = new StubElement("header");
   const ring = new StubElement("button");
   const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", liveStandIn: ring });
-  const dot = find(head, (e) => e.attrs.role === "status");
+  const dot = find(head, (e) => e.className.startsWith("live-dot"));
+  const word = find(head, (e) => e.className === "live-word");
   const slot = dot.parentNode;
   assert.equal(slot.className, "live-slot");
   assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
-  assert.equal(slot.parentNode, head);
   const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
-  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "nav-files", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
-  m.setLive("Live updates connected", "ok");
-  m.showStandIn(true);
+  assert.deepEqual(kids.map((e) => e.className), ["brand", "nav", "live"], "the live state is the bar's end");
+  m.setLive("Live");
+  m.showStandIn(true, "Cleaning up 3 of 33");
   assert.equal(slot.className, "live-slot standin");
+  assert.equal(word.textContent, "Cleaning up 3 of 33", "its words take the state's place too (073 AC20)");
+  m.setLive("Reconnecting", "", "warn");
+  assert.equal(word.textContent, "Cleaning up 3 of 33", "and keep it until the cleanup ends");
   m.showStandIn(false);
   assert.equal(slot.className, "live-slot", "the dot is back");
+  assert.equal(word.textContent, "Reconnecting", "with the state of now");
   // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header
   assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 8px; height: 8px;/);
   assert.match(css, /\.live-dot \{[^}]*width: 8px; height: 8px;/);

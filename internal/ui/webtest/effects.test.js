@@ -28,7 +28,7 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
   const { installDom, textOf, withClass, byTag } = await import("./dom-stub.js");
   installDom();
   const { createUnassignedPage } = await import("../web/effects-list.js");
-  const { breadcrumb } = await import("../web/shell.js");
+  const { breadcrumb } = await import("../web/route.js");
   const conns = [
     { id: 1, kind: "net_conn", client: "unknown", at: "2026-01-01T00:00:00Z", host: "example.com", port: 443, via: "http", bytes_up: 0, bytes_down: 32, duration_ms: 850, outcome: "ok", detail: "GET http://example.com/" },
     { id: 2, kind: "net_conn", client: "unknown", at: "2026-01-01T00:01:00Z", host: "harness.example", port: 443, via: "connect", bytes_up: 10, bytes_down: 0, duration_ms: 12, outcome: "error", attribution: { label: "harness", client: "client-a" } },
