@@ -46,6 +46,7 @@ export function parseRoute(hash) {
     }
     if (h === "#/ungrouped") return { name: "ungrouped" };
     if (h === "#/settings") return { name: "settings" };
+    if (h === "#/help") return { name: "help" };
     if (h === "#/effects/unassigned") return { name: "unassigned" };
     if (h.startsWith("#/exchanges/")) {
       // #/exchanges/{id}/headers lands on the page's headers (research D43)
@@ -88,6 +89,8 @@ export function buildRoute(r) {
       return "#/ungrouped";
     case "settings":
       return "#/settings";
+    case "help":
+      return "#/help";
     case "unassigned":
       return "#/effects/unassigned";
     case "exchange":

@@ -9,20 +9,20 @@ import { AT_LEAST_SAMPLE } from "./cost.js";
 const WORDS = {
   session: { label: "Session", text: "One conversation with your coding agent, from its start to its end." },
   prompt: { label: "Prompt", text: "What you typed." },
-  turn: { label: "Turn", text: "A prompt, or a ! command you ran, and everything done to answer it." },
+  turn: { label: "Turn", text: "A prompt, a ! command you ran or a finished background task, and everything done about it." },
   "model-call": { label: "Model call", text: "One request to the model. A turn often needs several." },
   "tool-call": { label: "Tool call", text: "One thing the agent did: read a file, run a command, fetch a page." },
   step: { label: "Step", text: "One model call of a turn, with the tool calls it asked for." },
-  subagent: { label: "Subagent", text: "A helper that the main agent started for one task. Its calls are kept apart from the main agent's." },
-  "side-call": { label: "Side call", text: "A call the agent makes for itself, such as naming the session. It counts in the cost." },
-  context: { label: "Context", text: "What the model was sent in a call, in tokens. It grows during a session." },
+  subagent: { label: "Subagent", text: "A helper that an agent started for one task. Its calls are kept apart from the main agent's." },
+  "side-call": { label: "Side call", text: "A call the agent makes for itself, such as naming the session or shortening a long conversation. It counts in the cost." },
+  context: { label: "Context", text: "What the model was sent in a call, in tokens. It usually grows during a session." },
 };
 
 // The marks and colors, in the Help page's order. glyph and tone draw the chip.
 const MARKS = {
   active: { label: "Active", glyph: "●", tone: "ok", text: "The session did something in the last 5 minutes." },
   failed: { label: "failed", glyph: "✗", tone: "bad", text: "A model call or a tool call failed." },
-  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look: a secret was touched, a file changed with no tool running, or something could not be linked to one tool call." },
+  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look, such as a file that changed with no tool running, a change that could not be linked to one tool call, or a turn with no model calls. A secret is named by itself." },
   "no-model-calls": { label: "No model calls", glyph: "", tone: "", text: "Only the hooks reported it. The gateway saw no request to the model." },
   unmatched: { label: "unmatched", glyph: "?", tone: "", text: "A hook reported a tool call, but the gateway has no request that asked for it." },
   "no-hooks": { label: "no hooks", glyph: "–", tone: "", text: "The session sent no hook reports. The tool may still have run." },
@@ -31,9 +31,9 @@ const MARKS = {
 // The Help page's "Cost and tokens".
 const COST = {
   "api-cost": { label: "API-equivalent cost", text: "What the tokens would cost at the published API price. It is not your bill, and a subscription is not charged this way." },
-  "at-least": { label: AT_LEAST_SAMPLE, text: "At least this much. Some calls had no price or no token count." },
-  "tokens-in-out": { label: "Tokens in, tokens out", text: "What was sent to the model, and what it wrote. The Context tab also shows tokens written to and read from the cache." },
-  approx: { label: "≈ 0.4s", text: "Measured between two hooks, so waiting for your approval can be included." },
+  "at-least": { label: AT_LEAST_SAMPLE, text: "At least this much. Some calls had no price or no token count, or a reply was cut short." },
+  "tokens-in-out": { label: "Tokens in, tokens out", text: "What was sent to the model, leaving out what went to or came from its cache, and what the model wrote. The Context tab also shows the cache tokens." },
+  approx: { label: "≈ 0.4s", text: "The agent did not report how long it ran, so this was measured from outside. Waiting for your approval can be included." },
 };
 
 // Words that only a tooltip explains.
@@ -66,12 +66,12 @@ const terms = (map) => Object.keys(map);
 // HELP is the Help page, section by section. A section has text (paragraphs), terms (keys of
 // TERMS), keys ([keys, what they do]) or a mix; "`" in a text marks a command to type.
 export const HELP = [
-  { id: "how", title: "How it works", text: ["Your coding agent talks to the model through the gateway on this computer. The gateway passes everything on unchanged and keeps a copy. These pages show that copy. The agent also reports each tool it runs, through its hooks."] },
+  { id: "how", title: "How it works", text: ["Your coding agent talks to the model through the gateway on this computer. The gateway passes everything on unchanged and keeps a copy. These pages show that copy, without the sign-in headers. The agent also reports each tool it runs, through its hooks."] },
   { id: "words", title: "Words", terms: terms(WORDS) },
   { id: "marks", title: "Marks and colors", terms: terms(MARKS) },
   { id: "cost", title: "Cost and tokens", terms: terms(COST) },
-  { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
-  { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["Esc", "Close a dialog."], ["?", "Open this page."]] },
+  { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE, or started while the gateway was not running. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
+  { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box, on Sessions and Files."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["↑ ↓", "Previous and next call, while a call is open."], ["Esc", "Close a dialog or an open call, or leave a search box."], ["Backspace", "Go to Sessions, from any page but Sessions and a session."], ["?", "Open this page."]] },
   { id: "commands", title: "Commands", text: ["Is something missing? Run `gateway doctor` in a terminal. It checks the setup and says how to fix it.", "Most of what these pages show is also there as a command: run `gateway help`."] },
 ];
 

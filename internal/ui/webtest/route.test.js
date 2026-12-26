@@ -138,3 +138,10 @@ test("settingsHasAnAddress", async () => {
   assert.deepEqual(parseRoute("#/settings"), { name: "settings" });
   assert.equal(buildRoute({ name: "settings" }), "#/settings");
 });
+
+// 073 AC6: the Help page has its own address
+test("helpHasAnAddress", async () => {
+  const { buildRoute, parseRoute } = await import("../web/route.js");
+  assert.deepEqual(parseRoute("#/help"), { name: "help" });
+  assert.equal(buildRoute({ name: "help" }), "#/help");
+});

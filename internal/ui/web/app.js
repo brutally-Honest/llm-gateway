@@ -19,6 +19,7 @@ import { createExchangePage, createUnknownPage } from "./exchange-detail.js";
 import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
 import { createSettingsPage } from "./settings-page.js";
+import { createHelpPage } from "./help-page.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -1003,7 +1004,6 @@ function showSessions() {
       unassignedGroups: s.unassignedGroups,
       showHarness: s.showHarness,
     });
-    shell.setKeyBar(r, page.position());
   };
   view = store.subscribe(draw);
   // rows held for another query or page are dropped; the same ones are kept while the page
@@ -1094,7 +1094,6 @@ function route() {
   // check); the exchange page's headers route scrolls to them once drawn
   if (typeof window.scrollTo === "function" && !(forced && r.name === "settings")) window.scrollTo(0, 0);
   shell.setRoute(r);
-  shell.setKeyBar(r, null);
   if (r.name === "sessions") {
     showSessions();
     startStream();
@@ -1111,6 +1110,9 @@ function route() {
     showFiles(r);
   } else if (r.name === "settings") {
     showSettings();
+  } else if (r.name === "help") {
+    app.replaceChildren(createHelpPage().el);
+    keepStream();
   } else {
     app.replaceChildren(createUnknownPage().el);
     keepStream();
@@ -1119,7 +1121,7 @@ function route() {
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
-  if (shell.modalOpen() || storageArea.dialogOpen()) return; // a dialog takes no page keys
+  if (storageArea.dialogOpen()) return; // a dialog takes no page keys
   // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
   if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
@@ -1133,12 +1135,13 @@ window.addEventListener("keydown", (e) => {
   if (act.type === "leaveInput") {
     document.activeElement.blur();
   } else if (act.type === "help") {
-    shell.openHelp();
+    // not over a dialog: it would be left open on a page that is gone
+    if (!document.querySelector?.("dialog[open]")) location.hash = "#/help";
   } else if (act.type === "toSessions") {
     location.hash = "#/";
   } else if (act.type === "select" && page) {
     e.preventDefault();
-    shell.setKeyBar(parseRoute(location.hash), page.select(act.delta));
+    page.select(act.delta);
   } else if (act.type === "open" && page) {
     // Enter on a focused button or box (Export, a row's checkbox) is theirs, not "open the row"
     const ae = document.activeElement;

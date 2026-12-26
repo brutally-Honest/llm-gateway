@@ -1,4 +1,5 @@
-// Shortcut content (shown in the header's "?" dialog) and the shortcut reducer. Pure: the page feeds it keyboard events.
+// The shortcut reducer: which key does what on which page. Pure: the page feeds it keyboard
+// events. The Help page lists the shortcuts (HELP in terms.js).
 export const SHORTCUTS = {
   SESSIONS: [["↑/↓", "select"], ["Enter", "open"], ["/", "filter"]],
   // The session page has no key bar (spec 016 AC13, Q4): j/k step through turns, the tabs
@@ -65,6 +66,8 @@ export function handleKey(route, press) {
     if (k === "Escape") return { type: "close" };
   } else if (k === "Backspace") {
     return { type: "toSessions" };
+  } else if (k === "/" && route.name === "files" && !route.path) {
+    return { type: "filter" };
   }
   return null;
 }

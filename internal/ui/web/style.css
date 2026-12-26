@@ -1200,25 +1200,6 @@ dialog.export-dialog a.btn { text-decoration: none;
 /* ==== end: files ==== */
 
 /* ==== page: settings ==== */
-/* Help: a "?" icon button beside the gear, its name in aria-label and the tooltip */
-.legend-list { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) 0 var(--s2); font-size: var(--fs-sm); }
-.legend-row { display: flex; flex-direction: column; gap: 2px; }
-.legend-row b { color: var(--hi); font-weight: 600; }
-dialog.settings { width: min(22rem, 92vw); padding: var(--s4) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow); }
-dialog.settings::backdrop { background: var(--scrim); }
-/* the dialog takes focus on open so no option looks chosen; it shows no ring itself (Tab
-   moves on to its options, which do) */
-dialog.settings:focus, dialog.settings:focus-visible { outline: none; }
-/* the scrim inside every dialog (modal.js) covers the window, the dialog's own box included, in
-   the dialog's layer (z-index -1): the dialog repaints its background above it, within its own
-   box and under its content, so it is never dimmed by it and its blank space is its own */
-dialog.settings::after { content: ""; position: absolute; inset: 0; z-index: -1; background: inherit; border-radius: inherit; }
-/* room for the × beside the heading */
-dialog.settings h2 { margin: 0 0 var(--s3); padding-right: var(--s5); font-size: var(--fs-md); color: var(--hi); }
-/* the × of a header dialog: in its top right corner, there also when the dialog scrolls; its
-   margins add up to minus its height, so it takes no place of its own */
-dialog.settings > .x { position: sticky; top: 0; z-index: 1; margin: calc(-1 * var(--s1)) calc(-1 * var(--s2)) calc(-1 * var(--s5)) auto; }
-.settings-foot { display: flex; justify-content: flex-end; padding-top: var(--s3); border-top: 1px solid var(--line); }
 /* a section: its name and what it is for at the left, what it holds at the right */
 .settings-page { gap: 0; }
 .settings-page > .title-row { margin-bottom: var(--s3); }
@@ -1252,7 +1233,28 @@ dialog.settings > .x { position: sticky; top: 0; z-index: 1; margin: calc(-1 * v
 /* ==== end: settings ==== */
 
 /* ==== page: help ==== */
-
+.help-page h1 { margin: 0; }
+.help-grid { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-items: start; gap: var(--s6); }
+.help-toc { position: sticky; top: calc(var(--head-h) + var(--s3)); display: flex; flex-direction: column; border-left: 1px solid var(--border); }
+.help-toc a { display: flex; align-items: center; min-height: var(--ctl-sm); padding: 0 var(--s4); color: var(--muted); text-decoration: none; border-left: 2px solid transparent; margin-left: -1px; }
+.help-toc a:hover { color: var(--hi); }
+.help-toc a[aria-current] { color: var(--hi); font-weight: 600; border-left-color: var(--key); }
+.help-sec { padding: var(--s5) 0; border-bottom: 1px solid var(--border); scroll-margin-top: var(--head-h); }
+.help-sec:first-child { padding-top: 0; }
+.help-sec:last-child { border-bottom: 0; }
+.help-sec h2:focus { outline: none; } /* where a link of the contents lands, not a control */
+.help-sec .help-text { max-width: 76ch; margin-top: var(--s2); font-size: var(--fs-md); }
+.help-text .copy { display: inline-block; margin: 0 0 0 var(--s1); vertical-align: middle; }
+.help-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4) var(--s6); margin: var(--s3) 0 0; }
+.help-list dt { display: flex; align-items: center; gap: var(--s2); min-height: 24px; font-size: var(--fs-md); font-weight: 600; color: var(--hi); }
+.help-list dd { margin: 2px 0 0; }
+@media (max-width: 959px) {
+  .help-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .help-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .help-toc { position: static; }
+}
 /* ==== end: help ==== */
 
 /* ==== page: not tied to a session, one call, not found ==== */
