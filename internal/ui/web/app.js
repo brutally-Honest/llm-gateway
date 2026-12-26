@@ -454,8 +454,7 @@ function applyList({ kind, q, account }, n = 1, fresh = false) {
   scannedAt = [];
   checkingAt = [];
   if (fresh) store.set(NO_ROWS);
-  // a page just built has no numbers on screen to keep either
-  const totals = moved ? { todayLoading: true, todayError: "", ...(fresh ? { today: null } : {}) } : {};
+  const totals = moved ? { todayLoading: true, todayError: "" } : {};
   turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account, ...totals }, NO_COUNTS);
   if (moved && !fresh) readTotals();
 }
@@ -556,7 +555,9 @@ const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 // with no totals to show yet.
 async function loadToday() {
   const { range, sessionsAccount: account } = store.get();
-  const stale = () => ofQuery(store.get().range, store.get().sessionsAccount) !== ofQuery(range, account);
+  const shown = page;
+  // of another range or account, or for a page that is left: nothing asks again behind another page
+  const stale = () => page !== shown || ofQuery(store.get().range, store.get().sessionsAccount) !== ofQuery(range, account);
   try {
     const q = rangeQuery(range);
     if (account) q.account = account;
@@ -1114,8 +1115,10 @@ function showSessions() {
   };
   view = store.subscribe(draw);
   // rows held for another query or page are dropped; the same ones are kept while the page
-  // is read again
+  // is read again. So are the totals of another account: beside this one's rows they would pass
+  // for its own (those of another range say which range they are for)
   const held = store.get();
+  if (held.today && (held.today.account || "") !== r.account) store.set({ today: null, todayLoading: true, todayError: "" });
   list = { kind: r.kind, q: r.q, account: r.account };
   const forced = forceList;
   forceList = false;

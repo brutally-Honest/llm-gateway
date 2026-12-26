@@ -2018,6 +2018,31 @@ test("anAccountStillBeingReadKeepsTheOldNumbersAndHoldsUpNoRows", async (t) => {
   assert.deepEqual(partsOnScreen(), ["12", "12", "12", "12", "w1"]);
 });
 
+// Left while a pick is under way: nothing asks again behind another page, and coming back never
+// shows the totals of all accounts beside the rows of one.
+test("aPickLeftHalfWayAsksNoMoreAndComesBackWithoutTheOldTotals", async (t) => {
+  const { gates, asked, urls } = await partsPage(t);
+  gates.work = deferred();
+  for (const p of PARTS) replies[p] = { __status: 504, code: "still_reading", message: "still reading this range" };
+  await pick("work");
+  const left = ["time-chart", "sp-costs", "sp-tools"].map((cls) => withClass(page(), cls)[0]);
+  await go("#/help");
+  for (const part of left) part.isConnected = false; // as a browser says of what is taken out
+  urls.length = 0;
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(500);
+    await settle();
+  }
+  assert.deepEqual(asked(), Object.fromEntries(PARTS.map((p) => [p, []])), "nothing is asked for from another page");
+  gates.work.resolve();
+  await go("#/?account=work");
+  assert.deepEqual([ids()[0], partsOnScreen()[0]], ["w1", undefined], "no number of the other accounts");
+  Object.assign(replies, partAnswers(12));
+  t.mock.timers.tick(500);
+  await settle();
+  assert.deepEqual(partsOnScreen(), ["12", "12", "12", "12", "w1"]);
+});
+
 // One part that fails says so in its place; it does not keep the others.
 test("aFailedPartDoesNotHoldUpTheOthers", async (t) => {
   await partsPage(t);
