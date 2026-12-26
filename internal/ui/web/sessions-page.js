@@ -1,8 +1,7 @@
-import { timeElement } from "./entries.js";
 import { FILTERS } from "./filters.js";
-import { bytes, dur, plural } from "./fmt.js";
+import { bytes, dur, exact, plural, timeNode, tokens, when } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
-import { termHelp } from "./terms.js";
+import { shownTitle, termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
@@ -104,7 +103,7 @@ export function counter(c) {
 // active, failed or hooks-only one does.
 export function statusOf(s) {
   if (s.active) return { key: "active", glyph: "●", text: "active" };
-  if (s.hooks_only) return { key: "hooks-only", glyph: "◇", text: "hooks only" };
+  if (s.hooks_only) return { key: "hooks-only", glyph: "◇", text: "no model calls" };
   // a pending row cannot say failed or ended yet: a quiet placeholder, not the empty "ended" cell (spec 043 D3)
   if (s.pending) return { key: "pending", glyph: "○", text: PENDING_TITLE.toLowerCase() };
   if (toolCounts(s.tool_states).failed > 0 || (s.main_errors || 0) > 0) return { key: "failed", glyph: "✗", text: "failed" };
@@ -161,7 +160,7 @@ export function rowCells(s) {
     id: s.id,
     start: s.first_at,
     last: s.last_at || s.first_at,
-    title: pending ? PENDING_TITLE : s.title || NO_TITLE,
+    title: pending ? PENDING_TITLE : shownTitle(s.title) || NO_TITLE,
     key: s.session_key || "",
     folder: l.folder || "",
     folderFull: l.folder_full || l.folder || "",
@@ -184,31 +183,6 @@ export function rowCells(s) {
   };
 }
 
-// compact renders a counter shown in the list as 3.7k, 94.5k or 15.1M; "—" stays "—".
-// The exact value is kept for the cell's label.
-export function compact(text) {
-  const n = Number(text);
-  if (text === DASH || text === "" || Number.isNaN(n)) return text;
-  if (n < 1000) return String(n);
-  if (n < 1e6) return `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k`;
-  if (n < 1e9) return `${(n / 1e6).toFixed(1)}M`;
-  return `${(n / 1e9).toFixed(1)}B`;
-}
-
-// startText is a session's start as "8:47 PM" (today), "Yesterday 7:08 PM" or
-// "Nov 11, 7:12 PM" in the browser's time zone.
-export function startText(iso, now = new Date()) {
-  const d = new Date(iso || "");
-  if (Number.isNaN(d.getTime())) return DASH;
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day(now) - day(d)) / 86400000);
-  if (days === 0) return time;
-  if (days === 1) return `Yesterday ${time}`;
-  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-  return `${date}, ${time}`;
-}
-
 // unassignedRow is one unassigned connection as the list's section shows it (spec 017
 // AC2): its label, the client (the harness label names one), host, bytes each way and time.
 export function unassignedRow(e) {
@@ -216,7 +190,7 @@ export function unassignedRow(e) {
   const port = e.port && e.port !== 443 ? `:${e.port}` : "";
   return {
     id: e.id,
-    label: a ? a.label : "unassigned",
+    label: a ? a.label : "not tied to a session",
     client: (a && a.client) || e.client || DASH,
     host: `${e.host || DASH}${port}`,
     bytes: `↑ ${bytes(e.bytes_up ?? null)} · ↓ ${bytes(e.bytes_down ?? null)}`,
@@ -277,14 +251,14 @@ export function sparkline(spec) {
 // emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
 // and whether calls were seen that belong to no session. health is the parsed answer, null while
 // it is being read, or false when it could not be read. It never throws.
-export function emptyHealthLine(health, ungroupedCount = 0, tz) {
+export function emptyHealthLine(health, ungroupedCount = 0) {
   const seen = ungroupedCount > 0 ? " · calls were seen, but none belongs to a session yet" : "";
   if (health === null || health === undefined) return "Checking the gateway…";
   if (health === false || typeof health !== "object") return `The health check could not be read.${seen}`;
   let up = "Gateway up";
   const at = new Date(health.since);
   if (typeof health.since === "string" && !Number.isNaN(at.getTime())) {
-    up += ` since ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz })}`;
+    up += ` since ${when(health.since)}`;
   }
   const lost = Number.isFinite(health.lost) ? health.lost : 0;
   const cap = health.status === "degraded" ? `capture degraded: ${lost} lost since start` : "capture ok";
@@ -296,7 +270,7 @@ export function emptyHealthLine(health, ungroupedCount = 0, tz) {
 export function ungroupedText(items, next) {
   const n = items.length;
   if (n === 0) return "";
-  return `${n}${next ? "+" : ""} ungrouped ${n === 1 && !next ? "exchange" : "exchanges"}`;
+  return `${n}${next ? "+" : ""} model ${n === 1 && !next ? "call" : "calls"} not tied to a session`;
 }
 
 // moveSelection returns the new selected index; none selected starts at the first row.
@@ -308,7 +282,7 @@ export function moveSelection(index, delta, total) {
 
 // ---- the page ----
 
-const FILTER_LABELS = { all: "All", look: "Needs a look", active: "Active", hooks: "Hooks only" };
+const FILTER_LABELS = { all: "All", look: "Needs a look", active: "Active", hooks: "No model calls" };
 
 // PAGE_SIZE is the rows of one page; the server's default and maximum limit.
 export const PAGE_SIZE = 50;
@@ -418,7 +392,7 @@ function setTitle(e, text) {
 
 // setToken writes "3.7k in": the compact counter, its label, and the exact value on hover.
 function setToken(e, text, label) {
-  setText(e, `${compact(text)} ${label}`);
+  setText(e, `${tokens(text)} ${label}`);
   setTitle(e, text === DASH ? `${label}: not reported` : `${label}: ${text}`);
 }
 
@@ -494,9 +468,8 @@ function fillRow(parts, s, selected) {
   const stamp = `${c.last}|${c.start}`;
   if (key.time !== stamp) {
     key.time = stamp;
-    const t = timeElement(c.last);
-    t.textContent = startText(c.last);
-    t.title = `Started ${startText(c.start)}`;
+    const t = timeNode(c.last);
+    t.title = `Last active ${exact(c.last)}\nStarted ${exact(c.start)}`;
     cells[1].replaceChildren(t);
   }
   setText(a, c.title);
@@ -514,7 +487,7 @@ function fillRow(parts, s, selected) {
     const icon = span(`sicon sicon-${c.status.key}`, c.status.glyph);
     icon.setAttribute("role", "img");
     icon.setAttribute("aria-label", c.status.text);
-    icon.title = c.status.key === "hooks-only" ? termHelp("hooks-only") : c.status.text;
+    icon.title = c.status.key === "hooks-only" ? termHelp("no-model-calls") : c.status.text;
     // an ordinary ended session shows no glyph (027 C7b); the cell and its column stay
     if (c.status.glyph) cells[0].replaceChildren(icon);
     else cells[0].replaceChildren();
@@ -552,7 +525,7 @@ function fillRow(parts, s, selected) {
 // COLUMNS are the list's headers and each column's class; every count carries its own label
 // in words (spec 017 AC1).
 const COLUMNS_BASE = [
-  ["", "status", "Status: ● active, ✗ failed, ◇ hooks only; an ordinary ended session shows none"], ["Last active", "time", "The list is sorted by last activity, newest first; hover a time for the session's start"], ["Session", "title"], ["Work", "work"],
+  ["", "status", "Status: ● active, ✗ failed, ◇ no model calls; an ordinary ended session shows none"], ["Last active", "time", "The list is sorted by last activity, newest first; hover a time for the session's start"], ["Session", "title"], ["Work", "work"],
   ["Changes", "changes"], ["Time", "dur"], ["Tokens", "tokens", `Second line: ${explain("")}`],
 ];
 
@@ -576,8 +549,8 @@ function unassignedSection(count, data, showHarness, onToggle, root) {
   const box = document.createElement("section");
   box.className = "sp-unassigned";
   const h = document.createElement("h2");
-  h.textContent = `Unassigned connections (${total})`;
-  h.title = termHelp("unassigned");
+  h.textContent = `Connections not tied to a session (${total})`;
+  h.title = termHelp("not-tied");
   const p = note("muted", "Connections through the gateway's proxy that no session could be linked to.");
   box.append(h, p);
   const visible = visibleGroups(data, showHarness);
@@ -593,8 +566,7 @@ function unassignedSection(count, data, showHarness, onToggle, root) {
       if (showLabel) td(tr, groupLabel(g), "label");
       td(tr, String(g.count), "count");
       td(tr, groupBytes(g), "bytes");
-      const t = timeElement(g.last);
-      t.textContent = startText(g.last);
+      const t = timeNode(g.last);
       td(tr, null, "time").append(t);
       body.append(tr);
     }
@@ -609,7 +581,7 @@ function unassignedSection(count, data, showHarness, onToggle, root) {
     const a = document.createElement("a");
     a.className = "quiet";
     a.href = "#/effects/unassigned";
-    a.textContent = `All ${total} unassigned connections →`;
+    a.textContent = `All ${total} connections →`;
     const more = document.createElement("p");
     more.append(a);
     box.append(more);
@@ -650,9 +622,9 @@ export function createSessionsPage(handlers) {
   head.className = "sp-head";
   const h1 = document.createElement("h1");
   // the tiles below are the day's totals; say so once, here, as muted text (027 C7b)
-  const when = span("sp-when", "today");
-  when.title = "since local midnight";
-  h1.append("Sessions", " ", when);
+  const rangeWord = span("sp-when", "today");
+  rangeWord.title = "since local midnight";
+  h1.append("Sessions", " ", rangeWord);
   // the range picker (spec 051): Today, 7 days, 30 days; the app owns the pick, stores it and
   // sends it back in update() as state.range
   const rangePicker = document.createElement("span");
@@ -694,7 +666,7 @@ export function createSessionsPage(handlers) {
     b.type = "button";
     b.className = "seg";
     b.textContent = FILTER_LABELS[k];
-    if (k === "hooks") b.title = "Show only sessions known from hook events: no model calls were captured for them.";
+    if (k === "hooks") b.title = termHelp("no-model-calls");
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     b.addEventListener("click", () => handlers.onKind && handlers.onKind(k));
     kinds.set(k, b);
@@ -1067,8 +1039,8 @@ export function createSessionsPage(handlers) {
     today.setAttribute("aria-busy", String(busy));
     const loading = busy && !state.today;
     const of = busy && state.today && RANGES.includes(state.today.range) ? state.today.range : range;
-    setText(when, RANGE_WORDS[of]);
-    setTitle(when, RANGE_TITLES[of]);
+    setText(rangeWord, RANGE_WORDS[of]);
+    setTitle(rangeWord, RANGE_TITLES[of]);
     // compared by value: a refetch returns a new object with equal totals (spec 042)
     const key = loading ? "loading" : JSON.stringify(state.today ?? null);
     if (key === builtToday) return;
@@ -1098,8 +1070,8 @@ export function createSessionsPage(handlers) {
     stat(String(t.calls), t.calls === 1 ? "model call" : "model calls", "side calls included", sparkCounts(state.today, "calls"));
     stat(String(t.changed), t.changed === 1 ? "file changed" : "files changed");
     stat(String(t.sites), t.sites === 1 ? "site" : "sites");
-    stat(compact(t.input), "input", t.input);
-    stat(compact(t.output), "output", t.output);
+    stat(tokens(t.input), "input", t.input);
+    stat(tokens(t.output), "output", t.output);
     stat(t.cost.text, `${LABEL} cost`, t.cost.title);
     const runs = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
     setText(missed, runs);

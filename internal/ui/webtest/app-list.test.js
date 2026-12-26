@@ -266,7 +266,7 @@ test("escClearsTheSearchAndTheUrl", async (t) => {
 test("backRestoresKindAndSearchAndLoadsPageOne", async (t) => {
   const answer = (p) => ({ items: [sess("x", `for ${p.get("kind") || "all"} ${p.get("q") || ""}`, stamp(1))], next_after: null, total: 4, scanned: 4 });
   await fresh(t, "#/", answer);
-  kindBtn("Hooks only").fire("click");
+  kindBtn("No model calls").fire("click");
   await settle();
   input().value = "needle";
   input().fire("input");
@@ -280,7 +280,7 @@ test("backRestoresKindAndSearchAndLoadsPageOne", async (t) => {
   await go("#/?kind=hooks");
   assert.deepEqual(reqObj(lastReq()), { kind: "hooks" });
   assert.equal(box.value, "", "the box follows the URL");
-  assert.equal(kindBtn("Hooks only").attrs["aria-pressed"], "true");
+  assert.equal(kindBtn("No model calls").attrs["aria-pressed"], "true");
   // Back again: #/
   await go("#/");
   assert.deepEqual(reqObj(lastReq()), {});
@@ -764,7 +764,7 @@ test("emptyStatesFollowTheServersAnswer", async (t) => {
   assert.ok(pagerBtn(NEXT), "Next is there to continue");
   pagerBtn(NEXT).fire("click");
   await settle();
-  assert.match(text(), /No matches in the newest 1000 sessions yet/, "summed across pages");
+  assert.match(text(), /No matches in the newest 1,000 sessions yet/, "summed across pages");
   serve = () => ({ items: [sess("hit", "rare hit", stamp(1))], next_after: null, total: 2000, scanned: 40 });
   pagerBtn(NEXT).fire("click");
   await settle();

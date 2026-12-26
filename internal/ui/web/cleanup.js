@@ -1,4 +1,4 @@
-import { button, el } from "./fmt.js";
+import { button, bytes, el, exact, num, plural, when } from "./fmt.js";
 
 // Storage and cleanup by age (spec 061, ADR 0028): the disk-usage line, "Delete data older
 // than N days", its preview and the confirm step, in their own section of the Settings
@@ -14,29 +14,10 @@ import { button, el } from "./fmt.js";
 export const DEFAULT_DAYS = 30;
 export const MAX_DAYS = 36500;
 
-// formatBytes is a size in the 1024 units, one decimal from KB up; "—" when not a number.
-export function formatBytes(n) {
-  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return "—";
-  if (n < 1024) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(1)} ${units[i]}`;
-}
-
-// group writes a count with thousands separators, in a way that does not depend on the locale.
-export const group = (n) => String(Math.trunc(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-
-const count = (n, one, many = `${one}s`) => `${group(n)} ${n === 1 ? one : many}`;
-
 // storageText is the disk-usage line for /api/storage's answer.
 export function storageText(u) {
   if (!u) return "Store: …";
-  return `Store: ${formatBytes(u.total)} — database ${formatBytes(u.database)}, WAL ${formatBytes(u.wal)}, blob files ${formatBytes(u.blobs)} (${group(u.blob_files)} ${u.blob_files === 1 ? "file" : "files"}), free inside the database ${formatBytes(u.free)}`;
+  return `Store: ${bytes(u.total)} — database ${bytes(u.database)}, WAL ${bytes(u.wal)}, blob files ${bytes(u.blobs)} (${num(u.blob_files)} ${u.blob_files === 1 ? "file" : "files"}), free inside the database ${bytes(u.free)}`;
 }
 
 // parseDays is the number typed into the box as a whole number from 1 to MAX_DAYS, or 0.
@@ -59,27 +40,23 @@ const INTERRUPTED = "An earlier cleanup stopped before its end";
 // the gateway has not indexed yet; "" when there are none.
 export function unindexedText(n) {
   if (!n) return "";
-  return ` The space estimate leaves out ${count(n, "call")} stored before the upgrade and not indexed yet.`;
+  return ` The space estimate leaves out ${plural(n, "call")} stored before the upgrade and not indexed yet.`;
 }
 
 // previewText says what a cleanup at the preview's cutoff would delete.
 export function previewText(p) {
-  const none = `Nothing is older than ${count(p.days, "day")}.`;
+  const none = `Nothing is older than ${plural(p.days, "day")}.`;
   if (nothingToDelete(p)) return none;
   if (!(p.sessions || p.calls || p.hook_events || p.effects)) return `${none} ${INTERRUPTED}; Delete finishes it.`;
-  const what = `${count(p.sessions, "session")} and ${count(p.calls, "call")} would go`;
-  const back = `about ${formatBytes(p.blob_bytes)} back to the disk`;
-  const inline = p.inline_bytes > 0 ? `, and about ${formatBytes(p.inline_bytes)} freed inside the database for reuse` : "";
+  const what = `${plural(p.sessions, "session")} and ${plural(p.calls, "call")} would go`;
+  const back = `about ${bytes(p.blob_bytes)} back to the disk`;
+  const inline = p.inline_bytes > 0 ? `, and about ${bytes(p.inline_bytes)} freed inside the database for reuse` : "";
   const fin = p.interrupted ? ` ${INTERRUPTED}; this one finishes it too.` : "";
   return `${what}, ${back}${inline}.${unindexedText(p.unindexed)}${fin}`;
 }
 
 // cutoffText is the cutoff as a local date and time, for the confirm dialog.
-export function cutoffText(p) {
-  const d = new Date(p.cutoff_time);
-  if (Number.isNaN(d.getTime())) return String(p.cutoff_time || "");
-  return d.toLocaleString();
-}
+export const cutoffText = (p) => exact(p.cutoff_time) || String(p.cutoff_time || "");
 
 // POLL_MS is how often the page reads the status while a cleanup runs, and IDLE_POLL_MS how
 // often otherwise, so the header shows a run the schedule or another tab started.
@@ -94,11 +71,6 @@ const PHASES = {
   free: "freeing space",
 };
 
-const clock = (iso) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString();
-};
-
 // whoText names who started a run.
 const whoText = (st) => (st.source === "schedule" ? "The scheduled cleanup (capture.keep_days)" : "A cleanup");
 
@@ -108,9 +80,9 @@ export function progressText(st) {
   const phase = PHASES[st.phase] || "running";
   const n = st.sessions_total || 0;
   let where = phase;
-  if (st.phase === "hide" && n) where = `${phase} (${group(n)})`;
-  else if (n && st.phase !== "prepare" && st.phase !== "hide") where = `${phase}, ${group(st.sessions_done || 0)} of ${count(n, "session")} done`;
-  const since = clock(st.started_at);
+  if (st.phase === "hide" && n) where = `${phase} (${num(n)})`;
+  else if (n && st.phase !== "prepare" && st.phase !== "hide") where = `${phase}, ${num(st.sessions_done || 0)} of ${plural(n, "session")} done`;
+  const since = st.started_at ? when(st.started_at) : "";
   return `${whoText(st)} is running${since ? ` since ${since}` : ""}: ${where}…`;
 }
 
@@ -142,11 +114,11 @@ export function progressShare(st) {
 
 // resultText says what a finished cleanup deleted and what space it gave back.
 export function resultText(r) {
-  const parts = [count(r.sessions, "session"), count(r.calls, "call")];
-  if (r.hook_events) parts.push(count(r.hook_events, "hook event"));
-  if (r.effects) parts.push(count(r.effects, "effect"));
+  const parts = [plural(r.sessions, "session"), plural(r.calls, "call")];
+  if (r.hook_events) parts.push(plural(r.hook_events, "hook event"));
+  if (r.effects) parts.push(plural(r.effects, "effect"));
   const head = `Deleted ${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  return `${head}. ${formatBytes(r.blob_bytes)} given back to the disk, ${formatBytes(r.free_bytes)} free inside the database for reuse.`;
+  return `${head}. ${bytes(r.blob_bytes)} given back to the disk, ${bytes(r.free_bytes)} free inside the database for reuse.`;
 }
 
 // errorText is the page's words for a refused or failed cleanup request.
@@ -381,7 +353,7 @@ export function createStorage(deps) {
     p = null;
     const days = parseDays(input.value);
     if (!days) {
-      openStep("error", { title: "Check the number of days", text: `Enter a whole number of days, 1 to ${group(MAX_DAYS)}.` });
+      openStep("error", { title: "Check the number of days", text: `Enter a whole number of days, 1 to ${num(MAX_DAYS)}.` });
       return;
     }
     looking = true;
@@ -404,7 +376,7 @@ export function createStorage(deps) {
     else if (nothingToDelete(got)) openStep("nothing", { title: "Nothing to delete", text: previewText(got) });
     else {
       p = got;
-      openStep("offer", { title: `Delete data older than ${count(got.days, "day")}?`, text: previewText(got) });
+      openStep("offer", { title: `Delete data older than ${plural(got.days, "day")}?`, text: previewText(got) });
     }
   }
 
@@ -419,7 +391,7 @@ export function createStorage(deps) {
     dMsg.textContent = text;
     dMsg.className = kind === "error" ? "cleanup-err" : "";
     dCut.hidden = !offer;
-    dCut.textContent = offer ? `Everything last active before ${cutoffText(p)} (${count(p.days, "day")} ago).` : "";
+    dCut.textContent = offer ? `Everything last active before ${cutoffText(p)} (${plural(p.days, "day")} ago).` : "";
     slot.hidden = !offer;
     dWarn.hidden = false;
     dErr.hidden = true;

@@ -17,7 +17,7 @@ function rule(sel) {
   return out;
 }
 
-// 029 AC9: the Preview / Raw bar does not touch the first turn card.
+// 029 AC9: the Formatted / Raw bar does not touch the first turn card.
 test("storyBarHasSpaceBelow", () => {
   const bar = rule(".story-bar");
   assert.match(bar["margin-bottom"] ?? "", /^var\(--s[1-6]\)$/, "a non-zero gap below the bar");

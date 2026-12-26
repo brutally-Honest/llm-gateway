@@ -63,7 +63,7 @@ test("aPendingRowShowsItsCheapCellsAndAPlaceholderInEveryHeavyCell", () => {
 test("aPendingRowIsActiveOrHooksOnlyFromItsCheapFieldsAlone", () => {
   const a = mount([pending({ active: true }), pending({ id: "s2", hooks_only: true, has_calls: false })]);
   assert.equal(withClass(a.cells("s1")[0], "sicon")[0].attrs["aria-label"], "active");
-  assert.equal(withClass(a.cells("s2")[0], "sicon")[0].attrs["aria-label"], "hooks only");
+  assert.equal(withClass(a.cells("s2")[0], "sicon")[0].attrs["aria-label"], "no model calls");
   assert.equal(rowCells(pending({ has_calls: false })).hooksOnly, false, "no has_hooks on a pending row: not guessed");
   assert.equal(rowCells(pending({ hooks_only: true })).hooksOnly, true);
   assert.equal(rowCells(pending()).status.key, "pending");

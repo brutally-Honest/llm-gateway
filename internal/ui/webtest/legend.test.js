@@ -13,10 +13,11 @@ const { createSessionsPage } = await import("../web/sessions-page.js");
 const { createSessionPage } = await import("../web/session-page.js");
 const { mountShell } = await import("../web/shell.js");
 
-const KEYS = ["hooks-only", "seen-by-hooks", "turn-hooks-only", "unmatched", "no-hooks", "unassigned"];
+const KEYS = Object.keys(TERMS);
 
 test("oneMapHoldsEveryTermWithAOneLineExplanation", () => {
-  assert.deepEqual(Object.keys(TERMS).sort(), [...KEYS].sort());
+  // the words of design.md section 3 are all explained
+  for (const k of ["session", "prompt", "turn", "model-call", "tool-call", "step", "side-call", "subagent", "context", "active", "failed", "check", "no-model-calls", "unmatched", "no-hooks", "api-cost", "at-least", "approx"]) assert.ok(TERMS[k], k);
   for (const k of KEYS) {
     assert.ok(TERMS[k].label && TERMS[k].text, k);
     assert.ok(!TERMS[k].text.includes("\n"), `${k} is one line`);
@@ -50,11 +51,11 @@ test("sessionsPageLabelsCarryTheirHelp", () => {
   const page = createSessionsPage({});
   page.update({ items: [sessionRow()], total: 1, unassigned: 2, unassignedItems: [] });
   const icon = withClass(page.el, "sicon")[0];
-  assert.equal(icon.title, termHelp("hooks-only"));
-  const filter = all(page.el).find((e) => e.tagName === "button" && e.textContent === "Hooks only");
-  assert.match(filter.title, /^Show only sessions known from hook events/);
-  const h = all(page.el).find((e) => e.tagName === "h2" && /^Unassigned connections/.test(e.textContent));
-  assert.equal(h.title, termHelp("unassigned"));
+  assert.equal(icon.title, termHelp("no-model-calls"));
+  const filter = all(page.el).find((e) => e.tagName === "button" && e.textContent === "No model calls");
+  assert.equal(filter.title, termHelp("no-model-calls"));
+  const h = all(page.el).find((e) => e.tagName === "h2" && /^Connections not tied to a session/.test(e.textContent));
+  assert.equal(h.title, termHelp("not-tied"));
 });
 
 test("sessionPageTurnLabelAndHooksFoldCarryTheirHelp", () => {
@@ -71,11 +72,11 @@ test("sessionPageTurnLabelAndHooksFoldCarryTheirHelp", () => {
       { n: 2, hash: "b", prompt: "", at: "2026-11-10T10:01:00Z", clock_ms: 0, hooks_only: true, counts, hook_tools: [hk] },
     ],
   });
-  const label = all(page.el).find((e) => e.textContent === "hooks only");
-  assert.equal(label.title, termHelp("turn-hooks-only"), "the rail's turn label");
-  const fold = all(page.el).find((e) => /^Seen by hooks only/.test(e.textContent || "") && e.children.length === 0);
+  const label = all(page.el).find((e) => e.textContent === "no model calls");
+  assert.equal(label.title, termHelp("turn-no-calls"), "the rail's turn label");
+  const fold = all(page.el).find((e) => /^Reported only by the hooks/.test(e.textContent || "") && e.children.length === 0);
   assert.ok(fold, "the fold is drawn");
-  assert.equal(fold.title, termHelp("seen-by-hooks"));
+  assert.equal(fold.title, termHelp("tools-only-hooks"));
 });
 
 function shellWith() {

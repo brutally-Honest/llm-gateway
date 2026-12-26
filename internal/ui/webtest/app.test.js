@@ -321,8 +321,8 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   const page = withClass(app, "page")[0];
   assert.ok(page, "the page sits in the list's column");
   const head = textOf(withClass(page, "sp-head")[0]).replace(/\s+/g, " ");
-  assert.match(head, /Ungrouped exchanges/);
-  assert.match(head, /2 exchanges/);
+  assert.match(head, /Calls not tied to a session/);
+  assert.match(head, /2 model calls/);
   assert.match(head, /1 failed/);
   const rows = withClass(withClass(page, "sp-list")[0], "status").filter((c) => c.tagName === "td").map((c) => textOf(c).trim());
   assert.deepEqual(rows, ["✓ ok", "✗ failed"]);
@@ -331,12 +331,12 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   const links = withClass(page, "stitle").map((a) => [a.textContent, a.href]);
   assert.deepEqual(links, [["hello", "#/exchanges/x1"], ["no prompt captured", "#/exchanges/x2"]]);
   const crumbs = textOf(all(byId("shell-head")).find((e) => e.tagName === "nav")).replace(/\s+/g, " ").trim();
-  assert.equal(crumbs, "Sessions /", "the page's heading says Ungrouped; the crumb is the way back");
+  assert.equal(crumbs, "Sessions /", "the page's heading says which page it is; the crumb is the way back");
 });
 
 // AC12, research D43: the full exchange page sits in the sessions list's column, titled with
 // its call's number, its status as glyph and word and its facts labelled; the breadcrumb
-// names its session and call, or Ungrouped for an exchange no session claims; the call
+// names its session and call, or the calls not tied to one for a call no session claims; the call
 // dialog's Headers link (#/exchanges/{id}/headers) lands on the request headers.
 test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   const base = { method: "POST", path: "/v1/messages", protocol: "test", client: "c", stream: false, parse: "ok", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:01Z", ttfb_ms: 120, duration_ms: 1000, request_body_stored: true, response_body_stored: true, request_headers: { "X-Test-Key": ["[REDACTED]"] }, response_headers: {} };
@@ -369,9 +369,9 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   window.scrollTo = (x, y) => tops.push([x, y]);
   await go("#/exchanges/x2");
   assert.deepEqual(tops[0], [0, 0], "another page starts at its top");
-  assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Ungrouped /");
+  assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Calls not tied to a session /");
   const page2 = withClass(byId("app"), "exchange-page")[0];
-  assert.match(textOf(withClass(page2, "sp-head")[0]), /Exchange/);
+  assert.match(textOf(withClass(page2, "sp-head")[0]), /Call/);
   assert.equal(withClass(page2, "st-failed")[0].textContent, "✗ 500 Internal Server Error");
   assert.ok(withClass(page2, "mfact").some((f) => /Tokens\s*not a model call/.test(textOf(f))));
 });

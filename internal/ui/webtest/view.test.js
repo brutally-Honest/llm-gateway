@@ -326,7 +326,7 @@ test("promptAndAnswerSwitchBetweenPreviewAndRaw", () => {
     const { page } = mount(v);
     const answer = withClass(byId(page.el, "turn-1"), "answer")[0];
     const md = withClass(answer, "md")[0];
-    assert.ok(md, "Preview by default");
+    assert.ok(md, "Formatted by default");
     assert.equal(textOf(byTag(md, "strong")[0]).trim(), "Done.");
     assert.equal(byTag(md, "li").length, 2);
     assert.equal(withClass(answer, "seg").length, 0, "no switch on the card");

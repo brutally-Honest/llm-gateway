@@ -1,4 +1,5 @@
 import { bytes } from "./fmt.js";
+import { clientName } from "./terms.js";
 
 // Unassigned connections grouped by host and port (spec 060). The server groups, labels
 // each group harness or not from the clients' attribution rules, and orders them; this file
@@ -22,10 +23,10 @@ export const groupBytes = (g) => `↑ ${bytes(g.up ?? null)} · ↓ ${bytes(g.do
 // groupLabel is the label of a harness group; "" for any other.
 export function groupLabel(g) {
   if (!g.harness) return "";
-  return g.client ? `⚙ harness: ${g.client}` : "⚙ harness";
+  return g.client ? `⚙ ${clientName(g.client)}'s own traffic` : "⚙ the agent's own traffic";
 }
 
-// visibleGroups is the groups the page shows: the ones that are not the client's own traffic,
+// visibleGroups is the groups the page shows: the ones that are not the agent's own traffic,
 // in the server's order; or, when showHarness, every group ordered by the server's later keys
 // alone (newest last seen, then most connections, then host, then port), so the groups just
 // shown take their place among the rest instead of all trailing below the first page of rows
@@ -48,7 +49,7 @@ export function hiddenCount(data, showHarness) {
 function harnessWhose(data) {
   const clients = new Set();
   for (const g of data.groups || []) if (g.harness && g.client) clients.add(g.client);
-  return clients.size === 1 ? `${[...clients][0]}'s` : "the client's";
+  return clients.size === 1 ? `${clientName([...clients][0])}'s` : "the agent's";
 }
 
 function findToggle(node) {

@@ -1,7 +1,8 @@
 // The Files page (spec 070, #/files): the files changed in a range, and one file's history.
 // The rows come first; who made each change is asked for after them and fills a place that is
 // already there, so nothing moves (spec 066).
-import { button, bytes, clock, el, plural, reconcile, skeleton } from "./fmt.js";
+import { button, bytes, el, plural, reconcile, skeleton, when } from "./fmt.js";
+import { shownTitle } from "./terms.js";
 import { diffNode } from "./dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS, rangeSince } from "./range.js";
 import { buildRoute, capQuery } from "./route.js";
@@ -25,7 +26,7 @@ const LABEL_WORDS = {
   only_one: "only one running",
   several: "several running",
   outside: "outside any tool call",
-  harness: "harness",
+  harness: "the agent itself",
 };
 
 // RETRY_MS is the wait before a question the server ran out of time on is asked once more.
@@ -36,14 +37,6 @@ const retryDelay = () => (globalThis.__retryDelay ? globalThis.__retryDelay(RETR
 // that had it goes away.
 function focusOn(node) {
   if (node && typeof node.focus === "function") node.focus();
-}
-
-// when is a change's local date and time.
-function when(iso) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock(iso, false)}`;
 }
 
 const sessionHref = (id) => buildRoute({ name: "session", id, call: null });
@@ -71,7 +64,7 @@ function fillWho(place, by) {
   if (by.label !== "named" && LABEL_WORDS[by.label]) words.push(LABEL_WORDS[by.label]);
   else if (!by.tool) words.push("no tool call recorded");
   if (by.turn) words.push(`turn ${by.turn}`);
-  const title = (by.session && by.session.title) || "untitled session";
+  const title = shownTitle(by.session && by.session.title) || "untitled session";
   const link = el("a", "", title);
   link.href = sessionHref(by.session.id);
   place.textContent = "";

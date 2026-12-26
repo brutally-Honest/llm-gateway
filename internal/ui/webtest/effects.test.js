@@ -14,8 +14,8 @@ test("attributionText", () => {
     "◌ several running: #1 Bash, Bash (agent)",
   );
   assert.equal(attributionText({ label: "outside" }, nos), "○ outside any tool call");
-  assert.equal(attributionText({ label: "harness" }, nos), "⚙ harness");
-  assert.equal(attributionText({ label: "harness", client: "client-a" }, nos), "⚙ harness: client-a");
+  assert.equal(attributionText({ label: "harness" }, nos), "⚙ the agent's own traffic");
+  assert.equal(attributionText({ label: "harness", client: "client-a" }, nos), "⚙ Client A's own traffic");
   assert.equal(attributionText(undefined, nos), "");
 });
 
@@ -52,7 +52,7 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
   pg.render({ groups, files, showHarness: true });
   assert.equal(pg.el.className, "page unassigned-page", "the sessions list's column");
   const head = textOf(withClass(pg.el, "sp-head")[0]).replace(/\s+/g, " ");
-  assert.match(head, /Unassigned connections/);
+  assert.match(head, /Connections not tied to a session/);
   assert.match(head, /2 connections/);
   assert.match(head, /2 groups/);
   assert.match(head, /1 file/);
@@ -66,7 +66,7 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, [["effects/unassigned", { host: "harness.example", port: 443, limit: 200, after: undefined }]]);
   assert.equal(toggles[1].attrs["aria-expanded"], "true");
-  assert.deepEqual(cells("label").slice(-1), ["⚙ harness: client-a"]);
+  assert.deepEqual(cells("label").slice(-1), ["⚙ Client A's own traffic"]);
   assert.deepEqual(cells("status"), ["! error"]);
   assert.equal(withClass(pg.el, "st-failed").length, 1, "the failure is in the failure colour");
   assert.deepEqual(cells("bytes").slice(-1), ["↑ 10 B · ↓ 0 B"]);

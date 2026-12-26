@@ -1,5 +1,5 @@
-import { timeElement } from "./entries.js";
-import { card, compact, counter, loadMore, note, pageBox, pageHead, startText, tableWithHead } from "./sessions-page.js";
+import { timeNode, tokens } from "./fmt.js";
+import { card, counter, loadMore, note, pageBox, pageHead, tableWithHead } from "./sessions-page.js";
 
 // The ungrouped exchanges page (spec 017 AC12): the exchanges no session claimed, in the
 // sessions list's column and cards, with labelled counts and glyph-and-word statuses.
@@ -17,7 +17,7 @@ export function ungroupedRow(x) {
     client: x.client || "unknown",
     model: (x.models || []).join(", ") || "—",
     status: failed ? { key: "failed", glyph: "✗", text: "failed" } : { key: "ok", glyph: "✓", text: "ok" },
-    tokens: `${compact(counter(u.input))} in · ${compact(counter(u.output))} out · ${compact(counter(u.cache_read))} cache read`,
+    tokens: `${tokens(counter(u.input))} in · ${tokens(counter(u.output))} out · ${tokens(counter(u.cache_read))} cache read`,
   };
 }
 
@@ -26,7 +26,7 @@ export function ungroupedRow(x) {
 export function ungroupedStats(items, next) {
   const n = items.length;
   const failed = items.filter((x) => (x.errors || 0) > 0).length;
-  return [[`${n}${next ? "+" : ""}`, n === 1 && !next ? "exchange" : "exchanges"], [failed, "failed"]];
+  return [[`${n}${next ? "+" : ""}`, n === 1 && !next ? "model call" : "model calls"], [failed, "failed"]];
 }
 
 function td(tr, text, cls) {
@@ -44,17 +44,16 @@ export function createUngroupedPage() {
     el,
     render(data) {
       const items = data.items || [];
-      el.replaceChildren(pageHead("Ungrouped exchanges", data.error ? [] : ungroupedStats(items, data.next_after)));
+      el.replaceChildren(pageHead("Calls not tied to a session", data.error ? [] : ungroupedStats(items, data.next_after)));
       if (data.error) return el.append(card(note("error", data.error)));
-      if (items.length === 0) return el.append(card(note("empty", "No ungrouped exchanges.")));
+      if (items.length === 0) return el.append(card(note("empty", "Every model call is tied to a session.")));
       // a Client column that would say "unknown" on every row is left out
       const rows = items.map(ungroupedRow);
       const showClient = rows.some((r) => r.client !== "unknown");
       const { table, body } = tableWithHead([["Start", "time"], ["Request", "title"], ...(showClient ? [["Client"]] : []), ["Model"], ["Status", "status"], ["Tokens", "tokens"]]);
       for (const r of rows) {
         const tr = document.createElement("tr");
-        const t = timeElement(r.at);
-        t.textContent = startText(r.at);
+        const t = timeNode(r.at);
         td(tr, null, "time").append(t);
         const a = document.createElement("a");
         a.className = "stitle";

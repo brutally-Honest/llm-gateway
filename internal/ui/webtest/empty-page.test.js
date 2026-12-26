@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { when } from "../web/fmt.js";
 import { createSessionsPage } from "../web/sessions-page.js";
 import { StubElement, all, byTag, installDom, textOf } from "./dom-stub.js";
 
@@ -27,7 +28,7 @@ test("emptyStoreShowsStepsHealthLineAndDoctorPointer", async () => {
   const codes = all(page.el).filter((e) => e.tagName === "code").map((e) => e.textContent);
   assert.deepEqual(codes, ["gateway install", "gateway doctor"], "both commands are code elements");
   await flush();
-  assert.match(t(), /Gateway up since \d\d:\d\d · capture ok/);
+  assert.ok(t().includes(`Gateway up since ${when("2026-01-01T14:02:00Z")} · capture ok`), t());
 });
 
 test("emptyStoreSaysDegradedWithLostCount", async () => {

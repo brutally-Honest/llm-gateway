@@ -8,10 +8,10 @@ const P = await import("../web/parts.js");
 const click = (node) => node.fire("click", { preventDefault() {} });
 
 test("aChipSaysItsStatusInWordsAndHidesItsGlyphFromReaders", () => {
-  const c = P.chip("bad", "2 failed", { glyph: "✕", title: "2 tool calls failed" });
+  const c = P.chip("bad", "2 failed", { glyph: "✗", title: "2 tool calls failed" });
   assert.equal(c.className, "chip bad");
   assert.equal(c.title, "2 tool calls failed");
-  assert.deepEqual(c.children.map((n) => [n.textContent, n.attrs["aria-hidden"]]), [["✕", "true"], ["2 failed", undefined]]);
+  assert.deepEqual(c.children.map((n) => [n.textContent, n.attrs["aria-hidden"]]), [["✗", "true"], ["2 failed", undefined]]);
   assert.equal(P.chip("", "No model calls").children.length, 1, "no glyph, no empty node");
 });
 
@@ -158,7 +158,7 @@ test("emptyLoadingAndFailedAreOnePart", () => {
   let again = 0;
   const failed = P.failedBox("sessions", new Error("x"), () => { again++; });
   assert.equal(failed.attrs.role, "alert");
-  assert.match(textOf(failed), /✕ Could not load sessions/);
+  assert.match(textOf(failed), /✗ Could not load sessions/);
   assert.match(textOf(failed), /The gateway did not answer/);
   click(byTag(failed, "button")[0]);
   assert.equal(again, 1);

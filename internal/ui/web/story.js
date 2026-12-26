@@ -1,4 +1,4 @@
-import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
 import { chipTitle, termHelp } from "./terms.js";
@@ -149,8 +149,8 @@ export function toolNode(l, ctx) {
   if (l.sub) {
     const box = el("div", "subagent");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", `Sub-agent ${l.sub.label}`);
-    const parts = [`Sub-agent ${l.sub.label}`];
+    box.setAttribute("aria-label", `Subagent ${l.sub.label}`);
+    const parts = [`Subagent ${l.sub.label}`];
     if (l.dur_ms !== undefined && l.dur_ms !== null) parts.push(dur(l.dur_ms));
     parts.push(plural(l.sub.calls, "model call"));
     box.append(el("div", "say", parts.join(" · ")));
@@ -321,7 +321,7 @@ export function textBlock(cls, label, text, extra = [], onMode = null, opts = {}
   head.append(el("span", "who", label));
   const sw = el("div", "mode");
   sw.setAttribute("role", "group");
-  sw.setAttribute("aria-label", `${label}: preview or raw`);
+  sw.setAttribute("aria-label", `${label}: formatted or raw`);
   const body = el("div", "tx-b");
   const built = {};
   let mode = savedMode();
@@ -337,7 +337,7 @@ export function textBlock(cls, label, text, extra = [], onMode = null, opts = {}
     show();
     return box;
   }
-  for (const [m, word] of [["preview", "Preview"], ["raw", "Raw"]]) {
+  for (const [m, word] of [["preview", "Formatted"], ["raw", "Raw"]]) {
     const b = button("seg", word, () => {
       mode = m;
       saveMode(m);
@@ -470,7 +470,7 @@ function stepsPanel(t, ctx) {
     ol.append(foldItem(ctx, `hooks:${t.n}`, `The hooks saw: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)]));
   } else {
     for (const s of t.steps || []) ol.append(stepNode(s, ctx));
-    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Seen by hooks only: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)], "", termHelp("seen-by-hooks")));
+    if (hookTools.length) ol.append(foldItem(ctx, `hooks:${t.n}`, `Reported only by the hooks: ${plural(hookTools.length, "tool call")}`, [toolList(hookTools, ctx)], "", termHelp("tools-only-hooks")));
   }
   const loose = t.loose || [];
   if (loose.length) ol.append(foldItem(ctx, `loose:${t.n}`, `○ Not caused by a tool call: ${plural(loose.length, "effect")}`, [effectList(loose, ctx)], "loose"));
@@ -515,7 +515,7 @@ function figureNode(t, ctx) {
       b.append(si, el("span", "fn", l.name));
       if (l.summary) b.append(el("code", "", l.summary));
       b.setAttribute("aria-label", [l.state && l.state.word, l.name, l.summary].filter(Boolean).join(" "));
-      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `sub-agent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
+      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `subagent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
     ol.append(col);
@@ -710,7 +710,7 @@ function turnHead(t) {
   const h = el("h2", "", t.n ? `Turn ${t.n}` : "Before the first prompt");
   h.id = `h-${t.n}`;
   h.tabIndex = -1; // "Started in turn N" puts the focus here
-  k.append(h, el("span", "", clock(t.at)));
+  k.append(h, el("span", "", when(t.at)));
   if (t.background) k.append(el("span", "bg", "background task"));
   if (t.kind === "command") k.append(el("span", "cmd-mark", "! your command"));
   if (t.kind === "message") k.append(el("span", "bg", "another session"));
@@ -740,7 +740,7 @@ export function betweenNode(b, ctx) {
   const box = el("section", "btwentry");
   box.id = `between-${b.after}`;
   box.setAttribute("aria-label", b.title || "Between turns");
-  box.append(el("h2", "", `${b.title} · ${clock(b.at)}`), el("p", "", b.text));
+  box.append(el("h2", "", `${b.title} · ${when(b.at)}`), el("p", "", b.text));
   if ((b.effects || []).length) box.append(effectList(b.effects, ctx));
   return box;
 }
