@@ -26,8 +26,9 @@ func Duration(ms int64) string {
 }
 
 // Cost writes a cost total as the session page does: "$1.23", "< $0.01" for an amount
-// that rounds below a cent and "≥ $1.23" for one that leaves calls out. With no call priced
-// the cost is "unknown", never a zero.
+// that rounds below a cent and "≥ $1.23" for one that leaves calls out. One below a cent that
+// leaves calls out is "< $0.01" too, as "≥ < $0.01" cannot be read. With no call priced the
+// cost is "unknown", never a zero.
 func Cost(t cost.TotalJSON) string {
 	if t.Priced == 0 {
 		return "unknown"
@@ -38,14 +39,13 @@ func Cost(t cost.TotalJSON) string {
 	}
 	text := v.FloatString(2)
 	if text == "0.00" && v.Sign() > 0 {
-		text = "< $0.01"
-	} else {
-		whole, frac, _ := strings.Cut(text, ".")
-		for i := len(whole) - 3; i > 0; i -= 3 {
-			whole = whole[:i] + "," + whole[i:]
-		}
-		text = "$" + whole + "." + frac
+		return "< $0.01"
 	}
+	whole, frac, _ := strings.Cut(text, ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	text = "$" + whole + "." + frac
 	if t.Partial {
 		text = "≥ " + text
 	}

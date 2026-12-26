@@ -147,6 +147,7 @@ func TestDurationAndCost(t *testing.T) {
 		{cost.TotalJSON{USD: "1234.5", Priced: 1}, "$1,234.50"},
 		{cost.TotalJSON{USD: "0.0001", Priced: 1}, "< $0.01"},
 		{cost.TotalJSON{USD: "0.125", Priced: 1, Partial: true}, "≥ $0.13"},
+		{cost.TotalJSON{USD: "0.0001", Priced: 1, NoPrice: 2, Partial: true}, "< $0.01"},
 		{cost.TotalJSON{USD: "0", NoPrice: 2, Partial: true}, "unknown"},
 		{cost.TotalJSON{USD: "0"}, "unknown"},
 		{cost.TotalJSON{USD: "0", Priced: 1}, "$0.00"},

@@ -486,10 +486,12 @@ export function createSessionPage(ctx = {}) {
     // built only for a session with subagents, and its lines are one each, so it is never
     // taller than its neighbours
     let splitTile = null;
-    // the line holds the time and the cost, which fit a narrow tile; the calls are in its hover
+    // the line holds the time and the cost, which fit a narrow tile; its hover has the calls and
+    // what the cost leaves out
     const splitLine = (name, t = {}) => {
-      const cost = totalCost((t.tokens || {}).cost).text;
-      return `${name} ${dur(t.run_ms)} · ${cost === "—" ? "cost unknown" : cost}`;
+      const cost = totalCost((t.tokens || {}).cost);
+      const text = `${name} ${dur(t.run_ms)} · ${cost.text === "—" ? "cost unknown" : cost.text}`;
+      return { text, title: [`${text} · ${plural(t.calls, "call")}`, cost.title].filter(Boolean).join("\n") };
     };
     function updateSplit(split) {
       const base = [...kpis.children].filter((c) => !splitTile || c !== splitTile.k);
@@ -504,9 +506,9 @@ export function createSessionPage(ctx = {}) {
       if (split) {
         setText(splitTile.v, plural(split.agents, "subagent"));
         for (const [node, name, t] of [[splitTile.main, "main", split.main || {}], [splitTile.sub, "agents", split.subagents || {}]]) {
-          const text = splitLine(name, t);
-          setText(node, text);
-          node.title = `${text} · ${plural(t.calls, "call")}`;
+          const line = splitLine(name, t);
+          setText(node, line.text);
+          node.title = line.title;
         }
       }
       reconcile(kpis, split ? [...base, splitTile.k] : base);

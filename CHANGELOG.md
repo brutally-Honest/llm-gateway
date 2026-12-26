@@ -79,6 +79,8 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   rows. The page now waits and asks again.
 - Calls of Claude Opus 5.6 and Claude Sonnet 5.6 had no price, so they were left out of every
   cost. They are priced from 2026-12-21, the day both were released.
+- A partial cost below one cent read "≥ < $0.01". It reads "< $0.01", and its hover still says that
+  some calls have no price.
 - In a wide window the sessions list wrote long values over the next column ("25 failed" over
   "790 commands"). Text now wraps inside its column at every width, a cut title, folder line or
   prompt in the turn list has its full text as a tooltip, and on a phone a turn's times are no

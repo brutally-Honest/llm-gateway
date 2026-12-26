@@ -165,6 +165,25 @@ test("theFirstSubagentKeepsTheSideAndTheTiles", () => {
   assert.match(textOf(tile), /3 subagents .*main 1m 35s · \$0\.22 .*agents 5m 55s · \$0\.04/s);
 });
 
+// a cost below a cent has no "≥", so the hover alone says that some calls have no price
+test("aSmallPartialCostSaysWhyInItsHover", () => {
+  const cost = { usd: "0.0004", source: "Test", priced: 1, no_price: 2, no_price_models: ["m9"], partial: true };
+  const v = view();
+  v.overview.split.subagents.tokens = { cost };
+  const spawned = v.turns.flatMap((t) => t.steps || []).flatMap((s) => s.tools || []).filter((l) => l.spawned);
+  assert.ok(spawned.length, "the sample has an Agent call");
+  for (const l of spawned) l.spawned.cost = cost;
+  const page = mount(v);
+  const line = withClass(withClass(page.el, "split")[0], "one")[1];
+  const facts = withClass(page.el, "spawned");
+  assert.ok(facts.length, "the Story has the Agent call's line");
+  for (const node of [line, ...facts]) {
+    assert.match(node.textContent, / · < \$0\.01$/);
+    assert.match(node.title, /2 calls left out: no price for m9/);
+  }
+  assert.match(line.title, /^agents .* calls?\n/, "the calls stay in the tile's hover");
+});
+
 test("mergeViewKeepsUnchangedAgents", () => {
   const held = view();
   const next = { ...held.agents[1], hash: "h9" };
