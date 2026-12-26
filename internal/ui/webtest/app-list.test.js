@@ -1921,6 +1921,122 @@ test("aPickedAccountKeepsTheRowsUntilItsAnswerReplacesThemAtOnce", async (t) => 
   assert.deepEqual(ids(), ["w1"]);
 });
 
+// 074 item 6: a picked account is a pick for the whole page. The six numbers, the chart, both tables
+// and the rows are read for it and change in one go, when the last of them is here.
+const PARTS = ["/api/today", "/api/time", "/api/costs", "/api/tools"];
+const partCost = (usd) => ({ main: { calls: 1, cost: { usd, priced: 1 } }, subagents: { calls: 0, cost: { usd: "0", priced: 0 } }, total: { calls: 1, cost: { usd, priced: 1 } } });
+const partAnswers = (n) => ({
+  "/api/today": { sessions: n, calls: 100 + n, changed: 0 },
+  "/api/time": { sessions: 1, turns: 1, clock_ms: n * 1000, model_ms: n * 1000, tools_ms: 0, waiting_ms: 0 },
+  "/api/costs": { items: [{ model: `model-${n}`, ...partCost(`${n}`) }], total: partCost(`${n}`) },
+  "/api/tools": { sessions: 1, sessions_without_hooks: 0, items: [{ name: `Tool${n}`, calls: n, failed: 0, timed: 0 }] },
+});
+// what each part says: the number that its answer was made with, and the first row's id
+const partsOnScreen = () => {
+  const number = (cls, re) => (textOf(withClass(page(), cls)[0]).match(re) || [])[1];
+  const chart = textOf(withClass(page(), "tc-total")[0]);
+  return [textOf(withClass(page(), "fact")[1]).match(/\d+/)?.[0], chart.match(/^(\d+)s in turns/)?.[1] ?? chart, number("sp-costs", /model-(\d+)/), number("sp-tools", /Tool(\d+)/), ids()[0]];
+};
+async function partsPage(t) {
+  t.after(() => {
+    for (const p of PARTS) {
+      delete replies[p];
+      delete holds[p];
+    }
+  });
+  Object.assign(replies, partAnswers(11));
+  const { gates, answer } = heldAnswers();
+  await fresh(t, "#/", answer);
+  assert.deepEqual(partsOnScreen(), ["11", "11", "11", "11", "r1"]);
+  const urls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (url) => {
+    urls.push(String(url));
+    return real(url);
+  };
+  t.after(() => (globalThis.fetch = real));
+  // the accounts that each part was asked for since the last look
+  const asked = () => Object.fromEntries(PARTS.map((p) => [p, urls.filter((u) => u.startsWith(`${p}?`)).map((u) => new URLSearchParams(u.split("?")[1]).get("account"))]));
+  return { gates, asked, urls };
+}
+
+test("aPickedAccountChangesEveryPartOfThePageAtOnce", async (t) => {
+  const { gates, asked, urls } = await partsPage(t);
+  const gate = Object.fromEntries(PARTS.map((p) => [p, deferred()]));
+  for (const p of PARTS) holds[p] = gate[p].promise;
+  gates.work = deferred();
+  Object.assign(replies, partAnswers(12));
+  await pick("work");
+  assert.deepEqual(asked(), Object.fromEntries(PARTS.map((p) => [p, ["work"]])), "each is asked once, for it");
+  assert.equal(withClass(page(), "sl-totals")[0].attrs["aria-busy"], "true");
+  assert.deepEqual(["sp-costs", "sp-tools"].map((c) => withClass(page(), c)[0].dataset.old), ["1", "1"], "old numbers, which fade when it takes long");
+  gates.work.resolve();
+  for (const p of PARTS.slice(1)) {
+    gate[p].resolve();
+    await settle();
+    assert.deepEqual(partsOnScreen(), ["11", "11", "11", "11", "r1"], `not before all are here (${p})`);
+  }
+  gate["/api/today"].resolve();
+  await settle();
+  assert.deepEqual(partsOnScreen(), ["12", "12", "12", "12", "w1"]);
+  assert.equal(withClass(page(), "sl-totals")[0].attrs["aria-busy"], "false");
+  assert.deepEqual(["sp-costs", "sp-tools"].map((c) => withClass(page(), c)[0].dataset.old), [undefined, undefined]);
+  // a search and a filter are the list's alone
+  urls.length = 0;
+  kindBtn("Active").fire("click");
+  await settle();
+  assert.deepEqual(asked(), Object.fromEntries(PARTS.map((p) => [p, []])));
+  // the range, with the account still picked: every part but the rows
+  Object.assign(replies, partAnswers(13));
+  holds["/api/tools"] = (gate["/api/tools"] = deferred()).promise;
+  byTag(page(), "button").find((b) => b.textContent === "7 days").fire("click");
+  await settle();
+  assert.deepEqual(partsOnScreen().slice(0, 4), ["12", "12", "12", "12"]);
+  gate["/api/tools"].resolve();
+  await settle();
+  assert.deepEqual(partsOnScreen().slice(0, 4), ["13", "13", "13", "13"]);
+  assert.deepEqual(asked(), Object.fromEntries(PARTS.map((p) => [p, ["work"]])));
+  byTag(page(), "button").find((b) => b.textContent === "Today").fire("click");
+  await settle();
+});
+
+// The gateway may still be reading the sessions of a range: the rows do not wait for that, no number
+// that is too low is shown, and the parts come together once they are there.
+test("anAccountStillBeingReadKeepsTheOldNumbersAndHoldsUpNoRows", async (t) => {
+  const { asked } = await partsPage(t);
+  for (const p of PARTS) replies[p] = { __status: 504, code: "still_reading", message: "still reading this range" };
+  await pick("work");
+  assert.deepEqual(partsOnScreen(), ["11", "reading…", "11", "11", "w1"]);
+  assert.equal(withClass(page(), "sl-totals")[0].attrs["aria-busy"], "true");
+  t.mock.timers.tick(500);
+  await settle();
+  assert.deepEqual(partsOnScreen(), ["11", "reading…", "11", "11", "w1"]);
+  Object.assign(replies, partAnswers(12));
+  t.mock.timers.tick(500);
+  await settle();
+  assert.deepEqual(asked(), Object.fromEntries(PARTS.map((p) => [p, ["work", "work", "work"]])), "asked again until it was there");
+  assert.deepEqual(partsOnScreen(), ["12", "12", "12", "12", "w1"]);
+});
+
+// One part that fails says so in its place; it does not keep the others.
+test("aFailedPartDoesNotHoldUpTheOthers", async (t) => {
+  await partsPage(t);
+  Object.assign(replies, partAnswers(12), { "/api/tools": { __status: 500, code: "store_error", message: "the store could not be read" } });
+  await pick("work");
+  assert.deepEqual(partsOnScreen().filter((_, i) => i !== 3), ["12", "12", "12", "w1"]);
+  assert.match(textOf(withClass(page(), "sp-tools")[0]), /the store could not be read/);
+  // back on another page and again here, the totals of another account are not shown
+  await go("#/help");
+  Object.assign(replies, partAnswers(13));
+  const gate = deferred();
+  holds["/api/today"] = gate.promise;
+  await go("#/");
+  assert.equal(withClass(withClass(page(), "fact")[1], "skel").length, 1, "grey bars, not the numbers of the account before");
+  gate.resolve();
+  await settle();
+  assert.equal(partsOnScreen()[0], "13");
+});
+
 test("theLastOfTwoQuickPicksWins", async (t) => {
   const { gates, answer } = heldAnswers();
   await fresh(t, "#/?account=work", answer);

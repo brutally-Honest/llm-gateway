@@ -28,8 +28,11 @@ type ToolStat struct {
 	TotalMS   *int64 `json:"total_ms"`
 }
 
-// ToolsQuery asks for the tool stats since a time.
-type ToolsQuery struct{ Since time.Time }
+// ToolsQuery asks for the tool stats since a time, of every session or of one account's.
+type ToolsQuery struct {
+	Since   time.Time
+	Account string
+}
 
 // ToolsPage is the tool stats of a range (GET /api/tools).
 type ToolsPage struct {
@@ -62,8 +65,8 @@ type toolRun struct {
 	ms                      *int64 // nil: the time is not known
 }
 
-// Tools is the tool stats of every session since q.Since. It reads hook rows and the list of
-// sessions with calls; it builds no session.
+// Tools is the tool stats of every session since q.Since, or of one account's. It reads hook rows
+// and the list of sessions with calls; only an account needs the sessions themselves.
 func (d Deps) Tools(ctx context.Context, q ToolsQuery) (ToolsPage, error) {
 	c := d.Reader.WithContext(ctx)
 	hooks, err := c.ToolHooksSince(q.Since.UnixNano())
@@ -73,6 +76,16 @@ func (d Deps) Tools(ctx context.Context, q ToolsQuery) (ToolsPage, error) {
 	called, err := c.CallSessionsSince(q.Since.UnixNano())
 	if err != nil {
 		return ToolsPage{}, err
+	}
+	in, err := d.inAccount(ctx, c, q.Since.UnixNano(), q.Account)
+	if err != nil {
+		return ToolsPage{}, err
+	}
+	if in != nil {
+		hooks = slices.DeleteFunc(hooks, func(h store.ToolHook) bool {
+			return !in.has(store.SessionIdent{Principal: h.PrincipalID, Client: h.Client, Key: h.SessionKey})
+		})
+		called = slices.DeleteFunc(called, func(id store.SessionIdent) bool { return !in.has(id) })
 	}
 	hooked := map[store.SessionIdent]bool{}
 	for _, h := range hooks {
@@ -309,14 +322,13 @@ func mountTools(api chi.Router, d Deps) {
 }
 
 func (d Deps) getTools(w http.ResponseWriter, r *http.Request) {
-	since, err := ParseSince(r.URL.Query().Get("since"))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
+	since, account, ok := rangeQuery(w, r)
+	if !ok {
 		return
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	page, err := d.Tools(ctx, ToolsQuery{Since: since})
+	page, err := d.Tools(ctx, ToolsQuery{Since: since, Account: account})
 	if err != nil {
 		writeStoreErr(w, d.Calls.whileReading(err))
 		return

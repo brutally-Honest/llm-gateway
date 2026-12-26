@@ -5,6 +5,7 @@ import { named, shownTitle, termHelp, theClient } from "./terms.js";
 import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_TITLES, RANGE_WORDS } from "./range.js";
+import { ofQuery } from "./range-read.js";
 import { createTimeChart } from "./time-chart.js";
 import { createToolsCard } from "./tools-card.js";
 import { createCostsCard } from "./costs-card.js";
@@ -51,8 +52,8 @@ export function rowCells(s) {
   const calls = hooksOnly
     ? [termHelp("no-model-calls"), toolLine]
     : [nonZero(l.main_calls ?? s.model_calls ?? 0, "model call"), toolLine, nonZero(l.side_calls ?? 0, "side call")];
-  // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
-  // folder alone would not say that it is the account
+  // the account comes with the row's facts, so a pending row has none (spec 064). It comes first
+  // and as its name alone (074); "unknown" alone would not say what is not known
   const acct = (!pending && l.account) || {};
   const cost = hooksOnly ? { text: DASH, title: "" } : totalCost(u.cost);
   // the exact counts; a count no call reported is "—", never 0 (AC1)
@@ -73,7 +74,7 @@ export function rowCells(s) {
     folderFull: l.folder_full || l.folder || "",
     model: models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] || "",
     models: models.join(", "),
-    account: acct.label ? `account ${acct.label}` : "",
+    account: acct.label === "unknown" ? "account unknown" : acct.label || "",
     orgs: (acct.orgs || []).join(", "),
     looks: pending ? [] : l.look_kinds || [],
     work: work || DASH,
@@ -224,9 +225,10 @@ function rowNode(id) {
     return link;
   };
   parts.place = cover("splace l2");
+  parts.account = el("span", "sacct");
   parts.where = el("span", "swhere");
   parts.model = el("span", "smodel");
-  parts.place.append(parts.where, parts.model);
+  parts.place.append(parts.account, parts.where, parts.model);
   parts.titleCell.append(parts.a, parts.place);
   parts.lookCell = cover();
   td("look").append(parts.lookCell);
@@ -292,8 +294,13 @@ function drawLast(cell, c) {
   cell.replaceChildren(t);
 }
 
-// fillRow writes a row's values; accounts says whether more than one account is known, the
-// only case where a row names its account (073 AC16).
+// ACCOUNT_MAX is how many letters of an account a row shows; the hover has all of them.
+const ACCOUNT_MAX = 16;
+const cutName = (name) => ([...name].length > ACCOUNT_MAX ? `${[...name].slice(0, ACCOUNT_MAX).join("")}…` : name);
+
+// fillRow writes a row's values; accounts says whether the row names its account: only when more
+// than one is known (073 AC16) and none is picked (074). The account comes first and is never
+// what the column cuts; the folder is.
 function fillRow(parts, s, selected, accounts) {
   // the same session object, selection and account rule: nothing to write (spec 042 AC3)
   if (parts.lastS === s && parts.lastSel === selected && parts.lastAccounts === accounts) return;
@@ -329,10 +336,12 @@ function fillRow(parts, s, selected, accounts) {
   // both lines are cut where the column is narrow, so their hover text starts with all of the
   // line (spec 068); a pending row's title is a placeholder and is not repeated
   setTitle(a, [c.pending ? "" : c.title, c.key ? `session key ${c.key}` : ""].filter(Boolean).join("\n"));
-  const where = [c.folder, accounts ? c.account : ""].filter(Boolean).join(" · ");
-  setText(parts.where, where);
-  setText(parts.model, c.model ? `${where ? " · " : ""}${c.model}` : "");
-  setTitle(parts.place, [[where, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
+  const account = accounts ? c.account : "";
+  const after = (before, text) => (before && text ? ` · ${text}` : text);
+  setText(parts.account, cutName(account));
+  setText(parts.where, after(account, c.folder));
+  setText(parts.model, after(account || c.folder, c.model));
+  setTitle(parts.place, [[account, c.folder, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
   const looks = `${c.pending}|${c.hooksOnly}|${JSON.stringify(c.looks)}`;
   if (key.looks !== looks) {
     key.looks = looks;
@@ -410,7 +419,7 @@ function commandLine(command) {
 // are shown as given: the server filtered them. switching: the rows are still those of the page
 // or query before; they, the pager and the notes stay until the answer changes them together.
 // handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
-// onRetry(), onRetryTotals(), readHealth(), getJSON }.
+// onRetry(), onRetryTotals(), readHealth(), getJSON, together (range-read.js) }.
 export function createSessionsPage(handlers) {
   const root = el("section", "sessions-page");
 
@@ -422,7 +431,19 @@ export function createSessionsPage(handlers) {
     value: "today",
     onPick: (r) => handlers.onRange && handlers.onRange(r),
   });
-  const title = titleRow({ title: "Sessions", right: range.el });
+  // The account (spec 064) stands beside the range, because like it it is for the whole page (074).
+  // It is there only when there is more than one to pick (AC16), and keeps its place while unseen,
+  // so nothing moves when it comes.
+  const accounts = dropdown({
+    label: "Account",
+    onPick: (v) => {
+      search.cancel();
+      if (handlers.onAccount) handlers.onAccount(v);
+    },
+  });
+  accounts.el.classList.add("sl-account");
+  accounts.el.classList.add("off");
+  const title = titleRow({ title: "Sessions", right: [accounts.el, range.el] });
   // empty, it keeps its place, so nothing moves when it arrives (spec 066 AC10)
   const missed = el("p", "sl-missed");
   title.el.insertBefore(missed, title.el.children[title.el.children.length - 1]);
@@ -449,18 +470,7 @@ export function createSessionsPage(handlers) {
       if (handlers.onKind) handlers.onKind(k);
     },
   });
-  // The account filter (spec 064) is there only when there is more than one to pick (AC16). It
-  // stands last on the left and keeps its place while unseen, so nothing moves when it comes.
-  const accounts = dropdown({
-    label: "Account",
-    onPick: (v) => {
-      search.cancel();
-      if (handlers.onAccount) handlers.onAccount(v);
-    },
-  });
-  accounts.el.classList.add("sl-account");
-  accounts.el.classList.add("off");
-  bar.append(input, kinds.el, accounts.el);
+  bar.append(input, kinds.el);
 
   const list = el("div", "sp-list");
   list.tabIndex = -1;
@@ -493,7 +503,7 @@ export function createSessionsPage(handlers) {
   // in a wide window, under the pager in others (074). Their places are there from the start, and
   // they are read once the rows are here
   const chart = createTimeChart(handlers);
-  const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
+  const cards = [createCostsCard(handlers.getJSON, handlers.together), createToolsCard(handlers.getJSON, handlers.together)];
   const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
   const untied = el("p", "sl-untied");
@@ -604,6 +614,7 @@ export function createSessionsPage(handlers) {
     const names = [...(state.accounts || [])];
     if (value && !names.includes(value)) names.push(value);
     accounts.set([{ value: "", text: "All accounts" }, ...names.map((n) => ({ value: n, text: n }))], value);
+    setTitle(accounts.select, value); // a long name is cut
     const off = !manyAccounts() && !value;
     if (off) accounts.el.classList.add("off");
     else accounts.el.classList.remove("off");
@@ -720,7 +731,7 @@ export function createSessionsPage(handlers) {
     const focused = document.activeElement;
     const want = [];
     const keep = new Set();
-    const many = manyAccounts();
+    const many = manyAccounts() && !state.account; // with one picked they are all of it
     for (const s of shown) {
       let parts = rows.get(s.id);
       if (!parts) {
@@ -828,14 +839,14 @@ export function createSessionsPage(handlers) {
   function drawUntied() {
     const own = state.unassignedGroups ? state.unassignedGroups.harness || 0 : 0;
     const parts = untiedParts(state.ungrouped, state.unassigned, own);
-    const key = JSON.stringify(parts);
+    const key = JSON.stringify([Boolean(state.account), parts]);
     if (key === builtUntied) return;
     builtUntied = key;
     const nodes = [];
     parts.forEach((p, i) => {
       const a = el("a", "", p.text);
       a.href = p.href;
-      nodes.push(i ? " and " : "Not tied to a session: ", a);
+      nodes.push(i ? " and " : `Not tied to a session${state.account ? ", all accounts" : ""}: `, a);
       if (p.after) nodes.push(p.after);
     });
     untied.title = nodes.length ? termHelp("not-tied") : "";
@@ -938,11 +949,11 @@ export function createSessionsPage(handlers) {
   }
 
   // loadCards reads the chart and the cards once the rows, or what went wrong with them, are here,
-  // and at once for another range. Each new totals object is a session event the app has
+  // and at once for another range or account. Each new totals object is a session event the app has
   // seen, a hook event with no new call too, so they are read again, at most once per
   // CARDS_EVERY_MS with one trailing read.
-  let cardQuery = null; // the range they were last read for
-  let cardTotals = null; // the last totals of it seen
+  let cardQuery = null; // the range and account they were last read for
+  let cardTotals = null; // the last totals of them seen
   let cardRead = 0; // when the cards were last read
   let cardTimer = null;
   let cardHidden = 0; // timesHidden at the last read
@@ -957,9 +968,11 @@ export function createSessionsPage(handlers) {
   function loadCards() {
     if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
-    const t = state.today && (state.today.range ?? range) === range ? state.today : null;
-    if (!cardQuery || range !== cardQuery.range) {
-      cardQuery = { range };
+    const account = state.account || "";
+    const of = ofQuery(range, account);
+    const t = state.today && ofQuery(state.today.range ?? range, state.today.account ?? account) === of ? state.today : null;
+    if (!cardQuery || of !== ofQuery(cardQuery.range, cardQuery.account)) {
+      cardQuery = { range, account };
       cardTotals = t;
       readCards();
       return;

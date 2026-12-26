@@ -31,6 +31,39 @@ func TestTime_CommandMatchesAPI(t *testing.T) {
 	}
 }
 
+// 074: --account gives each read command the sessions the page's account list gives. The store's
+// one session has no hook that names a folder, so its account is unknown.
+func TestAccountFlag_MatchesAPI(t *testing.T) {
+	dir := statsStore(t)
+	since := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	for _, c := range []struct {
+		name string
+		cmd  readCmd
+	}{{"tools", runTools}, {"costs", runCosts}, {"time", runTime}} {
+		for _, account := range []string{"unknown", "nobody"} {
+			code, doc, errs := runRead(t, c.cmd, dir, c.name, "--since", since, "--account", account, "--json")
+			if code != exitOK {
+				t.Fatalf("%s --account %s = %d %s %s", c.name, account, code, doc, errs)
+			}
+			sameAsAPI(t, dir, "llm-gateway."+c.name, doc, "/api/"+c.name+"?since="+since+"&account="+account)
+			if has := strings.Contains(doc, `"Bash"`) || strings.Contains(doc, "made-up-model"); c.name != "time" && has != (account == "unknown") {
+				t.Errorf("%s --account %s counts the session: %v", c.name, account, has)
+			}
+		}
+		if code, text, _ := runRead(t, c.cmd, dir, c.name, "--since", since, "--account", "unknown"); code != exitOK || !strings.Contains(text, ", account unknown") {
+			t.Errorf("%s says no account: %s", c.name, text)
+		}
+	}
+	for account, want := range map[string]string{"unknown": `"total":1`, "nobody": `"items":[],"total":0`} {
+		if code, doc, _ := runRead(t, runSessions, dir, "sessions", "--since", since, "--account", account, "--json"); code != exitOK || !strings.Contains(doc, want) {
+			t.Errorf("sessions --account %s = %d %s", account, code, doc)
+		}
+	}
+	if code, doc, _ := runRead(t, runTools, dir, "tools", "--session", "s", "--account", "unknown", "--json"); code != exitConfig || !strings.Contains(doc, "cannot be used together") {
+		t.Errorf("--account with --session = %d %s", code, doc)
+	}
+}
+
 // 074: in every recorded session a turn's model time, tool time without a model call and waiting
 // add up to its clock, and the range's times are the sums of the turns the page shows.
 func TestTime_EverySessionsTurnsAddUp(t *testing.T) {

@@ -355,10 +355,14 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
    header and six rows. Nothing here changes height as it loads. */
 .sl-screen { display: flex; flex-direction: column; gap: var(--s3); min-height: calc(100vh - var(--head-h) - var(--s4) - var(--s3)); }
 /* the runs that missed the gateway (spec 066 AC10): beside the heading, where its coming and
-   going move nothing; in a narrow window it has a line of its own, kept when empty */
+   going move nothing; in a narrow window it stands under it, before the account, on a line that is
+   kept when both are away */
 .sl-missed { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--warn); }
 @media (max-width: 639px) {
-.sl-missed { order: 3; flex-basis: 100%; min-height: 18px; }
+.sl-screen > .title-row > .title-right { display: contents; }
+.sl-screen > .title-row > .title-right > .seg-group { margin-left: auto; }
+.sl-missed { order: 3; flex-basis: calc(100% - 12rem); }
+.sl-account { order: 4; }
 }
 /* the totals: the strip, and over it, in its place, what happened when they could not be read */
 .sl-totals { position: relative; }
@@ -403,13 +407,14 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 @media (max-width: 959px) {
 .strip .fact.hide-m { display: none; }
 }
-/* one row: the search, the kinds, the account, and at its end the export hint or bar */
+/* one row: the search, the kinds, and at its end the export hint or bar */
 .sl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .sl-search { width: 260px; }
 @media (max-width: 639px) {
 .sl-filters > .seg-group .seg { padding: 0 var(--s2); }
 }
 .sl-account.off { visibility: hidden; }
+.sl-account select { text-overflow: ellipsis; }
 .sl-export { display: grid; align-items: center; justify-items: end; margin-left: auto; min-height: var(--ctl); }
 .sl-export > * { grid-area: 1 / 1; }
 .sl-hint { font-size: var(--fs-xs); white-space: nowrap; }
@@ -473,8 +478,10 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-table a.cover:not(.l2) { color: inherit; }
 .sl-table a.stitle:focus-visible { outline: none; }
 .sl-table a.splace { display: flex; white-space: nowrap; }
-.swhere { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.smodel { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* a narrow column cuts the folder, and the model only when no folder is left; never the account */
+.sacct { flex: none; }
+.swhere { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.smodel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .sl-table td.look { white-space: normal; }
 .sl-table td.look .chips { display: contents; }
 .sl-table td.look .chip { margin: 2px var(--s1) 2px 0; }
@@ -574,6 +581,9 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sessions-page:not(.first) { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; grid-template-rows: auto auto var(--ctl) minmax(calc(34px + 6 * var(--row-two)), 1fr) var(--ctl); gap: var(--s3) var(--s5); min-height: calc(100vh - var(--head-h) - var(--s4) - var(--s5)); }
 .sl-screen { display: contents; }
 .sessions-page > .sl-screen > .title-row, .sl-screen > .sl-totals { grid-column: 1 / -1; }
+/* the account starts on the right column's left edge, the range ends on its right one */
+.sl-screen > .title-row > .title-right { justify-content: space-between; width: 22rem; }
+.sl-account { flex: 0 1 auto; min-width: 0; }
 .sl-screen > .sl-filters { grid-area: 3 / 1; flex-wrap: nowrap; }
 .sl-screen > .sp-list { grid-area: 4 / 1; contain: size; }
 .sl-screen > .sl-foot { grid-area: 5 / 1; padding-right: calc(6 * var(--s6)); }

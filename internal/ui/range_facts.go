@@ -113,7 +113,7 @@ func (c *DigestCache) factsOf(id store.SessionIdent, ver store.Version) (f sessi
 	return f, f.settled && f.ver == ver, true
 }
 
-// rangeFacts are the facts of every session active since a time (unix ns). The sessions not read
+// rangeFacts are the facts of every session with anything since a time (unix ns). The sessions not read
 // yet, or not since they went on, are read in the background, after the list's own and before the
 // background pass. It waits for them a moment, a command until all are there, and answers
 // errReading when some are still missing: never with a part of them.
@@ -181,6 +181,44 @@ func (d Deps) rangeFacts(ctx context.Context, c *store.CtxReader, since int64) (
 		}
 	}
 	return out, nil
+}
+
+// sessionSet says whether a range's numbers count a session; nil counts everything, what is tied
+// to no session included.
+type sessionSet func(store.SessionIdent) bool
+
+// has reports whether the set counts what is tied to id, whose Key is "" for no session.
+func (s sessionSet) has(id store.SessionIdent) bool { return s == nil || id.Key != "" && s(id) }
+
+// inAccount is the set of the sessions with anything since a time (unix ns) whose account is the one
+// GET /api/sessions means by the same words; "" is every one. A session has one account at a time,
+// the one its memo says, so it is counted once whatever it had before.
+func (d Deps) inAccount(ctx context.Context, c *store.CtxReader, since int64, account string) (sessionSet, error) {
+	if account == "" {
+		return nil, nil
+	}
+	facts, err := d.rangeFacts(ctx, c, since)
+	if err != nil {
+		return nil, err
+	}
+	return func(id store.SessionIdent) bool {
+		f, ok := facts[id]
+		return ok && f.account.Named(d.Accounts).Is(account)
+	}, nil
+}
+
+// stubsIn are the exchanges of the sessions in s.
+func stubsIn(exs []store.ExchangeStub, s sessionSet) []store.ExchangeStub {
+	if s == nil {
+		return exs
+	}
+	var out []store.ExchangeStub
+	for _, ex := range exs {
+		if s.has(store.SessionIdent{Principal: ex.PrincipalID, Client: ex.Client, Key: ex.SessionKey}) {
+			out = append(out, ex)
+		}
+	}
+	return out
 }
 
 // rangeQuery reads a range read's since and account; with ok false the answer is written.

@@ -27,7 +27,7 @@ Usage:
   gateway probe                check that the real gateway answers (the claude function runs it)
   gateway launch-settings      write the settings file of one launch (the claude function runs it)
   gateway dump                 read the capture store
-  gateway sessions [flags]     list sessions (--since 7d, --limit N, --json)
+  gateway sessions [flags]     list sessions (--since 7d, --limit N, --account <name>, --json)
   gateway turns <session-id>   one session's turns (--json)
   gateway agents <session-id>  who did what in one session (--json)
   gateway files [<path>]       files changed in a range, or one file's history (--json)

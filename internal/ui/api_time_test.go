@@ -3,8 +3,10 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,49 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
+
+// rangeRules read an account's folder and an agent's id, and strip nothing.
+type rangeRules struct {
+	acctRules
+	splitRules
+}
+
+func (rangeRules) IsSideCall(t []string) bool                 { return testRules{}.IsSideCall(t) }
+func (rangeRules) StripReminders(t string) string             { return testRules{}.StripReminders(t) }
+func (rangeRules) SplitReminders(t string) (string, []string) { return testRules{}.SplitReminders(t) }
+func (rangeRules) TitleOf(t string) (string, bool)            { return testRules{}.TitleOf(t) }
+func (rangeRules) IsAgentTool(n string) bool                  { return splitRules{}.IsAgentTool(n) }
+
+// rangeEnv is a store with sessions of two accounts, sessions with none known, and calls and a
+// connection tied to no session. All of it is made up.
+func accountRange(t *testing.T) *digestEnv {
+	t.Helper()
+	t.Setenv("HOME", "/home/u")
+	e := newDigestEnv(t, map[string]ClientRules{"cc": rangeRules{}})
+	e.d.Accounts = accountNames
+	e.h = testHandler(t, e.d)
+	for i, s := range []struct{ key, folder string }{
+		{"w1", "/home/u/.agent"}, {"w2", "/home/u/.agent"}, {"p1", "/home/u/.agent-personal"}, {"u1", ""}, {"u2", ""},
+	} {
+		e.turn(s.key, s.folder, 100*(i+1), i+1)
+	}
+	e.agentCall("loose1", "", "", "m1", 40, 7)
+	e.agentCall("loose2", "", "", "m2", 41, 9)
+	at := func(s int) time.Time { return baseTime.Add(time.Duration(s) * time.Second) }
+	var effs []core.Effect
+	for i, key := range []string{"w1", "w2", "p1", "u1"} {
+		effs = append(effs, core.Effect{Kind: core.EffectFileChange, At: at(100*(i+1) + 5), Principal: core.PrincipalLocal,
+			Client: "cc", SessionKey: key, Root: "/w", Path: "/w/a.go", Change: core.FileModified, Mode: "git"})
+	}
+	for _, key := range []string{"w1", "p1", ""} {
+		effs = append(effs, core.Effect{Kind: core.EffectNetConn, At: at(320), EndedAt: at(321), Principal: core.PrincipalLocal,
+			Client: "cc", SessionKey: key, Host: "host-" + key, Port: 443, Via: "connect", Outcome: core.NetOK})
+	}
+	if err := e.s.SaveEffects(t.Context(), effs, nil); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
 
 // turn stores one turn of session key: a prompt hook at at, a call of 1 s with n tool calls, each
 // with its hooks 2 s apart, and a last call of 1 s.
@@ -68,6 +113,159 @@ func (e *digestEnv) read(path string, into any) {
 	e.t.Fatalf("%s: still reading", path)
 }
 
+// 074 item 6: with two accounts, sessions of no known account and calls tied to no session, the
+// numbers of the accounts and of what has none add up to those of all accounts.
+func TestAccounts_NumbersAddUp(t *testing.T) {
+	e := accountRange(t)
+	type nums struct {
+		calls, input, sessions, changed, costCalls, toolCalls, toolSessions, turns, timed int
+		model, tools, waiting                                                             int64
+	}
+	of := func(account string) (n nums) {
+		q := "?since=" + sinceAt(0)
+		if account != "" {
+			q += "&account=" + account
+		}
+		var today todayJSON
+		var costs CostsPage
+		var tools ToolsPage
+		var times TimePage
+		e.read("/api/today"+q, &today)
+		e.read("/api/costs"+q, &costs)
+		e.read("/api/tools"+q, &tools)
+		e.read("/api/time"+q, &times)
+		n = nums{calls: today.Calls, input: int(value(today.Input)), sessions: today.Sessions, changed: today.Changed,
+			costCalls: costs.Total.Total.Calls, toolSessions: tools.Sessions, turns: times.Turns, timed: times.Sessions,
+			model: times.ModelMS, tools: times.ToolsMS, waiting: times.WaitingMS}
+		for _, s := range tools.Items {
+			n.toolCalls += s.Calls
+		}
+		if times.ClockMS != times.ModelMS+times.ToolsMS+times.WaitingMS {
+			t.Errorf("account %q: the parts do not add up to the clock: %+v", account, times)
+		}
+		hours := 0
+		for _, c := range today.Hourly.Calls {
+			hours += c
+		}
+		if hours != n.calls {
+			t.Errorf("account %q: %d calls by hour, %d in all", account, hours, n.calls)
+		}
+		var list page
+		e.read("/api/sessions?limit=50&account="+account, &list)
+		if account != "" && len(list.Items) != n.sessions {
+			t.Errorf("account %q: %d sessions in the list, %d in the numbers", account, len(list.Items), n.sessions)
+		}
+		return n
+	}
+	all, work, personal, unknown := of(""), of("work"), of("personal"), of("unknown")
+	if work.sessions != 2 || personal.sessions != 1 || unknown.sessions != 2 || work.changed != 2 || personal.changed != 1 {
+		t.Fatalf("work %+v, personal %+v, unknown %+v", work, personal, unknown)
+	}
+	sum := nums{calls: 2, input: 16, costCalls: 2} // the calls tied to no session
+	for _, n := range []nums{work, personal, unknown} {
+		if n.toolCalls == 0 || n.model == 0 || n.tools == 0 || n.waiting == 0 || n.turns == 0 {
+			t.Errorf("a part with no number proves nothing: %+v", n)
+		}
+		sum = nums{sum.calls + n.calls, sum.input + n.input, sum.sessions + n.sessions, sum.changed + n.changed, sum.costCalls + n.costCalls,
+			sum.toolCalls + n.toolCalls, sum.toolSessions + n.toolSessions, sum.turns + n.turns, sum.timed + n.timed,
+			sum.model + n.model, sum.tools + n.tools, sum.waiting + n.waiting}
+	}
+	if sum != all {
+		t.Errorf("the accounts add up to\n%+v, all accounts are\n%+v", sum, all)
+	}
+	// the folder and the user's name mean the same, as in the list
+	if byFolder := of("/home/u/.agent"); byFolder != work {
+		t.Errorf("by folder %+v, by name %+v", byFolder, work)
+	}
+	if none := of("nobody"); none != (nums{}) {
+		t.Errorf("an account nobody has: %+v", none)
+	}
+	var today todayJSON
+	if e.read("/api/today?since="+sinceAt(0)+"&account=work", &today); today.Sites != 1 {
+		t.Errorf("work's sites = %d, want its own host only", today.Sites)
+	}
+	for _, path := range []string{"today", "costs", "tools", "time"} {
+		if rec := e.get("/api/" + path + "?since=" + sinceAt(0) + "&account=" + strings.Repeat("x", maxAccountLen+1)); rec.Code != 400 {
+			t.Errorf("%s with a long account = %d", path, rec.Code)
+		}
+		if rec := e.get("/api/" + path + "?since=yesterday"); rec.Code != 400 {
+			t.Errorf("%s since yesterday = %d", path, rec.Code)
+		}
+	}
+}
+
+// A range may start between a session's last call and what came after it: tools, a changed file and
+// a connection. They count for its account as they count for all.
+func TestAccounts_CountWhatCameAfterTheLastCall(t *testing.T) {
+	e := accountRange(t)
+	since := sinceAt(230) // w2's calls start at 201 and 210
+	at := baseTime.Add(240 * time.Second)
+	for i, ev := range []core.HarnessEvent{toolEvent(core.PhasePreTool, "late", "sh", ""), toolEvent(core.PhasePostTool, "late", "sh", "")} {
+		hookSeq++
+		ev.SessionKey = "w2"
+		if err := e.s.SaveHook(t.Context(), &store.HookRecord{PrincipalID: core.PrincipalLocal, Client: "cc", Seq: hookSeq,
+			ReceivedAt: at.Add(time.Duration(i) * time.Second), Payload: []byte(`{}`), Event: ev}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// w1 has nothing after 230 but a file
+	if err := e.s.SaveEffects(t.Context(), []core.Effect{{Kind: core.EffectFileChange, At: at, Principal: core.PrincipalLocal,
+		Client: "cc", SessionKey: "w1", Root: "/w", Path: "/w/late.go", Change: core.FileModified, Mode: "git"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var tools ToolsPage
+	var today, personal todayJSON
+	e.read("/api/tools?since="+since+"&account=work", &tools)
+	e.read("/api/today?since="+since+"&account=work", &today)
+	e.read("/api/today?since="+since+"&account=personal", &personal)
+	if len(tools.Items) != 1 || tools.Items[0].Calls != 1 || today.Sessions != 1 || today.Calls != 0 || today.Changed != 1 {
+		t.Errorf("work = %+v, %+v", tools, today)
+	}
+	if personal.Sessions != 1 || personal.Changed != 1 {
+		t.Errorf("personal = %+v", personal)
+	}
+}
+
+// A session has the account its memo says: one that gets another while the page is open moves to
+// it whole, and is counted once.
+func TestAccounts_ASessionIsCountedOnce(t *testing.T) {
+	e := accountRange(t)
+	count := func() (out []int) {
+		for _, a := range []string{"work", "personal", "unknown"} {
+			var today todayJSON
+			e.read("/api/today?since="+sinceAt(0)+"&account="+a, &today)
+			out = append(out, today.Sessions)
+		}
+		return out
+	}
+	if got := count(); !slices.Equal(got, []int{2, 1, 2}) {
+		t.Fatalf("sessions = %v", got)
+	}
+	e.turn("u1", "/home/u/.agent", 900, 1)
+	e.settle("u1")
+	if got := count(); !slices.Equal(got, []int{3, 1, 1}) {
+		t.Errorf("sessions = %v after u1 got an account", got)
+	}
+}
+
+// settle waits until the facts of session key are at its present version.
+func (e *digestEnv) settle(key string) {
+	e.t.Helper()
+	id := store.SessionIdent{Principal: core.PrincipalLocal, Client: "cc", Key: key}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		c := e.d.Reader.WithContext(e.t.Context())
+		vers, err := c.SessionVersions([]store.SessionIdent{id})
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if _, current, _ := e.d.Digests.factsOf(id, vers[id]); current {
+			return
+		}
+		_, _ = e.d.rangeFacts(e.t.Context(), c, baseTime.UnixNano())
+	}
+	e.t.Fatalf("the facts of %s do not catch up", key)
+}
+
 // 074 item 4: what the chart says of one session is what its page says: the model time, the
 // waiting and the clock are the sums of the page's turns, and the tool time is what is left.
 func TestTime_AgreesWithTheSessionPage(t *testing.T) {
@@ -101,6 +299,63 @@ func TestTime_AgreesWithTheSessionPage(t *testing.T) {
 	var none TimePage
 	if e.read("/api/time?since="+sinceAt(1000), &none); none.Turns != 0 || none.Sessions != 0 || none.ClockMS != 0 {
 		t.Errorf("an empty range = %+v", none)
+	}
+}
+
+// 074 item 4: until every session of the range is read the answer is "still reading", for the
+// chart and for a picked account, never a part of the sum; and the reading goes on by itself.
+func TestTime_StillReadingUntilAllAreRead(t *testing.T) {
+	e := accountRange(t)
+	release := make(chan struct{})
+	was, wait := computeMemoFn, factsWait
+	t.Cleanup(func() { computeMemoFn, factsWait = was, wait })
+	factsWait = 20 * time.Millisecond
+	computeMemoFn = func(base memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
+		if row.SessionKey == "w1" {
+			<-release
+		}
+		return was(base, vd, row)
+	}
+	for range 3 {
+		for _, path := range []string{"time?", "time?account=personal&", "today?account=personal&", "costs?account=personal&", "tools?account=personal&"} {
+			rec := e.get("/api/" + path + "since=" + sinceAt(0))
+			if rec.Code != http.StatusGatewayTimeout || !strings.Contains(rec.Body.String(), `"still_reading"`) {
+				t.Fatalf("%s with a session unread = %d %s", path, rec.Code, rec.Body)
+			}
+		}
+	}
+	// a range without that session has its answer, and so has the page without an account
+	if rec := e.get("/api/time?since=" + sinceAt(450)); rec.Code != 200 {
+		t.Errorf("a range of read sessions = %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.get("/api/today?since=" + sinceAt(0)); rec.Code != 200 {
+		t.Errorf("all accounts = %d %s", rec.Code, rec.Body)
+	}
+	close(release)
+	e.settle("w1")
+	var got TimePage
+	if e.read("/api/time?since="+sinceAt(0), &got); got.Turns != 5 {
+		t.Errorf("turns = %d, want 5", got.Turns)
+	}
+}
+
+// A session whose memo cannot be read makes the range unreadable, and says so: a sum without it
+// would look like the sum.
+func TestTime_AnUnreadableSessionIsNoSum(t *testing.T) {
+	e := accountRange(t)
+	was := computeMemoFn
+	t.Cleanup(func() { computeMemoFn = was })
+	computeMemoFn = func(base memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
+		if row.SessionKey == "p1" {
+			return digestMemo{}, errors.New("made-up failure")
+		}
+		return was(base, vd, row)
+	}
+	for range 2 {
+		rec := e.get("/api/time?since=" + sinceAt(0))
+		if rec.Code != 500 || !strings.Contains(rec.Body.String(), `"session_unreadable"`) || strings.Contains(rec.Body.String(), "made-up") {
+			t.Fatalf("time = %d %s", rec.Code, rec.Body)
+		}
 	}
 }
 

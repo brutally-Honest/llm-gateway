@@ -38,7 +38,7 @@ func TestRun_CallThatNeverReachedTheProviderFailed(t *testing.T) {
 	jsonOf(t, dir, &over, "sessions")
 	over.Items[0].Active = false
 	var text bytes.Buffer
-	if sessionsText(&text, over); !strings.Contains(text.String(), "  failed  ") {
+	if sessionsText(&text, over, &accountFlag{}); !strings.Contains(text.String(), "  failed  ") {
 		t.Errorf("gateway sessions does not say failed: %s", text.String())
 	}
 	var sessions struct {

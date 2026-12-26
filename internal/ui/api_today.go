@@ -79,7 +79,7 @@ func nextMidnight(t time.Time, loc *time.Location) time.Time {
 // per whole hour from since, so a hook goes to the day holding the start of its hour; that
 // is exact unless a zone's midnight is not on the hour from since (a half-hour daylight-
 // saving shift).
-func (d Deps) dailyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub) (dailyJSON, error) {
+func (d Deps) dailyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub, in sessionSet) (dailyJSON, error) {
 	loc := d.loc()
 	var starts []time.Time
 	var end time.Time // the midnight after the last bucket
@@ -128,7 +128,7 @@ func (d Deps) dailyBuckets(c *store.CtxReader, since time.Time, exs []store.Exch
 		return out, err
 	}
 	for _, hb := range hooked {
-		if i := dayOf(since.Add(time.Duration(hb.Bucket) * time.Hour).UnixNano()); i >= 0 {
+		if i := dayOf(since.Add(time.Duration(hb.Bucket) * time.Hour).UnixNano()); i >= 0 && in.has(hb.Session) {
 			sess[i][[3]string{hb.Session.Principal, hb.Session.Client, hb.Session.Key}] = true
 		}
 	}
@@ -140,7 +140,7 @@ func (d Deps) dailyBuckets(c *store.CtxReader, since time.Time, exs []store.Exch
 	return out, nil
 }
 
-func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub) (hourlyJSON, error) {
+func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.ExchangeStub, in sessionSet) (hourlyJSON, error) {
 	n := 0
 	if now := d.now(); !now.Before(since) {
 		n = min(int(now.Sub(since)/time.Hour)+1, maxHourlyBuckets)
@@ -172,7 +172,7 @@ func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.Exc
 		return h, err
 	}
 	for _, hb := range hooked {
-		if hb.Bucket >= 0 && hb.Bucket < n {
+		if hb.Bucket >= 0 && hb.Bucket < n && in.has(hb.Session) {
 			sess[hb.Bucket][[3]string{hb.Session.Principal, hb.Session.Client, hb.Session.Key}] = true
 		}
 	}
@@ -187,9 +187,8 @@ func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.Exc
 func mountToday(api chi.Router, d Deps) { api.Get("/today", d.getToday) }
 
 func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
-	since, err := ParseSince(r.URL.Query().Get("since"))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
+	since, account, ok := rangeQuery(w, r)
+	if !ok {
 		return
 	}
 	bucket := r.URL.Query().Get("bucket")
@@ -199,7 +198,7 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	res, err := d.today(ctx, since, bucket)
+	res, err := d.today(ctx, since, bucket, account)
 	if err != nil {
 		writeStoreErr(w, d.Calls.whileReading(err))
 		return
@@ -207,14 +206,20 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// today is the totals since a time. The calls are the one slow read, so they are asked for
+// today is the totals since a time, of every session and every call tied to none, or of one
+// account's sessions. The calls are the one slow read, so they are asked for
 // first and waited for last: the rest is read beside them.
-func (d Deps) today(ctx context.Context, since time.Time, bucket string) (todayJSON, error) {
+func (d Deps) today(ctx context.Context, since time.Time, bucket, account string) (todayJSON, error) {
 	c := d.Reader.WithContext(ctx)
 	exs, err := c.ExchangeStubsSince(since.UnixNano())
 	if err != nil {
 		return todayJSON{}, err
 	}
+	in, err := d.inAccount(ctx, c, since.UnixNano(), account)
+	if err != nil {
+		return todayJSON{}, err
+	}
+	exs = stubsIn(exs, in)
 	asked := d.askCalls(exs)
 	defer d.Calls.forget(asked)
 	seen := map[[3]string]bool{}
@@ -229,20 +234,27 @@ func (d Deps) today(ctx context.Context, since time.Time, bucket string) (todayJ
 		return todayJSON{}, err
 	}
 	for _, id := range hooked {
-		seen[[3]string{id.Principal, id.Client, id.Key}] = true
+		if in.has(id) {
+			seen[[3]string{id.Principal, id.Client, id.Key}] = true
+		}
 	}
 	res := todayJSON{Sessions: len(seen)}
-	if res.Changed, res.Sites, err = c.EffectTotalsSince(since.UnixNano()); err != nil {
+	if in == nil {
+		res.Changed, res.Sites, err = c.EffectTotalsSince(since.UnixNano())
+	} else {
+		res.Changed, res.Sites, err = c.EffectTotalsOf(since.UnixNano(), in)
+	}
+	if err != nil {
 		return todayJSON{}, err
 	}
 	if bucket == "day" {
-		daily, err := d.dailyBuckets(c, since, exs)
+		daily, err := d.dailyBuckets(c, since, exs, in)
 		if err != nil {
 			return todayJSON{}, err
 		}
 		res.Daily = &daily
 	} else {
-		hourly, err := d.hourlyBuckets(c, since, exs)
+		hourly, err := d.hourlyBuckets(c, since, exs, in)
 		if err != nil {
 			return todayJSON{}, err
 		}

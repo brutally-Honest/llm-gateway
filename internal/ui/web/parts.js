@@ -34,7 +34,7 @@ function homeOf(node) {
 }
 
 // titleRow is a page's first row: the links back, the h1, and what stands at its right (the
-// range switch, Export). It returns { el, h1, setTrail }.
+// range switch, Export), one node or several. It returns { el, h1, setTrail }.
 export function titleRow({ title = "", trail = [], right = null } = {}) {
   const row = el("div", "title-row");
   const back = el("span", "title-trail");
@@ -50,7 +50,7 @@ export function titleRow({ title = "", trail = [], right = null } = {}) {
   row.append(back, h1);
   if (right) {
     const r = el("div", "title-right");
-    r.append(right);
+    r.append(...[right].flat());
     row.append(r);
   }
   return { el: row, h1, setTrail };

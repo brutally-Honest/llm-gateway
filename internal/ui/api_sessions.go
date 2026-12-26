@@ -1205,9 +1205,8 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "q must be at most 200 bytes")
 		return
 	}
-	account := strings.TrimSpace(query.Get("account"))
-	if len(account) > maxAccountLen {
-		writeErr(w, http.StatusBadRequest, "bad_request", "account must be at most 4096 bytes")
+	account, ok := accountQuery(w, r)
+	if !ok {
 		return
 	}
 	filter := listFilter{kind: kind, q: strings.ToLower(q), account: account}

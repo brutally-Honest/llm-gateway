@@ -385,6 +385,38 @@ func (c *CtxReader) EffectTotalsSince(since int64) (changed, sites int, err erro
 	return changed, sites, nil
 }
 
+// EffectTotalsOf is EffectTotalsSince for the sessions that in names.
+func (c *CtxReader) EffectTotalsOf(since int64, in func(SessionIdent) bool) (changed, sites int, err error) {
+	rows, err := c.r.db.QueryContext(c.ctx, `SELECT principal_id, client, session_key,
+		CASE WHEN kind = 'net_conn' THEN host END, COUNT(DISTINCT CASE WHEN kind = 'file_change' THEN path END)
+		FROM effects WHERE session_key IS NOT NULL AND at >= ? AND `+liveEffect("effects")+`
+		GROUP BY 1, 2, 3, 4`, since)
+	if err != nil {
+		return 0, 0, fmt.Errorf("store %s: effect totals: %w", c.r.path, err)
+	}
+	defer func() { _ = rows.Close() }()
+	hosts := map[string]bool{}
+	for rows.Next() {
+		var id SessionIdent
+		var host sql.NullString
+		var files int
+		if err := rows.Scan(&id.Principal, &id.Client, &id.Key, &host, &files); err != nil {
+			return 0, 0, fmt.Errorf("store %s: effect totals: %w", c.r.path, err)
+		}
+		if !in(id) {
+			continue
+		}
+		changed += files
+		if host.Valid {
+			hosts[host.String] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, 0, fmt.Errorf("store %s: effect totals: %w", c.r.path, err)
+	}
+	return changed, len(hosts), nil
+}
+
 // HookSessionsSince lists the sessions that received a hook from since (unix ns) on,
 // each once. Hooks with no session are left out.
 func (c *CtxReader) HookSessionsSince(since int64) ([]SessionIdent, error) {

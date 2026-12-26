@@ -9,6 +9,7 @@ import { createSessionPage } from "./session-page.js";
 import { createSessionsPage, pageCount, PAGE_SIZE } from "./sessions-page.js";
 import { initStyle, initTheme } from "./theme.js";
 import { initRange, pickRange, rangeQuery } from "./range.js";
+import { createTogether, ofQuery } from "./range-read.js";
 import { buildRoute, capQuery, parseRoute } from "./route.js";
 import { handleKey, isTextInput } from "./keys.js";
 import { createCallDialog } from "./call-dialog.js";
@@ -74,6 +75,9 @@ let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
 let list = { kind: "all", q: "", account: "" }; // the query the shown list is for
+// the parts of the Sessions page that follow the picked range and account, which change together (074)
+const together = createTogether();
+const RANGE_PARTS = ["today", "time", "costs", "tools"];
 let listGen = 0; // bumps on every query change and page request; an older response is dropped (E7)
 let curPage = 1; // the page the list shows or is loading
 let starts = [undefined]; // filtered lists: starts[k-1] is the position (after) page k starts at
@@ -203,6 +207,8 @@ async function loadPage(n, keep = false, lost = {}) {
       }
       if (k === 1) noteHeadFloor(p);
     }
+    await together.turn("sessions");
+    if (stale()) return;
     pageLoading = false;
     store.set({
       sessions: p.items,
@@ -227,6 +233,8 @@ async function loadPage(n, keep = false, lost = {}) {
     // A filtered refetch reads page 1 only.
     if (headDirty && !headTimer && !headCool && (!filtering() || curPage === 1)) headTimer = setTimeout(fireHead, HEAD_MS);
   } catch (e) {
+    if (stale()) return;
+    await together.turn("sessions");
     if (stale()) return;
     pageLoading = false;
     store.set({ ...(store.get().sessionsSwitching ? { ...NO_ROWS, ...lost } : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
@@ -437,12 +445,26 @@ function turnTo(n, query = {}, lost = {}) {
 // screen to keep. loadPage ends any follow-up fetches of the old query.
 const NO_COUNTS = { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 };
 function applyList({ kind, q, account }, n = 1, fresh = false) {
+  const s = store.get();
+  // another account is another page: its numbers are read with its rows
+  const moved = account !== s.sessionsAccount;
+  if (moved && !fresh) startTogether(["sessions"]);
   list = { kind, q, account };
   starts = [undefined];
   scannedAt = [];
   checkingAt = [];
   if (fresh) store.set(NO_ROWS);
-  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account }, NO_COUNTS);
+  // a page just built has no numbers on screen to keep either
+  const totals = moved ? { todayLoading: true, todayError: "", ...(fresh ? { today: null } : {}) } : {};
+  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account, ...totals }, NO_COUNTS);
+  if (moved && !fresh) readTotals();
+}
+
+// startTogether makes the parts that follow the range, and more, change in one go, once the page
+// has read them all. Before its first rows are here each shows as it comes.
+function startTogether(more = []) {
+  const s = store.get();
+  if (s.sessionsLoaded && !s.sessionsError) together.start([...RANGE_PARTS, ...more]);
 }
 
 // onSession folds a live session event into the list (E10). A session the page holds is
@@ -527,24 +549,31 @@ async function loadUnassigned(count) {
 // client's own (harness) connections are listed. It is not saved.
 const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 
-// The range the tiles total over (spec 051), kept in storage like the theme. An answer for a
-// range that is no longer the picked one is dropped. While the picked range has no answer the
-// store says todayLoading, and today still holds the totals shown before, which say what range
-// they are for (spec 066 AC9). A page loaded with a stored 7 or 30 days starts in that state,
+// The range the tiles total over (spec 051), kept in storage like the theme, and the account in the
+// URL (074). An answer for a range or an account that is no longer the picked one is dropped. While
+// the picked one has no answer the store says todayLoading, and today still holds the totals shown
+// before, which say what range and account they are for (spec 066 AC9). A page loaded with a stored 7 or 30 days starts in that state,
 // with no totals to show yet.
 async function loadToday() {
-  const range = store.get().range;
+  const { range, sessionsAccount: account } = store.get();
+  const stale = () => ofQuery(store.get().range, store.get().sessionsAccount) !== ofQuery(range, account);
   try {
     const q = rangeQuery(range);
+    if (account) q.account = account;
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
-    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false, todayError: "" });
+    if (stale()) return;
+    await together.turn("today");
+    if (stale()) return;
+    store.set({ today: { ...today, uncaptured, range, account }, todayLoading: false, todayError: "" });
   } catch (e) {
+    if (stale()) return;
+    await together.turn("today", stillReading(e));
+    if (stale()) return;
     // totals of the picked range stay as they were; with none to keep the strip says so. The
     // list itself still works
     const s = store.get();
-    if (s.range !== range) return;
     if (stillReading(e)) {
       // not failed, not finished: what the strip shows stays, and it is asked again
       if (!s.today) store.set({ todayLoading: true, todayError: "" });
@@ -562,6 +591,7 @@ async function loadToday() {
 function pickTodayRange(r) {
   const range = pickRange(storage, r);
   if (range === store.get().range) return;
+  startTogether();
   store.set({ range, todayLoading: true, todayError: "" });
   readTotals();
 }
@@ -1028,7 +1058,8 @@ function showSessions() {
     },
     onRange: pickTodayRange,
     onRetryTotals: retryTotals,
-    getJSON: inWords, // the cost and tool tables read by themselves
+    getJSON: inWords, // the time chart and the cost and tool tables read by themselves
+    together,
     // the search box reports once typing settles (parts.js); the current history entry is then
     // replaced, so Back steps through filter changes, not keystrokes
     onQuery: (text) => {
@@ -1165,6 +1196,7 @@ function route() {
   todayTimer = null;
   todayAgain();
   todayDirty = false;
+  together.drop();
   stopStream();
   setPage("");
   help = null;
