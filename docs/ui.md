@@ -1,5 +1,7 @@
 # The web UI
 
+The UI changed in 1.2.0; this page is being updated.
+
 The UI shows what the gateway has captured: your sessions, their turns, tool calls, file
 and network effects, tokens and cost. It is read-only, with one exception: the Storage section
 of Settings can delete old data (`POST /api/prune`, see [Storage and cleanup](#storage-and-cleanup) and

@@ -1,12 +1,13 @@
-import { button, bytes, clock, dur, el, markText, plural, skeleton } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, skeleton, when } from "./fmt.js";
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
-import { closable } from "./modal.js";
+import { chip, dialogFrame, factRow, failedBox, openModal } from "./parts.js";
 import { labelBadge } from "./story.js";
-import { chipTitle, termHelp } from "./terms.js";
+import { agentName, chipTitle, subagentNamed, termHelp } from "./terms.js";
 import { copyButton } from "./tool-card.js";
+import { allHistoryLink } from "./all-history.js";
 
 // The one details dialog (spec 016 AC11): a file, a tool call (a command is one) or a site,
-// in one shape — kicker, title, labelled facts, why in words, the diff, content, output or
+// in one shape — title, what kind of item it is, labelled facts, why in words, the diff, content, output or
 // input in full width, related links with Back, and "Show in turn N". Facts come from the
 // view; a tool's input and result, and a change's diff or content, are fetched on open.
 // ctx: { getView(), loadTool(id), loadDiff(effectId), loadContent(effectId), callHref(exchangeId),
@@ -42,19 +43,9 @@ export function findTool(view, id) {
 const where = (e) => e.where || (e.turn ? `turn ${e.turn}` : "");
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
-function fact(l, v) {
-  const f = el("div", "mfact");
-  const val = el("span", "v");
-  if (v && typeof v === "object") val.append(v);
-  else val.textContent = v === undefined || v === null || v === "" ? "—" : String(v);
-  f.append(el("span", "l", l), val);
-  return f;
-}
-const facts = (...list) => {
-  const box = el("div", "mfacts");
-  box.append(...list.filter(Boolean));
-  return box;
-};
+// fact is one fact for factRow; one with no value is left out.
+const fact = (name, value) => (value === undefined || value === null || value === "" ? null : [name, value]);
+const facts = (...list) => factRow(list);
 function section(title, sub, ...body) {
   const s = el("section", "ms");
   const h = el("h3", "", title);
@@ -63,6 +54,8 @@ function section(title, sub, ...body) {
     span.append(...(Array.isArray(sub) ? sub : [sub]));
     h.append(span);
   }
+  // a text's Copy button stands in the heading, over the text
+  for (const b of body) if (b && b.copy) h.append(b.copy);
   s.append(h, ...body.filter(Boolean));
   return s;
 }
@@ -74,11 +67,11 @@ const lines = (a, d) => {
 // block shows shown (default text) in its <pre>; Copy always copies text.
 function block(text, cls = "", shown = text) {
   const box = el("div", cls);
-  const pre = el("pre", "", shown);
-  box.append(copyButton(() => text), pre);
+  box.append(el("pre", "", shown));
+  box.copy = copyButton(() => text);
   return box;
 }
-function rawLink(exchangeId, text = "cut short — open the raw exchange") {
+function rawLink(exchangeId, text = "cut short — open the whole call") {
   const a = el("a", "truncated", text);
   a.href = `#/exchanges/${encodeURIComponent(exchangeId)}`;
   return a;
@@ -102,25 +95,11 @@ export function diffNode(text, path) {
 }
 
 export function createDialog(ctx = {}) {
-  const root = el("dialog", "details");
-  root.setAttribute("aria-labelledby", "dlg-title");
-  const head = el("header", "mh");
   const back = button("x", "←", () => goBack());
   back.setAttribute("aria-label", "Back");
-  const tx = el("div", "tx");
-  const kick = el("span", "kick");
-  const title = el("h2");
-  title.id = "dlg-title";
-  const subt = el("span", "subt");
-  tx.append(kick, title, subt);
-  const { x } = closable(root, { close: () => close() });
-  head.append(back, tx, x);
-  const body = el("div", "mb");
-  const foot = el("footer", "mf");
-  const closeBtn = button("btn", "Close", () => close());
   const goBtn = button("btn primary", "", () => goto && showInTurn(goto.id));
-  foot.append(el("span", "muted-note grow", "Esc closes"), closeBtn, goBtn);
-  root.append(head, body, foot);
+  const frame = dialogFrame({ id: "dlg-title", close: () => close(), lead: back, foot: [button("btn", "Close", () => close()), goBtn] });
+  const { el: root, title, body } = frame;
 
   let stack = []; // keys, the current one last: "file:<full path>", "tool:<id>", "site:<host>"
   let opener = null;
@@ -135,17 +114,25 @@ export function createDialog(ctx = {}) {
   function load(key, fn) {
     const have = fetched.get(key);
     if (have) return have;
-    const entry = { state: "loading", data: null, error: "" };
+    const entry = { key, state: "loading", data: null, error: null };
     fetched.set(key, entry);
     Promise.resolve().then(fn).then(
       (data) => Object.assign(entry, { state: "ready", data }),
-      (err) => Object.assign(entry, { state: "error", error: (err && err.message) || "request failed" }),
+      (err) => Object.assign(entry, { state: "error", error: err }),
     ).then(() => {
       if (shown) draw(true);
     });
     return entry;
   }
-  const loading = (entry, what) => (entry.state === "loading" ? skeleton(`Loading ${what}…`, 3, "lines") : el("p", "muted-note", `${cap(what)} unavailable: ${entry.error}`));
+  // loading stands for what is not there yet: grey bars, or why the read failed and a way to
+  // read it again
+  const loading = (entry, what) => {
+    if (entry.state === "loading") return skeleton(`Loading ${what}…`, 3, "lines");
+    return failedBox(`the ${what}`, entry.error, () => {
+      fetched.delete(entry.key);
+      draw(true);
+    });
+  };
 
   // related is a link inside the dialog to another file, site or tool: it pushes, Back pops.
   function related(key, text, code = true) {
@@ -206,19 +193,21 @@ export function createDialog(ctx = {}) {
       fact("Read", reads.length ? plural(reads.length, "time") : "never"),
     )];
     for (const e of changes) {
-      out.push(section(`${cap(e.change)} in ${where(e)}`, [`${clock(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e)}`)], whyNode(e), changeBody(e, path)));
+      out.push(section(`${cap(e.change)} in ${where(e)}`, [`${when(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e)}`)], whyNode(e), changeBody(e, path)));
     }
     if (reads.length) {
       const ul = el("ul", "mlist");
       for (const e of reads) {
         const li = el("li");
-        li.append(el("b", "", cap(where(e))), el("span", "muted", [e.detail, clock(e.at)].filter(Boolean).join(" · ")));
+        li.append(el("b", "", cap(where(e))), el("span", "muted", [e.detail, when(e.at)].filter(Boolean).join(" · ")));
         if (e.tool) li.append(related(`tool:${e.tool}`, e.by || "the tool call", false));
         li.append(showBtn(`eff-${e.id}`, "Show"));
         ul.append(li);
       }
       out.push(section("Reads", "", ul));
     }
+    const history = changes.length ? allHistoryLink(full) : null;
+    if (history) out.push(history);
     const first = changes[0] || reads[0];
     return {
       kick: changes.length ? "File changed" : "File read", title: path, code: true, subt: full, body: out,
@@ -247,16 +236,16 @@ export function createDialog(ctx = {}) {
     const d = load(`tool:${id}`, () => ctx.loadTool(id));
     const det = d.state === "ready" ? d.data : null;
     const isCmd = l.kind === "command";
-    const status = el("span", `st st-${l.chip}`, markText(l.state));
-    status.title = chipTitle(l);
-    const seenByHooks = el("span", "", "seen by hooks only");
-    seenByHooks.title = termHelp("seen-by-hooks");
+    const tone = l.chip === "failed" ? "bad" : l.chip === "ok" ? "ok" : "";
+    const status = chip(tone, l.state.word, { glyph: l.state.glyph, title: chipTitle(l) });
+    const seenByHooks = el("span", "", "reported only by the hooks");
+    seenByHooks.title = termHelp("tools-only-hooks");
     const asked = hit.step ? callLink(hit.step.exchange_id, `model call #${hit.step.n}`) : seenByHooks;
     const out = [facts(
       fact("Result", status),
       fact("Ran for", l.dur_ms === undefined || l.dur_ms === null ? "—" : `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`),
       fact("Asked by", asked),
-      l.agent ? fact("Agent", l.agent) : null,
+      l.agent ? fact("Subagent", agentName(l.agent)) : null,
     )];
     if (l.first_error) out.push(el("p", "why", l.first_error));
     const hooks = [];
@@ -264,7 +253,7 @@ export function createDialog(ctx = {}) {
       hooks.push(facts(fact("State", det.state || l.state.word), fact("Reason", det.reason), fact("Outcome", det.outcome)));
       if ((det.hooks || []).length) {
         const ul = el("ul", "mlist");
-        for (const h of det.hooks) ul.append(el("li", "", `${clock(h.at)} · ${h.phase}${h.name ? ` ${h.name}` : ""}`));
+        for (const h of det.hooks) ul.append(el("li", "", `${when(h.at)} · ${h.phase}${h.name ? ` ${h.name}` : ""}`));
         hooks.push(ul);
       } else {
         hooks.push(el("p", "muted-note", "No hook saw this call."));
@@ -274,7 +263,7 @@ export function createDialog(ctx = {}) {
     }
     out.push(section("Hooks", "", ...hooks));
     out.push(section("What it touched", "", touched(l.effects)));
-    if (l.sub) out.push(section(`Sub-agent ${l.sub.label}`, "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
+    if (l.sub) out.push(section(subagentNamed(l.sub.label, "Subagent"), "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
     if (det && (det.questions || []).length) out.push(section("Questions", "and your answers", questionsNode(det.questions)));
     if (det) {
       const result = det.result === null || det.result === undefined ? null : det.result;
@@ -294,7 +283,7 @@ export function createDialog(ctx = {}) {
     }
     const kickParts = [isCmd ? "Command" : "Tool call"];
     if (hit.turn) kickParts.push(`turn ${hit.turn}`);
-    if (l.agent) kickParts.push(`sub-agent ${l.agent}`);
+    if (l.agent) kickParts.push(subagentNamed(l.agent));
     return {
       kick: kickParts.join(" · "), title: isCmd && l.summary ? `$ ${l.summary}` : [l.name, l.summary].filter(Boolean).join(" "), code: isCmd, subt: "",
       body: out, goto: { id: `tool-${l.id}`, label: hit.turn ? `Show in turn ${hit.turn}` : "Show" },
@@ -336,7 +325,7 @@ export function createDialog(ctx = {}) {
     const out = [facts(fact("Connections", s.connections), fact("Downloaded", bytes(s.down ?? 0)), fact("Uploaded", bytes(s.up ?? up)), fact("Port", s.port), fact("Who", s.who)),
       el("p", "muted-note", "HTTPS: the gateway sees host, bytes and timing, never the content.")];
     for (const e of conns) {
-      out.push(section(`Connection in ${where(e) || "this session"}`, [`${clock(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e) || "the story"}`)], whyNode(e),
+      out.push(section(`Connection in ${where(e) || "this session"}`, [`${when(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e) || "the story"}`)], whyNode(e),
         facts(fact("Outcome", markText(e.what)), fact("Open for", e.dur_ms === undefined || e.dur_ms === null ? "—" : dur(e.dur_ms)), fact("Bytes", `↑ ${bytes(e.up ?? 0)} ↓ ${bytes(e.down ?? 0)}`))));
     }
     const first = conns[0];
@@ -362,10 +351,8 @@ export function createDialog(ctx = {}) {
     const m = model(key) || { kick: "Details", title: key.slice(key.indexOf(":") + 1), subt: "", body: [el("p", "muted-note", "This item is no longer in the session view.")], goto: null };
     const top = body.scrollTop;
     back.hidden = stack.length < 2;
-    kick.textContent = m.kick;
     title.replaceChildren(m.code ? el("code", "", m.title) : m.title);
-    subt.textContent = m.subt || "";
-    subt.hidden = !m.subt;
+    frame.setSub([m.kick, m.subt].filter(Boolean).join(" · "));
     body.replaceChildren(...m.body);
     goto = m.goto;
     goBtn.hidden = !goto;
@@ -420,17 +407,9 @@ export function createDialog(ctx = {}) {
       opener = from || null;
       shown = true;
       draw();
-      if (typeof root.showModal === "function" && root.isConnected !== false) {
-        try {
-          root.showModal();
-        } catch {
-          root.open = true;
-        }
-      } else {
-        root.open = true;
-      }
+      openModal(root);
       body.scrollTop = 0;
-      if (typeof x.focus === "function") x.focus();
+      if (typeof frame.x.focus === "function") frame.x.focus();
     },
     // update keeps an open dialog on its item: a live view redraws it in place, and a
     // tool call whose line changed (it finished, or its result arrived) is fetched again.

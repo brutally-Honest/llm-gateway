@@ -14,8 +14,8 @@ test("attributionText", () => {
     "◌ several running: #1 Bash, Bash (agent)",
   );
   assert.equal(attributionText({ label: "outside" }, nos), "○ outside any tool call");
-  assert.equal(attributionText({ label: "harness" }, nos), "⚙ harness");
-  assert.equal(attributionText({ label: "harness", client: "client-a" }, nos), "⚙ harness: client-a");
+  assert.equal(attributionText({ label: "harness" }, nos), "⚙ the agent's own traffic");
+  assert.equal(attributionText({ label: "harness", client: "client-a" }, nos), "⚙ Client A's own traffic");
   assert.equal(attributionText(undefined, nos), "");
 });
 
@@ -28,7 +28,7 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
   const { installDom, textOf, withClass, byTag } = await import("./dom-stub.js");
   installDom();
   const { createUnassignedPage } = await import("../web/effects-list.js");
-  const { breadcrumb } = await import("../web/shell.js");
+  const { breadcrumb } = await import("../web/route.js");
   const conns = [
     { id: 1, kind: "net_conn", client: "unknown", at: "2026-01-01T00:00:00Z", host: "example.com", port: 443, via: "http", bytes_up: 0, bytes_down: 32, duration_ms: 850, outcome: "ok", detail: "GET http://example.com/" },
     { id: 2, kind: "net_conn", client: "unknown", at: "2026-01-01T00:01:00Z", host: "harness.example", port: 443, via: "connect", bytes_up: 10, bytes_down: 0, duration_ms: 12, outcome: "error", attribution: { label: "harness", client: "client-a" } },
@@ -48,16 +48,15 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
     const host = params.host;
     return { effects: conns.filter((c) => c.host === host) };
   };
-  const pg = createUnassignedPage({ isOpen: () => false, setOpen() {}, getJSON, redraw() {} });
+  const pg = createUnassignedPage({ getJSON, retry() {} });
   pg.render({ groups, files, showHarness: true });
-  assert.equal(pg.el.className, "page unassigned-page", "the sessions list's column");
-  const head = textOf(withClass(pg.el, "sp-head")[0]).replace(/\s+/g, " ");
-  assert.match(head, /Unassigned connections/);
-  assert.match(head, /2 connections/);
-  assert.match(head, /2 groups/);
-  assert.match(head, /1 file/);
+  assert.ok(pg.el.className.split(" ").includes("page"), "the column of every page");
+  assert.equal(byTag(pg.el, "h1")[0].textContent, "Connections not tied to a session");
+  assert.equal(withClass(pg.el, "pg-count")[0].textContent, "2 connections to 2 hosts");
   const cells = (cls) => withClass(pg.el, cls).filter((c) => c.tagName === "td").map((c) => textOf(c).replace(/\s+/g, " ").trim());
-  assert.deepEqual(cells("host"), ["▸ example.com:443", "▸ harness.example:443"]);
+  assert.deepEqual(cells("host").map((c) => c.replace(/ /g, "")), ["▸example.com:443", "▸harness.example:443"]);
+  // 073 AC18: a host may wrap after a dot or a dash, never inside a word
+  assert.deepEqual(withClass(pg.el, "group-name")[0].children.map((n) => n.tagName === "wbr" ? "|" : n.textContent).join(""), "example.|com:|443|");
   assert.deepEqual(cells("count"), ["1", "1"]);
   const toggles = withClass(pg.el, "group-toggle");
   assert.deepEqual(toggles.map((b) => [b.tagName, b.attrs["aria-expanded"]]), [["button", "false"], ["button", "false"]], "a real button, closed");
@@ -66,17 +65,17 @@ test("unassignedPageUsesLabelsAndBreadcrumb", async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, [["effects/unassigned", { host: "harness.example", port: 443, limit: 200, after: undefined }]]);
   assert.equal(toggles[1].attrs["aria-expanded"], "true");
-  assert.deepEqual(cells("label").slice(-1), ["⚙ harness: client-a"]);
+  assert.deepEqual(cells("label").slice(-1), ["⚙ Client A's own traffic"]);
   assert.deepEqual(cells("status"), ["! error"]);
-  assert.equal(withClass(pg.el, "st-failed").length, 1, "the failure is in the failure colour");
+  assert.equal(withClass(withClass(pg.el, "detail")[1], "bad").length, 1, "the failure is in the failure colour");
   assert.deepEqual(cells("bytes").slice(-1), ["↑ 10 B · ↓ 0 B"]);
   toggles[1].fire("click");
   assert.equal(toggles[1].attrs["aria-expanded"], "false", "a second click closes it");
   assert.equal(cells("status").length, 0);
-  assert.match(textOf(withClass(pg.el, "effects-files")[0]).replace(/\s+/g, " "), /~ modified notes\.md 20 B/);
-  assert.equal(withClass(pg.el, "sp-list").length, 2, "the groups and the files each in a card");
+  assert.match(textOf(byTag(withClass(pg.el, "files-table")[0], "tbody")[0]).replace(/\s+/g, " "), /notes\.md ~ modified 20 B/);
+  assert.equal(byTag(pg.el, "table").length, 2, "the hosts and the files each in a table");
   assert.equal(byTag(pg.el, "img").length, 0);
   assert.deepEqual(breadcrumb({ name: "unassigned" }).map((p) => [p.text, p.href]), [["Sessions", "#/"]], "the page's own heading names it");
   pg.render({ groups: null, files: [], loading: true });
-  assert.match(textOf(pg.el), /Loading…/);
+  assert.match(textOf(pg.el), /Loading the connections…/);
 });

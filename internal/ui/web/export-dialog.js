@@ -1,5 +1,5 @@
 import { button, el } from "./fmt.js";
-import { closable } from "./modal.js";
+import { dialogFrame, openModal } from "./parts.js";
 
 // The export dialog (spec 060): a format, "Include full file diffs", the warning, and a
 // Download link that is a plain <a download> to GET /api/sessions/{id}/export. The server
@@ -52,18 +52,15 @@ export function exportManyURL(ids, o = DEFAULT_OPTIONS) {
 // focus to the opener.
 export function createExportDialog({ sessionId } = {}) {
   let ids = sessionId === undefined || sessionId === null ? [] : [sessionId];
-  const root = el("dialog", "details export-dialog");
-  root.setAttribute("aria-labelledby", "export-title");
-  const head = el("header", "mh");
-  const tx = el("div", "tx");
-  const title = el("h2", "", "Export this session");
-  title.id = "export-title";
-  tx.append(title);
-  const { x } = closable(root, { close: () => close() });
-  head.append(tx, x);
+  const cancel = button("btn", "Cancel", () => close());
+  const download = el("a", "btn primary", "Download");
+  download.setAttribute("download", "");
+  download.addEventListener("click", () => close());
+  const frame = dialogFrame({ id: "export-title", title: "Export this session", narrow: true, cls: "export-dialog", close: () => close(), foot: [cancel, download] });
+  const { el: root, title, body } = frame;
+  body.className = "mb export-body";
 
   let state = { ...DEFAULT_OPTIONS };
-  const body = el("div", "mb export-body");
   const formats = el("fieldset", "export-formats");
   formats.append(el("legend", "", "Format"));
   const radios = FORMATS.map((f) => {
@@ -91,14 +88,6 @@ export function createExportDialog({ sessionId } = {}) {
   const tooMany = el("p", "export-warn", `Select at most ${EXPORT_MAX} sessions to export.`);
   tooMany.hidden = true;
   body.append(formats, diffsLabel, warn, tooMany);
-
-  const foot = el("footer", "mf");
-  const cancel = button("btn", "Cancel", () => close());
-  const download = el("a", "btn primary", "Download");
-  download.setAttribute("download", "");
-  download.addEventListener("click", () => close());
-  foot.append(el("span", "muted-note grow", "Esc closes"), cancel, download);
-  root.append(head, body, foot);
 
   function set(patch) {
     state = normalizeOptions({ ...state, ...patch });
@@ -151,15 +140,7 @@ export function createExportDialog({ sessionId } = {}) {
       set({});
       opener = from || null;
       shown = true;
-      if (typeof root.showModal === "function" && root.isConnected !== false) {
-        try {
-          root.showModal();
-        } catch {
-          root.open = true;
-        }
-      } else {
-        root.open = true;
-      }
+      openModal(root);
       if (typeof radios[0].focus === "function") radios[0].focus();
     },
     isOpen: () => shown,

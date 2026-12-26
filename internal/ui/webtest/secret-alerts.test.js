@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSessionPage } from "../web/session-page.js";
-import { createSessionsPage, lookText } from "../web/sessions-page.js";
+import { createSessionsPage } from "../web/sessions-page.js";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // Secret alerts (spec 063 AC1, AC11): the page shows the server's item and words as they
@@ -36,12 +36,12 @@ test("secretItemIsShownAndOpensItsTool", async () => {
   globalThis.document.getElementById = (id) => all(page.el).find((e) => e.id === id) || null;
   page.setView(view);
 
-  const li = byTag(withClass(page.el, "attn")[0], "li");
+  const li = byTag(withClass(page.el, "look-list")[0], "li");
   assert.equal(li.length, 1);
   assert.equal(li[0].className, "warn");
-  assert.equal(withClass(li[0], "t")[0].textContent, "Read .env");
+  assert.equal(withClass(li[0], "lt")[0].textContent, "Read .env");
   assert.equal(withClass(li[0], "s")[0].textContent, "turn 3");
-  assert.match(textOf(li[0]), /Open →/);
+  assert.equal(byTag(li[0], "button")[0].textContent, "Open");
 
   byTag(li[0], "button")[0].fire("click");
   await new Promise((r) => setTimeout(r, 0));
@@ -56,8 +56,8 @@ test("sessionRowSaysASecretWasTouched", () => {
     createTextNode: (text) => Object.assign(new StubElement("text"), { textContent: text }),
   });
   const list = { prompts: 1, main_calls: 1, side_calls: 0, commands: 0, clock_ms: 1000, needs_look: 1, look_kinds: [{ kind: "secret_touched", count: 1, words: "1 secret touched" }] };
-  assert.equal(lookText(list), "1 secret touched");
   const page = createSessionsPage({ onMore() {} });
   page.update({ items: [{ id: "s1", session_key: "k", first_at: "2026-01-01T00:00:00Z", last_at: "2026-01-01T00:05:00Z", title: "T", has_calls: true, models: [], tool_states: {}, usage: {}, effects: {}, list }] });
-  assert.equal(withClass(page.el, "slook")[0].textContent, "1 secret touched");
+  const chips = withClass(page.el, "chip");
+  assert.deepEqual(chips.map((c) => [textOf(c).replace(/\s+/g, " ").trim(), c.title]), [["! 1 secret", "1 secret touched"]]);
 });

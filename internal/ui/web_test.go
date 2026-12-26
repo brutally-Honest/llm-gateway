@@ -284,7 +284,8 @@ func TestWeb_ActionsAreButtonsOrLinks(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"shell.js", "tool-card.js", "sessions-page.js"} {
+	// fmt.js builds the buttons of every page
+	for _, name := range []string{"shell.js", "tool-card.js", "fmt.js"} {
 		if !strings.Contains(files[name], `addEventListener("click"`) {
 			t.Errorf("%s: expected a click handler on a button", name)
 		}

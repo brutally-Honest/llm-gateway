@@ -36,7 +36,6 @@ const { createCallDialog } = await import("../web/call-dialog.js");
 const { createSessionPage } = await import("../web/session-page.js");
 const { createSessionsPage } = await import("../web/sessions-page.js");
 const { createStorage } = await import("../web/cleanup.js");
-const { mountShell } = await import("../web/shell.js");
 const { handleKey } = await import("../web/keys.js");
 
 const IN = { clientX: 200, clientY: 200 };
@@ -95,35 +94,23 @@ const details = (key) => () => {
   return { dlg: root, open: () => page.dialog.open(key, null) };
 };
 
-function shell({ busy = () => false, steps = [], sections = [] } = {}) {
-  const head = new StubElement("header");
-  const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", settingsSections: sections, settingsSteps: steps, canCloseSettings: () => !busy() });
-  const dlg = (cls) => byTag(head, "dialog").find((d) => d.className === cls);
-  const press = (cls) => () => all(head).find((e) => e.className === cls).fire("click", {});
-  return { m, dlg, press };
-}
-
-// cleanup is Settings with the cleanup's confirm step on screen; the answer to its Delete is held
-// back until release()
+// cleanup is the cleanup's confirm dialog; the answer to its Delete is held back until release()
 async function cleanup() {
-  let m = null;
   let release = () => {};
   const area = createStorage({
     pollMs: 0, idlePollMs: 0, reload() {}, showStandIn() {},
-    showStep: (v, id) => m.showSettingsStep(v, id),
-    closeSettings: () => m.closeSettings(),
     getJSON: async (path) => (path === "prune/status" ? { state: "idle" } : { days: 30, cutoff: "1", cutoff_time: "2023-11-14T22:13:20Z", sessions: 3, calls: 12, blob_files: 1, blob_bytes: 1024, inline_bytes: 0, pending: 0, token: "tok", expires_at: "x" }),
     postJSON: () => new Promise((r) => { release = () => r({ state: "idle" }); }),
   });
-  const s = shell({ sections: [area.el], steps: [area.step], busy: () => area.busy() });
-  m = s.m;
+  // the dialog was made before this file's stub learned dialogs: give it the browser's
+  const dlg = area.dialog;
+  dlg.getBoundingClientRect = () => BOX;
   const open = async () => {
-    s.press("settings-open")();
     byText(area.el, "Preview").fire("click", {});
     await settle();
-    assert.equal(area.isStepOpen(), true, "the confirm step is on screen");
+    assert.equal(area.dialogOpen(), true, "the confirm dialog is on screen");
   };
-  return { dlg: s.dlg("settings settings-main"), open, area, release: () => release() };
+  return { dlg, open, area, release: () => release() };
 }
 
 const row = (id) => ({ id, session_key: id, first_at: effect.at, last_at: effect.at, title: id, has_calls: true, model_calls: 1, models: ["m"], tool_states: {}, list: {} });
@@ -156,20 +143,7 @@ const DIALOGS = {
     box.fire("change", {});
     return { dlg: page.exporter.el, open: () => byText(page.el, "Export selected").fire("click", {}) };
   },
-  Settings: () => {
-    const s = shell();
-    return { dlg: s.dlg("settings settings-main"), open: s.press("settings-open") };
-  },
   "the cleanup's confirm step": cleanup,
-  "the Legend": () => {
-    const s = shell();
-    return { dlg: s.dlg("settings help legend"), open: s.press("help-open") };
-  },
-  "the shortcuts": () => {
-    const s = shell();
-    s.m.setKeyBar({ name: "sessions" }, null);
-    return { dlg: s.dlg("settings help"), open: () => s.m.openHelp() };
-  },
 };
 
 for (const [what, make] of Object.entries(DIALOGS)) {
@@ -221,7 +195,7 @@ for (const [what, make] of Object.entries(DIALOGS)) {
 test("no way out works while the cleanup's request is on its way, and all do after it", async () => {
   const { dlg, open, area, release } = await cleanup();
   await open();
-  byText(area.step, "Delete").fire("click", {});
+  byText(dlg, "Delete").fire("click", {});
   assert.equal(area.busy(), true);
   const x = withClass(dlg, "x")[0];
   click(x, IN);
@@ -237,20 +211,19 @@ test("no way out works while the cleanup's request is on its way, and all do aft
 });
 
 // a dialog on top takes the key alone: the call under it stays
-test("Esc in a dialog over a call closes only that dialog", () => {
+test("Esc in a dialog over a call closes only that dialog", async () => {
   const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
   const keys = app.slice(app.indexOf('window.addEventListener("keydown"'));
-  assert.match(keys, /if \(shell\.modalOpen\(\)\) return;/);
+  assert.match(keys, /if \(storageArea\.dialogOpen\(\)\) return;/);
   assert.match(keys, /act\.type === "close"\) \{\s*if \(tpage\.page\.dialogOpen\(\)\) return;/);
-  const s = shell();
-  s.press("settings-open")();
-  const dlg = s.dlg("settings settings-main");
+  const d = await cleanup();
+  await d.open();
   let seen = null;
   // the page hears the key before the browser closes the dialog, so it still finds it open
-  dlg.addEventListener("keydown", () => { seen = s.m.modalOpen(); });
-  escape(dlg, dlg);
+  d.dlg.addEventListener("keydown", () => { seen = d.area.dialogOpen(); });
+  escape(d.dlg, d.dlg);
   assert.equal(seen, true);
-  assert.equal(dlg.open, false);
+  assert.equal(d.dlg.open, false);
 });
 
 // the ways out are written once: a dialog built without them, or with its own, fails here
@@ -266,9 +239,8 @@ test("every dialog in the page gets its ways out from modal.js", () => {
     if (f === "modal.js") continue;
     assert.doesNotMatch(src, /call-scrim|"cancel"/, `${f} wires its own way out`);
   }
-  assert.equal(dialogs, 5, "details, call, export, Settings, and the two text dialogs from one place");
+  assert.equal(dialogs, 1, "the shared frame: every dialog is built on it");
   assert.doesNotMatch(readFileSync(new URL("index.html", web), "utf8"), /<dialog/);
   // each opens a dialog in the list above
-  assert.equal(Object.keys(DIALOGS).length, 10);
-  assert.ok(textOf(shell().dlg("settings help legend")).length > 0);
+  assert.equal(Object.keys(DIALOGS).length, 7);
 });

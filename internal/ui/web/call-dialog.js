@@ -1,7 +1,8 @@
-import { button, clock, dur, el, num, signed, skeleton } from "./fmt.js";
-import { closable } from "./modal.js";
+import { button, dur, el, exactTokens, signed, signedTokens, skeleton, tokens, when } from "./fmt.js";
+import { dialogFrame, factRow, failedBox } from "./parts.js";
 import { textBlock, toolNode } from "./story.js";
-import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
+import { worded } from "./terms.js";
+import { LABEL_LONG, callCost, costLines } from "./cost.js";
 
 // The call details dialog (spec 017 AC5–AC11, AC21): one model call — a native <dialog>
 // opened with showModal(), so the page behind is dimmed and inert, docked full height on the
@@ -15,14 +16,6 @@ import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
 // step buttons are built once, so focus survives every redraw.
 // ctx: { nav, loadCall(exchangeId), openTool(toolId, opener), turnHeading(), onMissing() }.
 
-function fact(label, value, cls = "", swatch = "") {
-  const f = el("div", swatch ? `mfact ${swatch}` : "mfact");
-  const v = el("span", `v ${cls}`.trim());
-  if (value && typeof value === "object") v.append(value);
-  else v.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
-  f.append(el("span", "l", label), v);
-  return f;
-}
 function section(title, sub, ...body) {
   const s = el("section", "ms");
   const h = el("h3", "", title);
@@ -46,48 +39,39 @@ function link(href, text, blank = false) {
 // duration only then) and none of the tool calls it asked for is still pending.
 const done = (d) => d.facts.dur_ms !== null && d.facts.dur_ms !== undefined && !(d.tools || []).some((t) => t.chip === "pending");
 
-// changeText is the context change since the previous call of its thread, in words.
+// changeText is the context change since the previous call of its conversation, in words.
 export function changeText(c) {
-  if (c.first) return "first call of its thread";
+  if (c.first) return "first call of its conversation";
   if (c.delta === null || c.delta === undefined) return "—";
-  return `${signed(c.delta)}${c.prev_n ? ` since #${c.prev_n}` : ""}`;
+  return `${signedTokens(c.delta)}${c.prev_n ? ` since #${c.prev_n}` : ""}`;
 }
 
-// sawText is the message counts line: carried over and new, or a thread's first call.
+// sawText is the message counts line: carried over and new, or the first call of its conversation.
 export function sawText(s) {
   if (s.carried === null || s.carried === undefined) return "Messages: —";
-  if (s.first) return `First call of its thread · ${s.new} new`;
+  if (s.first) return `First call of its conversation · ${s.new} new`;
   return `${s.carried} carried over · ${s.new} new`;
 }
 
 export function createCallDialog(ctx = {}) {
   const nav = ctx.nav || { push() {}, replace() {}, back() {} };
-  const root = el("dialog", "details call-details");
-  root.setAttribute("aria-labelledby", "call-title");
-  const head = el("header", "mh");
-  const tx = el("div", "tx");
-  const kick = el("span", "kick", "Model call");
-  const title = el("h2", "", "Call");
-  title.id = "call-title";
-  title.tabIndex = -1;
-  const subt = el("span", "subt");
-  tx.append(kick, title, subt);
   const prev = button("btn sm", "↑ Previous", () => step(-1));
   const next = button("btn sm", "↓ Next", () => step(1));
   // its ways out (modal.js) close it through the URL. The scrim they come with also dims the
   // page: it covers the window below the header, under the panel's content. The panel is not a
   // browser modal (027 C7a): the header above stays usable, and the page behind is made inert
   // instead (ctx.behind). So Esc reaches it as a page key (keys.js).
-  const { x } = closable(root, { close: () => close(), name: "Close call" });
-  head.append(tx, prev, next, x);
+  const frame = dialogFrame({ id: "call-title", title: "Call", cls: "call-details", close: () => close(), name: "Close call" });
+  const { el: root, head, title, body, x } = frame;
+  head.insertBefore(prev, x);
+  head.insertBefore(next, x);
   // the top (one line of facts, the section links) stays; the sections scroll under it
   const top = el("div", "call-top");
-  const body = el("div", "mb");
-  root.append(head, top, body);
+  root.insertBefore(top, body);
 
   let sessionId = "";
   let current = ""; // the open call's exchange id, or ""
-  let got = { id: "", state: "loading", data: null, error: "" };
+  let got = { id: "", state: "loading", data: null, error: null };
   let shown = false;
   let closing = false;
   let opener = null;
@@ -149,13 +133,13 @@ export function createCallDialog(ctx = {}) {
     stacked = false;
     current = "";
     replyAll = false;
-    got = { id: "", state: "loading", data: null, error: "" };
+    got = { id: "", state: "loading", data: null, error: null };
     if (target && typeof target.focus === "function") target.focus();
   }
 
   // fetch loads a call; keep holds what is shown until the answer lands (a live refresh).
   function fetch(id, keep) {
-    if (!keep) got = { id, state: "loading", data: null, error: "" };
+    if (!keep) got = { id, state: "loading", data: null, error: null };
     Promise.resolve().then(() => ctx.loadCall(id)).then(
       (data) => {
         if (id !== current) return; // the dialog moved on
@@ -175,7 +159,7 @@ export function createCallDialog(ctx = {}) {
           return;
         }
         if (keep && got.data) return; // a failed refresh keeps the call shown
-        got = { id, state: "error", data: null, error: (err && err.message) || "request failed" };
+        got = { id, state: "error", data: null, error: err };
         draw(true);
       },
     );
@@ -185,19 +169,17 @@ export function createCallDialog(ctx = {}) {
   // context size is not here: the Context section says it once, with what it is made of.
   function metaLine(d) {
     const f = d.facts;
-    const line = el("div", "call-meta");
-    line.append(...[
-      fact("Model", f.model),
-      fact("Duration", f.dur_ms === null || f.dur_ms === undefined ? "—" : dur(f.dur_ms)),
-      fact("Started", f.start ? clock(f.start) : "—"),
+    return factRow([
+      ["Model", f.model],
+      ["Duration", f.dur_ms === null || f.dur_ms === undefined ? "—" : dur(f.dur_ms)],
+      ["Started", when(f.start)],
       // a call in trouble says its error once, in the Health alert (027 C4)
       // the stop reason, not a time: said here once, not again over the Response (027 C7a)
-      d.health.ok ? fact("Stop reason", f.stop.word, f.stop.bad ? "bad" : "") : null,
+      d.health.ok ? ["Stop reason", f.stop.word, { tone: f.stop.bad ? "bad" : "" }] : null,
       // a call in trouble says its status in the Health alert at the top of the body
-      d.health.ok ? fact("Status", d.health.status) : null,
+      d.health.ok ? ["Status", d.health.status] : null,
       costFact(d.context.cost),
-    ].filter(Boolean));
-    return line;
+    ], "call-meta");
   }
 
   // jumpLinks are buttons to each section of the body, in order; each scrolls its section
@@ -216,7 +198,7 @@ export function createCallDialog(ctx = {}) {
   // contextSection is the context once: its size and change in the heading, then a bar of
   // the three parts it is made of (sized by the server's counts) and the counts themselves.
   function contextSection(c) {
-    const size = c.size === null || c.size === undefined ? "—" : `${c.partial ? "~" : ""}${num(c.size)}`;
+    const size = c.size === null || c.size === undefined ? "—" : `${c.partial ? "~" : ""}${tokens(c.size)}`;
     const change = changeText(c);
     const bar = el("div", "ctx-bar");
     for (const [cls, n] of [["in", c.input], ["cr", c.cache_read], ["cw", c.cache_write]]) {
@@ -227,16 +209,17 @@ export function createCallDialog(ctx = {}) {
     }
     // a call with no usage reported has no counts to show: its note says why
     const known = [c.input, c.cache_read, c.cache_write, c.output].some((n) => n !== null && n !== undefined);
-    const counts = el("div", "ctx-counts");
-    counts.append(
-      fact("Input", num(c.input), "", "sw-in"),
-      fact("Cache read", num(c.cache_read), "", "sw-cr"),
-      fact("Cache write", num(c.cache_write), "", "sw-cw"),
-      fact("Output", num(c.output)),
-    );
-    return section(`Context ${size}`, change === "—" ? "input + cache write + cache read" : change,
+    const counts = factRow([
+      ["Input", tokens(c.input), { cls: "sw-in", title: exactTokens(c.input) }],
+      ["Cache read", tokens(c.cache_read), { cls: "sw-cr", title: exactTokens(c.cache_read) }],
+      ["Cache write", tokens(c.cache_write), { cls: "sw-cw", title: exactTokens(c.cache_write) }],
+      ["Output", tokens(c.output), { title: exactTokens(c.output) }],
+    ], "ctx-counts");
+    const s = section(`Context ${size}`, change === "—" ? "input + cache write + cache read" : change,
       bar.children.length ? bar : null, known ? counts : null,
-      c.why ? el("p", "why2", c.why) : null, c.note ? el("p", "muted-note", c.note) : null);
+      c.why ? el("p", "why2", worded(c.why)) : null, c.note ? el("p", "muted-note", c.note) : null);
+    s.children[0].title = [exactTokens(c.size), c.delta === null || c.delta === undefined ? "" : signed(c.delta)].filter(Boolean).join(", ");
+    return s;
   }
 
   // healthAlert is the call's trouble said first, in words: nothing when the call was healthy
@@ -254,9 +237,7 @@ export function createCallDialog(ctx = {}) {
   function costFact(c) {
     const cc = callCost(c);
     if (cc.text === "—") return null; // an unknown cost is left out of the top line
-    const f = fact(`${LABEL} cost`, cc.text);
-    f.title = cc.title;
-    return f;
+    return [`${LABEL_LONG} cost`, cc.text, { title: cc.title }];
   }
 
   // costSection is the call's cost by token kind: tokens × price = amount (spec 020 AC8);
@@ -390,7 +371,7 @@ export function createCallDialog(ctx = {}) {
     box.append(raw.request ? link(raw.request, "Raw request body", true) : el("span", "muted-note", raw.request_missing || "Request body: not stored"));
     box.append(raw.response ? link(raw.response, "Raw response stream", true) : el("span", "muted-note", raw.response_missing || "Response body: not stored"));
     // Headers opened the same page as the full exchange page, scrolled down (027 C4)
-    box.append(link(raw.page, "Full exchange page"));
+    box.append(link(raw.page, "Everything about this call"));
     return section("Raw", "", box);
   }
 
@@ -406,9 +387,9 @@ export function createCallDialog(ctx = {}) {
     prev.disabled = !(d && d.nav.prev);
     next.disabled = !(d && d.nav.next);
     if (!d) return;
-    kick.textContent = d.facts.thread.kind === "side" ? "Side call" : d.turn ? `Model call · turn ${d.turn}` : "Model call";
+    const kind = d.facts.thread.kind === "side" ? "side call" : d.turn ? `model call · turn ${d.turn}` : "model call";
     title.textContent = `Call #${d.n}`;
-    subt.textContent = `${d.nav.index} of ${d.nav.total} · ${d.facts.thread.label}`;
+    frame.setSub(`${d.nav.index} of ${d.nav.total} · ${d.facts.thread.kind === "main" ? "main agent" : worded(d.facts.thread.label)} · ${kind}`);
   }
 
   // draw lays out the open call; keep holds the body's scroll (a live redraw or a fetch).
@@ -417,10 +398,13 @@ export function createCallDialog(ctx = {}) {
     const d = got.data;
     drawNav(d);
     if (!d) {
-      kick.textContent = "Model call";
       title.textContent = "Call";
-      subt.textContent = "";
-      top.replaceChildren(got.state === "loading" ? skeleton("Loading call…", 5, "cards") : el("p", "muted-note", `Call details unavailable: ${got.error}`));
+      frame.setSub("model call");
+      const id = got.id;
+      top.replaceChildren(got.state === "loading" ? skeleton("Loading call…", 5, "cards") : failedBox("the call details", got.error, () => {
+        fetch(id, false);
+        draw();
+      }));
       body.replaceChildren(rawFor(got.id));
     } else {
       replyFit = () => {};

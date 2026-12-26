@@ -1,7 +1,7 @@
-import { button, bytes, el } from "./fmt.js";
+import { bytes, el } from "./fmt.js";
 import { copyButton } from "./tool-card.js";
 
-// A `!` command the user ran (spec 070): its turn's body and its line in the Commands tab.
+// A `!` command the user ran (spec 070): its turn's body.
 // The client sends the command and its output only, so exit code and time are never known.
 
 function output(label, text, cls = "") {
@@ -26,23 +26,4 @@ export function userCommandNode(t) {
   if (c.waited) facts.push("It reached the agent together with what you typed next");
   box.append(el("p", "muted small cmd-facts", facts.join(" · ")));
   return box;
-}
-
-// yoursNodes is the Commands tab's "You ran" part; showTurn(n) opens a command's turn.
-export function yoursNodes(list, showTurn) {
-  const ul = el("ul", "rows");
-  for (const c of list) {
-    const li = el("li");
-    const b = button("row", undefined, () => showTurn && showTurn(c.turn));
-    const ic = el("span", "ic", "!");
-    ic.setAttribute("aria-hidden", "true");
-    const t1 = el("span", "t1");
-    t1.append(el("code", "", c.text));
-    const first = String(c.stdout || c.stderr || "").trim().split("\n")[0];
-    b.append(ic, t1, el("span", "r", "not reported"), el("span", "t2", [`turn ${c.turn}`, first].filter(Boolean).join(" · ")));
-    b.title = c.text;
-    li.append(b);
-    ul.append(li);
-  }
-  return [el("h3", "", `You ran · ${list.length}`), ul];
 }

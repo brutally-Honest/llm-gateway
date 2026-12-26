@@ -1,13 +1,12 @@
-import { button, bytes, clock, dur, el, num, plural, skeleton } from "./fmt.js";
-import { diffNode } from "./dialog.js";
-import { chipTitle, termHelp } from "./terms.js";
-import { allHistoryLink } from "./all-history.js";
-import { yoursNodes } from "./user-command.js";
+import { button, bytes, dur, el, exactTokens, num, plural, signed, signedTokens, timeNode, tokens, when } from "./fmt.js";
+import { cell, chip, factRow, keepFocus, part, pathNode, segment, showAll, someParts, table } from "./parts.js";
+import { agentName, chipTitle, ownTraffic, subagentNamed, worded } from "./terms.js";
 
-// The right card (spec 016 AC9, AC10): the session's Files, Commands, Sites and Context
-// as four tabs. Every row, count and sentence comes from the view; rows open the details
-// dialog, and a model call opens the call details dialog (spec 017 AC5).
-// ctx: { open(key, opener), callHref(exchangeId), noteOpener(node), showTurn(n), tools }.
+// The session's tabs (spec 016 AC9, AC10): Files, Commands, Sites and Context, beside the
+// story. Every row, count and sentence comes from the view; rows open the details dialog, and
+// a model call opens the call details dialog (spec 017 AC5).
+// ctx: { open(key, opener), callHref(exchangeId), noteOpener(node), showTurn(n),
+// place(elementId), tools, end }.
 // ctx.tools is the Tools tab (tools-tab.js), which loads its own figures (spec 070).
 
 const TABS = [
@@ -18,52 +17,52 @@ const TABS = [
   { id: "context", label: "Context", count: () => null },
 ];
 
-// split is a display path as its folder and name: "src/app.js" -> ["src/", "app.js"].
-function split(p) {
-  const s = String(p || "");
-  const i = s.replace(/\/$/, "").lastIndexOf("/");
-  return i < 0 ? ["", s] : [s.slice(0, i + 1), s.slice(i + 1)];
-}
-const dirText = (d) => d || "project root";
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+const where = (e) => (e && (e.where || (e.turn ? `turn ${e.turn}` : ""))) || "";
 
-function icon(glyph, cls = "ic") {
-  const s = el("span", cls, glyph);
-  s.setAttribute("aria-hidden", "true");
-  return s;
-}
+// MANY is the longest list that opens here in full without also naming the Files page.
+const MANY = 200;
 
-// linkRow is a row linking a model call to the call details dialog.
-function linkRow(ctx, href) {
-  const a = el("a", "row");
-  a.href = href;
+// linkTo is a model call's link to the call details dialog.
+function linkTo(ctx, exchangeId, text) {
+  const a = el("a", "linkish", text);
+  a.href = ctx.callHref ? ctx.callHref(exchangeId) : "#";
   if (ctx.noteOpener) a.addEventListener("click", () => ctx.noteOpener(a));
   return a;
 }
 
-// row is one list row: a button opening `key` in the dialog, or a link to a call.
-function row(ctx, { key, href, ic, t1, r, t2, title }) {
-  const li = el("li");
-  const b = href !== undefined ? linkRow(ctx, href) : button("row", undefined, () => ctx.open && ctx.open(key, b));
-  if (title) b.title = title;
-  b.append(ic, t1, r || el("span", "r"), t2);
-  li.append(b);
-  return li;
+// act is a button in a row. key names it, so the focus finds it again after a redraw.
+function act(text, key, run, cls = "linkish") {
+  const b = button(cls, text, run && (() => run(b)));
+  b.dataset.k = key;
+  return b;
 }
 
-const rows = (items) => {
-  const ul = el("ul", "rows");
-  ul.append(...items);
-  return ul;
-};
-const t1 = (text, code = false) => {
-  const s = el("span", "t1");
-  if (code) s.append(el("code", "", text));
-  else s.textContent = text;
-  return s;
+// openBtn opens key in the details dialog.
+const openBtn = (ctx, key, text, cls) => act(text, `open:${key}`, (b) => ctx.open && ctx.open(key, b), cls);
+
+// turnLink goes to a turn in the story, or to the row an effect has there.
+const turnLink = (ctx, n, key) => act(`turn ${n}`, `${key}:turn`, () => ctx.showTurn && ctx.showTurn(n));
+const placeLink = (ctx, e, key) => (where(e) && e.id !== undefined ? act(where(e), `${key}:where`, () => ctx.place && ctx.place(`eff-${e.id}`)) : null);
+
+const row = (...cells) => {
+  const tr = el("tr");
+  tr.append(...cells);
+  return tr;
 };
 
+// listTable is a table of a tab: its first rows, then "Show all N", which stays pressed
+// through a live update. It returns the nodes to put in the panel.
+function listTable(ctx, key, { label, columns, rows, what, first }) {
+  const t = table({ label, columns, cls: `list ${key.split(":")[0]}-t` });
+  const box = el("div", "tbox");
+  box.append(t.el);
+  const more = showAll(rows, (shown) => t.body.replaceChildren(...shown), { first, what, key, open: { has: () => ctx.shown.has(key), add: () => ctx.shown.add(key) } });
+  return more ? [box, more] : [box];
+}
+
 const lines = (a, d) => {
-  const s = el("span", "r");
+  const s = el("span", "lines");
   s.append(el("span", "a", `+${a}`), " ", el("span", "d", `−${d}`));
   return s;
 };
@@ -75,141 +74,118 @@ function sumLine(...parts) {
   return p;
 }
 
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
-const where = (e) => e.where || (e.turn ? `turn ${e.turn}` : "");
+const note = (text) => el("p", "muted-note", text);
+const head = (text) => el("h3", "", text);
 
-// changeBody is one change of a file, filled once loaded: its diff, else its content when
-// no earlier copy was kept, else why there is none (the dialog's file view says the same).
-function changeBody(e, path, ctx) {
-  const box = el("div", "change-body");
-  const note = (t) => box.replaceChildren(el("p", "muted-note", t));
-  const fail = (err) => note(`Could not load it: ${(err && err.message) || "request failed"}`);
-  if (e.has_diff && ctx.loadDiff) {
-    box.replaceChildren(skeleton("Loading the diff…", 4, "lines"));
-    Promise.resolve().then(() => ctx.loadDiff(e.id)).then((d) => {
-      box.replaceChildren(d.diff ? diffNode(d.diff, path) : el("p", "muted-note", "No difference."));
-      if (d.truncated) box.append(el("p", "muted-note", "The diff is cut short."));
-    }, fail);
-  } else if (e.has_copy && ctx.loadContent) {
-    box.replaceChildren(skeleton("Loading the content…", 4, "lines"));
-    Promise.resolve().then(() => ctx.loadContent(e.id)).then((c) => {
-      if (c.valid === false) return note("Binary content: not shown.");
-      box.replaceChildren(el("p", "muted-note", "No earlier copy: the full content."), el("pre", "content", c.content || ""));
-    }, fail);
-  } else if (e.change === "deleted") {
-    note("The file was deleted.");
-  } else {
-    note("No copy of this version is kept, so there is no diff.");
-  }
-  return box;
-}
+const FILE_COLUMNS = [{ text: "File", cls: "c-main" }, { text: "What happened", cls: "c-what" }, { text: "Lines", cls: "c-num r" }, { text: "Turn", cls: "c-turn" }, { text: "Details", cls: "c-act", sr: true }];
 
-// fileRow is a changed file: its name and its lines added and removed (its size when the
-// lines are not known), the full path on hover (research 2026-11-13); it expands in place to
-// its changes and their diffs (027 C4), and "Details" opens its dialog. `scope` keeps the
-// same file in two turn groups apart.
-function fileRow(it, ctx, scope) {
+// pathCell is a file as its name, whole, and its folder, cut; the full path on hover.
+const pathCell = (it) => cell(pathNode(it.path, it.full_path || it.path), "c-main", "");
+
+// changedRow is a changed file. Its diffs are in the dialog "Details" opens.
+function changedRow(it, ctx, scope) {
   const last = it.last || {};
-  const [, name] = split(it.path);
-  const right = it.lines ? lines(it.added, it.removed) : el("span", "r", last.size !== undefined && last.size !== null ? bytes(last.size) : "");
-  const li = el("li", "file-item");
-  const body = el("div", "file-changes");
   const key = `${scope}:${it.full_path}`;
-  body.id = `fc-${key}`;
-  let filled = false;
-  const set = (open) => {
-    body.hidden = !open;
-    b.setAttribute("aria-expanded", String(open));
-    if (open) ctx.openFiles.add(key);
-    else ctx.openFiles.delete(key);
-    if (!open || filled) return;
-    filled = true;
-    for (const e of it.changes && it.changes.length ? it.changes : [last]) {
-      const head = el("div", "change-head");
-      head.append(el("span", "", `${cap(e.change)}${where(e) ? ` in ${where(e)}` : ""}`), el("span", "muted", e.at ? clock(e.at) : ""));
-      if (e.agent) head.append(el("span", "agent", e.agent));
-      if (e.by) head.append(el("span", "muted", e.by));
-      body.append(head, changeBody(e, it.path, ctx));
-    }
-    const more = button("linkish small", "Details", () => ctx.open && ctx.open(`file:${it.full_path}`, more));
-    body.append(more);
-    const all = allHistoryLink(it.full_path);
-    if (all) body.append(" ", all);
-  };
-  const b = button("row file", undefined, () => set(body.hidden));
-  b.title = it.full_path;
-  b.setAttribute("aria-controls", body.id);
-  const chev = el("span", "chev", "▸");
-  chev.setAttribute("aria-hidden", "true");
-  b.append(chev, t1(name), right);
-  li.append(b, body);
-  set(ctx.openFiles.has(key));
-  return li;
+  const changes = it.changes || [];
+  const word = changes.length > 1 ? `changed ${changes.length}×` : last.change || "changed";
+  const reads = (it.reads || []).length;
+  const size = last.size !== undefined && last.size !== null ? bytes(last.size) : "—";
+  return row(
+    pathCell(it),
+    cell(el("span", last.change === "deleted" ? "bad" : "", word), "c-what", reads ? `${word}, read ${reads}×` : word),
+    cell(it.lines ? lines(it.added, it.removed) : size, "c-num r", it.lines ? "" : "size now"),
+    cell(placeLink(ctx, last, key) || where(last) || "—", "c-turn", where(last)),
+    cell(openBtn(ctx, `file:${it.full_path}`, "Details"), "c-act", ""),
+  );
 }
 
 function filesPanel(f, ctx) {
   const out = [el("p", "lead", f.coverage)];
   // folders the gateway gave up watching (spec 052 AC21): their changes are not in this list
-  if ((f.unwatched || []).length) {
-    out.push(el("p", "muted-note pad", `Too big to watch: ${f.unwatched.join(", ")}. File changes there are not tracked in this session.`));
-  }
+  if ((f.unwatched || []).length) out.push(note(`Too big to watch: ${f.unwatched.join(", ")}. File changes there are not tracked in this session.`));
   if (f.sum) out.push(sumLine(el("span", "a", `+${f.sum.added ?? 0}`), " ", el("span", "d", `−${f.sum.removed ?? 0}`), ` lines · ${f.sum.read ?? 0} read`));
   if (f.empty) {
-    out.push(el("p", "muted-note pad", f.empty));
+    out.push(note(f.empty));
     return out;
   }
+  const changed = f.changed || [];
+  const read = f.read || [];
   // Changed is by file or by turn (027 C5): the server sends both, the switch only picks one
-  const head = el("h3", "with-seg", `Changed · ${(f.changed || []).length}`);
+  const top = el("div", "with-seg");
+  top.append(head(`Changed · ${changed.length}`));
   const box = el("div", "changed");
   const draw = () => {
-    if (ctx.filesBy.mode === "turn") {
+    const byTurn = ctx.filesBy.mode === "turn";
+    let rows;
+    if (byTurn) {
       // newest turn first, like the story (027 newest-first)
-      const groups = [...(f.by_turn || [])].reverse();
-      box.replaceChildren(...groups.flatMap((g) => [
-        el("h4", "fgroup", `${g.label} · ${plural((g.files || []).length, "file")}`),
-        rows((g.files || []).map((it) => fileRow(it, ctx, `t${g.turn || 0}-${g.label}`))),
-      ]));
+      rows = [...(f.by_turn || [])].reverse().flatMap((g) => {
+        const th = el("th", "fgroup", `${g.label} · ${plural((g.files || []).length, "file")}`);
+        th.setAttribute("colspan", String(FILE_COLUMNS.length));
+        th.scope = "colgroup";
+        return [row(th), ...(g.files || []).map((it) => changedRow(it, ctx, `t${g.turn || 0}-${g.label}`))];
+      });
     } else {
-      box.replaceChildren(rows((f.changed || []).map((it) => fileRow(it, ctx, "all"))));
+      rows = changed.map((it) => changedRow(it, ctx, "all"));
     }
+    box.replaceChildren(...listTable(ctx, byTurn ? "files:turn" : "files", { label: "Changed files", columns: FILE_COLUMNS, rows, what: byTurn ? "rows" : "files" }));
   };
   if ((f.by_turn || []).length > 1) {
-    const seg = el("div", "seg-group");
-    seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", "Show changed files");
-    const opts = [["file", "By file"], ["turn", "By turn"]].map(([mode, text]) => {
-      const b = button("seg", text, () => {
+    const seg = segment({
+      label: "Show changed files",
+      options: [{ value: "file", text: "By file" }, { value: "turn", text: "By turn" }],
+      value: ctx.filesBy.mode,
+      small: true,
+      onPick: (mode) => {
         ctx.filesBy.mode = mode;
-        for (const [m, o] of opts) o.setAttribute("aria-pressed", String(m === mode));
         draw();
-      });
-      return [mode, b];
+      },
     });
-    for (const [m, o] of opts) {
-      o.setAttribute("aria-pressed", String(m === ctx.filesBy.mode));
-      seg.append(o);
-    }
-    head.append(seg);
+    for (const m of ["file", "turn"]) seg.option(m).dataset.k = `by:${m}`;
+    top.append(seg.el);
   } else {
     ctx.filesBy.mode = "file";
   }
-  draw();
-  out.push(head, box);
-  out.push(el("h3", "", `Read · ${(f.read || []).length}`));
-  out.push(rows((f.read || []).map((it) => {
-    const [dir, name] = split(it.path);
-    return row(ctx, {
-      key: `file:${it.full_path}`, ic: icon("→"), t1: t1(name), r: el("span", "r", it.count > 1 ? `${it.count}×` : ""),
-      t2: el("span", "t2", [dirText(dir), it.where].filter(Boolean).join(" · ")), title: it.full_path,
+  if (changed.length) {
+    draw();
+    out.push(top, box);
+  }
+  if (read.length) {
+    const rows = read.map((it) => row(
+      pathCell(it),
+      cell(it.count > 1 ? `read ${it.count}×` : "read", "c-what"),
+      cell("", "c-num r"),
+      cell(it.where || "—", "c-turn", it.where || ""),
+      cell(openBtn(ctx, `file:${it.full_path}`, "Details"), "c-act", ""),
+    ));
+    out.push(head(`Read · ${read.length}`), ...listTable(ctx, "read", { label: "Files read", columns: FILE_COLUMNS, rows, what: "files" }));
+  }
+  const searches = f.searches || [];
+  if (searches.length) {
+    const rows = searches.map((it) => {
+      const b = openBtn(ctx, `tool:${it.tool_id}`, undefined, "linkish one-line");
+      b.append(it.summary ? el("code", "", it.summary) : it.name);
+      return row(
+        cell(b, "c-main", it.summary || it.name),
+        cell(it.name, "c-what"),
+        cell(it.agent ? subagentNamed(it.agent) : "", "c-num"),
+        cell(it.where || "—", "c-turn", it.where || ""),
+        cell("", "c-act"),
+      );
     });
-  })));
-  out.push(el("h3", "", `Searched · ${(f.searches || []).length}`));
-  out.push(rows((f.searches || []).map((it) => row(ctx, {
-    key: `tool:${it.tool_id}`, ic: icon("⌕"), t1: t1(it.summary || it.name, Boolean(it.summary)), r: el("span", "r", it.name),
-    t2: el("span", "t2", [it.where, it.agent && `sub-agent ${it.agent}`].filter(Boolean).join(" · ")),
-  }))));
+    out.push(head(`Searched · ${searches.length}`), ...listTable(ctx, "searches", { label: "Searches", columns: [{ text: "Search", cls: "c-main" }, { text: "Tool", cls: "c-what" }, { text: "Who", cls: "c-num" }, { text: "Turn", cls: "c-turn" }, { text: "", cls: "c-act", sr: true }], rows, what: "searches" }));
+  }
+  if (changed.length > MANY || read.length > MANY) {
+    const p = el("p", "muted-note", "A list this long is also on the ");
+    const a = el("a", "", "Files page");
+    a.href = "#/files";
+    p.append(a, ".");
+    out.push(p);
+  }
   return out;
 }
+
+const CMD_COLUMNS = [{ text: "Command", cls: "c-main" }, { text: "State", cls: "c-state" }, { text: "Turn", cls: "c-turn" }, { text: "Time", cls: "c-num r" }];
 
 function commandsPanel(c, ctx) {
   const out = [el("p", "lead", c.coverage)];
@@ -221,64 +197,82 @@ function commandsPanel(c, ctx) {
   }
   // the ! commands the user ran are listed apart from the ones the agent ran (spec 070)
   const yours = c.yours || [];
-  if (yours.length) out.push(...yoursNodes(yours, ctx.showTurn));
+  if (yours.length) {
+    const rows = yours.map((y) => {
+      const first = String(y.stdout || y.stderr || "").trim().split("\n")[0];
+      const b = act(undefined, `yours:${y.turn}:${y.text}`, () => ctx.showTurn && ctx.showTurn(y.turn), "linkish one-line");
+      b.append(el("code", "", y.text));
+      return row(cell(b, "c-main", [y.text, first].filter(Boolean).join("\n")), cell("not reported", "c-state"), cell(y.turn ? turnLink(ctx, y.turn, `yours:${y.turn}`) : "—", "c-turn", ""), cell("—", "c-num r", "not reported"));
+    });
+    out.push(head(`You ran · ${yours.length}`), ...listTable(ctx, "yours", { label: "Commands you ran", columns: CMD_COLUMNS, rows, what: "commands" }));
+  }
   if (c.empty) {
     // the server's note says no command was seen at all, which yours would contradict
-    out.push(el("p", "muted-note pad", yours.length ? "The agent ran no commands." : c.empty));
+    out.push(note(yours.length ? "The agent ran no commands." : c.empty));
     return out;
   }
-  if (yours.length) out.push(el("h3", "", `The agent ran · ${(c.items || []).length}`));
-  out.push(rows((c.items || []).map((it) => {
-    const ok = it.chip === "ok";
-    const ic = el("span", `ic ${ok ? "ok" : it.chip === "failed" ? "bad" : ""}`.trim(), it.state.glyph);
-    ic.setAttribute("aria-label", it.state.word);
-    ic.title = chipTitle(it);
+  const items = c.items || [];
+  if (yours.length) out.push(head(`The agent ran · ${items.length}`));
+  const rows = items.map((it) => {
+    const b = openBtn(ctx, `tool:${it.tool_id}`, undefined, "linkish one-line");
+    b.append(it.summary ? el("code", "", it.summary) : "(no command text)");
+    const hover = [it.summary, worded(it.did), it.hooks_only ? "reported only by the hooks" : ""].filter(Boolean).join("\n");
+    const state = chip(it.chip === "failed" ? "bad" : it.chip === "ok" ? "ok" : "", it.state.word, { glyph: it.state.glyph, title: chipTitle(it) });
     const time = it.dur_ms === undefined || it.dur_ms === null ? "—" : `${it.approx ? "≈" : ""}${dur(it.dur_ms)}`;
-    const t2 = [it.turn ? `turn ${it.turn}` : "", it.did, it.hooks_only ? "seen by hooks only" : ""].filter(Boolean).join(" · ");
-    return row(ctx, { key: `tool:${it.tool_id}`, ic, t1: t1(it.summary || "(no command text)", Boolean(it.summary)), r: el("span", "r", time), t2: Object.assign(el("span", "t2", t2), { title: it.hooks_only ? termHelp("seen-by-hooks") : "" }) });
-  })));
+    return row(cell(b, "c-main", hover), cell(state, "c-state", ""), cell(it.turn ? turnLink(ctx, it.turn, `cmd:${it.tool_id}`) : "—", "c-turn", ""), cell(time, "c-num r"));
+  });
+  if (rows.length) out.push(...listTable(ctx, "commands", { label: "Commands the agent ran", columns: CMD_COLUMNS, rows, what: "commands" }));
   return out;
 }
 
 function sitesPanel(s, ctx) {
   const out = [el("p", "lead", s.coverage)];
   if (s.sum) out.push(sumLine(plural(s.sum.connections ?? 0, "connection")));
-  if (s.empty) out.push(el("p", "muted-note pad", s.empty));
+  if (s.empty) out.push(note(s.empty));
   else {
-    // a site is its host alone, like a file's row; connections, bytes, turns and tools
-    // are in its dialog (017 AC17)
-    out.push(rows((s.items || []).map((it) => {
-      const li = el("li");
-      const b = button("row file site", undefined, () => ctx.open && ctx.open(`site:${it.host}`, b));
-      b.append(t1(it.port && it.port !== 443 ? `${it.host}:${it.port}` : it.host), el("span", "r"));
-      li.append(b);
-      return li;
-    })));
+    const rows = (s.items || []).map((it) => {
+      const name = it.port && it.port !== 443 ? `${it.host}:${it.port}` : it.host;
+      const b = openBtn(ctx, `site:${it.host}`, name, "linkish host");
+      return row(
+        cell(b, "c-main", name),
+        cell(num(it.connections), "c-num r"),
+        cell(`↓ ${bytes(it.down)} ↑ ${bytes(it.up)}`, "c-bytes r"),
+        cell(it.where || "—", "c-turn", it.where || ""),
+      );
+    });
+    out.push(...listTable(ctx, "sites", { label: "Sites", columns: [{ text: "Host", cls: "c-main" }, { text: "Connections", cls: "c-num r" }, { text: "Bytes", cls: "c-bytes r" }, { text: "Turn", cls: "c-turn" }], rows, what: "sites" }));
   }
   const u = s.unassigned;
   if (u && u.count) {
-    const p = el("p", "tabfoot", "Not in this session: ");
-    const a = el("a", "", plural(u.count, "unassigned connection"));
+    const p = el("p", "tabfoot", "Not tied to a session: ");
+    const a = el("a", "", plural(u.count, "connection"));
     a.href = "#/effects/unassigned";
-    p.append(a, ` to ${u.host} at ${clock(u.at)}${u.label ? `, ${u.label}` : ""}.`);
+    p.append(a, ` to ${u.host} at ${when(u.at)}${u.label ? `, ${ownTraffic(u.label)}` : ""}.`);
     out.push(p);
   }
   return out;
 }
 
-const signedTokens = (n) => (n === null || n === undefined ? "—" : `${n >= 0 ? "+" : "−"}${num(Math.abs(n))}`);
+const CTX_COLUMNS = [{ text: "Call", cls: "c-call" }, { text: "Tokens", cls: "c-num r" }, { text: "Change", cls: "c-num r" }, { text: "Turn", cls: "c-turn" }, { text: "Added", cls: "c-main" }];
 
-function ctxRows(list, ctx) {
-  const ul = rows(list.map((r) => {
-    const li = row(ctx, {
-      href: ctx.callHref ? ctx.callHref(r.exchange_id) : "#",
-      ic: icon("◆"), t1: t1(`#${r.n} · ${num(r.ctx)} tokens`), r: el("span", "r", signedTokens(r.delta)),
-      t2: el("span", "t2", [r.turn ? `turn ${r.turn}` : "", r.why].filter(Boolean).join(" · ")),
-    });
-    li.dataset.turn = String(r.turn || 0);
-    return li;
-  }));
-  return ul;
+// ctxTable is a thread's calls; each row keeps its turn, so the chart can show it.
+function ctxTable(list, ctx, label) {
+  const t = table({ label, columns: CTX_COLUMNS, cls: "list ctx-t" });
+  for (const r of list) {
+    const why = worded(r.why || "");
+    const tr = row(
+      cell(linkTo(ctx, r.exchange_id, `#${r.n}`), "c-call", ""),
+      cell(tokens(r.ctx), "c-num r", exactTokens(r.ctx)),
+      cell(signedTokens(r.delta), "c-num r", r.delta === null || r.delta === undefined ? "" : `${signed(r.delta)} tokens`),
+      cell(r.turn ? `turn ${r.turn}` : "—", "c-turn"),
+      cell(why, "c-main", why),
+    );
+    tr.dataset.turn = String(r.turn || 0);
+    t.body.append(tr);
+  }
+  const box = el("div", "tbox");
+  box.append(t.el);
+  return { el: box, body: t.body };
 }
 
 // LABELS is how many turn labels fit under the chart; past that every k-th is shown, the
@@ -307,7 +301,7 @@ function chart(c, pick) {
     const bars = el("div", "bars");
     const name = g.turn ? `Turn ${g.turn}` : "Before the first prompt";
     const grew = last !== null && first !== null ? last - first : null;
-    const b = button("tbar", undefined, () => pick(g.turn));
+    const b = act(undefined, `bar:${g.turn}`, () => pick(g.turn), "tbar");
     b.style.transform = `scaleY(${(c.peak > 0 && last !== null ? last / c.peak : 0).toFixed(3)})`;
     if (grew > 0 && last > 0) {
       // the cap and the rest share the bar's height in proportion to their tokens
@@ -317,7 +311,7 @@ function chart(c, pick) {
       rest.style.flexGrow = String(last - grew);
       b.append(cap, rest);
     }
-    b.setAttribute("aria-label", `${name}: ${num(last)} tokens at its end${grew ? `, ${signedTokens(grew)} inside the turn` : ""}`);
+    b.setAttribute("aria-label", `${name}: ${num(last)} tokens at its end${grew ? `, ${signed(grew)} inside the turn` : ""}`);
     bars.append(b);
     const label = i === 0 || i === groups.length - 1 || i % every === 0 ? (g.turn ? `T${g.turn}` : "·") : "";
     ct.append(bars, el("span", "tl2", label));
@@ -326,37 +320,55 @@ function chart(c, pick) {
   return box;
 }
 
+// sideName is a side call's link, with the subagent that made it.
+function sideName(ctx, s) {
+  const box = el("span");
+  box.append(linkTo(ctx, s.exchange_id, `#${s.n} ${s.name}`));
+  if (s.agent) box.append(el("span", "muted", ` · ${agentName(s.agent)}`));
+  return box;
+}
+
 function contextPanel(c, ctx) {
   const out = [el("p", "lead", c.coverage)];
-  const tk = c.tokens;
-  if (tk) out.push(sumLine(`Tokens: ${num(tk.input)} input · ${num(tk.output)} output · ${num(tk.cache_write)} cache write · ${num(tk.cache_read)} cache read${tk.incomplete ? " (some calls did not report)" : ""}`));
-  const facts = el("div", "mfacts ctxfacts");
-  const fact = (l, v) => {
-    const f = el("div", "mfact");
-    f.append(el("span", "l", l), el("span", "v", v));
-    facts.append(f);
-  };
-  fact("Now", num(c.now));
-  fact("First call", num(c.first));
-  fact("Grew by", signedTokens(c.growth));
-  out.push(facts);
+  out.push(factRow([
+    ["Now", tokens(c.now), { title: exactTokens(c.now) }], ["First call", tokens(c.first), { title: exactTokens(c.first) }],
+    ["Grew by", signedTokens(c.growth), { title: exactTokens(c.growth) }],
+  ], "ctx-facts"));
   if ((c.main || []).length) {
-    const list = ctxRows(c.main, ctx);
+    const list = ctxTable(c.main, ctx, "The main agent’s calls");
     const pick = (turn) => {
-      const li = Array.from(list.children).find((x) => x.dataset.turn === String(turn || 0));
-      if (!li) return;
-      if (typeof li.scrollIntoView === "function") li.scrollIntoView({ block: "start", behavior: "smooth" });
-      if (li.classList) {
-        li.classList.remove("flash");
-        void li.offsetWidth;
-        li.classList.add("flash");
+      const tr = Array.from(list.body.children).find((x) => x.dataset.turn === String(turn || 0));
+      if (!tr) return;
+      if (typeof tr.scrollIntoView === "function") tr.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (tr.classList) {
+        tr.classList.remove("flash");
+        void tr.offsetWidth;
+        tr.classList.add("flash");
       }
     };
     out.push(chart(c, pick));
-    out.push(el("h3", "", `Main thread · ${plural(c.main.length, "call")}`), list);
+    out.push(head(`Main agent · ${plural(c.main.length, "model call")}`), list.el);
   }
-  for (const th of c.subs || []) out.push(el("h3", "", `${th.label} · its own context`), ctxRows(th.rows || [], ctx));
-  if (c.note) out.push(el("p", "tabfoot", c.note));
+  const subs = (c.subs || []).map((th) => part(head(`${worded(th.label)} · its own context`), ctxTable(th.rows || [], ctx, `${worded(th.label)} calls`).el));
+  if (subs.length) out.push(...someParts(subs, "subs", "subagents", ctx.shown));
+  if (c.note) out.push(el("p", "tabfoot", worded(c.note)));
+  // the side calls and the session's tokens close the tab (073 AC22)
+  const side = c.side || [];
+  if (side.length) {
+    const rows = side.map((s) => row(
+      cell(sideName(ctx, s), "c-main", [s.name, s.agent ? agentName(s.agent) : ""].filter(Boolean).join(" · ")),
+      cell(timeNode(s.at), "c-time", ""),
+      cell(s.status, "c-what"),
+      cell(dur(s.dur_ms ?? 0), "c-num r"),
+    ));
+    out.push(head(`Side calls · ${side.length}`), note("The agent’s own calls: never a turn, never counted as an error."), ...listTable(ctx, "side", { label: "Side calls", columns: [{ text: "Call", cls: "c-main" }, { text: "Time", cls: "c-time" }, { text: "Status", cls: "c-what" }, { text: "Took", cls: "c-num r" }], rows, what: "side calls" }));
+  }
+  const tk = c.tokens;
+  if (tk) {
+    const pair = (l, v) => [l, tokens(v), { title: exactTokens(v) }];
+    out.push(head("Tokens"), factRow([pair("Tokens in", tk.input), pair("Tokens out", tk.output), pair("Cache write", tk.cache_write), pair("Cache read", tk.cache_read)], "token-facts"));
+    if (tk.incomplete) out.push(note("Some calls did not report their tokens."));
+  }
   return out;
 }
 
@@ -367,15 +379,15 @@ const SOURCE = {
   files: (v) => v.files && { ...v.files, sum: ov(v).files },
   commands: (v) => v.commands && { ...v.commands, sum: ov(v).commands },
   sites: (v) => v.sites && { ...v.sites, sum: ov(v).sites },
-  context: (v) => v.context && { ...v.context, tokens: ov(v).tokens },
+  context: (v) => v.context && { ...v.context, tokens: ov(v).tokens, side: v.side_calls },
 };
 
 // ctx.lead, when given, is a first tab the page owns: { id, label, count(view), el }. Its
 // panel is ctx.lead.el, never redrawn here (spec 027 C4: the story is the first tab).
 export function createSideCard(ctx = {}) {
-  // the files expanded in place, and by file or by turn, stay as they were when a live update
-  // redraws the Files tab
-  ctx = { ...ctx, openFiles: new Set(), filesBy: { mode: "file" } };
+  // the lists shown whole, and by file or by turn, stay as they were when a live update
+  // redraws a tab
+  ctx = { ...ctx, shown: new Set(), filesBy: { mode: "file" } };
   const lead = ctx.lead || null;
   const tools = ctx.tools && ctx.tools.el ? ctx.tools : null;
   const own = TABS.filter((t) => t.id !== "tools" || tools);
@@ -388,7 +400,14 @@ export function createSideCard(ctx = {}) {
   const all = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   list.setAttribute("aria-label", lead ? `${lead.label}, ${all}` : all[0].toUpperCase() + all.slice(1));
   const scroll = el("div", lead ? "tabpanels" : "scroll");
-  root.append(list, scroll);
+  // ctx.end stands at the tab row's right end, on the lead tab only
+  const bar = el("div", "tabs-row");
+  bar.append(list);
+  if (ctx.end) bar.append(ctx.end);
+  root.append(bar, scroll);
+  // the row stays under the header and takes a second line in a narrow window, so what is
+  // scrolled to stops below it
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => root.style.setProperty("--tabs-h", `${bar.offsetHeight}px`)).observe(bar);
   let selected = lead ? lead.id : "files";
   const tabs = new Map();
   const panels = new Map();
@@ -404,6 +423,7 @@ export function createSideCard(ctx = {}) {
       panels.get(tid).hidden = !on;
       if (on && focus && typeof t.btn.focus === "function") t.btn.focus();
     }
+    if (ctx.end) ctx.end.classList[lead && id === lead.id ? "remove" : "add"]("off");
     if (tools) tools.setOpen(id === "tools");
   }
 
@@ -454,7 +474,7 @@ export function createSideCard(ctx = {}) {
         const sig = JSON.stringify(data);
         if (sigs.get(id) === sig) continue;
         sigs.set(id, sig);
-        panels.get(id).replaceChildren(...PANELS[id](data, ctx));
+        keepFocus(panels.get(id), () => panels.get(id).replaceChildren(...PANELS[id](data, ctx)));
       }
     },
     select,

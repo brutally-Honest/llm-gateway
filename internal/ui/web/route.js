@@ -1,3 +1,5 @@
+import { shownTitle } from "./terms.js";
+
 // Hash routes. A call's URL is #/sessions/{id}/call/{exchangeId} (spec 017 AC5).
 import { normalizeKind } from "./filters.js";
 import { RANGES } from "./range.js";
@@ -43,6 +45,8 @@ export function parseRoute(hash) {
       return { name: "files", path: decodeURIComponent(at.slice(8)), q: capQuery(p.get("q")), range: RANGES.includes(p.get("range")) ? p.get("range") : "30d" };
     }
     if (h === "#/ungrouped") return { name: "ungrouped" };
+    if (h === "#/settings") return { name: "settings" };
+    if (h === "#/help") return { name: "help" };
     if (h === "#/effects/unassigned") return { name: "unassigned" };
     if (h.startsWith("#/exchanges/")) {
       // #/exchanges/{id}/headers lands on the page's headers (research D43)
@@ -83,6 +87,10 @@ export function buildRoute(r) {
     }
     case "ungrouped":
       return "#/ungrouped";
+    case "settings":
+      return "#/settings";
+    case "help":
+      return "#/help";
     case "unassigned":
       return "#/effects/unassigned";
     case "exchange":
@@ -91,5 +99,25 @@ export function buildRoute(r) {
       return r.call ? `#/sessions/${enc(r.id)}/call/${enc(r.call)}` : `#/sessions/${enc(r.id)}`;
     default:
       return "#/";
+  }
+}
+
+// breadcrumb is the way back a page's title row starts with (crumbs in parts.js draws it): the
+// links before the page's own heading, so no part repeats it. trail = { sessionId, sessionTitle }
+// names the session a call belongs to; a call no session claims sits under the calls not tied to
+// one (017 AC12). The pages of the top bar have none.
+export function breadcrumb(route, trail = null) {
+  const root = { text: "Sessions", href: "#/" };
+  switch (route.name) {
+    case "session":
+    case "ungrouped":
+    case "unassigned":
+      return [root];
+    case "exchange":
+      if (!trail) return [root];
+      if (!trail.sessionId) return [root, { text: "Calls not tied to a session", href: "#/ungrouped" }];
+      return [root, { text: shownTitle(trail.sessionTitle) || "Session", href: `#/sessions/${encodeURIComponent(trail.sessionId)}` }];
+    default:
+      return [];
   }
 }
