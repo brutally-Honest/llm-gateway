@@ -23,6 +23,29 @@
 - **D17** (2026-12-26) — The calls not tied to a session are paged with the API's own positions: the page keeps the position each page starts at, so Previous asks for a page already seen, and the count under the list is of this page only — the API has no total for them, and a new one would be Go code
 - **D18** (2026-12-26) — An opened host lists 200 connections and then "Show 200 more", not "Show all N" — one host can have tens of thousands, and drawing them all would stop the page
 - **D19** (2026-12-26) — A host name may wrap after a dot, a dash or a colon only; its bytes are hidden below 640 px and stay in the opened row — so a long host is whole and readable at 390 px (AC18)
+- **D20** (2026-12-26) — A File column shows the folder, then the bold name, and cuts the folder first; the page number of Files is not in its address — the name is what is looked for, and main has no address for a page of files either
+- **D21** (2026-12-26) — When a further page of Files fails, its rows stay and the error stands in the status line; an empty range offers "Show 30 days", and "Go to Sessions" when it is 30 days already — one next step, never a dead end
+- **D22** (2026-12-26) — A change linked by guess says so in the Tool cell ("Edit · only one running"), and "Who" says "Outside any tool call", never "you" — the gateway cannot know who typed it; the design says "you", which would need Go code
+- **D23** (2026-12-26) — An opened diff has a fixed height and scrolls inside — so opening one moves the rows below it once, not again when it arrives
+- **D24** (2026-12-26) — "Sessions, calls and events (database)" is the database and its log less the space it can reuse, so the three rows add up to the total — the API's own fields overlap
+- **D25** (2026-12-26) — In the cleanup dialog Cancel has the focus; with nothing to delete, or after an error, there is only Close — Enter must not delete
+- **D26** (2026-12-26) — A session's account is asked for after the first paint, only when more than one is known, and stands last in the quiet line — so it moves nothing and costs no time (AC16, AC30)
+- **D27** (2026-12-26) — A row of a session's Files tab opens the Details dialog, which has "All history"; over 200 files the tab links to the Files page — the row's details of this session come first, the whole history is one click further
+- **D28** (2026-12-26) — A turn's head names the models only when they are not the same on every turn — the quiet line names them already
+- **D29** (2026-12-26) — Phrases the server writes are reworded by an exact list in `terms.js` ("sub-agent", "can't be pinned to", "captured"), never by a pattern — a prompt or a tool's text must never change; `formats.test.js` checks both sides
+- **D30** (2026-12-26) — The "failed" count of a turn is counted in the page: failed tool calls and failed model calls — the server's `counts.failed` has the tool calls only, and the design's picture counts both
+- **D31** (2026-12-26) — "Not tied to" is the one phrase for what has no known owner, a session or a tool call — the pictures use it for both
+- **D32** (2026-12-26) — The tools tables keep the client's own tool name, "Agent", where the picture says "Subagent" — renaming it needs to know the client (Go code, PR 074)
+- **D33** (2026-12-26) — The key bar at the bottom is gone; Help lists the keys and a test holds the list to `keys.js` — the design has no bar, and it took a row from every page
+- **D34** (2026-12-26) — A session's row is one link, its title, whose area covers the row; the cells with a hover are more links to the same place outside the tab order — `web_test.go` allows no click handler on a row, and one stop for each row is enough
+- **D35** (2026-12-26) — The account list keeps its place while hidden, which leaves an empty row at 390 px — with it gone, a second account would move the list as it loads (AC29); a phone layout is not in this change
+- **D36** (2026-12-26) — "Run times are approximate" shows only when some are, and "≈" stays on each value — a line that is always there says nothing
+- **D37** (2026-12-26) — The chart of the strip is hidden below 960 px, and the two tables stand under each other below 1280 px — they do not fit in one row there
+- **D38** (2026-12-26) — A session known from hooks only shows the chip "No model calls" in the "Needs a look" column — the filter of that name shows it, and the row needs a reason for having no cost
+- **D39** (2026-12-26) — Another page is named in the browser's tab ("Files · Gateway"), read out once, and takes the focus when the link that led there is gone; the first page says nothing — AC37 asks for the announcement, and the browser reads the first page itself
+- **D40** (2026-12-26) — At 390 px "Reconnecting" and "Cleaning up …" hang from the top bar as a small tag — they do not fit beside four names, and a second line in the bar would push the page down each time the connection drops
+- **D41** (2026-12-26) — An error in a page's handling of a live event is no longer swallowed with malformed events; it reaches the console — a broken focus hand-over had stopped live stories silently, on main too
+- **D42** (2026-12-26) — "No sessions match the search …" keeps its sentence, unlike Files' title and line — it names the filter, the search and the account together (spec 046 U8)
 
 ## Notes
 - **Main, before any change** (49f72e3, 500 seeded sessions, headless Chrome, median of 10
@@ -30,3 +53,14 @@
   a session 0.0257, Files 0.0257: the page moves down when the top bar is built.
 - **Pictures of main:** 52 states at three widths in four themes, 624 pictures, in
   `~/.cache/llmgw-073/before` (not in the repo).
+- **A live story could stop for good.** With the focus on a list inside a turn that was still
+  running, the redraw called `flatMap` on a browser's node list, which has none. The tests' DOM
+  stub uses arrays, so no test saw it; `dom-api.test.js` now finds that form too. Main has the
+  same fault.
+- **Six connections.** A browser opens six connections to one host and every page holds one
+  stream, so a script that opens more tabs at once sees pages that never get live. The picture
+  and flow scripts open four.
+- **Seeded sessions of one day hide shifts.** All 500 are from today, so switching the range
+  changed no number. The check multiplies the answer's numbers by 1,237 instead.
+- **`display: inline-flex` and "…".** `text-overflow` does nothing for the text of a flex box; a
+  link in a table that can be cut needs `display: block`.
