@@ -50,7 +50,7 @@
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ctl: 32px; --ctl-sm: 28px; --row: 36px; --row-two: 56px;
-  --bar-h: 48px; --head-h: 48px; /* measured by shell.js; this is its height with no banner */
+  --bar-h: 48px; --head-h: 48px; --tabs-h: 37px; /* the last two are measured by shell.js and side-card.js; these are their heights with no banner and on one line */
   --font-sans: "Geist", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius: 4px; --radius-lg: 6px;
@@ -599,7 +599,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .a { color: var(--ok); } .d { color: var(--bad); }
 
 /* a turn is one card (027 C9): its header, then Prompt, Steps and Answer */
-.turn.chapter { margin-bottom: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); overflow: hidden; scroll-margin-top: calc(var(--head-h) + 3rem); }
+.turn.chapter { margin-bottom: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
 .th { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-height: 40px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
 .th h2 { font-size: var(--fs-lg); }
 .th .at, .th .mdls { font-size: var(--fs-xs); color: var(--muted); }
@@ -728,7 +728,7 @@ ul.effs .linkish code { color: var(--link); }
 .md pre, .md .md-table, .chapter .tx-b .md pre { padding-bottom: var(--s1); border-bottom: 4px solid transparent; }
 .md table { width: auto; font-size: var(--fs-sm); }
 .md th { color: var(--hi); }
-.btwentry { display: flex; flex-direction: column; gap: var(--s1); margin-bottom: var(--s3); padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); scroll-margin-top: calc(var(--head-h) + 3rem); }
+.btwentry { display: flex; flex-direction: column; gap: var(--s1); margin-bottom: var(--s3); padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
 .btwentry .bh { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
 .btwentry h2 { font-size: var(--fs-md); }
 .btwentry .at { font-size: var(--fs-xs); color: var(--muted); }
@@ -793,7 +793,7 @@ ul.effs .linkish code { color: var(--link); }
 .story.on-agents > .turn, .story.on-agents > .btwentry { display: none; }
 .agents[hidden] { display: none; }
 .agents { display: flex; flex-direction: column; gap: var(--s3); }
-.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + 3rem); }
+.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
 .agent-head { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
 .agent-head h2 { font-size: var(--fs-md); }
 .agent-head .fold { text-align: left; overflow-wrap: anywhere; color: var(--hi); }

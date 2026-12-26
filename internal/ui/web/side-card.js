@@ -404,6 +404,9 @@ export function createSideCard(ctx = {}) {
   bar.append(list);
   if (ctx.end) bar.append(ctx.end);
   root.append(bar, scroll);
+  // the row stays under the header and takes a second line in a narrow window, so what is
+  // scrolled to stops below it
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => root.style.setProperty("--tabs-h", `${bar.offsetHeight}px`)).observe(bar);
   let selected = lead ? lead.id : "files";
   const tabs = new Map();
   const panels = new Map();
