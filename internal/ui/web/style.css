@@ -362,6 +362,8 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .spark i { flex: 0 1 6px; min-width: 1px; height: calc(var(--v) / var(--peak) * 100%); min-height: 2px; background: var(--bar); }
 .strip .fact.end { padding-right: var(--s5); }
 .strip .fact.end > b { line-height: 22px; }
+/* "by hour" and "by day" start at the same place */
+.strip .fact.end > span { min-width: 6.75rem; text-align: left; }
 @media (max-width: 959px) {
 .strip .fact.hide-m { display: none; }
 }
