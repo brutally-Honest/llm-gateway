@@ -20,7 +20,7 @@ about. Each topic has one owning page; this one only points to it.
   Detail: [claude-code.md](clients/claude-code.md#what-is-and-is-not-seen).
 - **Subagents and `!` commands.** Each call belongs to the main agent or to one
   subagent, and a subagent's calls are kept apart from the turns you typed. A subagent's
-  report or message to the main agent is a step in the turn that was open when it arrived,
+  report or message to the main agent is a line in the turn that was open when it arrived,
   not a turn of its own. A `!` command you ran is a turn of its own, with its output and
   the reply. The exit code, start time and duration of a `!` command are never sent, so
   they are never stored; the pages and the commands say "not reported". Detail:

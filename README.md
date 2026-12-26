@@ -35,8 +35,8 @@ On Linux or macOS, with [Claude Code](https://claude.com/claude-code):
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
 
-It shows its plan and asks before it changes anything; `sh -s -- --dry-run` at the end of that line
-only shows it. Or build it yourself with Go 1.26.12 or later: `make build && ./bin/gateway install`.
+It shows its plan and asks before it changes anything. With `sh -s -- --dry-run` in place of the last
+`sh`, it only shows it. Or build it yourself with Go 1.26.12 or later: `make build && ./bin/gateway install`.
 Then open a **new** terminal, run `claude`, and check that it works:
 
 ```sh
@@ -48,9 +48,9 @@ function and its settings, and keeps your config and data; with `--purge` it del
 
 ## How it compares
 
-What each project's own pages say, read in December 2026.
+What the linked pages say, read in December 2026. "Not in its docs" means that they do not mention it.
 
-| | LLM Gateway | [Langfuse](https://langfuse.com/integrations/developer-tools/claude-code) ([plugin](https://github.com/langfuse/Claude-Observability-Plugin)) | [LiteLLM](https://docs.litellm.ai/docs/simple_proxy) ([Claude Code](https://docs.litellm.ai/docs/integrations/coding_tools/claude_code)) | [ccusage](https://github.com/ryoppippi/ccusage) |
+| | LLM Gateway | [Langfuse](https://langfuse.com/integrations/developer-tools/claude-code) ([plugin](https://github.com/langfuse/Claude-Observability-Plugin)) | [LiteLLM](https://docs.litellm.ai/docs/simple_proxy) ([Claude Code](https://docs.litellm.ai/docs/integrations/coding_tools/claude_code)) | [ccusage](https://github.com/ccusage/ccusage) |
 |---|---|---|---|---|
 | How it gets its data | Sits between Claude Code and the provider, plus Claude Code's hooks, folder checkpoints and a proxy | A Claude Code hook reads the transcript after each response | A gateway that your applications send their requests to | Reads the usage data that coding tools keep on your machine |
 | Best at | What one session did to your machine, turn by turn | Traces of prompts, tool calls, tokens and cost in a Langfuse project | One endpoint for 100+ providers, with keys, budgets and spend per user and team | Daily, weekly, monthly and session reports of tokens and cost, for 20 coding tools |

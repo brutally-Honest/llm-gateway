@@ -29,9 +29,9 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   subagent that is messaged again gets a new run. Calls, tool calls, tokens and cost of the main
   agent and the subagents add up to the session's totals. Run times do not add up, because
   agents run side by side. A subagent whose calls did not name it is marked "guessed".
-- [Turns](docs/ui.md#turns): the turn list holds only what you typed and your `!` commands. A
-  subagent's report or message is a step, "Read the report from …", in the turn that was open
-  when it arrived. The prompt counts are true: prompts and `!` commands are counted apart, and a
+- [Turns](docs/ui.md#turns): the turn list holds only what you typed, your `!` commands and
+  messages from another session. A subagent's report is a line, "Read the report from …", in the
+  turn that was open when it arrived. The prompt counts are true: prompts and `!` commands are counted apart, and a
   subagent's messages are not prompts.
 - [`!` commands](docs/ui.md#-commands): each `!` command you ran has its own row, with its
   output, its errors and the reply the agent gave, if it gave one. Its exit code and its time
@@ -76,8 +76,8 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - **The UI is redesigned.** Every page is built from the same parts and works the same way:
   - The top bar names its four pages, Sessions, Files, Help and Settings, and says "Live",
     "Reconnecting" or how far a cleanup is.
-  - The sessions list shows about ten sessions at once instead of five, with "Needs a look" as a
-    column of its own. Above it are the range's numbers in one strip, then Cost by model and
+  - The sessions list shows seven whole sessions in a 1440x900 window instead of about five, with
+    "Needs a look" as a column of its own. Above it are the range's numbers in one strip, then Cost by model and
     Tools side by side; in a narrow window those two are below it.
   - A session opens on its story: the overview is one strip, and "Needs a look" opens the list
     of what to check. Export has its place in the title row.

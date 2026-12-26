@@ -272,9 +272,9 @@ same bytes.
 With `-diffs`, the export reads the stored copies from before and after each file change
 and writes a diff for each. A copy that is missing, binary or too big is written into the
 file with the reason, so no change is skipped silently. The diff text is capped at 4 MiB per
-export, and the file says when the cap was hit. The statuses, the JSON layout (format
-`llm-gateway.session-export`, version 1) and the limits are in
-[reference.md](reference.md#diffs).
+export, and the file says when the cap was hit. The statuses and the limits are in
+[reference.md](reference.md#diffs), the JSON layout (format `llm-gateway.session-export`, version 1)
+under [JSON format, version 1](reference.md#json-format-version-1).
 
 The session id is the one in the page's address, `#/sessions/<id>`. Flags may come
 before or after it. With `-o` the file is created with mode `0600` and the command

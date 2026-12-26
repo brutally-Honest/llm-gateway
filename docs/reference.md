@@ -40,14 +40,19 @@ page shows no line, rather than a 0 it can't back up. See
 `GET /api/today` and `GET /api/costs` read the calls of a range in the background and keep them in
 memory. On a large store, a long range can take longer than a request has. The answer is then
 status `504` with the error code `still_reading`. The gateway reads on, so ask again. The page
-does this by itself.
+does this by itself. `GET /api/tools` does not read these calls, but can give the same answer while
+that reading goes on.
 
-### The account filter
+### Search and the account filter
+
+`GET /api/sessions` takes a search in `q`. The page sends the first 200 bytes you type; the API
+answers 400 to more.
 
 For the account filter, `GET /api/sessions` takes `account`, which is a label, or the account's
 folder (whole or from `~`). A value that matches nothing gives an empty list. Like `kind` and
 `q`, it cannot be combined with `offset`. The answer's `accounts` holds the labels the list
-offers. Each item's `list.account`, and `overview.account` in a session's view, hold `label`,
+offers: the names in `ui.accounts` and those of the sessions read since the gateway started, with
+"unknown" last. Each item's `list.account`, and `overview.account` in a session's view, hold `label`,
 `name`, `folder`, `folder_full` and `orgs`.
 
 ### Tools and cost
@@ -68,13 +73,13 @@ it has no command.
 `files` and `groups`. Each group has `host`, `port`, `count`, `up`, `down`, `last`,
 `harness` and, for harness groups, `client`. `GET /api/effects/unassigned?host=H&port=P`
 returns one group's connections, paged with `after` and `limit`; `port` is 0 to 65535.
-`?kind=file` returns only the file effects. A bad mix of these parameters gets 400. With no
-new parameter, the answer is as before. The groups answer is kept until a new unassigned
-effect is stored.
+`?kind=file` returns only the file effects. A bad mix of these parameters gets 400. Without
+`host`, `port` or `kind` it returns every connection and file that is tied to no session. The
+groups answer is kept until another effect is stored or a cleanup runs.
 
 ### Cleanup
 
-The **Delete** button sends one request, `POST /api/prune`. It is the only route in the UI that changes
+The page takes 1 to 36,500 days. The **Delete** button sends one request, `POST /api/prune`. It is the only route in the UI that changes
 data. It works only from the UI's own address, with a JSON body and a one-time token from
 the preview. The token expires after 10 minutes. When every check passes, it starts the
 cleanup and answers `202 Accepted` at once; `GET /api/prune/status` then reports `idle`,
@@ -126,7 +131,7 @@ with two spaces and ends with a newline. Its top-level fields, in order:
 - `format`: the format name above.
 - `version`: `1`. It changes only when a field is removed or changes its meaning. Adding a
   field does not change it.
-- `warning`: the warning the export dialog shows ([Session export](ui.md#session-export)), as plain text.
+- `warning`: a warning in plain text that nothing is redacted.
 - `incomplete`: `true` when some stored content could not be read.
 - `session_id`: the session's id.
 - `session`: the session view, exactly as `GET /api/sessions/{id}/view` serves it, except
@@ -214,7 +219,7 @@ Every command also takes `--config <path>`, and `--json`, which is described bel
   pages' ranges do. Days go from 1 to 36500. An RFC 3339 time, such as `2026-12-01T00:00:00Z`,
   is also accepted.
 - **`--json`** writes one document on stdout. It starts with `format` and `version`, then the
-  answer. Every version is 1. The answer's fields are those of the API route the page uses. Without
+  answer. Every version is 1. Its rows have the fields of the page's own API answers. Without
   `--json`, the output is text for reading. Scripts should use `--json`.
 - **Errors** with `--json` are one document, such as
   `{"format":"llm-gateway.error","version":1,"error":{"code":"session_not_found","message":"session not found"}}`.
@@ -250,7 +255,7 @@ Codes are never renamed. Exit 0 means success.
   of sessions in the range. A row with `pending: true` is a session whose data cannot be read.
 - **`turns`** lists one row per turn, with its number, kind, title, time, model, tool and wait
   times, counts, and the agents it started.
-- **`agents`** lists each agent of the session, with its runs and totals. `split` holds the main
+- **`agents`** lists each subagent of the session, with its runs and totals. `split` holds the main
   agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
   lists and hashes are left out: the steps are on the session page.
 
@@ -265,7 +270,7 @@ says where no command exists yet. A new feature is added here with its command.
 | Delete data older than N days | Settings → Clean up → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
 | How far a running cleanup is | Top bar, Settings → Clean up | None. A cleanup run by command prints its result when it ends |
 | Disk use | Settings → Storage | `gateway doctor --json` (the Store check: the data folder's size and the free disk space). No command gives the page's split |
-| Theme and style | Settings → Look | None: kept in the browser only |
+| Theme and style | Settings → Look | None: kept in the browser only (local storage, keys `theme` and `style`) |
 | The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] --json`. It has no search or filter flags; filter its `items` |
 | The totals of a range | Sessions page: the strip | No command of its own. `gateway sessions --json`, `gateway costs --json` and `gateway files --json` give parts of it |
 | Runs not captured | Sessions page: beside the title | `gateway doctor --json` (the Uncaptured runs check counts since the gateway started) |
