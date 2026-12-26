@@ -180,9 +180,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .path .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .path .name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--hi); }
 /* the end of a list: the pager for a page's main list, "Show all N" for a list inside a page */
-.pager { display: flex; align-items: center; gap: var(--s3); min-height: var(--ctl); }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
 .pager .pg-label { min-width: 13ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pager .pg-count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager .pg-count { margin-left: auto; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .show-all { margin-top: var(--s1); }
 /* the summary strip: the page's numbers, the first one bigger */
 .strip { display: flex; align-items: stretch; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
@@ -197,6 +197,10 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
   .strip { flex-wrap: wrap; }
   .strip .fact { flex: 1 0 auto; padding-right: var(--s4); border-bottom: 1px solid var(--line); margin-bottom: -1px; }
 }
+/* the details of one thing: names and values */
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s5); margin: 0; font-size: var(--fs-sm); }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
 /* nothing yet, loading or failed: one part, in the content's own place */
 .state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s4); color: var(--text); }
 .state > b { font-size: var(--fs-md); }
@@ -1277,29 +1281,53 @@ dialog.settings-main { width: min(30rem, 94vw); }
 /* ==== end: help ==== */
 
 /* ==== page: not tied to a session, one call, not found ==== */
-/* spec 060: unassigned groups */
-.sp-unassigned td.host, .unassigned-page td.host { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.sp-unassigned td.count, .unassigned-page td.count { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sp-unassigned td.bytes, .sp-unassigned td.time, .sp-unassigned td.label { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.unassigned-hidden { margin: 0; font-size: var(--fs-sm); }
-.unassigned-page .unassigned-hidden { margin: var(--s2) 0; }
-.unassigned-hidden .link-button { font-size: inherit; }
-.unassigned-page .group-toggle { display: inline-flex; align-items: baseline; gap: var(--s1); max-width: 100%; text-align: left; color: var(--hi); font: inherit;
+.loose-page { display: flex; flex-direction: column; gap: var(--s4); }
+.loose-page > p { margin: 0; }
+.loose-page .lead { color: var(--muted); max-width: 80ch; }
+.loose-page .title-row .chip, .loose-page .title-row code { flex: none; }
+.loose-page h2 { margin-top: var(--s2); }
+/* the columns: what the row is takes what the others leave */
+.loose-page th.at { width: 8rem; }
+.loose-page th.model { width: 13rem; }
+.loose-page th.client { width: 9rem; }
+.loose-page th.status { width: 7rem; }
+.loose-page th.tokens { width: 11rem; }
+.loose-page th.count { width: 7.5rem; }
+.loose-page th.bytes { width: 12rem; }
+.loose-page th.label { width: 15rem; }
+.loose-page th.size, .loose-page th.took { width: 6rem; }
+.loose-page th.change { width: 8rem; }
+.loose-page th.act { width: 5.5rem; }
+/* a host wraps after a dot or a dash, never inside a word (its breaks are in the markup) */
+.loose-page td.host { white-space: normal; overflow-wrap: break-word; padding-block: var(--s1); }
+.group-toggle { display: inline-flex; align-items: baseline; gap: var(--s2); min-height: 24px; max-width: 100%; padding: var(--s1) 0; text-align: left; font: inherit; font-weight: 500; color: var(--hi); background: none; border: 0;
   cursor: pointer; }
-.unassigned-page .group-toggle .group-name { overflow-wrap: anywhere; }
-.unassigned-page .group-toggle:focus-visible, .unassigned-hidden .link-button:focus-visible, .unassigned-page .group-more:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.unassigned-page tr.group-detail[hidden] { display: none; }
-.unassigned-page tr.group-detail > td { padding: 0 0 var(--s2) var(--s3); background: var(--sel); max-width: 100vw; overflow-x: auto; }
-.unassigned-page tr.group-detail table { min-width: 0; }
-.unassigned-page .group-more { margin: var(--s1) var(--s3); }
-.sp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); }
-.sp-foot p { margin: 0; }
-.sp-foot .quiet { color: var(--muted); font-size: var(--fs-sm); text-decoration: none; }
-.sp-foot .quiet:hover { color: var(--link); text-decoration: underline; }
-/* the unassigned connections page's expanded effect (spec 014 AC15) */
-.effect-block { margin: var(--s1) 0 var(--s3); }
-.effect-section { margin: var(--s2) 0 var(--s1); font-size: var(--fs-md); color: var(--muted); }
-.effect-reason { margin: 0 0 var(--s1); font-size: var(--fs-sm); }
-.effect-row { overflow-wrap: anywhere; }
-.effect-body { max-height: 24rem; }
+.group-toggle:hover .group-name { text-decoration: underline; }
+.group-toggle .group-name { min-width: 0; }
+.t tr.detail[hidden] { display: none; }
+.t > tbody > tr.detail > td, .t > tbody > tr.detail:hover > td { height: auto; padding: var(--s2) var(--s3) var(--s3) var(--s5); white-space: normal; background: var(--panel); }
+.detail .scroll-x { overflow-x: auto; }
+.detail .t { min-width: 44rem; }
+.detail pre { max-height: 24rem; margin: 0; }
+.effect-reason { margin: 0 0 var(--s2); font-size: var(--fs-xs); color: var(--muted); }
+.unassigned-hidden .link-button { font-size: inherit; min-height: 24px; }
+.xp-folds > details { border-bottom: 1px solid var(--line); }
+.xp-folds > details:last-child { border-bottom: 0; }
+.xp-folds > details > summary { padding: var(--s2) var(--s3); min-height: var(--row); font-weight: 500; color: var(--hi);
+  cursor: pointer; }
+.xp-folds > details > :not(summary) { margin: 0 var(--s3) var(--s3); }
+.xp-folds .t th.hname { width: 16rem; }
+.xp-folds .t td.hvalue { white-space: normal; overflow-wrap: anywhere; padding-block: var(--s2); }
+.xp-folds pre { max-height: 60vh; }
+@media (max-width: 959px) {
+  .loose-page th.model, .loose-page td.model, .loose-page th.client, .loose-page td.client { display: none; }
+}
+@media (max-width: 639px) {
+  .loose-page th.at { width: 6rem; }
+  .loose-page th.status { width: 5.5rem; }
+  .loose-page .calls-table .tokens, .loose-page .hosts-table > * > tr > .bytes, .loose-page .files-table .size { display: none; }
+  .loose-page th.label { width: 7rem; }
+  .loose-page th.count { width: 7rem; }
+  .xp-folds .t th.hname { width: 9rem; }
+}
 /* ==== end: not tied to a session, one call, not found ==== */

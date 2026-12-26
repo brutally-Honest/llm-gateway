@@ -318,6 +318,23 @@ export function strip(label) {
   };
 }
 
+// factList is names and values, one under the other: the details of one thing. An item is
+// [name, value, title]; the value is text or a node, "—" when it is not known. An empty item is
+// left out.
+export function factList(items) {
+  const dl = el("dl", "facts");
+  for (const i of items) {
+    if (!i) continue;
+    const [name, value, title] = i;
+    const dd = el("dd");
+    if (value && typeof value === "object") dd.append(value);
+    else dd.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
+    if (title) dd.title = title;
+    dl.append(el("dt", "", name), dd);
+  }
+  return dl;
+}
+
 // barNode is the grey bar in a number's place while the number is on its way.
 export function barNode() {
   const s = el("span", "skel num");

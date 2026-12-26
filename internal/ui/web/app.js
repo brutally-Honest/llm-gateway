@@ -15,7 +15,7 @@ import { createCallDialog } from "./call-dialog.js";
 import { mountShell } from "./shell.js";
 import { startHealthPoll } from "./health.js";
 import { installFades } from "./fade.js";
-import { createExchangePage } from "./exchange-detail.js";
+import { createExchangePage, createUnknownPage } from "./exchange-detail.js";
 import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
 
@@ -95,21 +95,6 @@ const HEAD_EVERY_MS = 5000;
 const FOLLOW_MS = 1000;
 const FOLLOW_MAX_MS = 4000;
 const FOLLOW_GIVE_UP_MS = 120000;
-
-// load reads the ungrouped list; the sessions list has its own loaders below.
-async function load(kind, after) {
-  try {
-    const page = await getJSON("ungrouped", { after });
-    const s = store.get();
-    store.set({
-      [kind]: after ? addUnique(s[kind], page.items) : page.items,
-      [`${kind}Next`]: page.next_after,
-      [`${kind}Error`]: "",
-    });
-  } catch (e) {
-    store.set({ [`${kind}Error`]: e.message });
-  }
-}
 
 const filtering = () => list.kind !== "all" || list.q !== "" || list.account !== "";
 
@@ -813,15 +798,9 @@ function setPage(name) {
 // of its own reloads the groups when the unassigned count moves.
 async function showUnassigned() {
   const mine = ++seq;
-  const open = new Set();
-  let state = { groups: null, files: [], loading: true, error: "" };
+  let state = { groups: null, files: [], loading: true, err: null };
   const draw = () => pg.render({ ...state, showHarness: store.get().showHarness, onToggleHarness: setShowHarness });
-  const pg = createUnassignedPage({
-    isOpen: (k) => open.has(k),
-    setOpen: (k, on) => (on ? open.add(k) : open.delete(k)),
-    getJSON,
-    redraw: draw,
-  });
+  const pg = createUnassignedPage({ getJSON, retry: () => reloadAll() });
   app.replaceChildren(pg.el);
   draw();
   let shownHarness = store.get().showHarness;
@@ -843,10 +822,10 @@ async function showUnassigned() {
   try {
     const [groups, files] = await Promise.all([readGroups(), readFiles()]);
     if (mine !== seq) return;
-    state = { groups, files, loading: false, error: "" };
+    state = { groups, files, loading: false, err: null };
   } catch (e) {
     if (mine !== seq) return;
-    state = { groups: null, files: [], loading: false, error: e.message };
+    state = { groups: null, files: [], loading: false, err: e };
   }
   draw();
   // the count moved: read the groups again; a group that was open closes
@@ -870,8 +849,8 @@ async function showUnassigned() {
           const [groups, files] = await Promise.all([readGroups(), both ? readFiles() : state.files]);
           if (mine !== seq) return;
           // nothing new: what is on screen stays, with the groups that are open
-          if (!state.error && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
-          state = { ...state, groups, files, error: "" };
+          if (!state.err && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
+          state = { ...state, groups, files, err: null };
           draw();
         } catch {
           filesToo ||= both; // the page keeps what it shows; the next read asks again
@@ -900,34 +879,52 @@ async function showUnassigned() {
   );
 }
 
-// showExchange loads one exchange's detail; its bodies load only when their sections open.
-// Once it lands, the breadcrumb names its session and call, or Ungrouped (017 AC12).
+// showExchange loads one call's own page; its bodies load only when their sections open. Once it
+// lands, the way back names its session, or the calls not tied to one (017 AC12).
 async function showExchange(r) {
   const mine = ++seq;
   const pg = createExchangePage();
   app.replaceChildren(pg.el);
-  pg.render({ exchange: null });
-  try {
-    const exchange = await getJSON(`exchanges/${encodeURIComponent(r.id)}`);
-    if (mine !== seq) return;
-    pg.render({ exchange, focus: r.focus || "" });
-  } catch (e) {
-    if (mine === seq) pg.render({ exchange: null, error: e.message });
-  }
+  const read = async () => {
+    pg.render({ exchange: null });
+    try {
+      const exchange = await getJSON(`exchanges/${encodeURIComponent(r.id)}`);
+      if (mine === seq) pg.render({ exchange, focus: r.focus || "" });
+    } catch (e) {
+      if (mine === seq) pg.render({ exchange: null, err: e, retry: read });
+    }
+  };
+  await read();
 }
 
-function show(kind, pg) {
+// showUngrouped lists the calls that are not tied to a session, a page at a time: the server
+// answers a page with the position the next one starts at, and the positions passed are kept, so
+// Previous asks for a page that was already seen.
+async function showUngrouped() {
+  const mine = ++seq;
+  const starts = [undefined]; // starts[n - 1] is where page n starts
+  let state = { page: 1, items: [], more: false, loading: true, busy: false, err: null };
+  const pg = createUngroupedPage({ go: (d) => read(state.page + d), retry: () => read(state.page) });
+  const draw = (change) => {
+    state = { ...state, ...change };
+    pg.render(state);
+  };
+  async function read(n) {
+    if (state.busy) return;
+    if (state.err) draw({ err: null, loading: true });
+    draw({ busy: true });
+    try {
+      const p = await getJSON("ungrouped", { after: starts[n - 1] });
+      if (mine !== seq) return;
+      starts[n] = p.next_after || undefined;
+      draw({ page: n, items: p.items || [], more: Boolean(p.next_after), loading: false, busy: false });
+    } catch (e) {
+      if (mine === seq) draw({ err: e, loading: false, busy: false });
+    }
+  }
   app.replaceChildren(pg.el);
-  const draw = (s) =>
-    pg.render({
-      items: s[kind],
-      next_after: s[`${kind}Next`],
-      error: s[`${kind}Error`],
-      onMore: () => load(kind, store.get()[`${kind}Next`]),
-    });
-  view = store.subscribe(draw);
-  draw(store.get());
-  load(kind);
+  keepStream(() => read(state.page));
+  await read(1);
 }
 
 function cancelTyping() {
@@ -1054,7 +1051,7 @@ function route() {
     sessionSync = null;
     listSync = null;
     forceList = true;
-    store.set({ sessions: [], sessionsLoaded: false, ungrouped: [], ungroupedNext: null, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
+    store.set({ sessions: [], sessionsLoaded: false, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
   }
   if (sessionSync && next.name === "session" && next.id === sessionSync.id) {
     sessionSync.apply(next.call);
@@ -1097,8 +1094,7 @@ function route() {
     showSessions();
     startStream();
   } else if (r.name === "ungrouped") {
-    show("ungrouped", createUngroupedPage());
-    keepStream();
+    showUngrouped();
   } else if (r.name === "session") {
     showSession(r.id);
   } else if (r.name === "exchange") {
@@ -1109,7 +1105,7 @@ function route() {
   } else if (r.name === "files") {
     showFiles(r);
   } else {
-    app.replaceChildren(note("empty", "Nothing here."));
+    app.replaceChildren(createUnknownPage().el);
     keepStream();
   }
 }

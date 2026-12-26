@@ -1,77 +1,79 @@
-import { timeNode, tokens } from "./fmt.js";
-import { card, counter, loadMore, note, pageBox, pageHead, tableWithHead } from "./sessions-page.js";
+import { el, plural, timeNode, tokens } from "./fmt.js";
+import { cell, chip, failedBox, loadingBox, pager, stateBox, table, titleRow } from "./parts.js";
+import { breadcrumb } from "./route.js";
+import { counter } from "./sessions-page.js";
+import { clientName, termHelp } from "./terms.js";
 
-// The ungrouped exchanges page (spec 017 AC12): the exchanges no session claimed, in the
-// sessions list's column and cards, with labelled counts and glyph-and-word statuses.
+// The calls that are not tied to a session (#/ungrouped, spec 017 AC12, 073 AC13): what was
+// asked, when, by which client and model, how it ended and its tokens, a page at a time.
 
-// ungroupedRow is one ungrouped exchange as the page shows it: its start, first prompt,
-// client, model, status as glyph and word, and its tokens each with its word ("—" where the
-// call reported none, never 0).
+// ungroupedRow is one call as the page shows it: "—" where the call reported no count, never 0.
 export function ungroupedRow(x) {
   const u = x.usage || {};
   const failed = (x.errors || 0) > 0;
+  const t = (k) => tokens(counter(u[k]));
   return {
     id: x.id,
     at: x.first_at,
     title: x.title || "no prompt captured",
-    client: x.client || "unknown",
+    client: x.client && x.client !== "unknown" ? clientName(x.client) : "—",
     model: (x.models || []).join(", ") || "—",
-    status: failed ? { key: "failed", glyph: "✗", text: "failed" } : { key: "ok", glyph: "✓", text: "ok" },
-    tokens: `${tokens(counter(u.input))} in · ${tokens(counter(u.output))} out · ${tokens(counter(u.cache_read))} cache read`,
+    failed,
+    tokens: `${t("input")} in · ${t("output")} out`,
+    cache: `cache write ${t("cache_write")} · cache read ${t("cache_read")}`,
   };
 }
 
-// ungroupedStats are the page's labelled counts: exchanges (N+ while more pages exist) and
-// how many of them failed.
-export function ungroupedStats(items, next) {
-  const n = items.length;
-  const failed = items.filter((x) => (x.errors || 0) > 0).length;
-  return [[`${n}${next ? "+" : ""}`, n === 1 && !next ? "model call" : "model calls"], [failed, "failed"]];
-}
+// createUngroupedPage returns { el, render(state) }; state = { page, items, more, loading, busy,
+// err }: loading is the first read, busy a page on its way, more says another page follows. go(d)
+// asks for the page before or after; retry reads again.
+export function createUngroupedPage({ go, retry }) {
+  const root = el("div", "page loose-page ungrouped-page");
+  const head = titleRow({ title: "Calls not tied to a session", trail: breadcrumb({ name: "ungrouped" }) });
+  const lead = el("p", "lead", `${termHelp("not-tied")} Most are single requests that were sent without a session id.`);
+  const box = el("div");
+  const pages = pager({ go, label: "Pages of calls" });
+  root.append(head.el, lead, box, pages.el);
 
-function td(tr, text, cls) {
-  const c = document.createElement("td");
-  if (cls) c.className = cls;
-  if (text !== null) c.textContent = text;
-  tr.append(c);
-  return c;
-}
+  function rows(items) {
+    const list = items.map(ungroupedRow);
+    const showClient = list.some((r) => r.client !== "—"); // a column of "—" says nothing
+    const t = table({
+      label: "Calls not tied to a session",
+      cls: "calls-table",
+      columns: [
+        { text: "When", cls: "at" }, { text: "Prompt", cls: "title" }, ...(showClient ? [{ text: "Client", cls: "client" }] : []),
+        { text: "Model", cls: "model" }, { text: "Status", cls: "status" }, { text: "Tokens", cls: "tokens r" },
+      ],
+    });
+    for (const r of list) {
+      const tr = el("tr");
+      const a = el("a", "stitle", r.title);
+      a.href = `#/exchanges/${encodeURIComponent(r.id)}`;
+      tr.append(
+        cell(timeNode(r.at), "at"), cell(a, "title", r.title), ...(showClient ? [cell(r.client, "client")] : []), cell(r.model, "model"),
+        cell(r.failed ? chip("bad", "failed", { glyph: "✗" }) : chip("ok", "ok", { glyph: "✓" }), "status"), cell(r.tokens, "tokens r", r.cache),
+      );
+      t.body.append(tr);
+    }
+    return t.el;
+  }
 
-// createUngroupedPage returns { el, render(data) }; data = { items, next_after, error, onMore }.
-export function createUngroupedPage() {
-  const el = pageBox("ungrouped-page");
   return {
-    el,
-    render(data) {
-      const items = data.items || [];
-      el.replaceChildren(pageHead("Calls not tied to a session", data.error ? [] : ungroupedStats(items, data.next_after)));
-      if (data.error) return el.append(card(note("error", data.error)));
-      if (items.length === 0) return el.append(card(note("empty", "Every model call is tied to a session.")));
-      // a Client column that would say "unknown" on every row is left out
-      const rows = items.map(ungroupedRow);
-      const showClient = rows.some((r) => r.client !== "unknown");
-      const { table, body } = tableWithHead([["Start", "time"], ["Request", "title"], ...(showClient ? [["Client"]] : []), ["Model"], ["Status", "status"], ["Tokens", "tokens"]]);
-      for (const r of rows) {
-        const tr = document.createElement("tr");
-        const t = timeNode(r.at);
-        td(tr, null, "time").append(t);
-        const a = document.createElement("a");
-        a.className = "stitle";
-        a.href = `#/exchanges/${encodeURIComponent(r.id)}`;
-        a.textContent = r.title;
-        td(tr, null, "title").append(a);
-        if (showClient) td(tr, r.client, "src");
-        td(tr, r.model, "src");
-        const st = document.createElement("span");
-        st.className = `st st-${r.status.key}`;
-        st.textContent = `${r.status.glyph} ${r.status.text}`;
-        td(tr, null, "status").append(st);
-        td(tr, r.tokens, "tokens");
-        body.append(tr);
-      }
-      el.append(card(table));
-      const more = loadMore(data, data.onMore);
-      if (more) el.append(more);
+    el: root,
+    render({ page = 1, items = [], more = false, loading = false, busy = false, err = null }) {
+      const body = err
+        ? failedBox("the calls", err, retry)
+        : loading
+          ? loadingBox("Loading the calls…")
+          : items.length
+            ? rows(items)
+            : stateBox({ title: "Every model call is tied to a session", action: { text: "All sessions", href: "#/" } });
+      const bare = err || loading || !items.length;
+      box.className = bare ? "card" : "";
+      box.replaceChildren(body);
+      pages.el.hidden = Boolean(bare && page === 1) || (page === 1 && !more);
+      pages.set({ page, more, busy, count: items.length ? plural(items.length, "call on this page", "calls on this page") : "" });
     },
   };
 }

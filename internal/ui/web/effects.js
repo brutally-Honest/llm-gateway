@@ -4,9 +4,9 @@ import { clientName } from "./terms.js";
 // for the unassigned list. The server computes every fact; this only
 // labels them.
 
-// COVERAGE is the line at the top of every effects list: what is and is not seen (AC15).
+// COVERAGE says what these lists can and cannot hold (spec 014 AC15).
 export const COVERAGE =
-  "Files: changes seen at the agent's hook checkpoints, plus the agent's own reads. Network: traffic through the gateway proxy only; with the sandbox on, all Bash commands; MCP servers only if they use the proxy.";
+  "Only connections that go through the gateway's proxy are seen: with the sandbox on that is every Bash command, and an MCP server only if it uses the proxy. File changes are seen when the agent's hooks report.";
 
 const CHANGE = { created: "+ created", modified: "~ modified", deleted: "− deleted", read: "→ read" };
 const OUTCOME = { ok: "✓ ok", refused: "✕ refused", error: "! error", "closed early": "… closed early" };

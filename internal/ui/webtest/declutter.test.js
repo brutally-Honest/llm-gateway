@@ -247,30 +247,32 @@ const base = { id: "x", method: "POST", path: "/v1/m", protocol: "p", client: "c
 const facts = (x) => {
   const pg = createExchangePage();
   pg.render({ exchange: { ...base, ...x } });
-  return { pg, labels: withClass(pg.el, "mfact").map((f) => withClass(f, "l")[0].textContent) };
+  const dl = withClass(pg.el, "facts")[0];
+  const values = byTag(dl, "dd").map((d) => textOf(d).replace(/\s+/g, " ").trim());
+  return { pg, facts: Object.fromEntries(byTag(dl, "dt").map((d, i) => [d.textContent, values[i]])) };
 };
 
 test("exchangeCaptureShowsOnlyWhenSomethingIsWrong", () => {
   const ok = facts({});
-  assert.match(textOf(ok.pg.el), /Captured in full/);
-  assert.ok(!byTag(ok.pg.el, "h2").some((h) => h.textContent === "Capture"));
-  assert.ok(!ok.labels.some((l) => /truncated|incomplete|disconnected|aborted|Gateway error/.test(l)));
-  for (const [k, v, label] of [["request_truncated", true, "Request truncated"], ["response_truncated", true, "Response truncated"], ["request_incomplete", true, "Request incomplete"], ["client_disconnected", true, "Client disconnected"], ["upstream_aborted", true, "Upstream aborted"], ["gateway_error", "boom", "Gateway error"]]) {
+  assert.equal(ok.facts.Recorded, "in full");
+  assert.equal(withClass(ok.pg.el, "warn").length, 0);
+  for (const [k, v, name, says] of [
+    ["request_truncated", true, "Request", /cut/], ["response_truncated", true, "Response", /cut/], ["request_incomplete", true, "Request", /incomplete/],
+    ["client_disconnected", true, "Client", /disconnected/], ["upstream_aborted", true, "Provider", /broke off/], ["gateway_error", "boom", "Gateway error", /boom/],
+  ]) {
     const bad = facts({ [k]: v });
-    assert.doesNotMatch(textOf(bad.pg.el), /Captured in full/, k);
-    assert.ok(bad.labels.includes(label), k);
-    assert.ok(byTag(bad.pg.el, "h2").some((h) => h.textContent === "Capture"), k);
+    assert.ok(!("Recorded" in bad.facts), k);
+    assert.match(bad.facts[name], says, k);
+    assert.equal(withClass(bad.pg.el, "warn").length, 1, `${k} is an amber chip`);
   }
 });
 
-test("exchangeSummaryTilesShowStreamAndParseOnlyWhenNotable", () => {
-  const plain = facts({});
-  assert.ok(!plain.labels.includes("Stream") && !plain.labels.includes("Parse"));
-  const streamed = facts({ stream: true });
-  assert.ok(streamed.labels.includes("Stream"));
-  assert.ok(!streamed.labels.includes("Parse"));
-  const bad = facts({ parse: "failed" });
-  assert.ok(bad.labels.includes("Parse") && !bad.labels.includes("Stream"));
+test("exchangeSaysHowItWasSentAndThatItCouldNotBeReadOnlyWhenSo", () => {
+  const plain = facts({}).facts;
+  assert.equal(plain.Answer, "sent in one piece");
+  assert.ok(!("Read by the gateway" in plain));
+  assert.equal(facts({ stream: true }).facts.Answer, "streamed");
+  assert.equal(facts({ parse: "failed" }).facts["Read by the gateway"], "✗ failed");
 });
 
 test("exchangeHeadersAreFoldedBehindDetails", () => {
@@ -285,9 +287,9 @@ test("exchangeHeadersAreFoldedBehindDetails", () => {
 test("ungroupedClientColumnIsDroppedWhenEveryClientIsUnknown", () => {
   const item = (id, client) => ({ id, client, models: ["m"], first_at: "2026-01-01T00:00:00Z", errors: 0, title: "t", usage: {} });
   const headsOf = (items) => {
-    const pg = createUngroupedPage();
+    const pg = createUngroupedPage({ go() {}, retry() {} });
     pg.render({ items });
-    return { heads: byTag(pg.el, "th").map((h) => h.textContent), cells: byTag(withClass(pg.el, "sp-list")[0], "tr").slice(1).map((r) => byTag(r, "td").length) };
+    return { heads: byTag(pg.el, "th").map((h) => h.textContent), cells: byTag(byTag(pg.el, "table")[0], "tr").slice(1).map((r) => byTag(r, "td").length) };
   };
   const none = headsOf([item("1", "unknown"), item("2", "")]);
   assert.ok(!none.heads.includes("Client"));

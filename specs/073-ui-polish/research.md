@@ -20,6 +20,9 @@
 - **D14** (2026-12-26) — Every page holds one live stream, also those with nothing of their own to update — the design shows the live state on every page, and the word must be true; such a page also reloads now when its data is deleted. One stream per tab was the limit already (066), and it is closed in a hidden tab
 - **D15** (2026-12-26) — A page under Sessions (a session, a call, what is not tied to a session) marks "Sessions" in the top bar with `aria-current="true"`, and the way back stands in front of the page's own heading — the bar has no room for a trail beside four names
 - **D16** (2026-12-26) — One Go test is added outside the UI folder, `cmd/gateway/json_golden_test.go`: the `--json` answers of every read command against files written by main at 49f72e3 — the export had such a test, the other commands were only compared with the API of the same build, which cannot show a change against main
+- **D17** (2026-12-26) — The calls not tied to a session are paged with the API's own positions: the page keeps the position each page starts at, so Previous asks for a page already seen, and the count under the list is of this page only — the API has no total for them, and a new one would be Go code
+- **D18** (2026-12-26) — An opened host lists 200 connections and then "Show 200 more", not "Show all N" — one host can have tens of thousands, and drawing them all would stop the page
+- **D19** (2026-12-26) — A host name may wrap after a dot, a dash or a colon only; its bytes are hidden below 640 px and stay in the opened row — so a long host is whole and readable at 390 px (AC18)
 
 ## Notes
 - **Main, before any change** (49f72e3, 500 seeded sessions, headless Chrome, median of 10
