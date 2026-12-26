@@ -174,8 +174,8 @@ export function pageCount(total) {
   return Math.max(1, Math.ceil((total || 0) / PAGE_SIZE));
 }
 
-// the list's columns (073): the select box, then what design.md section 4 names. "hide-m" goes
-// below 960px, where the session page still has its facts.
+// the list's columns: the select box, then what specs/073-ui-polish/design.md section 4 names.
+// "hide-m" goes below 960px, where the session page still has its facts.
 const COLUMNS = [
   { text: "Select sessions", cls: "sel", sr: true },
   { text: "Session", cls: "title" },

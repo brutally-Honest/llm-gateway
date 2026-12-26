@@ -61,7 +61,7 @@ test("noOtherModuleFormatsATimeOrANumber", () => {
 });
 
 test("noPageUsesAWordTheDesignReplaced", () => {
-  // the words of design.md section 3. Names in code, addresses and API fields keep the old ones;
+  // the words of docs/ui-design.md. Names in code, addresses and API fields keep the old ones;
   // text on screen is a string with a space or a capital in it
   const old = /\b(hooks only|hooks-only|ungrouped|unassigned|harness|exchanges?|sub-agents?|preview or raw)\b/i;
   const seen = [];

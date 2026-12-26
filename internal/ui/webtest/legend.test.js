@@ -17,7 +17,7 @@ const { HELP } = await import("../web/terms.js");
 const KEYS = Object.keys(TERMS);
 
 test("oneMapHoldsEveryTermWithAOneLineExplanation", () => {
-  // the words of design.md section 3 are all explained
+  // the words of docs/ui-design.md are all explained
   for (const k of ["session", "prompt", "turn", "model-call", "tool-call", "step", "side-call", "subagent", "context", "active", "failed", "check", "no-model-calls", "unmatched", "no-hooks", "api-cost", "at-least", "approx"]) assert.ok(TERMS[k], k);
   for (const k of KEYS) {
     assert.ok(TERMS[k].label && TERMS[k].text, k);

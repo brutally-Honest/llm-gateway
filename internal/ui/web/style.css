@@ -1,13 +1,13 @@
 /* The one stylesheet, in marked sections: tokens, base, shared parts, then one section per page.
    A page's section holds only what no other page has. Every font size, space, breakpoint and
-   colour comes from the tokens below (webtest/scale.test.js, contrast.test.js); specs/
-   073-ui-polish/design.md section 3 owns the rules. */
+   colour comes from the tokens below (webtest/scale.test.js, contrast.test.js);
+   docs/ui-design.md owns the rules. */
 
 /* ==== tokens ==== */
 /* Four themes: a style (lean, stark) times dark or light. boot.js sets both before the first
    paint. Every text colour is at least 4.5:1 on every background it is drawn on. Green is live,
    active, ok and added; red failed, deleted and removed; amber needs a look. --key is ink in
-   Lean and violet in Stark: the main button, a link, what is picked. Charts are --bar, grey; the
+   Lean and violet in Stark: the main button, a link, what is picked. Charts are --hi and --bar; the
    three --tok greys are a context's input, what was read from the cache and what was written. */
 :root, :root[data-style="lean"][data-theme="dark"] {
   color-scheme: dark;

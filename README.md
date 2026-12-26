@@ -104,8 +104,9 @@ What the linked pages say, read in December 2026. "Not in its docs" means that t
   [its hooks](docs/clients/claude-code-hooks.md)
 - **Look it up:** [API, JSON formats and read commands](docs/reference.md) · [the store](docs/capture.md) ·
   [metrics and health](docs/observability.md) · [changelog](CHANGELOG.md)
-- **Work on it:** [architecture](docs/architecture.md) · [decisions](docs/decisions/) · [plan](PLAN.md) ·
-  [roadmap](docs/roadmap.md) · [how work is done here](AGENTS.md) · [release checklist](docs/release-checklist.md).
+- **Work on it:** [architecture](docs/architecture.md) · [decisions](docs/decisions/) ·
+  [UI design rules](docs/ui-design.md) · [plan](PLAN.md) · [roadmap](docs/roadmap.md) ·
+  [how work is done here](AGENTS.md) · [release checklist](docs/release-checklist.md).
   Run `make setup` once, and `make verify` before you push.
 
 ## License

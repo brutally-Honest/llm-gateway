@@ -23,6 +23,10 @@ A lower priority never degrades a higher one.
 - Adding a client, protocol or provider = a new profile, adapter or config entry plus
   its contract tests. The core stays unchanged.
 
+## UI design (checked in every review)
+Line up, no dead space, fit the window, and every number and chart answers a question.
+[docs/ui-design.md](docs/ui-design.md) says what each means and owns every other rule of the web UI.
+
 ## Hard rules
 A checklist. The rules and their reasons are PLAN §5, which owns them.
 - Passthrough first, transform later. Forward bytes faithfully; parse copies on the side.

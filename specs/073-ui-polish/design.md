@@ -51,18 +51,7 @@ Already fine: no page scrolls sideways at any size; text contrast is 4.5:1 or be
 A call that never reached the provider (gateway answers 502 `upstream_unreachable`) is not counted as failed. Outside a session it shows "✓ ok". In a session made of one such call: no turn, no "Needs a look", no error. Tested with hand-made requests, not with the real Claude Code. The body of such a request is not stored, which may be why. DECIDED: its own PR, 074, before the release.
 
 ## 3. Rules
-- **Type:** 20 page title and main number; 16 section, dialog title, number; 14 prompts, answers, row titles; 13 everything else; 12 second line, labels, code. Weights 400, 500, 600.
-- **Space:** 4, 8, 12, 16, 24, 32. Rows 56 px (two lines) or 36 px (one). Controls 32 px, small 28 px.
-- **Breakpoints:** 640, 960, 1280.
-- **Color:** green = live, active, ok, added. Red = failed, delete, removed. Amber = needs a look. Ink (black, white in dark) = main button, link, what is picked; in Stark that is violet. The logo stays green in Lean. Token bars and charts are grey. DECIDED: ink, not green, for links and tabs in Lean (the board "Option: keep green links and tabs" is rejected).
-- **Buttons:** main, normal, small, link, danger; each with hover, focus, disabled, loading.
-- **Pick one:** switch for 2 to 4 choices, dropdown (own arrow, as #116) for more, tabs for parts of one page.
-- **Lists:** main list: 50 rows, Previous / Page N of M / Next, and the count. List inside a page: first 10 rows (tools: 5), then "Show all N". Very long inner lists (over 200) link to their own page.
-- **Dialogs:** for a decision or one item's detail only: export, delete, diff, tool and call details. Title 16, ✕ top right, footer right-aligned, main action last, body scrolls, the frame does not. All through modal.js.
-- **States:** nothing yet, loading and failed sit in the content's own place, with plain words and one action.
-- **Long text:** titles: one line, cut, full on hover and on their own page. Paths: file name whole, folder cut, full on hover. Commands: one line in lists, whole when opened. Model names: never cut; "X and 1 more", where X is the main agent's model. Numbers: never cut or wrapped, right-aligned in tables. Prompts, answers, output: wrap, long ones scroll in their box.
-- **Words:** session, turn, prompt, model call, tool call, step, side call, main agent, subagent, needs a look, no model calls (was hooks only), not tied to a session (was ungrouped, unassigned), Claude Code's own traffic (was harness), Formatted / Raw (was Preview / Raw).
-- **Formats:** 24-hour time; today 04:39, this year 25 Dec 18:20, older 25 Dec 2025; seconds only on hover. Tokens 7.3k, exact on hover. Cost $0.08, "< $0.01", "≥ $0.12". Duration 0.4s, 25s, 4m 10s. "—" means not known, never 0.
+Moved to [docs/ui-design.md](../../docs/ui-design.md) in 074, which owns them now. The rules as approved for 073 are in this file's git history.
 
 ## 4. Each page, and what each number answers
 ### Top bar
