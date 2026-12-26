@@ -837,7 +837,7 @@ test("aMatchlessSearchSaysSoAndClearEmptiesTheBox", () => {
   input.value = "fix login";
   p.page.update({ loaded: true, kind: "all", q: "fix login", items: [], total: 12, scanned: 12, next_after: null });
   assert.equal(noMatchText(p), 'No sessions match the search "fix login".');
-  assert.equal(byTag(noMatchOf(p), "button")[0].textContent, "Clear the search");
+  assert.equal(byTag(noMatchOf(p), "button")[0].textContent, "Clear search");
   byTag(noMatchOf(p), "button")[0].fire("click");
   assert.equal(input.value, "", "the box is emptied");
   assert.deepEqual(asked, ["all"]);
@@ -855,5 +855,5 @@ test("anUnfilteredEmptyStoreHasNoClear", () => {
   assert.ok(firstRunShown(p.page.el));
   assert.equal(noMatchOf(p), undefined, "no no-match box");
   assert.equal(withClass(p.page.el, "sp-list")[0].children.some((c) => withClass(c, "sp-empty").length > 0), false, "no no-match box in the list");
-  assert.equal(byTag(withClass(p.page.el, "sp-list")[0], "button").some((b) => b.textContent === "Clear the search"), false);
+  assert.equal(byTag(withClass(p.page.el, "sp-list")[0], "button").some((b) => b.textContent === "Clear search"), false);
 });

@@ -123,7 +123,7 @@ test("filteredToNothingKeepsItsClearButtonNotTheFirstRun", () => {
     assert.equal(onFirstRun(page), false);
     assert.equal(page.el.className, "sessions-page");
     assert.match(textOf(page.el), /No sessions match the search "zzz"\./);
-    assert.ok(byTag(page.el, "button").some((b) => textOf(b) === "Clear the search"));
+    assert.ok(byTag(page.el, "button").some((b) => textOf(b) === "Clear search"));
   }
 });
 

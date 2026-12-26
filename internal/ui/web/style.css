@@ -213,7 +213,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .facts dd.bad { color: var(--bad); }
 /* nothing yet, loading or failed: one part, in the content's own place */
 .state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s4); color: var(--text); }
-.state > b { font-size: var(--fs-md); }
+.state > b { font-size: var(--fs-sm); }
 .state.failed > b { color: var(--bad); }
 .state .skel:last-child { width: 60%; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -243,7 +243,7 @@ pre { --fade-bg: var(--bg); --pad-b: var(--s2); }
 .reminder-list pre { --fade-bg: var(--panel); }
 .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-costs > .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
 pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-costs > .sp-card-body::after {
-  content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: var(--s6); margin-top: calc(-1 * var(--s6)); opacity: 0;
+  content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; z-index: 2; height: var(--s6); margin-top: calc(-1 * var(--s6)); opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
 pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-costs > .sp-card-body.fades::after { opacity: 1; }
 /* a box with no height of its own never scrolls: no band */
@@ -272,7 +272,7 @@ dialog.details:focus, dialog.details:focus-visible { outline: none; }
 .mh .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; }
 .mh h2 { overflow-wrap: anywhere; }
 .mh .subt { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
-.mh .x { display: grid; place-items: center; flex: none; width: 28px; height: 28px; font-size: var(--fs-lg); line-height: 1; color: var(--muted); border-radius: var(--radius); }
+.mh .x { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-top: calc(-1 * var(--s1)); font-size: var(--fs-lg); line-height: 1; color: var(--muted); border-radius: var(--radius); }
 .mh .x:hover { color: var(--hi); background: var(--panel); }
 .mb { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; padding: var(--s1) var(--s4) var(--s4); }
 .mf { display: flex; justify-content: flex-end; align-items: center; gap: var(--s2); flex: none; padding: var(--s3) var(--s4); border-top: 1px solid var(--line); }
@@ -443,7 +443,8 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-table a.stitle { text-decoration: none; }
 .sl-table a.stitle::after { content: ""; position: absolute; inset: 0; }
 .sl-table a.cover, .sl-table .check { position: relative; z-index: 1; }
-.sl-table a.cover { display: block; color: inherit; text-decoration: none; }
+.sl-table a.cover { display: block; text-decoration: none; }
+.sl-table a.cover:not(.l2) { color: inherit; }
 .sl-table a.stitle:focus-visible { outline: none; }
 .sl-table a.splace { display: flex; white-space: nowrap; }
 .swhere { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
@@ -508,6 +509,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .card-t th.w-cost { width: 6.25rem; }
 .card-t td.bad { color: var(--bad); font-weight: 600; }
 .card-t td.muted { color: var(--muted); }
+.card-t tbody th, .tools-t tbody th { font-weight: 600; color: var(--hi); }
 .sp-card-note { height: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
 /* what is tied to no session: one quiet line at the end */
 .sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
@@ -1017,7 +1019,7 @@ dialog.export-dialog a.btn { text-decoration: none;
 .set-days { width: 5rem; font-variant-numeric: tabular-nums; }
 .set-status { min-height: 3lh; color: var(--text); overflow-wrap: anywhere; }
 /* the confirm dialog */
-.cleanup-dialog .mb { gap: var(--s2); }
+.cleanup-dialog .mb { gap: var(--s2); padding-top: var(--s4); }
 .cleanup-dialog .mb p { margin: 0; overflow-wrap: anywhere; }
 .cleanup-dialog .mf .grow { flex: 1; }
 /* a failed Delete puts its error where "what stays" was, in a slot tall enough for either */
