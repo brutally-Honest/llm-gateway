@@ -16,8 +16,14 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 `gateway install`, and open a new terminal.
 
 ### Added
+- **Settings** and **Help** are pages now, `#/settings` and `#/help`. Help explains every word,
+  mark and color, the cost, the keys and the commands, and `?` opens it from any page.
+- Before the first session, the Sessions page says what to do next, with the command to copy,
+  whether the gateway is recording, and since when. It turns into the list by itself.
+- In a session's **Files** tab each changed file shows whether it was created, modified or
+  deleted, with its lines added and removed.
 - [Main agent and subagents](docs/ui.md#subagents): a session that started subagents has a
-  **Main agent | Agents N** switch above its turns. **Agents** lists each subagent with its
+  **Main agent | Subagents N** switch above its turns. **Subagents** lists each subagent with its
   name, state, type, models, runs, calls, failed calls, run, model and tool time, and cost. A
   subagent that is messaged again gets a new run. Calls, tool calls, tokens and cost of the main
   agent and the subagents add up to the session's totals. Run times do not add up, because
@@ -32,8 +38,8 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - [Files page](docs/ui.md#files-page): `#/files` lists the files changed in a range, with a
   search on the path. Each file has a history across sessions: every change with its session,
   turn, agent, tool, lines and diff. **All history** on a changed file in a session opens it.
-- [Tools and cost](docs/ui.md#tools-and-cost-cards): the sessions page shows a Tools card (calls,
-  failed calls, typical, longest and total run time) and a Cost by model card, split into main
+- [Tools and cost](docs/ui.md#tools-and-cost-cards): the sessions page shows a Tools table (calls,
+  failed calls, typical, longest and total run time) and a Cost by model table, split into main
   agent and subagents, for the range you pick. A session has a Tools tab. The Agent tool has no
   time, and a line says how many sessions had no hooks, so their tool calls are not counted.
 - [Read commands](docs/ui.md#read-commands): `gateway files`, `gateway tools`, `gateway costs`,
@@ -65,6 +71,32 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   Claude Code's sandbox and SOCKS connections are linked as before.
 
 ### Changed
+- **The UI is redesigned.** Every page is built from the same parts and works the same way:
+  - The top bar names its four pages, Sessions, Files, Help and Settings, and says "Live",
+    "Reconnecting" or how far a cleanup is.
+  - The sessions list shows about ten sessions at once instead of five, with "Needs a look" as a
+    column of its own. The range's numbers are one strip above it, Cost by model and Tools are
+    below it.
+  - A session opens on its story: the overview is one strip, and "Needs a look" opens the list
+    of what to check. Export has its place in the title row.
+  - Every list ends with Previous and Next, or with "Show all N". Every dialog has one frame.
+    What is empty, loading or failed says so in its place, with one thing to do.
+  - Every time reads the same: 04:39 today, 25 Dec 18:20 this year, 25 Dec 2025 before.
+- The pages use one word for one thing. Addresses, the API, the JSON and the commands keep
+  their names:
+
+  | Before | Now |
+  |---|---|
+  | exchange | model call |
+  | Agents, sub-agent | Subagents, subagent |
+  | main, main thread | main agent |
+  | Hooks only, none captured | No model calls |
+  | Ungrouped | Calls not tied to a session |
+  | Unassigned connections | Connections not tied to a session |
+  | Legend, keyboard shortcuts | Help |
+
+- The number of sites for a whole range is no longer on the sessions page. Each session shows its
+  own.
 - Turn numbers of old sessions can differ from what 1.1.0 showed, because a subagent's report and
   the client's own notes are no longer turns. The totals do not change.
 - The JSON export stays version 1, with the grouping it has always had. See
@@ -73,6 +105,12 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   [What is in the store](docs/capture.md#2-what-is-in-it).
 
 ### Fixed
+- A session page that was open and running stopped updating when you had just opened a list inside
+  a turn that was still going. It updates, and the focus stays where it was.
+- Every action works with the keyboard alone: the focus is not lost when a running session
+  updates, it goes back to its button when a dialog closes, and another page is read out by a
+  screen reader and named in the browser's tab.
+- A model call that failed is counted on its turn. Only failed tool calls were.
 - The first prompt of a session could show twice, once as a turn seen only by hooks. It shows
   once.
 - A very large session that took more than 5 seconds to read could open with some prompts as empty
@@ -109,15 +147,12 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - Any number of tabs can be open. A tab you cannot see closes its live connection after 3 seconds,
   and connects and refreshes in place when you see it again. Before, the seventh tab with a live
   page did not load.
-- The cards on the sessions page always fill the width evenly and never break a value onto two
-  lines. With the "runs not captured" line they used to leave a gap on the right. The space above
-  and below the filter row is now the same at every width.
 - On macOS the arrow of the account list on the sessions page touched the list's right edge. The
   page now draws its own arrow, 12 pixels from the edge.
 - In the Stark style, the dot of a running session in the sessions list is green, as in Lean. It
   was plain ink, so it did not look live.
 - Every dialog closes on a click outside it, on Esc and on an ×. The details of a tool call, a
-  file or a site ignored a click outside, and Settings, the Legend and the shortcuts had no ×.
+  file or a site ignored a click outside.
 - Docs that still described the old health check of the `claude` function, a web UI that only
   reads, and prices in the config file.
 - Every listen address can be set to port 0, "any free port". The second one used to be refused as
