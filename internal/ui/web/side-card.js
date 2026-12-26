@@ -1,6 +1,6 @@
 import { button, bytes, dur, el, exactTokens, num, plural, signed, signedTokens, timeNode, tokens, when } from "./fmt.js";
-import { cell, chip, factRow, keepFocus, pathNode, segment, showAll, table } from "./parts.js";
-import { chipTitle, worded } from "./terms.js";
+import { cell, chip, factRow, keepFocus, part, pathNode, segment, showAll, someParts, table } from "./parts.js";
+import { agentName, chipTitle, ownTraffic, subagentNamed, worded } from "./terms.js";
 
 // The session's tabs (spec 016 AC9, AC10): Files, Commands, Sites and Context, beside the
 // story. Every row, count and sentence comes from the view; rows open the details dialog, and
@@ -168,7 +168,7 @@ function filesPanel(f, ctx) {
       return row(
         cell(b, "c-main", it.summary || it.name),
         cell(it.name, "c-what"),
-        cell(it.agent ? `subagent ${worded(it.agent)}` : "", "c-num"),
+        cell(it.agent ? subagentNamed(it.agent) : "", "c-num"),
         cell(it.where || "—", "c-turn", it.where || ""),
         cell("", "c-act"),
       );
@@ -247,7 +247,7 @@ function sitesPanel(s, ctx) {
     const p = el("p", "tabfoot", "Not tied to a session: ");
     const a = el("a", "", plural(u.count, "connection"));
     a.href = "#/effects/unassigned";
-    p.append(a, ` to ${u.host} at ${when(u.at)}${u.label ? `, ${u.label}` : ""}.`);
+    p.append(a, ` to ${u.host} at ${when(u.at)}${u.label ? `, ${ownTraffic(u.label)}` : ""}.`);
     out.push(p);
   }
   return out;
@@ -324,7 +324,7 @@ function chart(c, pick) {
 function sideName(ctx, s) {
   const box = el("span");
   box.append(linkTo(ctx, s.exchange_id, `#${s.n} ${s.name}`));
-  if (s.agent) box.append(el("span", "muted", ` · ${worded(s.agent)}`));
+  if (s.agent) box.append(el("span", "muted", ` · ${agentName(s.agent)}`));
   return box;
 }
 
@@ -349,13 +349,14 @@ function contextPanel(c, ctx) {
     out.push(chart(c, pick));
     out.push(head(`Main agent · ${plural(c.main.length, "model call")}`), list.el);
   }
-  for (const th of c.subs || []) out.push(head(`${worded(th.label)} · its own context`), ctxTable(th.rows || [], ctx, `${worded(th.label)} calls`).el);
+  const subs = (c.subs || []).map((th) => part(head(`${worded(th.label)} · its own context`), ctxTable(th.rows || [], ctx, `${worded(th.label)} calls`).el));
+  if (subs.length) out.push(...someParts(subs, "subs", "subagents", ctx.shown));
   if (c.note) out.push(el("p", "tabfoot", worded(c.note)));
   // the side calls and the session's tokens close the tab (073 AC22)
   const side = c.side || [];
   if (side.length) {
     const rows = side.map((s) => row(
-      cell(sideName(ctx, s), "c-main", [s.name, s.agent ? worded(s.agent) : ""].filter(Boolean).join(" · ")),
+      cell(sideName(ctx, s), "c-main", [s.name, s.agent ? agentName(s.agent) : ""].filter(Boolean).join(" · ")),
       cell(timeNode(s.at), "c-time", ""),
       cell(s.status, "c-what"),
       cell(dur(s.dur_ms ?? 0), "c-num r"),

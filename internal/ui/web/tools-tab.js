@@ -1,6 +1,6 @@
 import { dur, el, num, skeleton } from "./fmt.js";
-import { TOOL_ROWS, cell, failedBox, keepFocus, showAll, table } from "./parts.js";
-import { worded } from "./terms.js";
+import { TOOL_ROWS, cell, failedBox, keepFocus, part, showAll, someParts, table } from "./parts.js";
+import { agentName } from "./terms.js";
 
 // The Tools tab of a session (spec 070): each tool's calls and times, then the same split by
 // agent. The figures are the server's (GET /api/sessions/{id}/tools), loaded when the tab is
@@ -41,7 +41,8 @@ function figures(d, shown) {
   // with no subagent the split would only repeat the table
   const agents = d.agents || [];
   if (agents.length > 1) {
-    for (const a of agents) out.push(el("h3", "", worded(a.name)), ...toolTable(a.items || [], `Tools of ${worded(a.name)}`, shown));
+    const parts = agents.map((a) => part(el("h3", "", agentName(a.name)), ...toolTable(a.items || [], `Tools of ${agentName(a.name)}`, shown)));
+    out.push(...someParts(parts, "agents", "agents", shown));
   }
   if (items.some((i) => i.approx)) out.push(el("p", "tabfoot", "≈ timed from the gap between hooks."));
   return out;

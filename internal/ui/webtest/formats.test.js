@@ -115,6 +115,37 @@ test("onlyTheServersOwnPhrasesAreReworded", async () => {
   for (const own of ["Edit failed on docs/sub-agent.md", "sub-agent-reviewer", "Main thread", "the test says: no model calls captured here"]) assert.equal(worded(own), own);
 });
 
+// A name the client gave is never reworded, not even one that starts with the server's own word.
+test("aSubagentsOwnNameStaysAsItIs", async () => {
+  const { agentName, ownTraffic, subagentNamed } = await import("../web/terms.js");
+  assert.equal(agentName("Sub-agent docs cleanup"), "Sub-agent docs cleanup");
+  assert.equal(agentName("sub-agent"), "subagent", "the server's word for one without a name");
+  assert.equal(subagentNamed("sub-agent docs"), "subagent sub-agent docs");
+  assert.equal(subagentNamed("sub-agent", "Subagent"), "Subagent");
+  assert.equal(subagentNamed("Subagent 3f2a"), "subagent 3f2a", "the word is said once");
+  assert.equal(ownTraffic("⚙ harness · some-client"), "⚙ Some Client's own traffic");
+  assert.equal(ownTraffic("⚙ harness"), "⚙ the agent's own traffic");
+  assert.equal(ownTraffic("○ outside any tool call"), "○ outside any tool call");
+});
+
+// Many subagents: the Context tab shows the first ten parts, then the rest on a click.
+test("aLongListOfSubagentsPartsShowsTenAndThenAll", async () => {
+  const { all, byTag, textOf } = await import("./dom-stub.js");
+  const { createSideCard } = await import("../web/side-card.js");
+  const card = createSideCard({});
+  const subs = Array.from({ length: 12 }, (_, i) => ({ label: `Sub-agent job ${i + 1}`, rows: [{ n: i, exchange_id: `e${i}`, turn: 1, ctx: 10, delta: null }] }));
+  const view = { files: { changed: [], read: [], searches: [] }, commands: { items: [] }, sites: { items: [] }, context: { coverage: "c", now: 1, first: 1, growth: 0, peak: 1, main: [], subs } };
+  card.update(view);
+  card.select("context");
+  const heads = () => byTag(card.el, "h3").map((h) => textOf(h)).filter((t) => /its own context/.test(t));
+  assert.equal(heads().length, 10);
+  assert.equal(heads()[0], "Subagent job 1 · its own context");
+  all(card.el).find((e) => textOf(e) === "Show all 12 subagents" && e.tagName === "button").fire("click");
+  assert.equal(heads().length, 12);
+  card.update({ ...view, context: { ...view.context, now: 2 } });
+  assert.equal(heads().length, 12, "a live update does not fold them again");
+});
+
 // The server's sentences are read from its source, so one that still has a replaced word and no
 // other wording here fails (073 AC9). What the page shows in its own words, or not at all, is
 // listed.

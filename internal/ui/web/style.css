@@ -582,6 +582,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .toc-item:focus-visible { outline-offset: -2px; }
 .toc-item[aria-current="true"] { color: var(--hi); font-weight: 500; background: var(--sel); }
 .toc-item .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.toc-item .n.bad { color: var(--bad); } .toc-item .n.ok { color: var(--ok); }
 .toc-item .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc-item .m { display: flex; gap: var(--s1); font-size: var(--fs-xs); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .toc-item .m .bad { color: var(--bad); font-weight: 600; }
@@ -741,7 +742,8 @@ ul.effs .linkish code { color: var(--link); }
 /* Files, Commands, Sites, Tools and Context: a quiet line on what a tab covers, headings, and
    the shared table; a narrow window scrolls a table inside its own box */
 .tabp .lead, .tabfoot { font-size: var(--fs-xs); color: var(--muted); }
-.tabp:not(#tp-story) h3 { margin-top: var(--s2); font-size: var(--fs-md); }
+.tabp:not(#tp-story) h3 { margin-top: var(--s2); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.part, .part-list { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .tabp .with-seg { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s2); }
 .tabp .sum .one-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* positioned, so a hidden heading in a wide table scrolls with it and never widens the page */
@@ -797,8 +799,9 @@ ul.effs .linkish code { color: var(--link); }
 .agent-head { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
 .agent-head h2 { font-size: var(--fs-md); }
 .agent-head .fold { text-align: left; overflow-wrap: anywhere; color: var(--hi); }
+.agent-head .fold > .agent-name { flex: 0 1 auto; min-width: 0; } /* a long name wraps in its card */
 .agent-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.agent-state.bad { color: var(--bad); }
+.agent-state.bad { color: var(--bad); } .agent-state.ok { color: var(--ok); }
 .guess-mark { border: 1px dashed var(--border); border-radius: var(--radius); padding: 0 var(--s1); color: var(--muted); }
 .agent-guess { padding: var(--s2) var(--s4) 0; }
 /* a nested agent's words are indented and its bars are not: every track is one clock */

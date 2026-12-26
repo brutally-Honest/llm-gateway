@@ -305,12 +305,30 @@ export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = nul
     if (open) open.add();
     draw(nodes);
     // the focus goes on to the first row that was hidden, where the reader was going
-    const target = focusable(nodes[first]);
-    if (target) target.focus({ preventScroll: true });
+    let target = focusable(nodes[first]);
+    if (!target) {
+      target = nodes[first]; // a row of numbers has no control of its own
+      target.tabIndex = -1;
+    }
+    target.focus({ preventScroll: true });
     b.remove();
   });
   b.dataset.k = `all:${key}`; // the focus finds it again after a redraw, whatever it counts
   return b;
+}
+
+// part is one of several parts that are alike, such as a subagent's own table: its heading and what
+// is under it. someParts is a list of them: the first ten, then "Show all N" (shown is the set of
+// lists that are shown whole).
+export function part(...nodes) {
+  const box = el("section", "part");
+  box.append(...nodes);
+  return box;
+}
+export function someParts(parts, key, what, shown) {
+  const box = el("div", "part-list");
+  const more = showAll(parts, (list) => box.replaceChildren(...list), { what, key: `parts:${key}`, open: { has: () => shown.has(`parts:${key}`), add: () => shown.add(`parts:${key}`) } });
+  return more ? [box, more] : [box];
 }
 
 // keepFocus runs redraw, which draws box's content anew, and hands the focus to the control that

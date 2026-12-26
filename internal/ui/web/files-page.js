@@ -3,7 +3,7 @@
 // and fills a place that is already there, so nothing moves (spec 066).
 import { barNode, failedBox, pager, pathNode, segment, SEARCH_MS, searchBox, stateBox, table, titleRow, cell } from "./parts.js";
 import { button, bytes, el, num, plural, reconcile, skeleton, timeNode, when } from "./fmt.js";
-import { shownTitle, worded } from "./terms.js";
+import { agentName, shownTitle } from "./terms.js";
 import { diffNode } from "./dialog.js";
 import { RANGES, RANGE_BUTTONS, rangeSince } from "./range.js";
 import { buildRoute, capQuery } from "./route.js";
@@ -450,7 +450,7 @@ export function createFilesPage(route, ctx = {}) {
         say(turn, by.turn ? `turn ${by.turn}` : "—");
         const how = by.label !== "named" ? LABEL_WORDS[by.label] || "" : "";
         if (by.tool) {
-          say(who, by.agent ? worded(by.agent.name) : "Main agent");
+          say(who, by.agent ? agentName(by.agent.name) : "Main agent");
           say(tool, how ? `${by.tool.name} · ${how}` : by.tool.name);
         } else if (by.label === "outside" || by.label === "harness") {
           say(who, how.charAt(0).toUpperCase() + how.slice(1)); // it starts its cell
