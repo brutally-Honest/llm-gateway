@@ -3,9 +3,10 @@
 [![verify](https://github.com/brutally-Honest/llm-gateway/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/brutally-Honest/llm-gateway/actions/workflows/verify.yml)
 
 **See what a coding agent actually did to your files and network, next to what the model asked
-it to do.** It runs on your own machine, between Claude Code and the provider, and passes every
-call on unchanged. File changes come from checkpoints of the project folder, and network
-connections from what goes through the gateway's own proxy.
+it to do.** LLM Gateway runs on your own machine, between a coding agent and its model provider, and
+passes every call on unchanged. It is not tied to one agent or one provider: each one plugs in as an
+adapter. Claude Code with Anthropic is supported today. File changes come from checkpoints of the
+project folder, and network connections from what goes through the gateway's own proxy.
 
 ![The sessions list, one session, its third turn, and the diff of a file that turn changed (made-up data)](docs/images/demo.gif)
 
@@ -54,7 +55,7 @@ What the linked pages say, read in December 2026. "Not in its docs" means that t
 
 | | LLM Gateway | [Langfuse](https://langfuse.com/integrations/developer-tools/claude-code) ([plugin](https://github.com/langfuse/Claude-Observability-Plugin)) | [LiteLLM](https://docs.litellm.ai/docs/simple_proxy) ([Claude Code](https://docs.litellm.ai/docs/integrations/coding_tools/claude_code)) | [ccusage](https://github.com/ccusage/ccusage) |
 |---|---|---|---|---|
-| How it gets its data | Sits between Claude Code and the provider, plus Claude Code's hooks, folder checkpoints and a proxy | A Claude Code hook reads the transcript after each response | A gateway that your applications send their requests to | Reads the usage data that coding tools keep on your machine |
+| How it gets its data | Sits between the agent and its provider, plus the agent's hooks, folder checkpoints and a proxy | A Claude Code hook reads the transcript after each response | A gateway that your applications send their requests to | Reads the usage data that coding tools keep on your machine |
 | Best at | What one session did to your machine, turn by turn | Traces of prompts, tool calls, tokens and cost in a Langfuse project | One endpoint for 100+ providers, with keys, budgets and spend per user and team | Daily, weekly, monthly and session reports of tokens and cost, for 20 coding tools |
 | Where the data lives | On your machine | Langfuse Cloud, or a Langfuse you host | On the server you host, with PostgreSQL | On your machine |
 | Records file changes and network connections itself | Yes, within the [limits](#limits) below | Not in its docs | Not in its docs | Not in its docs |
@@ -77,7 +78,8 @@ What the linked pages say, read in December 2026. "Not in its docs" means that t
 
 ## Limits
 
-- **Claude Code only, today.** Other clients and providers are designed for, not built.
+- **One agent and one provider today: Claude Code and Anthropic.** The design has room for others, but
+  none is built yet.
 - **Some things bypass it:** terminals opened before the install, `command claude`, the desktop app and
   IDE extensions, and a few checks Claude Code makes with its provider directly.
 - **Files are seen at checkpoints:** the result between two of them, not every write in between.
