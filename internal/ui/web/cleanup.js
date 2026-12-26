@@ -1,5 +1,5 @@
 import { button, bytes, el, exact, num, plural, when } from "./fmt.js";
-import { dialogFrame, failedBox, openModal, table } from "./parts.js";
+import { dialogFrame, failedBox, openModal, table, whenSlow } from "./parts.js";
 
 // Storage and cleanup by age (spec 061, ADR 0028): the disk usage, "Delete data older than N
 // days" and its preview, the Storage and Clean up sections of the Settings page. Preview opens a
@@ -306,6 +306,8 @@ export function createStorage(deps) {
   let p = null; // the preview on offer
   let looking = false; // a preview is on its way
   let sending = false; // the POST is on its way
+  let slow = false; // one of the two takes long enough to say so
+  let waited = () => {}; // ends that wait
   let running = false; // a cleanup runs, from this page, another tab or the schedule
   let shown = false; // the dialog is open
   let closings = 0; // counts the times the page was left: a preview that lands after one is dropped
@@ -320,17 +322,29 @@ export function createStorage(deps) {
     msg.textContent = text;
     msg.className = bad ? "set-msg bad" : "set-msg";
   };
-  // Preview waits while a preview is on its way, the POST is, or a cleanup runs. While it
-  // waits for its own answer it keeps the focus and turns a spinner.
+  const mark = (b, name, on) => (on ? b.setAttribute(name, "true") : b.removeAttribute(name));
+  // sync shows what the buttons wait for. Preview waits while a preview is on its way, the POST is,
+  // or a cleanup runs. A button that waits for its own answer keeps its label and the focus, so it
+  // is marked aria-disabled (a disabled button would drop the focus), and turns a spinner; it shows
+  // that only once the answer is slow, and does nothing from the click on.
   const sync = () => {
-    previewBtn.disabled = sending || running;
-    if (looking) {
-      previewBtn.setAttribute("aria-busy", "true");
-      previewBtn.setAttribute("aria-disabled", "true");
-    } else {
-      previewBtn.removeAttribute("aria-busy");
-      previewBtn.removeAttribute("aria-disabled");
-    }
+    previewBtn.disabled = running || (sending && slow);
+    mark(previewBtn, "aria-busy", looking && slow);
+    mark(previewBtn, "aria-disabled", looking && slow);
+    for (const b of [cancel, confirm, frame.x]) mark(b, "aria-disabled", sending && slow);
+    mark(confirm, "aria-busy", sending && slow);
+    note.textContent = sending && slow ? "Starting the cleanup…" : "";
+  };
+  // wait starts or ends a wait for an answer.
+  const wait = (on) => {
+    waited();
+    slow = false;
+    waited = on ? whenSlow(() => {
+      slow = true;
+      if (looking && !running) say("Looking…");
+      sync();
+    }, deps.busyMs) : () => {};
+    sync();
   };
 
   // refresh reads the disk usage. The sizes on screen stay until the new ones are here.
@@ -434,8 +448,8 @@ export function createStorage(deps) {
   });
 
   // preview asks the server what a cleanup would delete, then opens the dialog with the
-  // answer. While it counts, the status line says "Looking…" and Preview waits; the dialog
-  // opens once, with its final content.
+  // answer, once, with its final content. When the count is slow the status line says "Looking…"
+  // and Preview shows that it waits.
   async function preview() {
     if (looking || sending || running || shown) return;
     p = null;
@@ -445,8 +459,7 @@ export function createStorage(deps) {
       return;
     }
     looking = true;
-    sync();
-    say("Looking…");
+    wait(true);
     const at = closings;
     let got = null;
     let err = null;
@@ -457,7 +470,7 @@ export function createStorage(deps) {
     }
     looking = false;
     if (!running) say(""); // the preview replaces the last result
-    sync();
+    wait(false);
     if (running) return; // a run started meanwhile: the line says so, and nothing is offered
     if (at !== closings) return; // the page was left meanwhile: nothing opens over another page
     if (err) openStep("error", { title: "Preview failed", text: errorText(err) });
@@ -509,19 +522,9 @@ export function createStorage(deps) {
     confirm.removeAttribute("aria-disabled");
   }
 
-  // setSending keeps every label and the focus where they are: the buttons are marked
-  // aria-disabled (a disabled button would drop the focus) and do nothing meanwhile; the note
-  // says what is going on.
   function setSending(on) {
     sending = on;
-    for (const b of [cancel, confirm, frame.x]) {
-      if (on) b.setAttribute("aria-disabled", "true");
-      else b.removeAttribute("aria-disabled");
-    }
-    if (on) confirm.setAttribute("aria-busy", "true");
-    else confirm.removeAttribute("aria-busy");
-    note.textContent = on ? "Starting the cleanup…" : "";
-    sync();
+    wait(on);
   }
 
   // hide takes the dialog off screen and drops the offer: its token is never sent.

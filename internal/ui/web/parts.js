@@ -444,6 +444,16 @@ export function factRow(items, cls = "") {
   return dl;
 }
 
+// BUSY_MS is how long an answer may take before a button shows that it waits for it. Under that a
+// spinner and its words would only flash.
+export const BUSY_MS = 400;
+
+// whenSlow runs show once a wait has lasted ms; the function it returns ends the wait.
+export function whenSlow(show, ms = BUSY_MS) {
+  const timer = setTimeout(show, ms);
+  return () => clearTimeout(timer);
+}
+
 // barNode is the grey bar in a number's place while the number is on its way.
 export function barNode() {
   const s = el("span", "skel num");
