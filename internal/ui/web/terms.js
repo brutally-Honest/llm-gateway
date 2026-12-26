@@ -90,9 +90,14 @@ export function shownTitle(title, client = "") {
 // and in its own place, so a name or a path with the same letters in it ("docs/sub-agent.md") stays.
 const SERVER_WORDS = [
   [/^sub-agent(?= |$)/, () => "subagent"],
+  [/ · sub-agent$/, () => " · subagent"],
   [/^Sub-agent(?= |$)/, () => "Subagent"],
   [/^first call of the sub-agent: /, () => "first call of the subagent: "],
   [/(?<=^| )(Turn \d+ has no model calls) captured(?=\.|$)/g, (_, said) => said],
+  [/^No main-thread model calls were captured\.(?= |$)/, () => "The main agent has no model calls."],
+  [/^Only side calls were captured: /, () => "Only side calls were recorded: "],
+  [/^Nothing was captured for this session yet\.$/, () => "Nothing was recorded for this session yet."],
+  [/ ran with no captured call asking for it$/, () => " ran, but no recorded model call asked for it"],
   [/not part of a thread's context$/, () => "not part of the agent's context"],
   [/ can't be pinned to one tool call$/, () => " can't be tied to one tool call"],
   [/(?<=^| · )(\d+ effects?) not pinned to one call$/, (_, effects) => `${effects} not tied to one call`],

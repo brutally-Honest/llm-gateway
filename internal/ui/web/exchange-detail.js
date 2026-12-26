@@ -1,5 +1,5 @@
 import { getBody } from "./api.js";
-import { DASH, dur, el, num, skeleton, timeNode } from "./fmt.js";
+import { DASH, dur, el, exactTokens, skeleton, timeNode, tokens } from "./fmt.js";
 import { cell, chip, factList, failedBox, loadingBox, stateBox, strip, table, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { clientName } from "./terms.js";
@@ -24,16 +24,16 @@ export function parseText(p) {
   return `– ${spaced(p)}`;
 }
 
-// usageFacts are the call's four counts, exact; "—" where the call did not report one, never 0.
+// usageFacts are the call's four counts, whole on hover; "—" where the call did not report one, never 0.
 function usageFacts(u) {
   const has = u && u.has_usage;
   const why = u ? (has ? "" : `no count: ${spaced(u.no_usage)}`) : "not a model call";
   if (!has) return [{ key: "tokens", value: DASH, label: `tokens, ${why}` }];
   return [["input", "tokens in"], ["output", "tokens out"], ["cache_write", "cache write"], ["cache_read", "cache read"]].map(([k, label]) => ({
     key: k,
-    value: num(u[k]),
+    value: tokens(u[k]),
     label: u.partial ? `${label}, so far` : label,
-    title: u.partial ? "The answer broke off, so the count may be too low." : "",
+    title: [exactTokens(u[k]), u.partial ? "The answer broke off, so the count may be too low." : ""].filter(Boolean).join("\n"),
   }));
 }
 

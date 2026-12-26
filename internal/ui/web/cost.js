@@ -3,7 +3,6 @@
 // one module that shows money (it replaces 013 AC35's "no money", research D12), and every
 // amount it writes is labelled API-equivalent.
 
-export const LABEL = "API-eq.";
 export const LABEL_LONG = "API-equivalent";
 
 // explain is the hover that says what the amount is: what the tokens would cost at the

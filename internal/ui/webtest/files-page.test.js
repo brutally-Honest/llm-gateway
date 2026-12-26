@@ -274,7 +274,7 @@ test("pendingChangesAreAskedAgain", async () => {
   const page = createFilesPage(route({ path: "/w/f" }), s);
   for (let i = 0; i < 20; i++) await settle();
   const places = withClass(page.el, "files-change");
-  assert.match(textOf(places[0]), /outside any tool call/);
+  assert.match(textOf(places[0]), /Outside any tool call/);
   assert.match(textOf(places[1]), /not loaded/);
   assert.equal(asks, 2 + BY_TRIES);
   assert.equal(rangeButton(page, "Try again").hidden, false);

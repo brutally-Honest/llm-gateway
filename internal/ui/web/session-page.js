@@ -651,7 +651,7 @@ export function createSessionPage(ctx = {}) {
     else if (mode === "agents") buildAgents();
     if (agentsBox && mode !== "agents") agentsBox.update(view);
     const empty = (view.overview || {}).empty;
-    if (empty) emptyNote.textContent = empty;
+    if (empty) emptyNote.textContent = worded(empty);
     const want = [storyBar, status, ...(empty ? [emptyNote] : []), ...seq.reverse(), ...(agentsBox && hasAgents() ? [agentsBox.el] : [])];
     showMode();
     turnEls.clear();

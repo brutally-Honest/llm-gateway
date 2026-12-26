@@ -490,13 +490,13 @@ test("focusedRowKeepsFocusWhenTheOrderChanges", () => {
 function searchPage(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const reports = [];
-  const p = livePage([session()], { onQuery: (text, now) => reports.push([text, now]) });
+  const p = livePage([session()], { onQuery: (text) => reports.push(text) });
   const input = byTag(p.page.el, "input")[0];
   input.value = "zz";
   input.fire("input");
   assert.deepEqual(reports, [], "nothing while typing");
   t.mock.timers.tick(300);
-  assert.deepEqual(reports, [["zz", true]]);
+  assert.deepEqual(reports, ["zz"]);
   return { input, reports, page: p.page };
 }
 
@@ -504,7 +504,7 @@ test("escInSessionFilterClearsTheBoxAndReportsAtOnce", (t) => {
   const f = searchPage(t);
   f.input.fire("keydown", { key: "Escape" });
   assert.equal(f.input.value, "", "Esc clears the box");
-  assert.deepEqual(f.reports.at(-1), ["", true]);
+  assert.deepEqual(f.reports, ["zz", ""], "at once, with no wait");
   f.input.fire("keydown", { key: "Escape" });
   assert.equal(f.reports.length, 2, "Esc in an empty box reports nothing");
 });
@@ -513,7 +513,7 @@ test("chromeSearchEventReportsAtOnce", (t) => {
   const f = searchPage(t);
   f.input.value = ""; // Chrome clears the box itself, then fires search
   f.input.fire("search");
-  assert.deepEqual(f.reports.at(-1), ["", true]);
+  assert.deepEqual(f.reports, ["zz", ""], "at once, with no wait");
 });
 
 // the URL's text goes into the box without overwriting what is typed when it already matches
@@ -780,9 +780,14 @@ test("theTotalsLoadAsBarsAndSayWhenTheyFailed", () => {
   assert.doesNotMatch(textOf(withClass(p.page.el, "strip")[0]), /0/);
   const box = withClass(p.page.el, "sl-totals-failed")[0];
   assert.equal(box.hidden, true);
-  p.page.update({ today: null, todayLoading: false, todayError: "boom" });
+  p.page.update({ today: null, todayLoading: false, todayError: "Failed to fetch", todayErrorStatus: 0 });
   assert.equal(box.hidden, false);
   assert.match(textOf(box), /Could not load the totals/);
+  assert.match(textOf(box), /The gateway did not answer/);
+  // an answer that says why is not "did not answer"
+  p.page.update({ todayError: "the totals took too long", todayErrorStatus: 504 });
+  assert.match(textOf(box), /the totals took too long\./);
+  assert.doesNotMatch(textOf(box), /did not answer/);
   byTag(box, "button")[0].fire("click");
   assert.equal(retried, 1);
   p.page.update({ today: { sessions: 1, calls: 0, changed: 0 }, todayError: "" });

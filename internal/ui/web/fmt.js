@@ -77,8 +77,12 @@ export function tokens(v) {
   return `${(n / 1e9).toFixed(1)}B`;
 }
 
-// signed renders a change with its sign; "—" when unknown.
+// signedTokens and signed render a change with its sign, short and whole; "—" when unknown.
+export const signedTokens = (n) => (n === null || n === undefined ? DASH : `${n >= 0 ? "+" : "−"}${tokens(Math.abs(n))}`);
 export const signed = (n) => (n === null || n === undefined ? DASH : `${n >= 0 ? "+" : "−"}${num(Math.abs(n))}`);
+
+// exactTokens is the hover of a token count, the whole number; "" when unknown.
+export const exactTokens = (n) => (n === null || n === undefined ? "" : `${num(n)} tokens`);
 
 // bytes renders a size in the 1024 units, one decimal from KB up; "—" when unknown.
 export function bytes(n) {

@@ -105,9 +105,60 @@ test("theHelpPageNamesOnlyTermsThatExistAndLeavesNoneOfItsWordsOut", () => {
 test("onlyTheServersOwnPhrasesAreReworded", async () => {
   const { worded } = await import("../web/terms.js");
   for (const [from, to] of [
-    ["sub-agent", "subagent"], ["sub-agent a1b2", "subagent a1b2"], ["first call of the sub-agent: its instructions and task", "first call of the subagent: its instructions and task"],
+    ["sub-agent", "subagent"], ["sub-agent a1b2", "subagent a1b2"], ["Turn 2 · sub-agent", "Turn 2 · subagent"], ["first call of the sub-agent: its instructions and task", "first call of the subagent: its instructions and task"],
     ["Turn 4 has no model calls captured", "Turn 4 has no model calls"], ["Turn 4 has no model calls captured. Turn 6 has no model calls captured.", "Turn 4 has no model calls. Turn 6 has no model calls."],
     ["1 file changed · 2 effects not pinned to one call", "1 file changed · 2 effects not tied to one call"], ["2 files can't be pinned to one tool call", "2 files can't be tied to one tool call"],
+    ["No main-thread model calls were captured.", "The main agent has no model calls."], ["No main-thread model calls were captured. Turn 1 has no model calls captured.", "The main agent has no model calls. Turn 1 has no model calls."],
+    ["Bash make ran with no captured call asking for it", "Bash make ran, but no recorded model call asked for it"],
+    ["Only side calls were captured: no prompt, so no turns.", "Only side calls were recorded: no prompt, so no turns."], ["Nothing was captured for this session yet.", "Nothing was recorded for this session yet."],
   ]) assert.equal(worded(from), to);
   for (const own of ["Edit failed on docs/sub-agent.md", "sub-agent-reviewer", "Main thread", "the test says: no model calls captured here"]) assert.equal(worded(own), own);
+});
+
+// The server's sentences are read from its source, so one that still has a replaced word and no
+// other wording here fails (073 AC9). What the page shows in its own words, or not at all, is
+// listed.
+test("everySentenceOfTheServerWithAReplacedWordIsReworded", async () => {
+  const { worded } = await import("../web/terms.js");
+  const dir = new URL("../../timeline/", import.meta.url);
+  const old = /\b(sub-agents?|main-thread|main thread|thread|harness|captured|pinned|ungrouped|unassigned|exchanges?|hooks only)\b/i;
+  const shownOtherwise = [
+    "harness", // an effect's mark: labelBadge says "the agent's own traffic"
+    "Hooks only", // the start of a title: shownTitle
+    "group of effects not pinned to one tool call", "groups of effects not pinned to one tool call", // the kinds' words: lookChips has its own
+  ];
+  const left = [];
+  let seen = 0;
+  for (const f of readdirSync(dir).filter((n) => /^view.*\.go$/.test(n) && !n.endsWith("_test.go"))) {
+    for (const line of readFileSync(new URL(f, dir), "utf8").split("\n")) {
+      if (/^\s*\/\/|Errorf|json:"|Kind = "|= "[a-z_]+" +\/\//.test(line)) continue;
+      for (const [, text] of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+        if (!old.test(text) || /^[#/]/.test(text) || /^[a-z]+_[a-z_]+$/.test(text) || shownOtherwise.includes(text)) continue;
+        seen++;
+        // a part the server puts after a number or a name is reworded in that place
+        const whole = [text, `Turn 1${text}`, `2 effects${text}`, `2 files${text}`, `Bash${text}`];
+        if (whole.every((t) => old.test(worded(t)))) left.push(`${f}: ${text}`);
+      }
+    }
+  }
+  assert.ok(seen > 8, `the server's sentences are found (${seen})`);
+  assert.deepEqual(left, []);
+});
+
+// Every token count on screen is short, with the whole number on hover (073 AC8): the Context
+// tab's rows and head, and one call's own counts.
+test("theContextTabWritesTokensShortWithTheWholeNumberOnHover", async () => {
+  const { all, textOf } = await import("./dom-stub.js");
+  const { createSideCard } = await import("../web/side-card.js");
+  const card = createSideCard({});
+  card.update({
+    files: { changed: [], read: [], searches: [] }, commands: { items: [] }, sites: { items: [] },
+    context: { coverage: "c", now: 7308, first: 4200, growth: 3108, peak: 7308, subs: [], main: [{ n: 1, exchange_id: "a", turn: 1, ctx: 4200, delta: null }, { n: 2, exchange_id: "b", turn: 1, ctx: 7308, delta: 3108 }] },
+  });
+  card.select("context");
+  const words = textOf(card.el);
+  for (const short of [/7\.3k/, /\+3\.1k/, /4\.2k/]) assert.match(words, short);
+  assert.doesNotMatch(words, /7,308|3,108|4,200/);
+  const hovers = all(card.el).map((e) => e.title || "").join("\n");
+  for (const whole of ["7,308 tokens", "+3,108 tokens", "4,200 tokens"]) assert.ok(hovers.includes(whole), whole);
 });

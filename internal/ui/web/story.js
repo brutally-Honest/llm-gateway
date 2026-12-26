@@ -55,7 +55,7 @@ export function labelBadge(e) {
   if (e.mark) {
     const g = el("span", "", e.mark.glyph);
     g.setAttribute("aria-hidden", "true");
-    b.append(g, ` ${e.mark.word}`);
+    b.append(g, ` ${e.label === "harness" ? "the agent's own traffic" : e.mark.word}`);
   } else {
     b.textContent = "— no label";
   }
@@ -533,7 +533,7 @@ function figureNode(t, ctx) {
       b.append(si, el("span", "fn", name));
       if (about) b.append(el(l.spawned ? "span" : "code", "about", about));
       b.setAttribute("aria-label", [l.state && l.state.word, name, about].filter(Boolean).join(" "));
-      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `subagent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
+      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `subagent ${worded(l.sub.label)} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
     ol.append(col);
