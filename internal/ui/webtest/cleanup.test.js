@@ -73,6 +73,7 @@ function build(over = {}) {
   const deps = {
     pollMs: over.pollMs || 0,
     idlePollMs: over.idlePollMs || 0,
+    busyMs: over.busyMs,
     showStandIn: (on) => {
       calls.standIn.push(on);
     },
@@ -125,6 +126,41 @@ test("the sections start with their places in place, and Delete only in the dial
   assert.equal(s.dialogOpen(), false);
 });
 
+// a wait over 400 ms is shown, by the words and by the button that waits
+test("a slow Preview and a slow Delete say that they wait", async () => {
+  const { BUSY_MS } = await import("../web/parts.js");
+  assert.equal(BUSY_MS, 400);
+  let answer;
+  const slow = (value) => () => new Promise((r) => (answer = () => r(value)));
+  const t = build({ busyMs: 5, getJSON: slow(preview()), postJSON: slow(RUNNING) });
+  const { btn, stepBtn, click, pick } = t;
+  const late = () => new Promise((r) => setTimeout(r, 15));
+  btn("Preview").focus();
+  click(btn("Preview"));
+  await late();
+  assert.equal(pick("set-msg").textContent, "Looking…");
+  assert.deepEqual([btn("Preview").attrs["aria-busy"], btn("Preview").attrs["aria-disabled"]], ["true", "true"], "marked, not disabled, so the focus stays on it");
+  assert.equal(globalThis.document.activeElement, btn("Preview"));
+  click(btn("Preview"));
+  assert.equal(t.calls.get.filter(([p]) => p === "prune/preview").length, 1);
+  answer();
+  await delay();
+  assert.ok(onStep(t));
+  assert.equal(pick("set-msg").textContent, "");
+  assert.equal(btn("Preview").attrs["aria-busy"], undefined);
+  click(stepBtn("Delete"));
+  await late();
+  assert.equal(stepBtn("Delete").attrs["aria-busy"], "true");
+  for (const b of [stepBtn("Delete"), stepBtn("Cancel"), withClass(t.s.dialog, "x")[0]]) assert.equal(b.attrs["aria-disabled"], "true");
+  assert.match(textOf(t.s.dialog), /Starting the cleanup…/);
+  assert.equal(t.calls.post.length, 1);
+  answer();
+  await delay();
+  assert.equal(onStep(t), false);
+  assert.equal(stepBtn("Delete").attrs["aria-busy"], undefined);
+  t.s.stop();
+});
+
 test("a failed read of the sizes says so and can be tried again; later it keeps the sizes", async () => {
   let fail = true;
   const sizes = { total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1 };
@@ -146,11 +182,12 @@ test("Preview opens the dialog with what would go, Cancel focused; Delete posts 
   const t = build();
   const { s, calls, pick, btn, stepBtn, click } = t;
   click(btn("Preview"));
-  assert.equal(pick("set-msg").textContent, "Looking…", "the section says it is working");
-  assert.equal(btn("Preview").attrs["aria-busy"], "true");
-  assert.equal(btn("Preview").attrs["aria-disabled"], "true", "marked, not disabled, so the focus stays on it");
+  assert.equal(pick("set-msg").textContent, "", "a fast answer flashes no words");
+  assert.deepEqual([btn("Preview").attrs["aria-busy"], btn("Preview").attrs["aria-disabled"]], [undefined, undefined], "and no spinner");
   assert.equal(onStep(t), false, "the dialog opens once, with its answer");
+  click(btn("Preview"));
   await delay();
+  assert.equal(calls.get.filter(([p]) => p === "prune/preview").length, 1, "a second click does nothing");
   assert.deepEqual(calls.get.at(-1), ["prune/preview", { days: 30 }]);
   assert.ok(onStep(t));
   assert.equal(btn("Preview").attrs["aria-busy"], undefined);
@@ -165,12 +202,13 @@ test("Preview opens the dialog with what would go, Cancel focused; Delete posts 
   statusesFor(s).push(RUNNING, DONE);
   click(stepBtn("Delete"));
   assert.equal(stepBtn("Delete").textContent, "Delete", "no label changes width while it sends");
-  assert.equal(stepBtn("Delete").attrs["aria-disabled"], "true", "marked, not disabled, so the focus stays on it");
-  assert.equal(stepBtn("Delete").attrs["aria-busy"], "true");
-  assert.equal(stepBtn("Cancel").attrs["aria-disabled"], "true");
-  assert.equal(withClass(s.dialog, "x")[0].attrs["aria-disabled"], "true");
+  for (const b of [stepBtn("Delete"), stepBtn("Cancel"), withClass(s.dialog, "x")[0]]) assert.equal(b.attrs["aria-disabled"], undefined, "a fast answer flashes nothing");
+  assert.equal(stepBtn("Delete").attrs["aria-busy"], undefined);
+  assert.doesNotMatch(textOf(s.dialog), /Starting the cleanup…/);
   assert.equal(s.busy(), true, "the dialog may not close while it sends");
-  assert.match(textOf(s.dialog), /Starting the cleanup…/);
+  click(stepBtn("Cancel"));
+  click(stepBtn("Delete"));
+  assert.equal(onStep(t), true, "and no button of it does anything");
   await delay();
   assert.deepEqual(calls.post, [["prune", { cutoff: "1700000000123456789", token: "tok" }]]);
   assert.equal(s.busy(), false);
