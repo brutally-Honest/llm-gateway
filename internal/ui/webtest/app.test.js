@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { StubElement, all, installDom, textOf, withClass } from "./dom-stub.js";
+import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // E16 through the real app.js and api.js: only the browser is stubbed, so the stream's
 // error event travels the same path it does in a page.
@@ -307,14 +307,12 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   const app = byId("app");
   const page = withClass(app, "page")[0];
   assert.ok(page, "the page sits in the list's column");
-  const head = textOf(withClass(page, "sp-head")[0]).replace(/\s+/g, " ");
-  assert.match(head, /Calls not tied to a session/);
-  assert.match(head, /2 model calls/);
-  assert.match(head, /1 failed/);
-  const rows = withClass(withClass(page, "sp-list")[0], "status").filter((c) => c.tagName === "td").map((c) => textOf(c).trim());
+  assert.equal(byTag(page, "h1")[0].textContent, "Calls not tied to a session");
+  const rows = withClass(page, "status").filter((c) => c.tagName === "td").map((c) => textOf(c).replace(/\s+/g, " ").trim());
   assert.deepEqual(rows, ["✓ ok", "✗ failed"]);
   const tokens = withClass(page, "tokens").filter((c) => c.tagName === "td").map((c) => textOf(c).trim());
-  assert.deepEqual(tokens, ["120 in · 12 out · 0 cache read", "— in · — out · — cache read"]);
+  assert.deepEqual(tokens, ["120 in · 12 out", "— in · — out"], "a count that is not known is never 0");
+  assert.deepEqual(withClass(page, "tokens").filter((c) => c.tagName === "td").map((c) => c.title), ["cache write — · cache read 0", "cache write — · cache read —"], "the cache is on the hover");
   const links = withClass(page, "stitle").map((a) => [a.textContent, a.href]);
   assert.deepEqual(links, [["hello", "#/exchanges/x1"], ["no prompt captured", "#/exchanges/x2"]]);
   const crumbs = textOf(withClass(page, "crumbs")[0]).replace(/\s+/g, " ").trim();
@@ -340,13 +338,14 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   assert.ok(page && page.className.split(" ").includes("page"), "the sessions list's column");
   assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Seeded /", "no crumb repeats the Call #2 heading");
   assert.equal(all(crumbs()).find((e) => e.tagName === "a" && e.textContent === "Seeded").href, "#/sessions/s1");
-  const head = withClass(page, "sp-head")[0];
+  const flat = (e) => textOf(e).replace(/\s+/g, " ").trim();
+  const head = withClass(page, "title-row")[0];
   assert.match(textOf(head), /Call #2/);
-  assert.equal(withClass(head, "st-ok")[0].textContent, "✓ 200 OK");
-  const facts = withClass(page, "mfact").map((f) => textOf(f).replace(/\s+/g, " ").trim());
-  for (const want of ["Input tokens 42", "Output tokens 7", "Cache write 0", "Cache read —", "Time to first byte 120 ms"]) assert.ok(facts.includes(want), want);
-  assert.ok(!facts.some((f) => /^Parse|^Stream/.test(f)), "a streamless exchange that parsed ok shows neither tile");
-  const headers = page.children.find((c) => c.id === "headers");
+  assert.equal(flat(withClass(head, "chip ok")[0] || withClass(head, "ok")[0]), "✓ 200 OK");
+  const facts = withClass(page, "fact").map(flat);
+  assert.deepEqual(facts, ["42 tokens in", "7 tokens out", "0 cache write", "— cache read", "0.1s to the first byte", "1.0s in all"]);
+  assert.ok(!byTag(page, "dt").some((d) => /^Read by/.test(d.textContent)), "a call that was read without trouble says nothing about it");
+  const headers = all(page).find((c) => c.id === "headers");
   assert.equal(headers.tagName, "details");
   assert.equal(textOf(all(headers).find((e) => e.tagName === "summary")), "Request headers (1)");
   assert.equal(headers.open, true, "the Headers link opens the folded request headers");
@@ -358,9 +357,9 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   assert.deepEqual(tops[0], [0, 0], "another page starts at its top");
   assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Calls not tied to a session /");
   const page2 = withClass(byId("app"), "exchange-page")[0];
-  assert.match(textOf(withClass(page2, "sp-head")[0]), /Call/);
-  assert.equal(withClass(page2, "st-failed")[0].textContent, "✗ 500 Internal Server Error");
-  assert.ok(withClass(page2, "mfact").some((f) => /Tokens\s*not a model call/.test(textOf(f))));
+  assert.match(textOf(withClass(page2, "title-row")[0]), /Call/);
+  assert.equal(flat(withClass(page2, "bad")[0]), "✗ 500 Internal Server Error");
+  assert.equal(flat(withClass(page2, "fact")[0]), "— tokens, not a model call");
 });
 
 // spec 070: what a cleanup deleted leaves the Files page, wherever the cleanup was run.

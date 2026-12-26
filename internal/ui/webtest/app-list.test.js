@@ -1551,7 +1551,8 @@ test("theUnassignedPageIsReadAgainInPlaceWhenTheTabIsSeen", async (t) => {
     assert.equal(streams.at(-1).readyState, FakeEventSource.OPEN);
   };
   const before = row();
-  assert.match(text(), /one\.example/);
+  const hosts = () => withClass(byId("app"), "group-name").map((n) => textOf(n).replace(/\s/g, ""));
+  assert.deepEqual(hosts(), ["one.example:443"]);
   await awayAndBack();
   assert.equal(row(), before, "nothing new: the same row, not a new one");
   replies["/api/effects/unassigned/groups"] = { __status: 500, message: "store boom" };
@@ -1563,7 +1564,7 @@ test("theUnassignedPageIsReadAgainInPlaceWhenTheTabIsSeen", async (t) => {
   replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt")] };
   streams.at(-1).emit("effects", { unassigned_connections: 2 });
   await settle();
-  assert.match(text(), /two\.example/);
+  assert.deepEqual(hosts(), ["one.example:443", "two.example:443"]);
   assert.match(text(), /new\.txt/);
   // and so does every return, when the connections are the same
   replies["/api/effects/unassigned"] = { effects: [file(7, "/work/new.txt"), file(8, "/work/newer.txt")] };
