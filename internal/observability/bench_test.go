@@ -48,9 +48,8 @@ const sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\"
 
 const reqBody = `{"model":"claude-opus-5-5","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"say hello"}]}`
 
-// benchGateway serves the proxy with capture on (into nopStore), metrics m (nil: off)
-// and tracer provider tp (nil: tracing off), in front of a local streaming upstream.
-func benchGateway(b *testing.B, m *observability.Metrics, tp *sdktrace.TracerProvider) string {
+// benchUpstream is a local upstream that streams sse as its answer to every call.
+func benchUpstream(b *testing.B) string {
 	b.Helper()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -61,7 +60,14 @@ func benchGateway(b *testing.B, m *observability.Metrics, tp *sdktrace.TracerPro
 		}
 	}))
 	b.Cleanup(up.Close)
-	base, _ := url.Parse(up.URL)
+	return up.URL
+}
+
+// benchGateway serves the proxy with capture on (into nopStore), metrics m (nil: off)
+// and tracer provider tp (nil: tracing off), in front of a local streaming upstream.
+func benchGateway(b *testing.B, m *observability.Metrics, tp *sdktrace.TracerProvider) string {
+	b.Helper()
+	base, _ := url.Parse(benchUpstream(b))
 	log := zap.NewNop()
 	sink := capture.NewSink(capture.Config{QueueSize: 1024, Workers: 2, DecodeLimit: 32 << 20, Metrics: m}, nopStore{}, log)
 	b.Cleanup(func() { sink.Close(context.Background()) })
@@ -84,32 +90,69 @@ func benchGateway(b *testing.B, m *observability.Metrics, tp *sdktrace.TracerPro
 	return "http://" + ln.Addr().String() + "/anthropic/v1/messages"
 }
 
-// benchCalls makes b.N streamed model calls through the gateway, reading each answer
-// whole, over keep-alive connections.
+// benchClient keeps its connections open, as a real client does.
+func benchClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
+}
+
+// benchCall makes one streamed model call and reads its answer whole.
+func benchCall(client *http.Client, target, body string) error {
+	req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "claude-cli/2.1.0 (external, cli)")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.Body.Close()
+}
+
+// benchCalls makes b.N calls, as many at once as there are CPUs.
 func benchCalls(b *testing.B, target string) {
 	b.Helper()
-	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 64}}
+	client := benchClient()
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			req, _ := http.NewRequest(http.MethodPost, target, strings.NewReader(reqBody))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("User-Agent", "claude-cli/2.1.0 (external, cli)")
-			resp, err := client.Do(req)
-			if err != nil {
+			if err := benchCall(client, target, reqBody); err != nil {
 				b.Error(err)
 				return
 			}
-			_, _ = io.Copy(io.Discard, resp.Body)
-			_ = resp.Body.Close()
 		}
 	})
 }
 
+// benchOneByOne makes b.N calls one after the other, so ns/op is how long one call takes.
+func benchOneByOne(b *testing.B, target, body string) {
+	b.Helper()
+	client := benchClient()
+	b.ResetTimer()
+	for b.Loop() {
+		if err := benchCall(client, target, body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// bigBody is a call late in a session: 500 KB of context.
+var bigBody = strings.Replace(reqBody, "say hello", strings.Repeat("0123456789", 50_000), 1)
+
 // Spec 021 AC16: the proxy hot path, metrics off and on, tracing off and on. Run with
 // go test -run '^$' -bench ProxyHotPath -count 6 ./internal/observability.
+//
+// The one_by_one cases say what the gateway adds to one call: the gateway case less the direct
+// one, for a small call and for one that carries 500 KB.
 func BenchmarkProxyHotPath(b *testing.B) {
+	for name, body := range map[string]string{"small": reqBody, "500KB": bigBody} {
+		b.Run("one_by_one_"+name+"_direct", func(b *testing.B) {
+			benchOneByOne(b, benchUpstream(b), body)
+		})
+		b.Run("one_by_one_"+name+"_gateway", func(b *testing.B) {
+			benchOneByOne(b, benchGateway(b, observability.NewMetrics("bench"), nil), body)
+		})
+	}
 	b.Run("metrics_off_tracing_off", func(b *testing.B) {
 		benchCalls(b, benchGateway(b, nil, nil))
 	})
