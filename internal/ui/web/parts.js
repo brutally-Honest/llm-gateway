@@ -1,5 +1,6 @@
-import { button, el } from "./fmt.js";
+import { button, el, num } from "./fmt.js";
 import { closable } from "./modal.js";
+import { LOOK } from "./terms.js";
 
 // The shared parts of every page (073): what looks and works the same is built here, once, and
 // styled by the "shared parts" section of style.css. A page builds none of these itself.
@@ -53,6 +54,31 @@ export function chip(tone, text, { glyph = "", title = "" } = {}) {
   c.append(el("span", "", text));
   if (title) c.title = title;
   return c;
+}
+
+// lookChips says what needs a look in a session, from the server's look_kinds ({ kind, count,
+// words }): a red chip for the failures, an amber one for the secrets and an amber one for the
+// rest, a kind the page does not know included. The list and the session page use it; each
+// chip's hover says what it counts. null when nothing needs a look.
+export function lookChips(kinds) {
+  const groups = { bad: [], secret: [], warn: [] };
+  for (const k of kinds || []) {
+    if (k && k.count > 0) groups[(LOOK[k.kind] || {}).chip || "warn"].push(k);
+  }
+  const box = el("span", "chips");
+  for (const [group, tone, glyph, text] of [
+    ["bad", "bad", "✗", (n) => `${num(n)} failed`],
+    ["secret", "warn", "!", (n) => `${num(n)} ${n === 1 ? "secret" : "secrets"}`],
+    ["warn", "warn", "!", (n) => `${num(n)} to check`],
+  ]) {
+    if (!groups[group].length) continue;
+    const counted = groups[group].map((k) => {
+      const w = LOOK[k.kind];
+      return w ? `${num(k.count)} ${k.count === 1 ? w.one : w.many}` : k.words || `${num(k.count)} to check`;
+    });
+    box.append(chip(tone, text(groups[group].reduce((sum, k) => sum + k.count, 0)), { glyph, title: counted.join("\n") }));
+  }
+  return box.children.length ? box : null;
 }
 
 // segment is the switch: one of two to four choices. options are { value, text, title }; onPick
