@@ -71,8 +71,8 @@ fix and the test that proves it.
   the human merges it.
 - If CI fails, read the log, fix the cause and push again.
 - Never push to main directly, force-push, bypass a hook, tag or release.
-- While working, run only the related tests; run `make verify` once at the end, before
-  the push (the pre-push hook runs it again).
+- While working, run only the related tests, with `make test` and a package list ("Commands");
+  run `make verify` once at the end, before the push (the pre-push hook runs it again).
 - Group small fixes into one PR, one commit each.
 
 ### Manual checks
@@ -196,6 +196,8 @@ Decided in `PLAN.md` §8. Adding a dependency is under "Always stop and ask firs
 ## Commands
 - install: `make setup`
 - verify:  `make verify`
+- related tests: `make test PKGS="./internal/store ./internal/ui"` (CI's flags; a plain
+  `go test -race` takes more than twice as long on these two)
 - run:     `make run`
 - observability stack: `make observability-up` / `make observability-down`
 
