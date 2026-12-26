@@ -156,9 +156,9 @@ A turn is a prompt, a `!` command you ran or a message from another session, and
 about it. The list on the left and the story show the newest turn first. Click a turn in the
 list, or press `j` and `k`. A very narrow window has no list, only the story.
 
-A turn's title is its prompt. A subagent's report, the result of a background command and text
-that the agent added by itself are not turns. They are lines in the turn that was open when they
-arrived.
+A turn's title is its prompt. A subagent's report or message and the result of a background
+command are not turns. They are lines in the turn that was open when they arrived. Text that the
+agent added by itself starts no turn either, and has no line in the story.
 
 A file that changed between two turns has a card of its own in the story, "Seen between turns 7
 and 8". Most likely you changed it yourself.
@@ -174,7 +174,7 @@ the tool calls it asked for.
 - A short turn also draws its calls and tools as boxes, in order. Click a box to open it.
 - **Diff** or **View** opens a file change. The mark beside a change or a connection says how it was
   tied to a tool: "named" (the tool's input names it), "only one running", "several running" (it may
-  be any of them) or "outside any tool call".
+  be any of them), "outside any tool call" or, for a connection, "the agent's own traffic".
 - A subagent that a call started is one line with its name, model, calls, time and cost. Click
   the name to see its work.
 - **Formatted** and **Raw** switch how prompts and answers are shown.
