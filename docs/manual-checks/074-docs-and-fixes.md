@@ -18,7 +18,7 @@ About five minutes, most of it reading the README. The script:
   "Needs a look" items of each kind there are, in how many sessions. Please send these lines back;
 - says so when the installed gateway is too old to answer one of these, and goes on;
 - builds a throwaway gateway with made-up sessions in `~/.cache/llmgw-074-demo` (this needs `go` and
-  `node`, and about a minute) and prints its address with 4 things to look at;
+  `node`, and about a minute) and prints its address with 5 things to look at;
 - prints the path of the README to read;
 - stops when you press Enter, and removes that folder.
 

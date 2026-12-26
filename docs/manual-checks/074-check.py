@@ -26,16 +26,19 @@ _spec.loader.exec_module(c073)
 LONGEST = 60  # seconds to wait for the totals of one range
 LIST_LONGEST = 120  # seconds to wait for the sessions that are still being read
 
-LINUX_THINGS = """Look at 4 things:
+LINUX_THINGS = """Look at 5 things:
 1. Sessions: click "Needs a look", then "All". The rows change at once and nothing turns grey.
 2. Settings: type 1, press Preview. The answer opens at once, and the button does not flicker.
 3. Open "Check settings with two agents", then Subagents: "Check the theme hook" says who started it.
-4. Sessions: Cost by model and Tools are above the list and equally high. Scroll inside Tools."""
+4. Sessions, window 1400 or wider: Cost by model and Tools are right of the list. The list and Tools end
+   on one line. Scroll inside Tools. "Where the time went" names Model, Tools and Waiting.
+5. Pick 7 days: the numbers, the chart and both tables change at once, and nothing moves."""
 
 MAC_THINGS = """Look at 6 things:
 1. The bar names four pages and says Live. Every page opens from it, and Back works.
-2. Sessions: Cost by model and Tools stand above the list, equally high, and scroll inside. "Needs a
-   look" is its own column; cost comes first.
+2. Sessions, window 1400 or wider: Cost by model and Tools stand right of the list, end where it ends, and
+   scroll inside. "Needs a look" is its own column; cost comes first. With two accounts, pick one: the
+   whole page is about it.
 3. Open a long session: the turns and the tabs start on the first screen, and a turn reads
    Prompt, Steps, Answer. Click "Needs a look" in the row of numbers: the list opens in place.
 4. Files: pick 30 days, go to the next page and back, open a file, show a diff.

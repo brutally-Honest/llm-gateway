@@ -44,10 +44,14 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   agent and subagents, for the range you pick. A session has a Tools tab. The tool that starts a
   subagent is called Subagent and has no time, and the heading says how many sessions had no
   hooks, so their tool calls are not counted.
-- [Read commands](docs/reference.md#read-commands): `gateway files`, `gateway tools`, `gateway costs`,
-  `gateway sessions`, `gateway turns` and `gateway agents` print what the pages show. They only
-  read, they work while the gateway runs or is stopped, and with `--json` each writes one
-  document that starts with `format` and `version`.
+- [Where the time went](docs/ui.md#range-and-totals): the sessions page shows how long your agent
+  worked on your turns in the range, and how much of that a model call ran, a tool ran, or neither
+  did. The first look at 30 days of a large store takes a while (80 seconds with 65,000 calls);
+  after that it takes about a second.
+- [Read commands](docs/reference.md#read-commands): `gateway files`, `gateway tools`,
+  `gateway costs`, `gateway time`, `gateway sessions`, `gateway turns` and `gateway agents` print what
+  the pages show. They only read, they work while the gateway runs or is stopped, and with `--json`
+  each writes one document that starts with `format` and `version`.
 - The [Markdown export](docs/ui.md#session-export) has a "Who did what" table, your `!` commands
   with their output, and a "Subagents" part with each one's runs.
 - `gateway install` now also sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` in the gateway's own
@@ -55,8 +59,10 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   reports it when it is missing.
 - [More than one account](docs/clients/claude-code.md#more-than-one-account): each session is
   labelled with the Claude config folder it came from, under a name you can choose, and with a
-  short label of the organisation billed. The sessions list shows it and can be filtered by
-  it, and the session page and both export formats carry it.
+  short label of the organisation billed. The sessions list shows it, and the session page and
+  both export formats carry it. Pick an account on the sessions page, and the totals, the chart,
+  both tables and the list are about that account. `gateway sessions`, `tools`, `costs` and `time`
+  take `--account <name>`.
 - [Back up the store](docs/capture.md#7-back-up-the-store): how to stop the gateway, wait until
   it has really exited (on macOS the stop command returns earlier), copy `capture.dir` and
   check the copy.
@@ -76,9 +82,10 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - **The UI is redesigned.** Every page is built from the same parts and works the same way:
   - The top bar names its four pages, Sessions, Files, Help and Settings, and says "Live",
     "Reconnecting" or how far a cleanup is.
-  - The sessions list shows seven whole sessions in a 1440x900 window instead of about five, with
-    "Needs a look" as a column of its own. Above it are the range's numbers in one strip, then Cost by model and
-    Tools side by side; in a narrow window those two are below it.
+  - The sessions list has "Needs a look" as a column of its own, and the range's numbers in one
+    strip above it. In a window of 1400 pixels or more, Cost by model and Tools stand to its right
+    and end where it ends: nine whole sessions and both tables show in a 1512x860 window without
+    scrolling the page. In a narrower window the two tables are below the list.
   - A session opens on its story: the overview is one strip, and "Needs a look" opens the list
     of what to check. Export has its place in the title row.
   - Every list ends with Previous and Next, or with "Show all N". Every dialog has one frame.

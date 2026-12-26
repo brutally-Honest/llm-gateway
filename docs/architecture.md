@@ -126,6 +126,10 @@ large session is slow, so results are cached in memory and on disk.
   attribution skew, the home folder and the local time zone. The entry's own key adds the
   store's version of that session. A new binary means a new folder, so the cache is empty
   after every install or upgrade and is rebuilt in the background.
+- **Facts of a range.** The time chart and the numbers of one account need every session of a range,
+  which is more than the memory cache holds. For up to 50,000 sessions the UI therefore keeps two
+  things of each memo in memory: whose account it is, and when its turns started and where their time
+  went. A range is answered only when it has them for all its sessions.
 - **Disposable.** Nothing is lost if you delete it. If the store is found to be older than
   the cache (a restored backup), that build's folder is deleted. If the cache cannot open, the
   UI runs from memory alone.

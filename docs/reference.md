@@ -35,13 +35,24 @@ does when the record cannot be read, and the
 page shows no line, rather than a 0 it can't back up. See
 [Check: uncaptured](install.md#check-uncaptured) for where the record lives.
 
+### Where the time went
+
+`GET /api/time?since=<RFC 3339>` adds up the turns that started in the range: `sessions` and `turns`
+are their numbers, and `clock_ms` is their time, which is `model_ms` + `tools_ms` + `waiting_ms`.
+`model_ms` is the time at least one model call ran, `tools_ms` the time a tool ran and no model call
+did, `waiting_ms` the rest. These are the times the session page shows for each turn. The numbers of
+a session that is still going can be 20 seconds old.
+
 ### A range that is still being read
 
 `GET /api/today` and `GET /api/costs` read the calls of a range in the background and keep them in
-memory. On a large store, a long range can take longer than a request has. The answer is then
-status `504` with the error code `still_reading`. The gateway reads on, so ask again. The page
-does this by itself. `GET /api/tools` does not read these calls, but can give the same answer while
-that reading goes on.
+memory. `GET /api/time`, and any of these with an `account`, read every session of the range, and
+keep what they read on disk too. On a large store, a long range can take longer than a request
+has. The answer is then status `504` with the error code `still_reading`: there is no answer with
+a part of the range. The gateway reads on, so ask again. The page does this by itself.
+`GET /api/tools` does not read these calls, but can give the same answer while that reading goes on. If
+one session of the range cannot be read, the answer is status `500` with the code
+`session_unreadable`, because a sum without it would be too low.
 
 ### Search and the account filter
 
@@ -49,11 +60,13 @@ that reading goes on.
 answers 400 to more.
 
 For the account filter, `GET /api/sessions` takes `account`, which is a label, or the account's
-folder (whole or from `~`). A value that matches nothing gives an empty list. Like `kind` and
-`q`, it cannot be combined with `offset`. The answer's `accounts` holds the labels the list
-offers: the names in `ui.accounts` and those of the sessions read since the gateway started, with
-"unknown" last. Each item's `list.account`, and `overview.account` in a session's view, hold `label`,
-`name`, `folder`, `folder_full` and `orgs`.
+folder (whole or from `~`). A value that matches nothing gives an empty list. Like `kind` and `q`,
+it cannot be combined with `offset`. `GET /api/today`, `/api/costs`, `/api/tools` and `/api/time`
+take the same `account`, and then count only the sessions of that account. A call or a connection
+tied to no session is in the answers without `account` only. The list answer's `accounts` holds
+the labels the list offers: the names in `ui.accounts` and those of the sessions read since the
+gateway started, with "unknown" last. Each item's `list.account`, and `overview.account` in a
+session's view, hold `label`, `name`, `folder`, `folder_full` and `orgs`.
 
 ### Tools and cost
 
@@ -193,17 +206,18 @@ document.
 
 ## Read commands
 
-Six commands read what the pages show, for scripts and agents: `gateway files`, `gateway tools`,
-`gateway costs`, `gateway sessions`, `gateway turns` and `gateway agents`. They call the same code
-as the pages, so the numbers match.
+Seven commands read what the pages show, for scripts and agents: `gateway files`, `gateway tools`,
+`gateway costs`, `gateway time`, `gateway sessions`, `gateway turns` and `gateway agents`. They call
+the same code as the pages, so the numbers match.
 
 | Command | Options and defaults | `format` |
 |---|---|---|
 | `gateway files [--since 30d] [--match text] [--limit N]` | The changed files in the range, 30 days by default. `--match` keeps the paths that hold the text. `--limit` is 100 by default, at most 500. | `llm-gateway.files` |
 | `gateway files <path> [--since …] [--limit N] [--diffs]` | One file's history, all time unless `--since`. `--limit` counts changes, 100 by default, at most 500. `--diffs` adds each change's diff. `--match` is not allowed with a path. | `llm-gateway.file-history` |
-| `gateway tools [--since 7d]` or `gateway tools --session <id>` | Tool stats of the range, 7 days by default, or of one session. The two cannot be combined. | `llm-gateway.tools` |
-| `gateway costs [--since 30d]` | Cost by model, split into main agent and subagents, 30 days by default. | `llm-gateway.costs` |
-| `gateway sessions [--since 7d] [--limit N]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
+| `gateway tools [--since 7d] [--account <name>]` or `gateway tools --session <id>` | Tool stats of the range, 7 days by default, or of one session. `--session` cannot be combined with the other two. | `llm-gateway.tools` |
+| `gateway costs [--since 30d] [--account <name>]` | Cost by model, split into main agent and subagents, 30 days by default. | `llm-gateway.costs` |
+| `gateway time [--since 7d] [--account <name>]` | Where the time inside turns went: model, tools and waiting, 7 days by default. | `llm-gateway.time` |
+| `gateway sessions [--since 7d] [--limit N] [--account <name>]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
 | `gateway turns <session-id>` | One session's turns. | `llm-gateway.turns` |
 | `gateway agents <session-id>` | Who did what in one session: the main agent and each subagent. | `llm-gateway.agents` |
 
@@ -218,6 +232,8 @@ Every command also takes `--config <path>`, and `--json`, which is described bel
 - **Days.** `--since 7d` counts whole days from local midnight, today being the first, as the
   pages' ranges do. Days go from 1 to 36500. An RFC 3339 time, such as `2026-12-01T00:00:00Z`,
   is also accepted.
+- **`--account`** keeps the sessions of one account: its name in `ui.accounts`, its folder, or
+  `unknown`. A name that no session has gives an empty answer, not an error.
 - **`--json`** writes one document on stdout. It starts with `format` and `version`, then the
   answer. Every version is 1. Its rows have the fields of the page's own API answers. Without
   `--json`, the output is text for reading. Scripts should use `--json`.
@@ -251,6 +267,9 @@ Codes are never renamed. Exit 0 means success.
 - **`tools`** in text output calls the tool that starts a subagent `Subagent`, as the page does.
   With `--json` it keeps the client's name, `Agent`.
 - **`costs`** counts a model with no price, and its cost is unknown. It is never an error.
+- **`time`**, and `tools` and `costs` with `--account`, read every session of the range anew each
+  time: a command keeps nothing on disk. 30 days with 63,000 calls took about a minute on a test
+  store.
 - **`sessions`** answers with the rows of the sessions list, in the list's order, and the number
   of sessions in the range. A row with `pending: true` is a session whose data cannot be read.
 - **`turns`** lists one row per turn, with its number, kind, title, time, model, tool and wait
@@ -271,11 +290,13 @@ says where no command exists yet. A new feature is added here with its command.
 | How far a running cleanup is | Top bar, Settings → Clean up | None. A cleanup run by command prints its result when it ends |
 | Disk use | Settings → Storage | `gateway doctor --json` (the Store check: the data folder's size and the free disk space). No command gives the page's split |
 | Theme and style | Settings → Look | None: kept in the browser only (local storage, keys `theme` and `style`) |
-| The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] --json`. It has no search or filter flags; filter its `items` |
+| The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] [--account <name>] --json`. It has no search and no flags for the other filters; filter its `items` |
+| One account's numbers | Sessions page: the account list | `--account <name>` with `gateway sessions`, `gateway tools`, `gateway costs` and `gateway time` |
+| Where the time went | Sessions page: the chart in the strip (`GET /api/time`) | `gateway time [--since 7d] [--account <name>] --json` |
 | The totals of a range | Sessions page: the strip | No command of its own. `gateway sessions --json`, `gateway costs --json` and `gateway files --json` give parts of it |
 | Runs not captured | Sessions page: beside the title | `gateway doctor --json` (the Uncaptured runs check counts since the gateway started) |
-| Tool stats, for a range or one session | Sessions page: **Tools**. Session page: **Tools** tab | `gateway tools [--since 7d \| --session <id>] --json` |
-| Cost by model | Sessions page: **Cost by model** | `gateway costs [--since 30d] --json` |
+| Tool stats, for a range or one session | Sessions page: **Tools**. Session page: **Tools** tab | `gateway tools [--since 7d] [--account <name>] --json`, `gateway tools --session <id> --json` |
+| Cost by model | Sessions page: **Cost by model** | `gateway costs [--since 30d] [--account <name>] --json` |
 | Changed files, and one file's history | **Files** page (`#/files`), **All history** | `gateway files [--since 30d] [--match text] --json`, `gateway files <path> [--diffs] --json` |
 | A session's turns | Session page: the turn list | `gateway turns <session-id> --json` |
 | Who did what in a session | Session page: **Subagents** | `gateway agents <session-id> --json` |

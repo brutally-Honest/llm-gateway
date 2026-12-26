@@ -35,9 +35,23 @@ Pick **Today**, **7 days** or **30 days**. A range starts at local midnight, and
 one of its days. Your pick is remembered in this browser.
 
 The strip under the title shows the range's totals: API-equivalent cost, sessions, model calls,
-files changed, and tokens in and out. Its small chart shows model calls by hour, or by day. A
-narrow window leaves the chart out. A long range on a large store takes a while the first time.
-The page keeps loading until the numbers are there.
+files changed, and tokens in and out.
+
+At its end, **Where the time went** says how long your agent worked on your turns, and splits that
+time into three parts that add up to all of it:
+
+- **Model:** a model call was running.
+- **Tools:** a tool was running and no model call was.
+- **Waiting:** the rest of the turn, such as approvals, hooks and the agent's own work.
+
+It counts the turns that started in the range. Sessions that run side by side each count, so a day
+can hold more than 24 hours. The time between turns is not in it. Hover a part for its share. A
+window narrower than 960 pixels leaves this chart out; `gateway time` prints the same numbers.
+
+The first look at a long range on a large store takes a while, because the gateway reads every
+session once: 30 days with 65,000 calls took 80 seconds on a test store, and one second after
+that. The totals are there sooner. Until all is read the chart says "reading…". No number is shown
+before it is complete.
 
 **API-equivalent cost** is what the tokens would cost at the published API price. It is not your
 bill. "≥" means at least this much: something was left out, and the hover says what.
@@ -45,17 +59,29 @@ bill. "≥" means at least this much: something was left out, and the hover says
 If you ran your agent while the gateway was down, a line beside the title says so, such as
 "2 runs not captured: the gateway was down".
 
+### One account
+
+The account list is left of the range. It is there when the gateway knows more than one account,
+see [More than one account](clients/claude-code.md#more-than-one-account). Pick one, and the whole
+page is about it: the totals, the chart, both tables and the list. They all change at the same
+moment.
+
+A session belongs to one account. Model calls and connections that are tied to no session have none,
+so they count under **All accounts** only. The numbers of all accounts add up to those of **All
+accounts**, except sites: two accounts can use the same one.
+
 ### Tools and cost cards
 
 Your agent reports each tool it runs to the gateway. These reports are called
 [hooks](clients/claude-code-hooks.md), and the word shows up in a few places on the pages.
 
-Two tables show the same range. In a wide window they stand side by side. In a narrow one they
-are under the list. Each shows four rows and scrolls inside.
+Two tables show the same range. In a window of 1400 pixels or more they stand to the right of the
+list and are as high as it is. In a narrower one they are under the list. Each scrolls inside.
 
 - **Cost by model** shows each model's calls and cost, split into main agent and subagents. A
   subagent call that carries no agent id counts as main agent. A model with no price is left out
-  of the amounts, and the heading says so.
+  of the amounts, and the heading says so. With two models or more, **All models** at the end adds
+  them up.
 - **Tools** shows each tool's calls, failed calls, and its typical, longest and total run time.
   "≈" marks a time measured from outside, which can include your approval. The tool that starts
   a subagent is called **Subagent** and has no time. Sessions that sent no hook reports are not
@@ -68,8 +94,9 @@ are under the list. Each shows four rows and scrolls inside.
 - **All**, **Needs a look**, **Active** and **No model calls** narrow the list. A session is
   active when it did something in the last 5 minutes. "No model calls" means only the hooks
   reported it: the gateway saw no request to the model.
-- **Account** appears when the gateway knows more than one account. See
-  [More than one account](clients/claude-code.md#more-than-one-account).
+
+The search and these filters change the list only. The numbers above it and the tables stay those of
+the range and the account.
 
 The old rows stay on screen until the new answer is here. If nothing matches, the page says so
 and offers a button to clear the search or show all sessions.
@@ -81,7 +108,7 @@ One row per session, the most recently active first.
 | Column | What it shows |
 |---|---|
 | (box) | Picks the session for export. |
-| **Session** | The title (the one your agent gave the session, else your first real prompt), the folder and the model. The account too, if you have several. The first model named is the main agent's. |
+| **Session** | The title (the one your agent gave the session, else your first real prompt), the folder and the model. If you have several accounts and picked none, the account comes first. The first model named is the main agent's. |
 | **Needs a look** | "✗ failed", "! secrets" and "! to check" counts, or "No model calls". |
 | **What it did** | Prompts, `!` commands and subagents, then files changed, commands and sites. |
 | **Cost** | API-equivalent cost, with tokens in and out below. |
@@ -103,8 +130,9 @@ you page, search or filter, until you press **Clear**. One file holds at most 20
 
 ### What is not tied to a session
 
-Sometimes the gateway records something but cannot tell which session it belongs to. A line
-under the list says so: "Not tied to a session: …".
+Sometimes the gateway records something but cannot tell which session it belongs to. A line under
+the list says so: "Not tied to a session: …". It is about all accounts, also when you picked one,
+and then says so.
 
 - **Model calls** opens a list of those calls. Most are single requests sent without a session
   id. Click one to see the call.
