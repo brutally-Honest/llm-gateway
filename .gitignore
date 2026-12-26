@@ -9,6 +9,9 @@ dist/
 coverage.out
 vendor/
 
+# Python
+__pycache__/
+
 # Secrets and local config
 .env
 .env.*
