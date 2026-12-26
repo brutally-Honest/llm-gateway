@@ -33,9 +33,13 @@ const (
 // page asks again by itself and a browser has few connections. A var, so tests can change it.
 var factsWait = time.Second
 
-// errFacts is the answer when a session of the range cannot be read: a sum without it would be
-// wrong and would not say so.
-var errFacts = errors.New("ui: a session of the range cannot be read")
+// unreadable is the answer when a session of the range, named by its key, cannot be read, or not
+// all of it: a sum without it would be wrong and would not say so.
+type unreadable struct{ key string }
+
+func (e unreadable) Error() string {
+	return "session " + e.key + " of this range could not be read, so the range cannot be added up"
+}
 
 // turnTime is when a turn started and where its time went. The three parts add up to its clock:
 // model is the time at least one model call ran, tools the time a tool ran and no model call did,
@@ -60,30 +64,31 @@ func turnTimesOf(v timeline.View) []turnTime {
 type sessionFacts struct {
 	ver     store.Version
 	read    time.Time // when the memo it comes from was read
-	settled bool      // the memo is whole: it stands as long as the session's version does
-	failed  bool      // the memo could not be read
+	failed  bool      // the memo could not be read, or a content it needs could not
 	account timeline.Account
 	turns   []turnTime
 }
 
-// stands reports whether the facts still answer for a session now at ver.
+// stands reports whether the facts still answer for a session now at ver. That it could not be read
+// stands for a moment only: then it is tried again.
 func (f sessionFacts) stands(ver store.Version, now time.Time) bool {
 	if f.ver.Gen != ver.Gen {
 		return false // from before a cleanup
 	}
-	return f.settled && f.ver == ver || now.Sub(f.read) < factsFresh
+	return !f.failed && f.ver == ver || now.Sub(f.read) < factsFresh
 }
 
 // factsFrom are the facts of a memo just read.
 func factsFrom(e *digestEntry) sessionFacts {
-	return sessionFacts{ver: e.ver, read: time.Now(), settled: !e.memo.degraded,
+	return sessionFacts{ver: e.ver, read: time.Now(), failed: e.memo.degraded,
 		account: e.memo.row.account, turns: e.memo.row.turns}
 }
 
-// keepFactsLocked keeps f, unless something newer or better is there. c.mu is held.
+// keepFactsLocked keeps f, unless something newer or better is there: a failed read does not take
+// the place of facts that stand. c.mu is held.
 func (c *DigestCache) keepFactsLocked(id store.SessionIdent, f sessionFacts) {
 	old, known := c.facts[id]
-	if f.ver.Gen < c.minGen || known && (versionAfter(old.ver, f.ver) || old.ver == f.ver && old.settled && !f.settled) {
+	if f.ver.Gen < c.minGen || known && (versionAfter(old.ver, f.ver) || f.failed && !old.failed && old.stands(f.ver, f.read)) {
 		return
 	}
 	if c.facts == nil || !known && len(c.facts) >= factsMax {
@@ -92,13 +97,10 @@ func (c *DigestCache) keepFactsLocked(id store.SessionIdent, f sessionFacts) {
 	c.facts[id] = f
 }
 
-// failFacts notes that a session could not be read at ver. Facts that stand are kept.
+// failFacts notes that a session could not be read at ver.
 func (c *DigestCache) failFacts(id store.SessionIdent, ver store.Version) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old, ok := c.facts[id]; ok && !old.failed && old.stands(ver, time.Now()) {
-		return
-	}
 	c.keepFactsLocked(id, sessionFacts{ver: ver, read: time.Now(), failed: true})
 }
 
@@ -110,7 +112,7 @@ func (c *DigestCache) factsOf(id store.SessionIdent, ver store.Version) (f sessi
 	if !ok || !f.stands(ver, time.Now()) {
 		return sessionFacts{}, false, false
 	}
-	return f, f.settled && f.ver == ver, true
+	return f, !f.failed && f.ver == ver, true
 }
 
 // rangeFacts are the facts of every session with anything since a time (unix ns). The sessions not read
@@ -165,7 +167,7 @@ func (d Deps) rangeFacts(ctx context.Context, c *store.CtxReader, since int64) (
 			case errors.Is(r.err, errStopped), errors.Is(r.err, context.Canceled):
 				return nil, errReading // the gateway is stopping
 			case r.err != nil:
-				return nil, errFacts
+				return nil, unreadable{id.Key}
 			}
 			out[id] = factsFrom(r.res)
 		case <-ctx.Done():
@@ -175,9 +177,9 @@ func (d Deps) rangeFacts(ctx context.Context, c *store.CtxReader, since int64) (
 			return nil, ctx.Err()
 		}
 	}
-	for _, f := range out {
+	for id, f := range out {
 		if f.failed {
-			return nil, errFacts
+			return nil, unreadable{id.Key}
 		}
 	}
 	return out, nil

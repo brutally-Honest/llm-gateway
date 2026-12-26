@@ -198,7 +198,7 @@ func (d Deps) getCosts(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	page, err := d.Costs(ctx, CostsQuery{Since: since, Account: account})
 	if err != nil {
-		writeStoreErr(w, d.Calls.whileReading(err))
+		writeStoreErr(w, d.whileReading(err))
 		return
 	}
 	writeJSON(w, page)

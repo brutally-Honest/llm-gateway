@@ -200,7 +200,7 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := d.today(ctx, since, bucket, account)
 	if err != nil {
-		writeStoreErr(w, d.Calls.whileReading(err))
+		writeStoreErr(w, d.whileReading(err))
 		return
 	}
 	writeJSON(w, res)

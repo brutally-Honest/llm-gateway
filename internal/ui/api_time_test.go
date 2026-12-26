@@ -11,8 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
+	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
 
 // rangeRules read an account's folder and an agent's id, and strip nothing.
@@ -339,23 +343,65 @@ func TestTime_StillReadingUntilAllAreRead(t *testing.T) {
 	}
 }
 
-// A session whose memo cannot be read makes the range unreadable, and says so: a sum without it
-// would look like the sum.
+// A session whose memo cannot be read, or not all of it, makes the range unreadable, and says which
+// one: a sum without it, or with half of it, would look like the sum.
 func TestTime_AnUnreadableSessionIsNoSum(t *testing.T) {
-	e := accountRange(t)
 	was := computeMemoFn
 	t.Cleanup(func() { computeMemoFn = was })
-	computeMemoFn = func(base memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
-		if row.SessionKey == "p1" {
-			return digestMemo{}, errors.New("made-up failure")
+	for name, broken := range map[string]func(digestMemo) (digestMemo, error){
+		"not read": func(digestMemo) (digestMemo, error) { return digestMemo{}, errors.New("made-up failure") },
+		"with a hole": func(m digestMemo) (digestMemo, error) {
+			m.degraded, m.row.account, m.row.turns = true, timeline.Account{}, nil
+			return m, nil
+		},
+	} {
+		e := accountRange(t)
+		computeMemoFn = func(base memoSource, vd ViewSettings, row store.SessionRow) (digestMemo, error) {
+			m, err := was(base, vd, row)
+			if row.SessionKey == "p1" && err == nil {
+				return broken(m)
+			}
+			return m, err
 		}
-		return was(base, vd, row)
+		for _, path := range []string{"time?", "time?", "today?account=personal&", "tools?account=work&"} {
+			rec := e.get("/api/" + path + "since=" + sinceAt(0))
+			if body := rec.Body.String(); rec.Code != 500 || !strings.Contains(body, `"session_unreadable"`) || !strings.Contains(body, "session p1 ") || strings.Contains(body, "made-up") {
+				t.Fatalf("%s: %s = %d %s", name, path, rec.Code, body)
+			}
+		}
 	}
-	for range 2 {
-		rec := e.get("/api/time?since=" + sinceAt(0))
-		if rec.Code != 500 || !strings.Contains(rec.Body.String(), `"session_unreadable"`) || strings.Contains(rec.Body.String(), "made-up") {
-			t.Fatalf("time = %d %s", rec.Code, rec.Body)
-		}
+}
+
+// A read that runs out of time while sessions are being read is not a failure: the page asks again.
+func TestTime_OutOfTimeWhileSessionsAreReadIsStillReading(t *testing.T) {
+	c := newDigestCache(2)
+	d := Deps{Calls: NewCallMemo(), Digests: c}
+	late := fmt.Errorf("store: %w", context.DeadlineExceeded)
+	if got := d.whileReading(late); !errors.Is(got, context.DeadlineExceeded) {
+		t.Errorf("with nothing being read: %v", got)
+	}
+	block := make(chan struct{})
+	r := c.queue(store.SessionIdent{Key: "k"}, store.Version{}, gatePrio{class: classRange}, func(context.Context) (digestMemo, error) { <-block; return digestMemo{}, nil })
+	if got := d.whileReading(late); !errors.Is(got, errReading) {
+		t.Errorf("while a session is read: %v", got)
+	}
+	if other := errors.New("other"); !errors.Is(d.whileReading(other), other) {
+		t.Error("another error was changed")
+	}
+	close(block)
+	<-r.done
+}
+
+// The log names a session that could not be read: the numbers of its range fail until it can be.
+func TestFacts_TheLogNamesTheSession(t *testing.T) {
+	seen, logs := observer.New(zap.WarnLevel)
+	c := newDigestCacheCtx(t.Context(), zap.New(seen), 2)
+	r := c.queue(store.SessionIdent{Key: "broken"}, store.Version{}, gatePrio{}, func(context.Context) (digestMemo, error) {
+		return digestMemo{}, errors.New("made-up failure")
+	})
+	<-r.done
+	if all := logs.All(); len(all) != 1 || all[0].ContextMap()["session"] != "broken" {
+		t.Errorf("log = %+v", all)
 	}
 }
 
@@ -371,11 +417,11 @@ func TestFacts_HowLongTheyStand(t *testing.T) {
 		ver  store.Version
 		want bool
 	}{
-		{"at the version, read long ago", sessionFacts{ver: v1, read: old, settled: true}, v1, true},
-		{"the session went on, read just now", sessionFacts{ver: v1, read: fresh, settled: true}, v2, true},
-		{"the session went on, read long ago", sessionFacts{ver: v1, read: old, settled: true}, v2, false},
-		{"a memo with a hole, read long ago", sessionFacts{ver: v1, read: old}, v1, false},
-		{"from before a cleanup", sessionFacts{ver: v1, read: now, settled: true}, pruned, false},
+		{"at the version, read long ago", sessionFacts{ver: v1, read: old}, v1, true},
+		{"the session went on, read just now", sessionFacts{ver: v1, read: fresh}, v2, true},
+		{"the session went on, read long ago", sessionFacts{ver: v1, read: old}, v2, false},
+		{"a memo with a hole, read long ago", sessionFacts{ver: v1, read: old, failed: true}, v1, false},
+		{"from before a cleanup", sessionFacts{ver: v1, read: now}, pruned, false},
 	} {
 		if got := c.f.stands(c.ver, now); got != c.want {
 			t.Errorf("%s: stands = %v", c.name, got)

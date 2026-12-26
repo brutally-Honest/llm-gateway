@@ -171,12 +171,17 @@ func (c *CallMemo) forget(w *callWait) {
 	delete(c.waits, w)
 }
 
-// whileReading is err, or errReading for a read that ran out of time while the reader was busy
-// with the same disk.
-func (c *CallMemo) whileReading(err error) error {
+// busy reports whether calls are being read.
+func (c *CallMemo) busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.reading && errors.Is(err, context.DeadlineExceeded) {
+	return c.reading
+}
+
+// whileReading is err, or errReading for a read that ran out of time while calls or sessions were
+// being read from the same disk.
+func (d Deps) whileReading(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) && (d.Calls.busy() || d.Digests.busy()) {
 		return errReading
 	}
 	return err

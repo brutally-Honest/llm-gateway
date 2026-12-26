@@ -33,11 +33,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 // no body (the client is gone), anything else 500 store_error with a fixed message so
 // no SQL text or path reaches the page.
 func writeStoreErr(w http.ResponseWriter, err error) {
+	var session unreadable
 	switch {
 	case errors.Is(err, errReading):
 		writeErr(w, http.StatusGatewayTimeout, "still_reading", "the gateway is still reading this range; ask again")
-	case errors.Is(err, errFacts):
-		writeErr(w, http.StatusInternalServerError, "session_unreadable", "a session of this range could not be read, so it cannot be added up")
+	case errors.As(err, &session):
+		writeErr(w, http.StatusInternalServerError, "session_unreadable", session.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		writeErr(w, http.StatusGatewayTimeout, "timeout", "the store did not answer in time")
 	case errors.Is(err, context.Canceled):

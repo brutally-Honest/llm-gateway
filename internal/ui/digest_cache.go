@@ -463,6 +463,13 @@ func (c *DigestCache) abandon(id store.SessionIdent, r *digestRun) {
 	}
 }
 
+// busy reports whether a session is being read or waits for its turn.
+func (c *DigestCache) busy() bool {
+	c.fmu.Lock()
+	defer c.fmu.Unlock()
+	return len(c.active) > 0
+}
+
 // run computes r, stores the result, and starts the queued follow-up if one was asked for.
 func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 	func() {
@@ -487,13 +494,14 @@ func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 			c.computes.Add(-1) // read from disk, not computed
 		}
 		if err != nil {
-			// A recompute behind a stale read has nobody waiting, so this is its only trace.
+			// A recompute behind a stale read has nobody waiting, so this is its only trace. A
+			// range's numbers fail with this session, so it says which one it is.
 			// A cancel at shutdown, or a compute past buildTimeout, is not a failure of the
 			// compute, so it logs at Debug.
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				c.log.Debug("ui digest compute failed", zap.Error(err))
+				c.log.Debug("ui digest compute failed", zap.String("session", id.Key), zap.Error(err))
 			} else {
-				c.log.Warn("ui digest compute failed", zap.Error(err))
+				c.log.Warn("ui digest compute failed", zap.String("session", id.Key), zap.Error(err))
 			}
 			r.err = err
 			return

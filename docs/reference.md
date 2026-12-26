@@ -40,8 +40,9 @@ page shows no line, rather than a 0 it can't back up. See
 `GET /api/time?since=<RFC 3339>` adds up the turns that started in the range: `sessions` and `turns`
 are their numbers, and `clock_ms` is their time, which is `model_ms` + `tools_ms` + `waiting_ms`.
 `model_ms` is the time at least one model call ran, `tools_ms` the time a tool ran and no model call
-did, `waiting_ms` the rest. These are the times the session page shows for each turn. The numbers of
-a session that is still going can be 20 seconds old.
+did, `waiting_ms` the rest. Turn, model and waiting times are those of the session page. Its tool time
+is larger where a tool ran beside a model call. The numbers of a session that is still going can be
+20 seconds old, and older when reading it takes long.
 
 ### A range that is still being read
 
@@ -52,7 +53,8 @@ has. The answer is then status `504` with the error code `still_reading`: there 
 a part of the range. The gateway reads on, so ask again. The page does this by itself.
 `GET /api/tools` does not read these calls, but can give the same answer while that reading goes on. If
 one session of the range cannot be read, the answer is status `500` with the code
-`session_unreadable`, because a sum without it would be too low.
+`session_unreadable` and names it, because a sum without it would be too low. It is tried again after
+20 seconds.
 
 ### Search and the account filter
 
