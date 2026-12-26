@@ -1,0 +1,289 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtbmVzdGVkIl0",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Check that the docs list every route.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:00:19Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-made-up-1"
+      ],
+      "client": "claude-code",
+      "key": "fx-nested",
+      "turns": 1,
+      "calls": 5,
+      "time": {
+        "clock_ms": 19000,
+        "model_ms": 13000,
+        "tool_ms": 0,
+        "wait_ms": 5000,
+        "between_ms": 1000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4655
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 515,
+        "output": 1045,
+        "cache_write": 2500,
+        "cache_read": 20150,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.023694",
+          "source": "Anthropic",
+          "priced": 4,
+          "no_price": 1,
+          "no_price_models": [
+            "claude-made-up-1"
+          ],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 4,
+          "at_least": 0,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "59a5394c27c505f4",
+        "prompt": "Check that the docs list every route.",
+        "title": "Check that the docs list every route.",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-made-up-1"
+        ],
+        "clock_ms": 18000,
+        "model_ms": 13000,
+        "tool_ms": 0,
+        "wait_ms": 5000,
+        "counts": {
+          "calls": 5,
+          "tools": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-nested-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-nested_t1",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Map the API routes",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 13000,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Map",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 2,
+                  "steps": [
+                    {
+                      "n": 2,
+                      "exchange_id": "fx-nested-02",
+                      "at": "2026-07-06T10:00:04Z",
+                      "dur_ms": 2000,
+                      "did": "wrote",
+                      "agent": "Explore",
+                      "tools": [
+                        {
+                          "id": "toolu_fx-nested_t2",
+                          "name": "Agent",
+                          "state": {
+                            "glyph": "✓",
+                            "word": "ok"
+                          },
+                          "chip": "ok",
+                          "kind": "agent",
+                          "summary": "Explore · Check the docs",
+                          "added": -1,
+                          "removed": -1,
+                          "dur_ms": 7000,
+                          "call_n": 2,
+                          "agent": "Explore",
+                          "short": "#2 Agent (agent) Explore · Check",
+                          "turn": 1,
+                          "sub": {
+                            "label": "Explore",
+                            "calls": 1,
+                            "steps": [
+                              {
+                                "n": 3,
+                                "exchange_id": "fx-nested-03",
+                                "at": "2026-07-06T10:00:07Z",
+                                "dur_ms": 5000,
+                                "did": "reported back to the main agent",
+                                "agent": "Explore"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "n": 4,
+                      "exchange_id": "fx-nested-04",
+                      "at": "2026-07-06T10:00:13Z",
+                      "dur_ms": 2000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "n": 5,
+            "exchange_id": "fx-nested-05",
+            "at": "2026-07-06T10:00:16Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The docs are complete.",
+        "answer_call": 5,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4655,
+      "first": 4611,
+      "growth": 44,
+      "peak": 4655,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-nested-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 5,
+          "exchange_id": "fx-nested-05",
+          "turn": 1,
+          "ctx": 4655,
+          "delta": 44,
+          "why": "added #1's reply, 1 tool result (Agent)"
+        }
+      ],
+      "subs": [
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 2,
+              "exchange_id": "fx-nested-02",
+              "turn": 1,
+              "ctx": 4622,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            },
+            {
+              "n": 4,
+              "exchange_id": "fx-nested-04",
+              "turn": 1,
+              "ctx": 4644,
+              "delta": 22,
+              "why": "added #2's reply, 1 tool result (Agent)"
+            }
+          ]
+        },
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 3,
+              "exchange_id": "fx-nested-03",
+              "turn": 1,
+              "ctx": 4633,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            }
+          ]
+        }
+      ],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": null
+}

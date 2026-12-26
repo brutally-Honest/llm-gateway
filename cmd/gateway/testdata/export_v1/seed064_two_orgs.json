@@ -1,0 +1,174 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiczA2NC13b3JrLTMiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Move the invoice job.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-03T10:00:00Z",
+      "to": "2026-07-03T10:01:02Z",
+      "folder": "~/billing",
+      "folder_full": "/home/demo/billing",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": [
+          "org c233b8",
+          "org ef90c8"
+        ]
+      },
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "client": "claude-code",
+      "key": "s064-work-3",
+      "turns": 1,
+      "calls": 2,
+      "time": {
+        "clock_ms": 62000,
+        "model_ms": 4000,
+        "tool_ms": 0,
+        "wait_ms": 58000,
+        "between_ms": 0
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": null
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 2400,
+        "output": 480,
+        "cache_write": null,
+        "cache_read": null,
+        "incomplete": true,
+        "cost": {
+          "usd": "0.0096",
+          "source": "Anthropic",
+          "priced": 2,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 0,
+          "at_least": 2,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "87115ec1498baffd",
+        "prompt": "Move the invoice job.",
+        "title": "Move the invoice job.",
+        "at": "2026-07-03T10:00:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 62000,
+        "model_ms": 4000,
+        "tool_ms": 0,
+        "wait_ms": 58000,
+        "counts": {
+          "calls": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "s064-work-3-01",
+            "at": "2026-07-03T10:00:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          },
+          {
+            "n": 2,
+            "exchange_id": "s064-work-3-02",
+            "at": "2026-07-03T10:01:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer_call": 2,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": null,
+      "first": null,
+      "growth": null,
+      "peak": 0,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "s064-work-3-01",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 2,
+          "exchange_id": "s064-work-3-02",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "added #1's reply"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": null
+}

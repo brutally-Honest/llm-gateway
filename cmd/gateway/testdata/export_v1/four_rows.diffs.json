@@ -1,0 +1,690 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtZm91cnJvd3MiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Review the three packages.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:02:03Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5",
+        "claude-haiku-5-5",
+        "claude-made-up-1",
+        "claude-sonnet-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-fourrows",
+      "turns": 8,
+      "calls": 12,
+      "time": {
+        "clock_ms": 123000,
+        "model_ms": 25000,
+        "tool_ms": 0,
+        "wait_ms": 6000,
+        "between_ms": 92000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4732
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 1278,
+        "output": 2634,
+        "cache_write": 6000,
+        "cache_read": 48780,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.0701769",
+          "source": "Anthropic",
+          "priced": 11,
+          "no_price": 1,
+          "no_price_models": [
+            "claude-made-up-1"
+          ],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 11,
+          "at_least": 0,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "504bdf6488b1efad",
+        "prompt": "Review the three packages.",
+        "title": "Review the three packages.",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5",
+          "claude-made-up-1"
+        ],
+        "end": {
+          "glyph": "■",
+          "word": "interrupted"
+        },
+        "clock_ms": 14000,
+        "model_ms": 9000,
+        "tool_ms": 0,
+        "wait_ms": 5000,
+        "counts": {
+          "calls": 4,
+          "tools": 3,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-fourrows-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 3000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-fourrows_t1",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Review api",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 500,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Review",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 1,
+                  "steps": [
+                    {
+                      "n": 2,
+                      "exchange_id": "fx-fourrows-02",
+                      "at": "2026-07-06T10:00:08Z",
+                      "dur_ms": 4000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "toolu_fx-fourrows_t2",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Review store",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 500,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Review",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 1,
+                  "steps": [
+                    {
+                      "n": 3,
+                      "exchange_id": "fx-fourrows-04",
+                      "at": "2026-07-06T10:00:09Z",
+                      "dur_ms": 4000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "toolu_fx-fourrows_t3",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Review web",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 500,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Review",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 1,
+                  "steps": [
+                    {
+                      "n": 4,
+                      "exchange_id": "fx-fourrows-05",
+                      "at": "2026-07-06T10:00:10Z",
+                      "dur_ms": 4000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "6b9edaaf83cf76f6",
+        "prompt": "\u003ctask\u003eReview api now.\u003c/task\u003e\n\u003crecent_steps\u003eRead api.go\u003c/recent_steps\u003e\nName the step.",
+        "title": "\u003ctask\u003eReview api now.\u003c/task\u003e \u003crecent_steps\u003eRead api.go\u003c/recent_steps\u003e Name the step.",
+        "at": "2026-07-06T10:00:12Z",
+        "models": [
+          "claude-haiku-5-5",
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 4000,
+        "model_ms": 3000,
+        "tool_ms": 0,
+        "wait_ms": 1000,
+        "counts": {
+          "calls": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 5,
+            "exchange_id": "fx-fourrows-03",
+            "at": "2026-07-06T10:00:12Z",
+            "dur_ms": 1000,
+            "did": "wrote the answer"
+          },
+          {
+            "n": 6,
+            "exchange_id": "fx-fourrows-06",
+            "at": "2026-07-06T10:00:14Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Three reviews are running.",
+        "answer_call": 6,
+        "figure": "boxes"
+      },
+      {
+        "n": 3,
+        "hash": "3aade52a8b1ef987",
+        "prompt": "",
+        "title": "",
+        "reminders": [
+          "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review api\" completed\u003c/summary\u003e\n\u003cresult\u003eReview api: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:20Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 7,
+            "exchange_id": "fx-fourrows-07",
+            "at": "2026-07-06T10:00:20Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Review api is done.",
+        "answer_call": 7,
+        "figure": "boxes"
+      },
+      {
+        "n": 4,
+        "hash": "cc216d74f8e46200",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review api\" completed\u003c/summary\u003e\n\u003cresult\u003eReview api: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+        "title": "Agent \"Review api\" completed",
+        "at": "2026-07-06T10:00:20Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 5,
+        "hash": "c4affd053237b5cb",
+        "prompt": "",
+        "title": "",
+        "reminders": [
+          "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review store\" completed\u003c/summary\u003e\n\u003cresult\u003eReview store: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:25Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 8,
+            "exchange_id": "fx-fourrows-08",
+            "at": "2026-07-06T10:00:25Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Review store is done.",
+        "answer_call": 8,
+        "figure": "boxes"
+      },
+      {
+        "n": 6,
+        "hash": "a81e39b56cbc46b2",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review store\" completed\u003c/summary\u003e\n\u003cresult\u003eReview store: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+        "title": "Agent \"Review store\" completed",
+        "at": "2026-07-06T10:00:25Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 7,
+        "hash": "c74bdee34a86655b",
+        "prompt": "",
+        "title": "",
+        "reminders": [
+          "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea4c9e8b7a6d50003\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t3\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review web\" completed\u003c/summary\u003e\n\u003cresult\u003eReview web: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:30Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 9,
+            "exchange_id": "fx-fourrows-09",
+            "at": "2026-07-06T10:00:30Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Review web is done.",
+        "answer_call": 9,
+        "figure": "boxes"
+      },
+      {
+        "n": 8,
+        "hash": "ce1b30b1858faaca",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea4c9e8b7a6d50003\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t3\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review web\" completed\u003c/summary\u003e\n\u003cresult\u003eReview web: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+        "title": "Agent \"Review web\" completed",
+        "at": "2026-07-06T10:00:30Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 9,
+        "hash": "c841116e06b6454e",
+        "prompt": "Summarise the reviews.",
+        "title": "Summarise the reviews.",
+        "at": "2026-07-06T10:01:00Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 3000,
+        "model_ms": 3000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 10,
+            "exchange_id": "fx-fourrows-10",
+            "at": "2026-07-06T10:01:00Z",
+            "dur_ms": 3000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "No problem in any of the three.",
+        "answer_call": 10,
+        "figure": "boxes"
+      },
+      {
+        "n": 10,
+        "hash": "f3117d59a87b8d01",
+        "prompt": "\u003clocal-command-caveat\u003eCaveat: the messages below were generated by the user while running local commands.\u003c/local-command-caveat\u003e\n\u003cbash-input\u003egit log --oneline -1\u003c/bash-input\u003e\n\u003cbash-stdout\u003eabc123 add health\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+        "title": "\u003cbash-input\u003egit log --oneline -1\u003c/bash-input\u003e \u003cbash-stdout\u003eabc123 add health \u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+        "at": "2026-07-06T10:01:30Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 11,
+            "exchange_id": "fx-fourrows-11",
+            "at": "2026-07-06T10:01:30Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "One commit.",
+        "answer_call": 11,
+        "figure": "boxes"
+      },
+      {
+        "n": 11,
+        "hash": "e51f7bd184f78c14",
+        "prompt": "Thanks, stop here.",
+        "title": "Thanks, stop here.",
+        "at": "2026-07-06T10:02:00Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 12,
+            "exchange_id": "fx-fourrows-12",
+            "at": "2026-07-06T10:02:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Stopping.",
+        "answer_call": 12,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4732,
+      "first": 4611,
+      "growth": 121,
+      "peak": 4732,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-fourrows-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 5,
+          "exchange_id": "fx-fourrows-03",
+          "turn": 2,
+          "ctx": 4633,
+          "delta": 22,
+          "why": "added #1's reply, 3 tool results (Agent ×3), your next prompt"
+        },
+        {
+          "n": 6,
+          "exchange_id": "fx-fourrows-06",
+          "turn": 2,
+          "ctx": 4666,
+          "delta": 33,
+          "why": "added #5's reply"
+        },
+        {
+          "n": 7,
+          "exchange_id": "fx-fourrows-07",
+          "turn": 3,
+          "ctx": 4677,
+          "delta": 11,
+          "why": "added #6's reply, your next prompt"
+        },
+        {
+          "n": 8,
+          "exchange_id": "fx-fourrows-08",
+          "turn": 5,
+          "ctx": 4688,
+          "delta": 11,
+          "why": "added #7's reply, your next prompt"
+        },
+        {
+          "n": 9,
+          "exchange_id": "fx-fourrows-09",
+          "turn": 7,
+          "ctx": 4699,
+          "delta": 11,
+          "why": "added #8's reply, your next prompt"
+        },
+        {
+          "n": 10,
+          "exchange_id": "fx-fourrows-10",
+          "turn": 9,
+          "ctx": 4710,
+          "delta": 11,
+          "why": "added #9's reply, your next prompt"
+        },
+        {
+          "n": 11,
+          "exchange_id": "fx-fourrows-11",
+          "turn": 10,
+          "ctx": 4721,
+          "delta": 11,
+          "why": "added #10's reply, your next prompt"
+        },
+        {
+          "n": 12,
+          "exchange_id": "fx-fourrows-12",
+          "turn": 11,
+          "ctx": 4732,
+          "delta": 11,
+          "why": "added #11's reply, your next prompt"
+        }
+      ],
+      "subs": [
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 2,
+              "exchange_id": "fx-fourrows-02",
+              "turn": 1,
+              "ctx": 4622,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            }
+          ]
+        },
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 3,
+              "exchange_id": "fx-fourrows-04",
+              "turn": 1,
+              "ctx": 4644,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            }
+          ]
+        },
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 4,
+              "exchange_id": "fx-fourrows-05",
+              "turn": 1,
+              "ctx": 4655,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            }
+          ]
+        }
+      ],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out.",
+      "note": "Turn 4 has no model calls captured. Turn 6 has no model calls captured. Turn 8 has no model calls captured."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}

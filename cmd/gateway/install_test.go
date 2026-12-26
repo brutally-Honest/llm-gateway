@@ -68,6 +68,43 @@ func TestClaudeClientSettings(t *testing.T) {
 	}
 }
 
+// Spec 070 AC19: the real client writes CLAUDE_CODE_GATEWAY_HINT_HEADERS=1 with network effects
+// on and off. A file the released version wrote, without it, is upgraded by its merge with
+// nothing else changed, and doctor's advice names the gap until then.
+func TestClaudeClientHintHeaders(t *testing.T) {
+	c := claudeClient()
+	cfg := config.Defaults()
+	on := config.Defaults()
+	on.Effects.Network.Enabled = true
+	for _, want := range [][]byte{c.Settings(cfg, true), c.Settings(on, true)} {
+		if !bytes.Contains(want, []byte(`"CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"`)) {
+			t.Fatalf("settings lack the hint variable:\n%s", want)
+		}
+		if got := c.HintAdvice(want); got != "" {
+			t.Fatalf("written settings flagged: %s", got)
+		}
+	}
+	var released map[string]any
+	if err := json.Unmarshal(c.Settings(on, true), &released); err != nil {
+		t.Fatal(err)
+	}
+	delete(released["env"].(map[string]any), "CLAUDE_CODE_GATEWAY_HINT_HEADERS")
+	old, _ := json.MarshalIndent(released, "", "  ")
+	if got := c.HintAdvice(old); got != "CLAUDE_CODE_GATEWAY_HINT_HEADERS is not set, the config gives 1" {
+		t.Fatalf("released file: advice %q", got)
+	}
+	merged, _, err := c.MergeSettings(old, c.Settings(on, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HintAdvice(merged) != "" || !bytes.Equal(merged, c.Settings(on, true)) {
+		t.Fatalf("upgraded file differs from what install writes:\n%s", merged)
+	}
+	if why := c.CheckSettings(old, c.Settings(on, true), cfg); why != "" {
+		t.Fatalf("doctor fails the released file: %s", why)
+	}
+}
+
 // Spec 052 AC6, E8: the real client's check compares the file with what the current config
 // gives, as JSON values: a file written before the proxy moved, or before network effects
 // or capture went off, fails; the same content reordered or re-indented passes.

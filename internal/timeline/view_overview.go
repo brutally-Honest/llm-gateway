@@ -33,7 +33,7 @@ func (b *builder) overview(v *View) {
 	for _, c := range b.calls {
 		if c.usage != nil {
 			usages = append(usages, *c.usage)
-			if !c.fact.SideCall && c.usage.Model != UnknownModel {
+			if !c.side && c.usage.Model != UnknownModel {
 				models[c.usage.Model]++
 			}
 		}
@@ -47,11 +47,19 @@ func (b *builder) overview(v *View) {
 		}
 		return o.Models[i] < o.Models[j]
 	})
-	o.Calls = len(b.calls)
+	o.Calls, o.Split = len(b.calls), b.split
 	var inTurns int64 // the clock the turns cover
 	for _, t := range v.Turns {
-		if t.N > 0 && !t.Background { // a background task's turn is no user prompt (018)
+		switch {
+		case t.N == 0 || t.Background || t.Kind == TurnMessage: // no user prompt (018, 070)
+		case b.in.OldGrouping:
 			o.Turns++
+		case t.Kind == TurnCommand:
+			o.Turns++
+			o.UserCommands++
+		default:
+			o.Turns++
+			o.Prompts++
 		}
 		o.Time.ModelMS += t.ModelMS
 		o.Time.ToolMS += t.ToolMS
@@ -81,17 +89,15 @@ func (b *builder) overview(v *View) {
 	}
 	o.Context.Last = v.Context.Now
 
-	sum := Summarize(usages).Total
-	o.Tokens = TokenLine{Input: sum.Input.Value, Output: sum.Output.Value, CacheWrite: sum.CacheWrite.Value,
-		CacheRead: sum.CacheRead.Value, Incomplete: sum.Incomplete(), Cost: sum.Cost.JSON()}
+	o.Tokens = tokenLine(usages)
 
 	v.SideCalls = []SideCall{}
 	namer, _ := b.in.Rules.(SideCallNamer)
 	for _, c := range b.side {
-		s := SideCall{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Name: "side call", Status: "ok"}
+		s := SideCall{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Name: "side call", Status: "ok", Agent: c.owner.nameOf()}
 		switch {
-		case c.fact.SideName != "":
-			s.Name = c.fact.SideName
+		case c.sideName != "":
+			s.Name = c.sideName
 		case namer != nil:
 			s.Name = namer.SideCallName(c.fact.UserTexts)
 		}
@@ -112,6 +118,7 @@ func (b *builder) overview(v *View) {
 	o.NeedsLook = look
 	if o.Turns == 0 {
 		switch {
+		case !b.in.OldGrouping && len(v.Turns) > 0: // calls or messages, and no prompt
 		case len(b.side) > 0:
 			o.Empty = "Only side calls were captured: no prompt, so no turns."
 		default:
@@ -175,6 +182,9 @@ func (b *builder) title(o *Overview, v *View) {
 	}
 	if first >= 0 {
 		o.Title, o.TitleSource = v.Turns[first].Title, "prompt"
+		if v.Turns[first].Kind == TurnCommand {
+			o.Title = "! " + o.Title
+		}
 		return
 	}
 	kind, src := "No prompt", "no_prompt"
@@ -235,12 +245,28 @@ func (b *builder) needsLook(v *View) []LookItem {
 			}
 		}
 	}
+	for _, a := range v.Agents {
+		for _, r := range a.Runs {
+			for _, s := range r.Steps {
+				walkStep(s)
+				turnOf[s.ExchangeID] = r.Turn
+			}
+		}
+		tools = append(tools, a.HookTools...)
+	}
 	where := turnWhere
+	// by names the sub-agent of a tool or a model call, after its place
+	by := func(agent string) string {
+		if agent == "" || b.in.OldGrouping {
+			return ""
+		}
+		return " · " + agent
+	}
 	for _, l := range tools {
 		if l.Chip != ChipFailed {
 			continue
 		}
-		sub := where(l.Turn)
+		sub := where(l.Turn) + by(l.Agent)
 		if l.FirstError != "" {
 			sub += " · " + l.FirstError
 		}
@@ -256,7 +282,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 		}
 		n := turnOf[s.ExchangeID]
 		out = append(out, LookItem{Kind: LookFailedCall, Tone: "bad", Glyph: "✗", Title: "Model call #" + strconv.Itoa(s.N) + " failed: " + s.Status,
-			Sub: where(n), Go: "Open", Target: Target{Kind: "call", ID: s.ExchangeID, Turn: n}})
+			Sub: where(n) + by(s.Agent), Go: "Open", Target: Target{Kind: "call", ID: s.ExchangeID, Turn: n}})
 	}
 	seen := map[string]bool{}
 	for _, f := range v.Files.Changed {
@@ -269,7 +295,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 				Sub: c.Where + " · most likely your own edit", Go: "Open", Target: Target{Kind: "file", ID: f.FullPath, Turn: c.Turn}})
 		}
 	}
-	for _, t := range v.Turns {
+	unpinned := func(n int, steps []Step) {
 		var group func(s Step)
 		group = func(s Step) {
 			if len(s.Several) > 0 {
@@ -289,8 +315,8 @@ func (b *builder) needsLook(v *View) []LookItem {
 					what = append(what, plural(conns, "connection", "connections"))
 				}
 				out = append(out, LookItem{Kind: LookUnpinned, Tone: "info", Glyph: "◌", Title: strings.Join(what, " and ") + " can't be pinned to one tool call",
-					Sub: where(t.N) + ": " + strings.Join(s.SeveralNames, " and ") + " ran together", Go: "Show in " + where(t.N),
-					Target: Target{Kind: "several", ID: s.ExchangeID, Turn: t.N}})
+					Sub: where(n) + ": " + strings.Join(s.SeveralNames, " and ") + " ran together", Go: "Show in " + where(n),
+					Target: Target{Kind: "several", ID: s.ExchangeID, Turn: n}})
 			}
 			for _, l := range s.Tools {
 				if l.Sub != nil {
@@ -300,8 +326,16 @@ func (b *builder) needsLook(v *View) []LookItem {
 				}
 			}
 		}
-		for _, s := range t.Steps {
+		for _, s := range steps {
 			group(s)
+		}
+	}
+	for _, t := range v.Turns {
+		unpinned(t.N, t.Steps)
+	}
+	for _, a := range v.Agents {
+		for _, r := range a.Runs {
+			unpinned(r.Turn, r.Steps)
 		}
 	}
 	// 017 D31: in a session with no exchanges every turn is hooks only, so none is
@@ -333,7 +367,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 			continue
 		}
 		out = append(out, LookItem{Kind: LookUnmatched, Tone: "info", Glyph: "?", Title: title + " ran with no captured call asking for it",
-			Sub: where(l.Turn) + " · ? unmatched", Go: "Open", Target: Target{Kind: "tool", ID: l.ID, Turn: l.Turn}})
+			Sub: where(l.Turn) + by(l.Agent) + " · ? unmatched", Go: "Open", Target: Target{Kind: "tool", ID: l.ID, Turn: l.Turn}})
 	}
 	for n, titles := range inHooksTurn {
 		out[hooksItem[n]].Sub = "only the hooks saw it: " + strings.Join(titles, ", ")

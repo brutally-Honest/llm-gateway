@@ -7,8 +7,7 @@ v1 is complete (PLAN §7: every phase in the v1 order is done) apart from the La
 below and AC44, the API-key smoke test of Phase 1.
 
 ## Next
-- **File history and tool stats**: a file's changes across sessions, and per-tool counts
-  and failures.
+Nothing is planned here yet.
 
 ## Done
 What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
@@ -29,8 +28,13 @@ What each release changed is in [CHANGELOG.md](../CHANGELOG.md).
 - [x] 065 network per session (`specs/065-network-per-session/`): each launch is tagged, so its
   connections go to its own session — see
   [what-gets-recorded.md](what-gets-recorded.md#several-sessions-at-once).
+- [x] 070 agents, files and tools (`specs/070-agents-files-tools/`): each subagent has its own
+  group, and the main agent and the subagents add up to the session; the turns hold only what
+  you typed and your `!` commands; file history on the Files page; tool and cost cards on the
+  Sessions page; read-only commands with `--json`, see [ui.md](ui.md#read-commands).
 
 ## Later
+- JSON export version 2: new turn numbers and an agents list in place of steps nested in the Agent call; then remove the old grouping. Scripts that read version 1 must be updated.
 - Agent-loop kit: reinstall from brutally-Honest/agent-loop if a stricter spec flow is wanted again (removed in 031; settings in specs/031-remove-clutter/research.md; see ADR 0021).
 - Fast-mode and US-only inference prices (020 D6, D16): nothing captured uses them yet;
   a `speed` column in the price table when something does.

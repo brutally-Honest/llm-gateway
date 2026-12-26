@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 )
@@ -135,6 +136,14 @@ func headerJSON(h http.Header) (string, error) {
 	}
 	b, err := json.Marshal(h)
 	return string(b), err
+}
+
+// nullDuration is d in whole milliseconds; nil is NULL.
+func nullDuration(d *time.Duration) sql.NullInt64 {
+	if d == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: d.Milliseconds(), Valid: true}
 }
 
 func nullString(v string) sql.NullString {

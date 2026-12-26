@@ -135,6 +135,7 @@ type fixture struct {
 	lines   map[string][2]int  // a change's line counts by path; src/a.js is 2 1 always
 	rules   timeline.ViewRules // the view's rules when it has them; viewRules{} when nil
 	active  bool               // the session is still active (ViewInput.Active)
+	old     bool               // the grouping of the JSON export, version 1
 }
 
 func (x *fixture) effect(e store.EffectRow, l timeline.EffectLabel) {
@@ -247,6 +248,8 @@ func (x *fixture) view(t *testing.T, rules bool) timeline.View {
 		},
 		Version: "v",
 		Active:  x.active,
+
+		OldGrouping: x.old,
 	}
 	if rules {
 		in.Rules, in.Summarizer = viewRules{}, viewSummarizer{}
@@ -283,6 +286,19 @@ func findTool(v timeline.View, id string) *timeline.ToolLine {
 		for j := range v.Turns[i].HookTools {
 			if v.Turns[i].HookTools[j].ID == id {
 				return &v.Turns[i].HookTools[j]
+			}
+		}
+	}
+	for i := range v.Agents {
+		a := &v.Agents[i]
+		for j := range a.Runs {
+			if l := walk(a.Runs[j].Steps); l != nil {
+				return l
+			}
+		}
+		for j := range a.HookTools {
+			if a.HookTools[j].ID == id {
+				return &a.HookTools[j]
 			}
 		}
 	}
@@ -338,7 +354,7 @@ func TestView_Turns(t *testing.T) {
 	eq(t, "turn 1 answer", t1.Answer, "Fixed the retry.")
 	eq(t, "turn 1 answer call", t1.AnswerCall, 5)
 	eq(t, "turn 1 counts", fmt.Sprintf("%+v", t1.Counts), "{Calls:3 Tools:3 Changed:2 Read:0 Searched:0 Sites:2 Failed:1}")
-	eq(t, "turn 2 counts", fmt.Sprintf("%+v", t2.Counts), "{Calls:4 Tools:2 Changed:0 Read:0 Searched:1 Sites:0 Failed:0}")
+	eq(t, "turn 2 counts", fmt.Sprintf("%+v", t2.Counts), "{Calls:2 Tools:1 Changed:0 Read:0 Searched:0 Sites:0 Failed:0}")
 
 	bash := mustTool(t, v, "t1")
 	eq(t, "t1 state", bash.State.Glyph+" "+bash.State.Word, "✗ failed")
@@ -351,14 +367,18 @@ func TestView_Turns(t *testing.T) {
 		t.Errorf("step 4 ran %d tools, want 2", len(t1.Steps[1].Tools))
 	}
 
+	// spec 070: the Agent call names the sub-agent it started, whose steps stand apart
 	task := mustTool(t, v, "t4")
-	if task.Sub == nil {
-		t.Fatal("t4 has no sub-agent")
+	if task.Sub != nil || task.Spawned == nil || len(v.Agents) != 1 || len(v.Agents[0].Runs) != 1 {
+		t.Fatalf("t4 sub %v, spawned %+v, agents %+v", task.Sub, task.Spawned, v.Agents)
 	}
-	eq(t, "sub-agent label", task.Sub.Label, "Explore")
-	eq(t, "sub-agent calls", task.Sub.Calls, 2)
-	eq(t, "sub-agent steps", fmt.Sprint(stepNumbers(task.Sub.Steps)), "[7 8]")
-	eq(t, "sub-agent last step", task.Sub.Steps[1].Did, "reported back to the main agent")
+	eq(t, "spawned", fmt.Sprintf("%s %s %d %d", task.Spawned.ID, task.Spawned.Name, task.Spawned.Calls, task.Spawned.ToolCalls), "ag1 Explore 2 1")
+	ag := v.Agents[0]
+	eq(t, "agent", fmt.Sprintf("%s %s turn %d guessed %v %s", ag.ID, ag.ToolID, ag.Turn, ag.Guessed, ag.State.Word), "ag1 t4 turn 2 guessed true done")
+	eq(t, "agents of turn 2", strings.Join(t2.Agents, ","), "ag1")
+	eq(t, "sub-agent steps", fmt.Sprint(stepNumbers(ag.Runs[0].Steps)), "[7 8]")
+	eq(t, "sub-agent last step", ag.Runs[0].Steps[1].Did, "reported back to the main agent")
+	eq(t, "run", fmt.Sprintf("%s %q %q", ag.Runs[0].Kind, ag.Runs[0].Prompt, ag.Runs[0].Answer), `task "find makeKey" "makeKey is in src/keys.js"`)
 	grep := mustTool(t, v, "t5")
 	eq(t, "t5 agent", grep.Agent, "Explore")
 	if len(t2.Steps[0].Tools) != 1 {
@@ -667,12 +687,31 @@ func TestView_TurnModels(t *testing.T) {
 	eq(t, "turn 2 models", strings.Join(v.Turns[1].Models, ","), "mid")
 }
 
-// 017 AC14: a turn counts its model calls, sub-agents' included; a hooks-only turn has none.
+// 017 AC14, 070 AC5: a turn counts the main agent's model calls; a hooks-only turn has none.
 func TestView_TurnCountsModelCalls(t *testing.T) {
 	v := seedFixture(true).view(t, true)
 	eq(t, "turn 1 calls", v.Turns[0].Counts.Calls, 3)
-	eq(t, "turn 2 calls, its sub-agent's included", v.Turns[1].Counts.Calls, 4)
+	eq(t, "turn 2 calls, its sub-agent's left out", v.Turns[1].Counts.Calls, 2)
 	eq(t, "hooks-only calls", v.Turns[2].Counts.Calls, 0)
+}
+
+// 070 AC11: the grouping of the JSON export, version 1, keeps a sub-agent's steps under its
+// tool and in its turn's counts, and has none of the newer fields.
+func TestView_OldGrouping(t *testing.T) {
+	x := seedFixture(true)
+	x.old = true
+	v := x.view(t, true)
+	task := mustTool(t, v, "t4")
+	if task.Sub == nil || task.Spawned != nil || len(v.Agents) != 0 || v.Overview.Split != nil {
+		t.Fatalf("t4 sub %v, spawned %+v, agents %+v, split %+v", task.Sub, task.Spawned, v.Agents, v.Overview.Split)
+	}
+	eq(t, "sub-agent label", task.Sub.Label, "Explore")
+	eq(t, "sub-agent calls", task.Sub.Calls, 2)
+	eq(t, "sub-agent steps", fmt.Sprint(stepNumbers(task.Sub.Steps)), "[7 8]")
+	eq(t, "sub-agent last step", task.Sub.Steps[1].Did, "reported back to the main agent")
+	eq(t, "turn 2 counts", fmt.Sprintf("%+v", v.Turns[1].Counts), "{Calls:4 Tools:2 Changed:0 Read:0 Searched:1 Sites:0 Failed:0}")
+	eq(t, "turns", v.Overview.Turns, 3)
+	eq(t, "prompts", v.Overview.Prompts, 0)
 }
 
 // 017 AC2: every "Needs a look" item has a kind, and the overview counts them by kind in a

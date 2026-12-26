@@ -32,12 +32,16 @@ export function usd(s, places = 2) {
   return `$${BigInt(w).toLocaleString("en-US")}${places ? `.${f}` : ""}`;
 }
 
+// lowerBound marks an amount that may leave something out: "≥ $1.23". One below a cent stays
+// "< $0.01", as "≥ < $0.01" cannot be read; its hover still says what was left out.
+const lowerBound = (text) => (text.startsWith("<") ? text : `≥ ${text}`);
+
 const n = (v) => Number(v || 0);
 const calls = (k) => (k === 1 ? "1 call" : `${k} calls`);
 
-// totalCost is a total's cell: { text, title }. A partial total is "≥ $1.23" and its hover
-// says how many calls were left out and why; a total with no priced call but calls left
-// out is "—".
+// totalCost is a total's cell: { text, title }. A partial total is "≥ $1.23", or "< $0.01"
+// below a cent, and its hover says how many calls were left out and why; a total with no
+// priced call but calls left out is "—".
 export function totalCost(t) {
   if (!t) return { text: "—", title: "" };
   const left = n(t.no_price) + n(t.no_usage);
@@ -48,7 +52,8 @@ export function totalCost(t) {
   if (n(t.estimated)) lines.push(`${calls(n(t.estimated))} estimated: no 5m/1h cache-write split reported, so every cache write is at the 5-minute rate.`);
   if (n(t.errored)) lines.push(`${calls(n(t.errored))} failed with no usage and cost nothing.`);
   if (!n(t.priced) && left) return { text: "—", title: lines.join("\n") };
-  return { text: `${t.partial ? "≥ " : ""}${usd(t.usd)}`, title: lines.join("\n") };
+  const amount = usd(t.usd);
+  return { text: t.partial ? lowerBound(amount) : amount, title: lines.join("\n") };
 }
 
 // callCost is one call's cost: { text, title }. A call with no price reads "— no price for
@@ -60,7 +65,8 @@ export function callCost(c) {
       const notes = [explain(c.source)];
       if (c.estimated) notes.push("Estimated: no 5m/1h cache-write split reported, so every cache write is at the 5-minute rate.");
       if (c.at_least) notes.push("At least: the reply was cut short or a count was not reported.");
-      return { text: `${c.at_least ? "≥ " : ""}${usd(c.usd)}${c.estimated ? " (estimated)" : ""}`, title: notes.join("\n") };
+      const amount = usd(c.usd);
+      return { text: `${c.at_least ? lowerBound(amount) : amount}${c.estimated ? " (estimated)" : ""}`, title: notes.join("\n") };
     }
     case "no_price":
       return { text: `— ${c.reason}`, title: `${explain(c.source)}\nThe price table has no row for this model at the call's time, so it is left out of every total.` };

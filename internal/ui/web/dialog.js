@@ -29,6 +29,13 @@ export function findTool(view, id) {
     if (hit) return hit;
     for (const l of t.hook_tools || []) if (l.id === id) return { line: l, turn: t.n, step: null };
   }
+  for (const a of (view && view.agents) || []) {
+    for (const r of a.runs || []) {
+      const hit = walk(r.steps, r.turn || 0);
+      if (hit) return hit;
+    }
+    for (const l of a.hook_tools || []) if (l.id === id) return { line: l, turn: a.turn || 0, step: null };
+  }
   return null;
 }
 

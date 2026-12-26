@@ -128,6 +128,9 @@ func TestTagSettings(t *testing.T) {
 		t.Errorf("git's method = %v", env["GIT_HTTP_PROXY_AUTHMETHOD"])
 	}
 	delete(env, "GIT_HTTP_PROXY_AUTHMETHOD")
+	if env[HintHeadersKey] != "1" { // spec 070 AC19: a launch's settings carry the hint variable
+		t.Errorf("%s = %v, want 1", HintHeadersKey, env[HintHeadersKey])
+	}
 	tagged := 0
 	for _, entries := range after["hooks"].(map[string]any) {
 		for _, e := range entries.([]any) {

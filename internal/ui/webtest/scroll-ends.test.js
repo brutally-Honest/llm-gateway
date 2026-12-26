@@ -38,6 +38,7 @@ const FADED = [
   ".call-reply.is-capped .tx-b", // a call's reply, capped until "Show all"
   ".diff",
   ".sessions-page > .sp-list",
+  ".files-box", // the Files page's list and one file's history (spec 070)
 ];
 // Scrolling areas that are not inside a card: the turn list beside the story and a
 // dialog's own body, which scroll like a page.

@@ -1,0 +1,292 @@
+{
+ "since": "2026-12-20T10:00:00Z",
+ "items": [
+  {
+   "model": "claude-opus-5-6",
+   "main": {
+    "calls": 6,
+    "input": {
+     "value": 900,
+     "unreported": 0
+    },
+    "output": {
+     "value": 2100,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 6000,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 40000,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.2200",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   },
+   "subagents": {
+    "calls": 0,
+    "input": {
+     "value": 0,
+     "unreported": 0
+    },
+    "output": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.0000",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   },
+   "total": {
+    "calls": 6,
+    "input": {
+     "value": 900,
+     "unreported": 0
+    },
+    "output": {
+     "value": 2100,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 6000,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 40000,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.2200",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   }
+  },
+  {
+   "model": "claude-sonnet-5-6",
+   "main": {
+    "calls": 0,
+    "input": {
+     "value": 0,
+     "unreported": 0
+    },
+    "output": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 0,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.0000",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   },
+   "subagents": {
+    "calls": 5,
+    "input": {
+     "value": 470,
+     "unreported": 0
+    },
+    "output": {
+     "value": 1220,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 2900,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 8900,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.0370",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   },
+   "total": {
+    "calls": 5,
+    "input": {
+     "value": 470,
+     "unreported": 0
+    },
+    "output": {
+     "value": 1220,
+     "unreported": 0
+    },
+    "cache_write": {
+     "value": 2900,
+     "unreported": 0
+    },
+    "cache_read": {
+     "value": 8900,
+     "unreported": 0
+    },
+    "cost": {
+     "usd": "0.0370",
+     "source": "published",
+     "priced": 1,
+     "no_price": 0,
+     "no_price_models": [],
+     "no_usage": 0,
+     "errored": 0,
+     "estimated": 0,
+     "at_least": 0,
+     "partial": false
+    }
+   }
+  }
+ ],
+ "total": {
+  "main": {
+   "calls": 6,
+   "input": {
+    "value": 900,
+    "unreported": 0
+   },
+   "output": {
+    "value": 2100,
+    "unreported": 0
+   },
+   "cache_write": {
+    "value": 6000,
+    "unreported": 0
+   },
+   "cache_read": {
+    "value": 40000,
+    "unreported": 0
+   },
+   "cost": {
+    "usd": "0.2200",
+    "source": "published",
+    "priced": 1,
+    "no_price": 0,
+    "no_price_models": [],
+    "no_usage": 0,
+    "errored": 0,
+    "estimated": 0,
+    "at_least": 0,
+    "partial": false
+   }
+  },
+  "subagents": {
+   "calls": 5,
+   "input": {
+    "value": 470,
+    "unreported": 0
+   },
+   "output": {
+    "value": 1220,
+    "unreported": 0
+   },
+   "cache_write": {
+    "value": 2900,
+    "unreported": 0
+   },
+   "cache_read": {
+    "value": 8900,
+    "unreported": 0
+   },
+   "cost": {
+    "usd": "0.0370",
+    "source": "published",
+    "priced": 1,
+    "no_price": 0,
+    "no_price_models": [],
+    "no_usage": 0,
+    "errored": 0,
+    "estimated": 0,
+    "at_least": 0,
+    "partial": false
+   }
+  },
+  "total": {
+   "calls": 11,
+   "input": {
+    "value": 1370,
+    "unreported": 0
+   },
+   "output": {
+    "value": 3320,
+    "unreported": 0
+   },
+   "cache_write": {
+    "value": 8900,
+    "unreported": 0
+   },
+   "cache_read": {
+    "value": 48900,
+    "unreported": 0
+   },
+   "cost": {
+    "usd": "0.2570",
+    "source": "published",
+    "priced": 1,
+    "no_price": 0,
+    "no_price_models": [],
+    "no_usage": 0,
+    "errored": 0,
+    "estimated": 0,
+    "at_least": 0,
+    "partial": false
+   }
+  }
+ }
+}

@@ -17,6 +17,18 @@ test("exchangeHeadersUrlRoundTrips", () => {
   assert.deepEqual(parseRoute(h), r);
 });
 
+// spec 070: the Files page's range, search and file are in the hash.
+test("filesUrlRoundTrips", () => {
+  assert.deepEqual(parseRoute("#/files"), { name: "files", path: "", q: "", range: "30d" });
+  assert.equal(parseRoute("#/files?range=never").range, "30d");
+  assert.equal(parseRoute("#/filesystem").name, "unknown");
+  for (const r of [
+    { name: "files", path: "", q: "", range: "30d" },
+    { name: "files", path: "", q: "a b&c?", range: "7d" },
+    { name: "files", path: "/home/me/a b/c?d#e&f.go", q: "x", range: "today" },
+  ]) assert.deepEqual(parseRoute(buildRoute(r)), r);
+});
+
 test("oldRoutesStillParse", () => {
   assert.deepEqual(parseRoute(""), { name: "sessions", kind: "all", q: "", account: "", page: 1 });
   assert.deepEqual(parseRoute("#/"), { name: "sessions", kind: "all", q: "", account: "", page: 1 });

@@ -11,6 +11,7 @@ package export
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
@@ -44,6 +45,7 @@ func session(b *strings.Builder, v timeline.View, incomplete bool) {
 		b.WriteString(IncompleteNote + "\n\n")
 	}
 	overview(b, v.Overview)
+	whoDidWhat(b, v)
 	for _, t := range v.Turns {
 		turn(b, t)
 	}
@@ -59,10 +61,15 @@ func session(b *strings.Builder, v timeline.View, incomplete bool) {
 	if len(v.SideCalls) > 0 {
 		b.WriteString("## Side calls\n\n")
 		for _, s := range v.SideCalls {
-			fmt.Fprintf(b, "- %s: %s (%s)\n", s.At, code(s.Name), esc(s.Status))
+			who := ""
+			if s.Agent != "" {
+				who = " for " + code(s.Agent)
+			}
+			fmt.Fprintf(b, "- %s: %s (%s)%s\n", s.At, code(s.Name), esc(s.Status), who)
 		}
 		b.WriteString("\n")
 	}
+	subagents(b, v.Agents)
 	files(b, v.Files)
 	commands(b, v.Commands)
 	sites(b, v.Sites)
@@ -96,6 +103,9 @@ func overview(b *strings.Builder, o timeline.Overview) {
 	}
 	row("Models", strings.Join(models, ", "))
 	row("Turns", fmt.Sprint(o.Turns))
+	if o.UserCommands > 0 {
+		row("Commands you ran (`!`)", fmt.Sprint(o.UserCommands))
+	}
 	row("Model calls", fmt.Sprint(o.Calls))
 	tk := o.Tokens
 	incomplete := ""
@@ -159,13 +169,20 @@ func turn(b *strings.Builder, t timeline.Turn) {
 	if t.Background {
 		meta = append(meta, "started by the client for a background task")
 	}
+	if t.Kind == timeline.TurnMessage {
+		meta = append(meta, "a message from a separate session")
+	}
 	if t.HooksOnly {
 		meta = append(meta, "hooks only: no model call captured")
 	}
 	if len(meta) > 0 {
 		b.WriteString(strings.Join(meta, " | ") + "\n\n")
 	}
-	quote(b, t.Prompt)
+	if t.Command != nil {
+		userCommand(b, *t.Command) // its prompt is the command again
+	} else {
+		quote(b, t.Prompt)
+	}
 	if t.PromptSource == timeline.PromptFromHook {
 		b.WriteString("(prompt taken from the client's prompt hook: the stored request held no typed text)\n\n")
 	}
@@ -206,6 +223,9 @@ func step(b *strings.Builder, s timeline.Step, indent string) {
 		head += " [errored " + esc(s.Status) + "]"
 	}
 	b.WriteString(indent + "- " + head + "\n")
+	for _, r := range s.Reads {
+		b.WriteString(indent + "  - " + esc(r.Text) + "\n")
+	}
 	for _, tl := range s.Tools {
 		toolLine(b, tl, indent+"  ")
 	}
@@ -223,6 +243,9 @@ func toolLine(b *strings.Builder, t timeline.ToolLine, indent string) {
 	}
 	b.WriteString(s + "\n")
 	effects(b, t.Effects, indent+"  ")
+	if a := t.Spawned; a != nil {
+		fmt.Fprintf(b, "%s  - Started subagent %s (%s), %s\n", indent, code(a.Name), esc(a.State.Word), count(a.Calls, "call"))
+	}
 	if t.Sub != nil {
 		fmt.Fprintf(b, "%s  - Sub-agent %s, %d calls\n", indent, code(t.Sub.Label), t.Sub.Calls)
 		for _, st := range t.Sub.Steps {
@@ -310,10 +333,21 @@ func files(b *strings.Builder, f timeline.FilesList) {
 
 func commands(b *strings.Builder, c timeline.CommandsList) {
 	b.WriteString("## Commands\n\n")
+	if len(c.Yours) > 0 {
+		b.WriteString("You ran:\n\n")
+		for _, y := range c.Yours {
+			fmt.Fprintf(b, "- turn %d: %s\n", y.Turn, code(y.Text))
+		}
+		b.WriteString("\n")
+	}
 	if len(c.Items) == 0 {
+		if len(c.Yours) > 0 {
+			return
+		}
 		b.WriteString(orNone(esc(c.Empty)) + "\n\n")
 		return
 	}
+	b.WriteString("The agents ran:\n\n")
 	for _, it := range c.Items {
 		fmt.Fprintf(b, "- [%s] %s\n", esc(it.State.Word), code(it.Summary))
 	}
@@ -339,6 +373,10 @@ func sites(b *strings.Builder, s timeline.SitesList) {
 	b.WriteString("\n")
 }
 
+// opensHTML is a "<" that starts a line, after any quote or list markers: there it can open
+// an HTML block, such as a comment that hides the rest of the document.
+var opensHTML = regexp.MustCompile(`^([ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*)<`)
+
 // quote writes text as a block quote, so a prompt or answer with its own headings or
 // fences cannot break the document's structure; it writes nothing for empty text. Every
 // kind of line break (CRLF, a lone CR) ends a quoted line, as Markdown reads them all as
@@ -350,7 +388,7 @@ func quote(b *strings.Builder, text string) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-		b.WriteString("> " + l + "\n")
+		b.WriteString("> " + opensHTML.ReplaceAllString(l, `${1}\<`) + "\n")
 	}
 	b.WriteString("\n")
 }
@@ -392,6 +430,14 @@ func esc(s string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// count is "1 call" or "3 calls".
+func count(n int, one string) string {
+	if n != 1 {
+		one += "s"
+	}
+	return fmt.Sprintf("%d %s", n, one)
 }
 
 func first(a, b string) string {

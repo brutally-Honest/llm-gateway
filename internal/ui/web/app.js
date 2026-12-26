@@ -17,6 +17,7 @@ import { startHealthPoll } from "./health.js";
 import { installFades } from "./fade.js";
 import { createExchangePage } from "./exchange-detail.js";
 import { createUngroupedPage } from "./ungrouped-list.js";
+import { createFilesPage } from "./files-page.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -724,6 +725,7 @@ async function showSession(id) {
     noteOpener: (node) => calls.noteOpener(node),
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
     loadTool: (tid) => getJSON(`sessions/${enc(id)}/tools/${enc(tid)}`),
+    loadTools: () => getJSON(`sessions/${enc(id)}/tools`),
     loadDiff: (eid) => getJSON(`effects/${enc(eid)}/diff`),
     loadContent: (eid) => getJSON(`effects/${enc(eid)}/content`),
   });
@@ -1031,6 +1033,15 @@ function showSessions() {
   loadTodayNow();
 }
 
+// showFiles shows the Files page; a change of its range, search or file keeps the page.
+let filesSync = null;
+function showFiles(r) {
+  const pg = createFilesPage(r, { getJSON, onRoute: (next) => (location.hash = buildRoute({ name: "files", ...next })) });
+  filesSync = { apply: (next) => pg.apply(next) };
+  app.replaceChildren(pg.el);
+  closeStream = openStream((name) => name === "pruned" && reloadAll(), () => {}, "stream", () => pg.refresh());
+}
+
 function route() {
   const forced = forceReload;
   forceReload = false;
@@ -1050,7 +1061,12 @@ function route() {
     listSync.apply(next);
     return;
   }
+  if (filesSync && next.name === "files" && !forced) {
+    filesSync.apply(next);
+    return;
+  }
   if (next.name !== "sessions") root.removeAttribute("data-boot");
+  filesSync = null;
   sessionSync = null;
   listSync = null;
   cancelTyping();
@@ -1085,6 +1101,8 @@ function route() {
     showExchange(r);
   } else if (r.name === "unassigned") {
     showUnassigned();
+  } else if (r.name === "files") {
+    showFiles(r);
   } else {
     app.replaceChildren(note("empty", "Nothing here."));
   }

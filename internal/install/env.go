@@ -115,6 +115,10 @@ type Client struct {
 	// the dry run diff these views, so a key of the user's, which may hold a secret, is
 	// never printed. Nil means the whole file is diffed.
 	OwnedSettings func(doc []byte) []byte
+	// HintAdvice says why the settings file data lacks what only improves what is recorded
+	// (spec 070 AC19), or "" when it has it. Doctor shows a gap as a warning, never a
+	// failure. Nil means the client has no such setting.
+	HintAdvice func(data []byte) string
 	// ShellFunc is the shell function, given the API listener's base URL, the settings
 	// file as written in the shell (with $HOME), the absolute path of the record of runs
 	// that missed the gateway ("" for none; spec 051 D8), the installed binary as written

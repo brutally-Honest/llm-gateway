@@ -27,6 +27,12 @@ Usage:
   gateway probe                check that the real gateway answers (the claude function runs it)
   gateway launch-settings      write the settings file of one launch (the claude function runs it)
   gateway dump                 read the capture store
+  gateway sessions [flags]     list sessions (--since 7d, --limit N, --json)
+  gateway turns <session-id>   one session's turns (--json)
+  gateway agents <session-id>  who did what in one session (--json)
+  gateway files [<path>]       files changed in a range, or one file's history (--json)
+  gateway tools [flags]        tool calls and run times (--since 7d or --session <id>; --json)
+  gateway costs [flags]        cost by model, main agent and subagents (--since 30d; --json)
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
   gateway help                 this text (also -h, --help)
@@ -207,6 +213,7 @@ func claudeClient() install.Client {
 		},
 		MergeSettings: claudecode.MergeSettings,
 		OwnedSettings: claudecode.OwnedSettings,
+		HintAdvice:    claudecode.HintAdvice,
 		ShellFunc:     claudecode.ShellFunc,
 		TagsLaunches:  claudecode.TagsLaunches,
 		SandboxOn: func(e *install.Env) []install.UserSetting {

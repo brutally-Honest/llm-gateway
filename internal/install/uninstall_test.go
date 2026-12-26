@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
 // stateRel is the gateway's state folder under the fake home, where today's rules put it.
@@ -54,6 +56,33 @@ func TestUninstallRemovesTokenKeepsRecords(t *testing.T) {
 	containsFlat(t, keep, "~/.local/state/llm-gateway/startup-error.json (the last startup error record)")
 	if c, u := strings.Index(keep, "(your config)"), strings.Index(keep, "uncaptured-runs"); c < 0 || u < c {
 		t.Fatalf("records not listed after the config:\n%s", keep)
+	}
+}
+
+// Spec 070 AC19: the settings file install made carries the hint variable, and uninstall
+// removes that file, the variable with it.
+func TestUninstallRemovesHintHeaders(t *testing.T) {
+	f := newFake(t, "linux")
+	c := testClient()
+	c.Settings = func(cfg config.Config, sandbox bool) []byte {
+		out, _ := json.MarshalIndent(map[string]any{
+			"env":     map[string]string{"ANTHROPIC_BASE_URL": "http://" + cfg.ListenAddr + "/anthropic", "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"},
+			"sandbox": sandbox,
+		}, "", "  ")
+		return append(out, '\n')
+	}
+	if code := Install(f.env, c, InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("install exit %d\n%s", code, f.out)
+	}
+	settings := filepath.Join(f.env.Home, ".config/llm-gateway/claude-settings.json")
+	if data, err := os.ReadFile(settings); err != nil || !strings.Contains(string(data), `"CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"`) {
+		t.Fatalf("install did not write the hint variable: %v\n%s", err, data)
+	}
+	if code := Uninstall(f.env, c, UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("uninstall exit %d\n%s", code, f.out)
+	}
+	if exists(settings) {
+		t.Fatal("uninstall kept the settings file with the hint variable")
 	}
 }
 

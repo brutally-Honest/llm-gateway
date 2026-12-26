@@ -35,6 +35,19 @@ test("totalCostMarksPartial", () => {
   assert.match(est.title, /1 call may have used more/);
 });
 
+// 070: a partial total below a cent is "< $0.01", never "≥ < $0.01"; the hover keeps the reason.
+test("aPartialCostBelowACentReadsAsOne", () => {
+  const small = totalCost(total({ usd: "0.0049", no_price: 2, no_price_models: ["m9"], partial: true }));
+  assert.equal(small.text, "< $0.01");
+  assert.match(small.title, /2 calls left out: no price for m9/);
+  assert.equal(totalCost(total({ usd: "0.005", no_price: 2, partial: true })).text, "≥ $0.01", "a cent keeps its mark");
+
+  const call = callCost({ status: "priced", source: "Test", usd: "0.0049", at_least: true });
+  assert.equal(call.text, "< $0.01");
+  assert.match(call.title, /At least: the reply was cut short/);
+  assert.equal(callCost({ status: "priced", usd: "0.0049", at_least: true, estimated: true }).text, "< $0.01 (estimated)");
+});
+
 // spec 020 E5: nothing priced but calls left out is "—"; nothing at all is $0.00.
 test("totalCostWithNothingPriced", () => {
   assert.equal(totalCost(total({ usd: "0", priced: 0, no_price: 1, no_price_models: ["m9"], partial: true })).text, "—");

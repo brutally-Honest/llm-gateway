@@ -1,0 +1,387 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtdW5hbnN3ZXJlZCJd",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Fix",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:01:23Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-unanswered",
+      "turns": 5,
+      "calls": 5,
+      "time": {
+        "clock_ms": 83000,
+        "model_ms": 7000,
+        "tool_ms": 0,
+        "wait_ms": 1000,
+        "between_ms": 75000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4655
+      },
+      "needs_look": [
+        {
+          "kind": "failed_call",
+          "tone": "bad",
+          "glyph": "✗",
+          "title": "Model call #1 failed: 529 overloaded_error",
+          "sub": "turn 1",
+          "go": "Open",
+          "target": {
+            "kind": "call",
+            "id": "fx-unanswered-01",
+            "turn": 1
+          }
+        },
+        {
+          "kind": "failed_call",
+          "tone": "bad",
+          "glyph": "✗",
+          "title": "Model call #3 failed: 529 overloaded_error",
+          "sub": "turn 3",
+          "go": "Open",
+          "target": {
+            "kind": "call",
+            "id": "fx-unanswered-03",
+            "turn": 3
+          }
+        },
+        {
+          "kind": "failed_call",
+          "tone": "bad",
+          "glyph": "✗",
+          "title": "Model call #4 failed: 529 overloaded_error",
+          "sub": "turn 4",
+          "go": "Open",
+          "target": {
+            "kind": "call",
+            "id": "fx-unanswered-04",
+            "turn": 4
+          }
+        }
+      ],
+      "more_look": 0,
+      "look_kinds": [
+        {
+          "kind": "failed_call",
+          "count": 3,
+          "words": "3 failed model calls"
+        }
+      ],
+      "tokens": {
+        "input": 207,
+        "output": 421,
+        "cache_write": 1000,
+        "cache_read": 8070,
+        "incomplete": true,
+        "cost": {
+          "usd": "0.015862",
+          "source": "Anthropic",
+          "priced": 2,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 3,
+          "errored": 0,
+          "estimated": 2,
+          "at_least": 0,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "5f6c664a18ba4548",
+        "prompt": "Fix",
+        "title": "Fix",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "end": {
+          "glyph": "✗",
+          "word": "ended by error"
+        },
+        "clock_ms": 2000,
+        "model_ms": 1000,
+        "tool_ms": 0,
+        "wait_ms": 1000,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-unanswered-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 1000,
+            "did": "failed",
+            "errored": true,
+            "status": "529 overloaded_error"
+          }
+        ],
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "1b244fc763aa5ffe",
+        "prompt": "Fixture names are wrong too.",
+        "title": "Fixture names are wrong too.",
+        "at": "2026-07-06T10:00:10Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 2,
+            "exchange_id": "fx-unanswered-02",
+            "at": "2026-07-06T10:00:10Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Renamed.",
+        "answer_call": 2,
+        "figure": "boxes"
+      },
+      {
+        "n": 3,
+        "hash": "553d2d7f87b91c3b",
+        "prompt": "Add a test.",
+        "title": "Add a test.",
+        "at": "2026-07-06T10:01:00Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "end": {
+          "glyph": "✗",
+          "word": "ended by error"
+        },
+        "clock_ms": 1000,
+        "model_ms": 1000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 3,
+            "exchange_id": "fx-unanswered-03",
+            "at": "2026-07-06T10:01:00Z",
+            "dur_ms": 1000,
+            "did": "failed",
+            "errored": true,
+            "status": "529 overloaded_error"
+          }
+        ],
+        "figure": "boxes"
+      },
+      {
+        "n": 4,
+        "hash": "6088937c349d9985",
+        "prompt": "Add a test.\nName it after the parser.",
+        "title": "Add a test. Name it after the parser.",
+        "at": "2026-07-06T10:01:10Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "end": {
+          "glyph": "✗",
+          "word": "ended by error"
+        },
+        "clock_ms": 1000,
+        "model_ms": 1000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 4,
+            "exchange_id": "fx-unanswered-04",
+            "at": "2026-07-06T10:01:10Z",
+            "dur_ms": 1000,
+            "did": "failed",
+            "errored": true,
+            "status": "529 overloaded_error"
+          }
+        ],
+        "figure": "boxes"
+      },
+      {
+        "n": 5,
+        "hash": "3a3df5c4dd3c0ef0",
+        "prompt": "Add a test.\nName it after the parser.\nThen run it.",
+        "title": "Add a test. Name it after the parser. Then run it.",
+        "at": "2026-07-06T10:01:20Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 5,
+            "exchange_id": "fx-unanswered-05",
+            "at": "2026-07-06T10:01:20Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Added, and it passes.",
+        "answer_call": 5,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4655,
+      "first": null,
+      "growth": null,
+      "peak": 4655,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-unanswered-01",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 2,
+          "exchange_id": "fx-unanswered-02",
+          "turn": 2,
+          "ctx": 4622,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 3,
+          "exchange_id": "fx-unanswered-03",
+          "turn": 3,
+          "ctx": null,
+          "delta": null,
+          "why": "added #2's reply, your next prompt"
+        },
+        {
+          "n": 4,
+          "exchange_id": "fx-unanswered-04",
+          "turn": 4,
+          "ctx": null,
+          "delta": null,
+          "why": "added #2's reply, your next prompt"
+        },
+        {
+          "n": 5,
+          "exchange_id": "fx-unanswered-05",
+          "turn": 5,
+          "ctx": 4655,
+          "delta": 33,
+          "why": "added #2's reply, your next prompt"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}

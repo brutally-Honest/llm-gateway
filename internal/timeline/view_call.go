@@ -209,6 +209,11 @@ func callPlaces(v View) (map[string]callPlace, []string) {
 	for _, t := range v.Turns {
 		walk(t.Steps, t.N, "")
 	}
+	for _, a := range v.Agents {
+		for _, r := range a.Runs {
+			walk(r.Steps, r.Turn, a.Name)
+		}
+	}
 	for i := range v.SideCalls {
 		s := &v.SideCalls[i]
 		places[s.ExchangeID] = callPlace{side: s}

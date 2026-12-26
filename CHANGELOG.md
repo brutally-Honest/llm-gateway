@@ -7,7 +7,44 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-27
+
+**After this upgrade an older gateway cannot open your store.** 1.2.0 changes the store to
+schema 8 the first time it starts, and an older gateway then refuses it (`schema newer than
+gateway`). Make a copy first: [Back up the store](docs/capture.md#7-back-up-the-store). To go
+back to an older version, put that copy in place of the store. Then upgrade, run
+`gateway install`, and open a new terminal.
+
 ### Added
+- [Main agent and subagents](docs/ui.md#subagents): a session that started subagents has a
+  **Main agent | Agents N** switch above its turns. **Agents** lists each subagent with its
+  name, state, type, models, runs, calls, failed calls, run, model and tool time, and cost. A
+  subagent that is messaged again gets a new run. Calls, tool calls, tokens and cost of the main
+  agent and the subagents add up to the session's totals. Run times do not add up, because
+  agents run side by side. A subagent whose calls did not name it is marked "guessed".
+- [Turns](docs/ui.md#turns): the turn list holds only what you typed and your `!` commands. A
+  subagent's report or message is a step, "Read the report from …", in the turn that was open
+  when it arrived. The prompt counts are true: prompts and `!` commands are counted apart, and a
+  subagent's messages are not prompts.
+- [`!` commands](docs/ui.md#-commands): each `!` command you ran has its own row, with its
+  output, its errors and the reply the agent gave, if it gave one. Its exit code and its time
+  read "not reported".
+- [Files page](docs/ui.md#files-page): `#/files` lists the files changed in a range, with a
+  search on the path. Each file has a history across sessions: every change with its session,
+  turn, agent, tool, lines and diff. **All history** on a changed file in a session opens it.
+- [Tools and cost](docs/ui.md#tools-and-cost-cards): the sessions page shows a Tools card (calls,
+  failed calls, typical, longest and total run time) and a Cost by model card, split into main
+  agent and subagents, for the range you pick. A session has a Tools tab. The Agent tool has no
+  time, and a line says how many sessions had no hooks, so their tool calls are not counted.
+- [Read commands](docs/ui.md#read-commands): `gateway files`, `gateway tools`, `gateway costs`,
+  `gateway sessions`, `gateway turns` and `gateway agents` print what the pages show. They only
+  read, they work while the gateway runs or is stopped, and with `--json` each writes one
+  document that starts with `format` and `version`.
+- The [Markdown export](docs/ui.md#session-export) has a "Who did what" table, your `!` commands
+  with their output, and a "Subagents" part with each one's runs.
+- `gateway install` now also sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` in the gateway's own
+  Claude settings file, so Claude Code says what kind of call each one is. `gateway doctor`
+  reports it when it is missing.
 - [More than one account](docs/clients/claude-code.md#more-than-one-account): each session is
   labelled with the Claude config folder it came from, under a name you can choose, and with a
   short label of the organisation billed. The sessions list shows it and can be filtered by
@@ -27,7 +64,23 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   old function keeps working as before, and `gateway doctor` says which one you have. Commands in
   Claude Code's sandbox and SOCKS connections are linked as before.
 
+### Changed
+- Turn numbers of old sessions can differ from what 1.1.0 showed, because a subagent's report and
+  the client's own notes are no longer turns. The totals do not change.
+- The JSON export stays version 1, with the grouping it has always had. See
+  [JSON format, version 1](docs/ui.md#json-format-version-1).
+- Store schema 8 adds the run time each tool hook reports and an index for file changes. See
+  [What is in the store](docs/capture.md#2-what-is-in-it).
+
 ### Fixed
+- The first prompt of a session could show twice, once as a turn seen only by hooks. It shows
+  once.
+- A very large session that took more than 5 seconds to read could open with some prompts as empty
+  rows. The page now waits and asks again.
+- Calls of Claude Opus 5.6 and Claude Sonnet 5.6 had no price, so they were left out of every
+  cost. They are priced from 2026-12-21, the day both were released.
+- A partial cost below one cent read "≥ < $0.01". It reads "< $0.01", and its hover still says that
+  some calls have no price.
 - In a wide window the sessions list wrote long values over the next column ("25 failed" over
   "790 commands"). Text now wraps inside its column at every width, a cut title, folder line or
   prompt in the turn list has its full text as a tooltip, and on a phone a turn's times are no
@@ -272,7 +325,8 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
-[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.2.0
 [1.1.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.1.0
 [1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
 [1.0.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.0

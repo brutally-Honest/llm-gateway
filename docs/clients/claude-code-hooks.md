@@ -120,8 +120,14 @@ Two viewer texts come from hook events. They appear in the web UI:
   That event was not seen in the test runs, so a denied call can show `not run` instead.
 - **What is reported:** the gateway sees what Claude Code reports, not the real effect of
   a tool on the file system or network (see [PLAN.md §3](../../PLAN.md#3-client-support)).
-- **Sub-agents:** their events carry an agent id and type, shown as labels on the event
-  and its tool call. They are not nested under the parent's tool call.
+- **Sub-agents:** their events carry an agent id and type. Each subagent has its own group on
+  the session page, with its runs and its own tool calls. A subagent that another subagent
+  started is nested under that parent's group. The Agent call that started a subagent links
+  to its group. An agent type with no agent id does not make a call a subagent's.
+- **Run time:** PostToolUse and PostToolUseFailure carry `duration_ms`: how long the tool ran,
+  with any wait for an approval left out. The gateway stores it in `hook_events.duration_ms`
+  for hooks that send it. For a call without one, the gap between its hooks is used, and the
+  page marks that time with `≈`.
 - **Hook events with no session id (known v1 gap):** they are stored, but not visible in the web UI:
   its ungrouped list has no hook entries.
   A session id known from an exchange or a hook event is listed normally.

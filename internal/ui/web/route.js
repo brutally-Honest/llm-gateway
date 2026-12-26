@@ -1,5 +1,6 @@
 // Hash routes. A call's URL is #/sessions/{id}/call/{exchangeId} (spec 017 AC5).
 import { normalizeKind } from "./filters.js";
+import { RANGES } from "./range.js";
 
 const enc = encodeURIComponent;
 
@@ -35,6 +36,12 @@ export function parseRoute(hash) {
       const p = new URLSearchParams(h.slice(3));
       return { name: "sessions", kind: normalizeKind(p.get("kind")), q: capQuery(p.get("q")), account: p.get("account") || "", page: readPage(p.get("page")) };
     }
+    // the Files page (spec 070): #/files?range=30d&q=api and one file's #/files/<path>
+    if (h === "#/files" || h.startsWith("#/files?") || h.startsWith("#/files/")) {
+      const [at, query = ""] = h.split("?");
+      const p = new URLSearchParams(query);
+      return { name: "files", path: decodeURIComponent(at.slice(8)), q: capQuery(p.get("q")), range: RANGES.includes(p.get("range")) ? p.get("range") : "30d" };
+    }
     if (h === "#/ungrouped") return { name: "ungrouped" };
     if (h === "#/effects/unassigned") return { name: "unassigned" };
     if (h.startsWith("#/exchanges/")) {
@@ -67,6 +74,12 @@ export function buildRoute(r) {
       if (r.account) parts.push(`account=${enc(r.account)}`);
       if (readPage(String(r.page)) > 1) parts.push(`page=${readPage(String(r.page))}`);
       return parts.length ? `#/?${parts.join("&")}` : "#/";
+    }
+    case "files": {
+      const parts = [];
+      if (r.range && r.range !== "30d") parts.push(`range=${enc(r.range)}`);
+      if (r.q) parts.push(`q=${enc(r.q)}`);
+      return `#/files${r.path ? `/${enc(r.path)}` : ""}${parts.length ? `?${parts.join("&")}` : ""}`;
     }
     case "ungrouped":
       return "#/ungrouped";
