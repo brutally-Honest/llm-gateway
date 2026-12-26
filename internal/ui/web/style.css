@@ -250,11 +250,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 pre { --fade-bg: var(--bg); --pad-b: var(--s2); }
 .md pre { --fade-bg: var(--sel); --pad-b: var(--s1); }
 .reminder-list pre { --fade-bg: var(--panel); }
-.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-costs > .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
-pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-costs > .sp-card-body::after {
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-card-body::after {
   content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; z-index: 2; height: var(--s6); margin-top: calc(-1 * var(--s6)); opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-costs > .sp-card-body.fades::after { opacity: 1; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-card-body.fades::after { opacity: 1; }
 /* a box with no height of its own never scrolls: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
 /* a diff: added and removed lines by glyph and colour */
@@ -412,13 +412,17 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 }
 /* the card, the box of the sessions list and of the tables of the pages that still use card() */
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
-/* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
-   height less what sits above and below it, so the pager is in view without scrolling the
-   page; short windows keep 360px. 280px is the bar, the title row, the strip, the filters,
-   the pager and the space between them. The height does not depend on the rows, the grey rows,
-   an empty state or the page, so the pager never moves (066). */
-.sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: 360px; overflow: auto; }
+/* the sessions list is a box of fixed height that scrolls inside (029 fix 7), never lower than
+   its header and seven rows (074). It does not depend on the rows, the grey rows, an empty state
+   or the page, so the pager never moves (066). With the range's two tables above it, it ends just
+   past the window's lower edge: every row in the window is whole, and the pager follows the last
+   one. Where the tables stand under it, 280px is what is above and below it, so that the pager is
+   in view: the bar, the title row, the strip, the filters, the pager and the space between. */
+.sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: calc(34px + 7 * var(--row-two)); overflow: auto; }
+.sessions-page { --around: 400px; }
+@media (max-width: 959px) {
 .sessions-page { --around: 280px; }
+}
 @media (max-width: 639px) {
 .sessions-page { --around: 440px; }
 }
@@ -496,31 +500,44 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 /* one line, so a narrow column keeps the folder and cuts the model */
 .sl-table a.splace { display: block; overflow: hidden; text-overflow: ellipsis; }
 }
-/* the range's two tables, side by side under the list, one above the other when narrow. Each
-   keeps one height while it loads, fails or changes range; the tool table's "Show all" makes it
-   longer, which only moves the line below. */
-.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--s5); margin-top: var(--s3); }
-.sp-cards.off { visibility: hidden; }
-@media (max-width: 1279px) {
-.sp-cards { grid-template-columns: minmax(0, 1fr); }
+/* the range's two tables, side by side over the search. Each is a box as high as a header and
+   four rows, whatever it holds: with more it scrolls inside, its header and "All models" staying
+   in view, with fewer the rest is empty. In a narrow window they stand one above the other under
+   the list, which comes first there. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+@media (max-width: 959px) {
+.sp-cards { order: 1; grid-template-columns: minmax(0, 1fr); margin-top: var(--s3); }
+.sl-untied { order: 2; }
 }
-.sp-card { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.sp-card { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .sp-card-head { display: flex; align-items: baseline; gap: var(--s3); height: 24px; white-space: nowrap; overflow: hidden; }
 .sp-card-range { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-/* a header, five rows and "Show all": the cost table scrolls inside past that */
-.sp-card-body { min-height: 244px; overflow-x: auto; }
-.sp-costs > .sp-card-body { height: 244px; overflow: auto; }
-.sp-card-body > .state { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); min-height: 214px; }
-.card-t { min-width: 34rem; }
-.sp-card-body > .show-all { margin-top: var(--s2); }
+/* what the numbers leave out, a few words that are never cut: all of it on hover */
+.sp-card-note { flex: none; margin-left: auto; font-size: var(--fs-xs); color: var(--muted); }
+.sp-card-body { height: calc(34px + 4 * var(--row)); overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sp-card-body > .state { height: 100%; justify-content: center; }
+.card-t { min-width: 34rem; border: 0; border-radius: 0; overflow: visible; }
+.card-t thead th { position: sticky; top: 0; z-index: 1; }
+.card-t tfoot td { position: sticky; bottom: 0; z-index: 1; }
+/* the band stands over the closing row, which stays in view */
+.sp-costs > .sp-card-body::after { bottom: var(--row); }
 .card-t th.w-calls { width: 4rem; }
 .card-t th.w-failed { width: 4.5rem; }
 .card-t th.w-time { width: 5.5rem; }
 .card-t th.w-cost { width: 6.25rem; }
+/* two half-width tables in a small window: closer columns, so that none scrolls sideways */
+@media (min-width: 960px) and (max-width: 1279px) {
+.sp-cards { gap: var(--s3); }
+.card-t { min-width: 0; }
+.card-t th, .card-t td { padding: 0 var(--s2); }
+.card-t th.w-calls { width: 3.5rem; }
+.card-t th.w-failed { width: 4rem; }
+.card-t th.w-time { width: 4.5rem; }
+.card-t th.w-cost { width: 5rem; }
+}
 .card-t td.bad { color: var(--bad); font-weight: 600; }
 .card-t td.muted { color: var(--muted); }
 .card-t tbody td.name, .tools-t tbody th { font-weight: 600; color: var(--hi); }
-.sp-card-note { height: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
 /* what is tied to no session: one quiet line at the end */
 .sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
 /* the guided empty page */

@@ -3,8 +3,7 @@
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { num, plural } from "./fmt.js";
 import { stateBox } from "./parts.js";
-import { RANGE_WORDS } from "./range.js";
-import { cardTable, createRangeCard } from "./tools-card.js";
+import { cardTable, createRangeCard, rangeLine } from "./tools-card.js";
 
 // HEADERS_ONLY says what the split cannot tell: it reads each call's agent id, nothing more.
 export const HEADERS_ONLY = "Subagent calls captured without an agent id count as main agent.";
@@ -25,8 +24,9 @@ export function costRows(data) {
 }
 
 // noPriceText names the models left out of the amounts for want of a price, "" when none.
+const noPrice = (data) => (data.total && data.total.total.cost.no_price_models) || [];
 export function noPriceText(data) {
-  const models = (data.total && data.total.total.cost.no_price_models) || [];
+  const models = noPrice(data);
   return models.length ? `No price for ${models.join(", ")}: not in the amounts.` : "";
 }
 
@@ -37,12 +37,12 @@ export function createCostsCard(getJSON) {
     title: "Cost by model",
     path: "costs",
     getJSON,
-    words: (_, range) => `${RANGE_WORDS[range] ?? ""}, ${LABEL_LONG}`,
+    words: (data, range) => rangeLine(plural((data.items || []).length, "model"), range, LABEL_LONG),
     draw: (data) => {
       if (!(data.items || []).length) return [stateBox({ title: "No model calls in this range." })];
       const rows = costRows(data);
-      return [cardTable("Cost by model", COLUMNS, rows.slice(0, -1), rows[rows.length - 1]).el];
+      return [cardTable("Cost by model", COLUMNS, rows.slice(0, -1), rows[rows.length - 1])];
     },
-    note: noPriceText,
+    note: (data) => (noPrice(data).length ? [`no price for ${plural(noPrice(data).length, "model")}`, noPriceText(data)] : null),
   });
 }

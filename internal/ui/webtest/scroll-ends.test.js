@@ -39,7 +39,7 @@ const FADED = [
   ".diff",
   ".sessions-page > .sp-list",
   ".files-box", // the Files page's list and one file's history (spec 070)
-  ".sp-costs > .sp-card-body", // the cost by model table under the sessions list
+  ".sp-card-body", // the Sessions page's cost by model and Tools tables
 ];
 // Scrolling areas that are not inside a card: the turn list beside the story and a
 // dialog's own body, which scroll like a page.
@@ -95,6 +95,16 @@ test("eachScrollBoxKeepsItsPaddingAndNamesIt", () => {
     const bottom = d["padding-bottom"] === "var(--pad-b)" ? d["--pad-b"] : d["padding-bottom"] ?? all[2] ?? all[0];
     assert.equal(bottom, d["--pad-b"], `${sel}: --pad-b is its bottom padding`);
   }
+});
+
+// the closing row of the cost table stays at the box's lower edge: the band stands over it
+test("theBandLeavesTheClosingRowInView", () => {
+  assert.equal(decl(".sp-costs > .sp-card-body::after").bottom, "var(--row)");
+  assert.equal(decl(".card-t tfoot td").position, "sticky");
+  assert.equal(decl(".card-t tfoot td").bottom, "0");
+  assert.equal(decl(".card-t thead th").position, "sticky");
+  assert.equal(decl(".card-t thead th").top, "0");
+  assert.equal(decl(".card-t").overflow, "visible", "the box scrolls, not the table");
 });
 
 // the band must fade to the colour the box is painted with, in light and dark alike: each

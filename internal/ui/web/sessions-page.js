@@ -531,10 +531,10 @@ export function createSessionsPage(handlers) {
   status.append(checkingMsg, stalledMsg, stalledRetry);
   foot.append(pages.el, status);
 
-  // the cost and tool tables of the range (spec 070), under the rows they load after; they are
-  // not seen until the rows are here
+  // the cost and tool tables of the range (spec 070), over the search (074); their places are
+  // there from the start, and they are read once the rows are here
   const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
-  const cardBox = el("div", "sp-cards off");
+  const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
   const untied = el("p", "sl-untied");
   // firstRun is the page of a store with no session yet (073 AC26): three steps and whether the
@@ -620,7 +620,7 @@ export function createSessionsPage(handlers) {
   }
   // the first run takes the place of everything but the line for what has no session
   const first = firstRun();
-  root.append(title.el, totalsBox, bar, list, foot, cardBox, first.el, untied);
+  root.append(title.el, totalsBox, cardBox, bar, list, foot, first.el, untied);
   let fed = false; // update() has given the page its state
 
   let kind = "all";
@@ -899,7 +899,10 @@ export function createSessionsPage(handlers) {
   // only once the list is known. Health is read each time it comes to be shown.
   function drawFirstRun() {
     const on = fed && state.loaded && !state.error && state.items.length === 0 && !(state.total > 0) && !narrowed();
+    const was = root.className;
     root.className = on ? "sessions-page first" : "sessions-page";
+    // the first session is here: the cards, read while there was none, are read again now
+    if (cardRange && !on && was !== root.className) readCards();
     first.show(on, uncapturedText(state.today && state.today.uncaptured));
   }
 
@@ -971,7 +974,7 @@ export function createSessionsPage(handlers) {
     }
   }
 
-  // loadCards reads the cards once the rows are here and at once for another range. Each new
+  // loadCards reads the cards once the rows, or what went wrong with them, are here and at once for another range. Each new
   // totals object is a session event the app has seen, a hook event with no new call too, so
   // the cards are read again, at most once per CARDS_EVERY_MS with one trailing read.
   let cardRange = "";
@@ -985,11 +988,10 @@ export function createSessionsPage(handlers) {
     cardTimer = null;
     cardHidden = timesHidden;
     cardRead = Date.now();
-    cardBox.className = "sp-cards";
     for (const c of cards) c.load(cardRange);
   }
   function loadCards() {
-    if (!state.loaded) return;
+    if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
     const t = state.today && (state.today.range ?? range) === range ? state.today : null;
     if (range !== cardRange) {
