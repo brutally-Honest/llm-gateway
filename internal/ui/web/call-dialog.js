@@ -1,8 +1,8 @@
-import { button, dur, el, num, signed, skeleton, when } from "./fmt.js";
+import { button, dur, el, exactTokens, signed, signedTokens, skeleton, tokens, when } from "./fmt.js";
 import { dialogFrame, factRow, failedBox } from "./parts.js";
 import { textBlock, toolNode } from "./story.js";
 import { worded } from "./terms.js";
-import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
+import { LABEL_LONG, callCost, costLines } from "./cost.js";
 
 // The call details dialog (spec 017 AC5–AC11, AC21): one model call — a native <dialog>
 // opened with showModal(), so the page behind is dimmed and inert, docked full height on the
@@ -43,7 +43,7 @@ const done = (d) => d.facts.dur_ms !== null && d.facts.dur_ms !== undefined && !
 export function changeText(c) {
   if (c.first) return "first call of its conversation";
   if (c.delta === null || c.delta === undefined) return "—";
-  return `${signed(c.delta)}${c.prev_n ? ` since #${c.prev_n}` : ""}`;
+  return `${signedTokens(c.delta)}${c.prev_n ? ` since #${c.prev_n}` : ""}`;
 }
 
 // sawText is the message counts line: carried over and new, or the first call of its conversation.
@@ -198,7 +198,7 @@ export function createCallDialog(ctx = {}) {
   // contextSection is the context once: its size and change in the heading, then a bar of
   // the three parts it is made of (sized by the server's counts) and the counts themselves.
   function contextSection(c) {
-    const size = c.size === null || c.size === undefined ? "—" : `${c.partial ? "~" : ""}${num(c.size)}`;
+    const size = c.size === null || c.size === undefined ? "—" : `${c.partial ? "~" : ""}${tokens(c.size)}`;
     const change = changeText(c);
     const bar = el("div", "ctx-bar");
     for (const [cls, n] of [["in", c.input], ["cr", c.cache_read], ["cw", c.cache_write]]) {
@@ -210,14 +210,16 @@ export function createCallDialog(ctx = {}) {
     // a call with no usage reported has no counts to show: its note says why
     const known = [c.input, c.cache_read, c.cache_write, c.output].some((n) => n !== null && n !== undefined);
     const counts = factRow([
-      ["Input", num(c.input), { cls: "sw-in" }],
-      ["Cache read", num(c.cache_read), { cls: "sw-cr" }],
-      ["Cache write", num(c.cache_write), { cls: "sw-cw" }],
-      ["Output", num(c.output)],
+      ["Input", tokens(c.input), { cls: "sw-in", title: exactTokens(c.input) }],
+      ["Cache read", tokens(c.cache_read), { cls: "sw-cr", title: exactTokens(c.cache_read) }],
+      ["Cache write", tokens(c.cache_write), { cls: "sw-cw", title: exactTokens(c.cache_write) }],
+      ["Output", tokens(c.output), { title: exactTokens(c.output) }],
     ], "ctx-counts");
-    return section(`Context ${size}`, change === "—" ? "input + cache write + cache read" : change,
+    const s = section(`Context ${size}`, change === "—" ? "input + cache write + cache read" : change,
       bar.children.length ? bar : null, known ? counts : null,
       c.why ? el("p", "why2", worded(c.why)) : null, c.note ? el("p", "muted-note", c.note) : null);
+    s.children[0].title = [exactTokens(c.size), c.delta === null || c.delta === undefined ? "" : signed(c.delta)].filter(Boolean).join(", ");
+    return s;
   }
 
   // healthAlert is the call's trouble said first, in words: nothing when the call was healthy
@@ -235,7 +237,7 @@ export function createCallDialog(ctx = {}) {
   function costFact(c) {
     const cc = callCost(c);
     if (cc.text === "—") return null; // an unknown cost is left out of the top line
-    return [`${LABEL} cost`, cc.text, { title: cc.title }];
+    return [`${LABEL_LONG} cost`, cc.text, { title: cc.title }];
   }
 
   // costSection is the call's cost by token kind: tokens × price = amount (spec 020 AC8);
@@ -387,7 +389,7 @@ export function createCallDialog(ctx = {}) {
     if (!d) return;
     const kind = d.facts.thread.kind === "side" ? "side call" : d.turn ? `model call · turn ${d.turn}` : "model call";
     title.textContent = `Call #${d.n}`;
-    frame.setSub(`${d.nav.index} of ${d.nav.total} · ${d.facts.thread.label} · ${kind}`);
+    frame.setSub(`${d.nav.index} of ${d.nav.total} · ${d.facts.thread.kind === "main" ? "main agent" : worded(d.facts.thread.label)} · ${kind}`);
   }
 
   // draw lays out the open call; keep holds the body's scroll (a live redraw or a fetch).

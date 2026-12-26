@@ -276,7 +276,7 @@ test("callDialogShowsFactsAndContext", async () => {
   assert.doesNotMatch(textOf(withClass(h.root, "call-top")[0]), /Thread/);
   assert.match(t, /model call · turn 1/);
   assert.match(t, /Call #2/);
-  assert.match(t, /2 of 3 · main/);
+  assert.match(t, /2 of 3 · main agent · model call/);
   const ctx = byTag(h.root, "section").find((s) => /^Context/.test(textOf(s).trim()));
   const c = textOf(ctx).replace(/\s+/g, " ");
   // spec 027 C3: size and change are the section's heading; the bar is sized by the counts
@@ -608,7 +608,7 @@ test("callDialogShowsCostBreakdown", async () => {
   h.clickTo(0);
   await tick();
   const t = h.text().replace(/\s+/g, " ");
-  assert.match(t, /API-eq\. cost \$0\.05/, "the top shows the call's cost");
+  assert.match(t, /API-equivalent cost \$0\.05/, "the top shows the call's cost");
   assert.match(t, /API-equivalent cost at Test's published API prices, not what was charged/);
   assert.match(t, /Cache read 226,054 × \$0\.2 \/ MTok = \$0\.0452/);
   assert.match(t, /Output 317 × \$20 \/ MTok = \$0\.0063/);

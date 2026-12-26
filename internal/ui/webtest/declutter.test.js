@@ -221,7 +221,7 @@ test("callTopLineHidesAnUnknownCostAndRawHasNoNote", async () => {
   assert.doesNotMatch(unknown.text, /unparsed/);
   assert.match(unknown.text, /Raw/);
   const known = await callText({ status: "priced", usd: 0.5, source: "table" });
-  assert.match(known.text, /API-eq\. cost/);
+  assert.match(known.text, /API-equivalent cost/);
 });
 
 // ---- full exchange page ----

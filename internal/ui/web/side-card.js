@@ -1,4 +1,4 @@
-import { button, bytes, dur, el, num, plural, signed, timeNode, tokens, when } from "./fmt.js";
+import { button, bytes, dur, el, exactTokens, num, plural, signed, signedTokens, timeNode, tokens, when } from "./fmt.js";
 import { cell, chip, factRow, keepFocus, pathNode, segment, showAll, table } from "./parts.js";
 import { chipTitle, worded } from "./terms.js";
 
@@ -262,8 +262,8 @@ function ctxTable(list, ctx, label) {
     const why = worded(r.why || "");
     const tr = row(
       cell(linkTo(ctx, r.exchange_id, `#${r.n}`), "c-call", ""),
-      cell(num(r.ctx), "c-num r"),
-      cell(signed(r.delta), "c-num r"),
+      cell(tokens(r.ctx), "c-num r", exactTokens(r.ctx)),
+      cell(signedTokens(r.delta), "c-num r", r.delta === null || r.delta === undefined ? "" : `${signed(r.delta)} tokens`),
       cell(r.turn ? `turn ${r.turn}` : "—", "c-turn"),
       cell(why, "c-main", why),
     );
@@ -330,7 +330,10 @@ function sideName(ctx, s) {
 
 function contextPanel(c, ctx) {
   const out = [el("p", "lead", c.coverage)];
-  out.push(factRow([["Now", num(c.now)], ["First call", num(c.first)], ["Grew by", signed(c.growth)]], "ctx-facts"));
+  out.push(factRow([
+    ["Now", tokens(c.now), { title: exactTokens(c.now) }], ["First call", tokens(c.first), { title: exactTokens(c.first) }],
+    ["Grew by", signedTokens(c.growth), { title: exactTokens(c.growth) }],
+  ], "ctx-facts"));
   if ((c.main || []).length) {
     const list = ctxTable(c.main, ctx, "The main agent’s calls");
     const pick = (turn) => {
@@ -361,7 +364,7 @@ function contextPanel(c, ctx) {
   }
   const tk = c.tokens;
   if (tk) {
-    const pair = (l, v) => [l, tokens(v), { title: v === null || v === undefined ? "" : `${num(v)} tokens` }];
+    const pair = (l, v) => [l, tokens(v), { title: exactTokens(v) }];
     out.push(head("Tokens"), factRow([pair("Tokens in", tk.input), pair("Tokens out", tk.output), pair("Cache write", tk.cache_write), pair("Cache read", tk.cache_read)], "token-facts"));
     if (tk.incomplete) out.push(note("Some calls did not report their tokens."));
   }

@@ -2,7 +2,7 @@ import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./ap
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
-import { addUnique, upsertSession } from "./entries.js";
+import { upsertSession } from "./entries.js";
 import { mergeRow, mergeRows } from "./merge.js";
 import { createStore } from "./store.js";
 import { createSessionPage } from "./session-page.js";
@@ -51,7 +51,7 @@ const shell = mountShell({
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", unassigned: 0, unassignedGroups: null, showHarness: false });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", todayErrorStatus: 0, unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -73,12 +73,10 @@ let followDelay = 1000; // the delay before the next follow-up fetch; grows whil
 let unassignedSeen = null; // the unassigned count the list's section was last read for
 let forceReload = false; // the next route() builds the page from scratch, whatever it holds: a cleanup deleted data (spec 061)
 let forceList = false; // the sessions list is read again from the first page, keeping none of the rows it holds
-let queryTimer = null; // typing in the search box settles after this
 let headTimer = null; // a live session the filtered list does not hold refetches page 1 after this
 let headCool = null; // after a refetch, the next one waits for this (HEAD_EVERY_MS)
 let headDirty = false; // an event arrived that no refetch has covered yet
 let headFloor = null; // last_at (ms) of the oldest row of page 1, null when unknown or page 1 is not full
-const TYPING_MS = 300;
 const HEAD_MS = 500;
 const HEAD_EVERY_MS = 5000;
 // the follow-up fetch reads the page again every FOLLOW_MS while rows are pending or a filter
@@ -522,7 +520,7 @@ async function loadToday() {
     // list itself still works
     const s = store.get();
     if (s.range !== range || (s.today && !s.todayLoading)) return;
-    store.set({ today: null, todayLoading: false, todayError: e.message || "not read" });
+    store.set({ today: null, todayLoading: false, todayError: e.message || "not read", todayErrorStatus: e.status || 0 });
   }
 }
 
@@ -948,8 +946,6 @@ async function showUngrouped() {
 }
 
 function cancelTyping() {
-  if (queryTimer) clearTimeout(queryTimer);
-  queryTimer = null;
   if (page) page.cancelSearch();
 }
 
@@ -976,22 +972,17 @@ function showSessions() {
       cancelTyping();
       location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account });
     },
-    // typing settles, then the current history entry is replaced (Back steps through filter
-    // changes, not keystrokes); Esc and a cleared box do not wait
     onRange: pickTodayRange,
     onRetryTotals: retryTotals,
-    onQuery: (text, now) => {
+    // the search box reports once typing settles (parts.js); the current history entry is then
+    // replaced, so Back steps through filter changes, not keystrokes
+    onQuery: (text) => {
       cancelTyping();
-      const go = () => {
-        queryTimer = null;
-        const q = capQuery(text.trim()).trimEnd();
-        pg.setQuery(q); // the box shows what is sent
-        if (q === list.q) return;
-        history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, q }));
-        applyList({ ...list, q });
-      };
-      if (now) go();
-      else queryTimer = setTimeout(go, TYPING_MS);
+      const q = capQuery(text.trim()).trimEnd();
+      pg.setQuery(q); // the box shows what is sent
+      if (q === list.q) return;
+      history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, q }));
+      applyList({ ...list, q });
     },
   });
   page = pg;
@@ -1030,6 +1021,7 @@ function showSessions() {
       range: s.range,
       todayLoading: s.todayLoading,
       todayError: s.todayError,
+      todayErrorStatus: s.todayErrorStatus,
       ungrouped: s.ungroupedHead,
       unassigned: s.unassigned,
       unassignedGroups: s.unassignedGroups,

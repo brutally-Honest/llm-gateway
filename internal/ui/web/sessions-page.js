@@ -447,7 +447,7 @@ function commandLine(command) {
 // totals and the notes without touching the search box, so typing keeps its focus.
 // state = { items, next_after, error, errorStatus, loaded, switching, kind, q, account,
 // accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
-// todayError, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
+// todayError, todayErrorStatus, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
 // page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
 // are shown as given: the server filtered them.
 // handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
@@ -478,7 +478,7 @@ export function createSessionsPage(handlers) {
   const bar = el("div", "sl-filters");
   // The server searches: the page only reports the text, once typing settles; Enter, the box's
   // × and Esc report at once.
-  const search = searchBox({ label: "Search sessions", cls: "sl-search", onSearch: (q) => handlers.onQuery && handlers.onQuery(q, true) });
+  const search = searchBox({ label: "Search sessions", cls: "sl-search", onSearch: (q) => handlers.onQuery && handlers.onQuery(q) });
   const input = search.el;
   const kinds = segment({
     label: "Show",
@@ -817,12 +817,13 @@ export function createSessionsPage(handlers) {
     totalsBox.setAttribute("aria-busy", String(Boolean(state.todayLoading)));
     const t = state.today || null;
     const error = t ? "" : state.todayError || "";
+    const failed = { status: state.todayErrorStatus || 0, message: state.todayError };
     if (error !== failedText) {
       const had = totalsFailed.contains(document.activeElement);
       failedText = error;
       totalsFailed.hidden = !error;
       totalsBox.className = error ? "sl-totals failed" : "sl-totals";
-      if (error) totalsFailed.replaceChildren(failedBox("the totals", null, () => handlers.onRetryTotals && handlers.onRetryTotals()));
+      if (error) totalsFailed.replaceChildren(failedBox("the totals", failed, () => handlers.onRetryTotals && handlers.onRetryTotals()));
       else totalsFailed.replaceChildren();
       if (had) range.option(picked).focus({ preventScroll: true });
     }
