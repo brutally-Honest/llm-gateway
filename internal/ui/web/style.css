@@ -168,7 +168,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .t thead th { height: 32px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); background: var(--panel); border-bottom-color: var(--border); }
 .t > tbody:last-child > tr:last-child > * { border-bottom: 0; }
 .t > tbody > tr:hover > * { background: var(--panel); }
-.t tfoot td, .t tfoot th { font-size: var(--fs-sm); color: var(--hi); background: var(--panel); border-bottom: 0; border-top: 1px solid var(--border); }
+.t tfoot td, .t tfoot th { font-size: var(--fs-sm); font-weight: 600; color: var(--hi); background: var(--panel); border-bottom: 0; border-top: 1px solid var(--border); }
 .t .r { text-align: right; font-variant-numeric: tabular-nums; }
 .t .strong { font-weight: 600; color: var(--hi); }
 .l1, .l2 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -180,9 +180,12 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .path .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .path .name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--hi); }
 /* the end of a list: the pager for a page's main list, "Show all N" for a list inside a page */
-.pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
+.pager { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
 .pager .pg-label { min-width: 13ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pager .pg-count { margin-left: auto; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 639px) {
+  .pager { flex-wrap: wrap; }
+}
 .show-all { margin-top: var(--s1); }
 /* the summary strip: the page's numbers, the first one bigger */
 .strip { display: flex; align-items: stretch; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
@@ -274,20 +277,10 @@ dialog.details:focus, dialog.details:focus-visible { outline: none; }
 .call-scrim { all: unset; position: fixed; inset: 0; z-index: -1; }
 .call-scrim, .call-scrim:hover { background: transparent; }
 
-/* until each page is rebuilt from the parts above, its old switches share the new look */
-.range-group, .picker { display: inline-flex; flex: none; gap: 2px; height: var(--ctl); padding: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-.range-group .seg, .picker button { padding: 0 var(--s3); font-size: var(--fs-sm); font-weight: 500; line-height: 1; color: var(--muted); border-radius: calc(var(--radius) - 1px); white-space: nowrap; }
-.range-group .seg[aria-pressed="true"], .picker button[aria-pressed="true"] { color: var(--hi); font-weight: 600; background: var(--card); box-shadow: 0 0 0 1px var(--border); }
-.sp-pager { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
-.sp-pager .pg-label { min-width: 17ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .badge { display: inline-block; padding: 0 var(--s1); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-.empty, .error { padding: var(--s5) 0; }
-.body { padding: var(--s1) 0; }
-.body summary {
-  cursor: pointer; }
+.error { padding: var(--s5) 0; }
 .truncated { display: block; font-size: var(--fs-xs); }
-.hero.wait, .toc .loading { animation: wait-in 0s .2s backwards; }
+.toc .loading { animation: wait-in 0s .2s backwards; }
 @keyframes wait-in { from { visibility: hidden; } }
 
 /* a page's first row: the links back, its name, and what belongs to the page at the right */
@@ -305,8 +298,8 @@ a.brand { position: relative; flex: none; width: 24px; height: 24px; background:
 a.brand::before { content: ""; position: absolute; inset: 4px; background: var(--on-logo); -webkit-mask: url("logo.svg") center / contain no-repeat; mask: url("logo.svg") center / contain no-repeat; }
 /* the pages, by name; the current one is underlined on the bar's own edge */
 .nav { display: flex; align-self: stretch; gap: var(--s1); }
-.nav a, .nav button { display: flex; align-items: center; min-height: calc(var(--bar-h) - 1px); padding: 0 var(--s3); font-size: var(--fs-md); font-weight: 500; color: var(--muted); text-decoration: none; border-block: 2px solid transparent; }
-.nav a:hover, .nav button:hover { color: var(--hi); text-decoration: none; }
+.nav a { display: flex; align-items: center; min-height: calc(var(--bar-h) - 1px); padding: 0 var(--s3); font-size: var(--fs-md); font-weight: 500; color: var(--muted); text-decoration: none; border-block: 2px solid transparent; }
+.nav a:hover { color: var(--hi); text-decoration: none; }
 .nav [aria-current] { color: var(--hi); font-weight: 600; border-bottom-color: var(--key); }
 /* the live state: the dot and its word, at the bar's end, so a longer word moves nothing */
 .live { display: flex; align-items: center; gap: var(--s2); margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
@@ -338,7 +331,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 @media (max-width: 639px) {
   header#shell-head { gap: 0 var(--s2); padding: 0 var(--s4); }
   .nav { gap: 0; }
-  .nav a, .nav button { padding: 0 var(--s2); }
+  .nav a { padding: 0 var(--s2); }
 }
 /* ==== end: top bar ==== */
 
@@ -527,44 +520,10 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-steps p { margin: 0; color: var(--muted); }
 .sl-command { display: flex; align-items: center; gap: var(--s3); max-width: 26rem; margin-top: var(--s2); padding: var(--s1) var(--s1) var(--s1) var(--s3); background: var(--sel); border: 1px solid var(--border); border-radius: var(--radius); }
 .sl-command code { flex: 1; min-width: 0; }
-.sl-command .btn { justify-content: center; min-width: 6.5rem; }
 .sl-recording { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .sl-recording .sl-where { margin-left: auto; color: var(--muted); }
 .sl-first-missed { color: var(--muted); }
 
-/* ---- the pages that still use pageHead, card and tableWithHead (sessions-page.js) ---- */
-.sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); }
-.sp-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; color: var(--hi); letter-spacing: -.01em; }
-.sp-head .stats { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--fs-sm); color: var(--muted); }
-.sp-head .stats .stat b { color: var(--hi); font-weight: 600; font-variant-numeric: tabular-nums; }
-.sp-list > .empty, .sp-list > .error { margin: 0; padding: var(--s5) var(--s4); }
-.page .sp-list table { min-width: 0; }
-.page .sp-list th { font-size: var(--fs-xs); padding: var(--s2) var(--s3); white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; }
-.page .sp-list td { padding: var(--s2) var(--s3); vertical-align: middle; font-size: var(--fs-sm); }
-.page .sp-list tbody tr:last-child td { border-bottom: 0; }
-.page .sp-list tbody tr:hover td { background: var(--panel); }
-.page .sp-list td.time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.page .sp-list th.title, .page .sp-list td.title { width: 100%; max-width: 0; min-width: 20rem; }
-.page .sp-list .stitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hi); font-weight: 500; text-decoration: none; }
-.page .sp-list tbody tr:has(a.stitle) { position: relative; }
-.page .sp-list a.stitle::after { content: ""; position: absolute; inset: 0; }
-.page .sp-list a.stitle:focus-visible { outline: none; }
-.page .sp-list tbody tr:has(a.stitle:focus-visible) { outline: 2px solid var(--key); outline-offset: -2px; }
-.page .sp-list td.src { color: var(--muted); white-space: nowrap; font-size: var(--fs-xs); }
-.page .sp-list td.status { white-space: nowrap; }
-.page .sp-list td.tokens, .page .sp-list td.dur { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.page .sp-list td.tokens { white-space: normal; min-width: 12.5rem; }
-.page > .muted { margin: 0; font-size: var(--fs-sm); }
-.page-sub { margin: var(--s1) 0 0; font-size: var(--fs-md); font-weight: 600; color: var(--hi); }
-.page .sp-list .effects-files { list-style: none; margin: 0; padding: var(--s2) var(--s3); display: flex; flex-direction: column; gap: var(--s1); font-size: var(--fs-sm); }
-.exchange-page .sp-head .stats { gap: var(--s1) var(--s4); }
-.exchange-page .sp-head .st { font-size: var(--fs-md); }
-.exchange-page .xp-path { font-size: var(--fs-xs); color: var(--text); }
-.exchange-page .sp-list th.hname { width: 18rem; }
-.exchange-page td.hname { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
-.exchange-page td.hvalue { font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.unassigned-page td.request { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.unassigned-page td.bytes, .unassigned-page td.dur { white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* ==== end: sessions list and first run ==== */
 
 /* ==== page: session ==== */
@@ -588,14 +547,14 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .strip .look-fact { min-width: 16rem; align-items: flex-start; }
 .strip .fact.none > b { font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
 /* "Needs a look", opened in place under the strip */
-.look { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.look li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
-.look li:last-child { border-bottom: 0; }
-.look .ic { display: grid; place-items: center; flex: none; width: 24px; height: 24px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: var(--radius); }
-.look .bad .ic { color: var(--bad); background: var(--bad-bg); }
-.look .tx-l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.look .s { color: var(--muted); }
-.look .go { flex: none; }
+.look-list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.look-list li { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+.look-list li:last-child { border-bottom: 0; }
+.look-list .ic { display: grid; place-items: center; flex: none; width: 24px; height: 24px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: var(--radius); }
+.look-list .bad .ic { color: var(--bad); background: var(--bad-bg); }
+.look-list .tx-l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.look-list .s { color: var(--muted); }
+.look-list .go { flex: none; }
 
 .cols { display: grid; grid-template-columns: 18.75rem minmax(0, 1fr); grid-template-areas: "toc story"; gap: var(--s5); align-items: start; }
 /* the turn list stays in view while the story scrolls, so any turn is one click away; it
@@ -760,7 +719,7 @@ ul.effs .linkish code { color: var(--link); }
    4px each side keeps a block that fits from gaining a band. box-sizing is border-box, so the
    sessions list keeps its fixed height and the pager does not move. .sp-list is the base of
    every card that scrolls sideways, the sessions list included. */
-.sp-list, .md pre, .md .md-table, .chapter .tx-b .md pre { padding-bottom: var(--s1); border-bottom: 4px solid transparent; }
+.md pre, .md .md-table, .chapter .tx-b .md pre { padding-bottom: var(--s1); border-bottom: 4px solid transparent; }
 .md table { width: auto; font-size: var(--fs-sm); }
 .md th { color: var(--hi); }
 .btwentry { display: flex; flex-direction: column; gap: var(--s1); margin-bottom: var(--s3); padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); scroll-margin-top: calc(var(--head-h) + 3rem); }
@@ -864,7 +823,7 @@ ul.effs .linkish code { color: var(--link); }
   .session-page .title-row { flex-wrap: wrap; }
   .session-page .title-row h1 { flex-basis: 100%; }
   .strip .look-fact { min-width: 0; }
-  .look li { flex-wrap: wrap; }
+  .look-list li { flex-wrap: wrap; }
   ul.effs > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .agent-group { --in: calc(var(--depth, 0) * 8px); }
 }
@@ -885,8 +844,6 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: var(--fs-xs); }
 .qa-notes { padding-left: var(--s2); border-left: 3px solid var(--key); }
 /* ---- the details dialog: what the shared frame (parts.js) does not have ---- */
 .mh h2 code { font-size: var(--fs-md); }
-dialog.settings > .x { width: 28px; height: 28px; padding: 0; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); font-size: var(--fs-lg); border: 0; background: none; }
-dialog.settings > .x:hover { background: var(--panel); color: var(--hi); }
 .ms { padding: var(--s3) 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--s2); }
 .ms:last-child { border-bottom: 0; }
 .ms > h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--hi); display: flex; justify-content: space-between; align-items: center; gap: var(--s2); flex-wrap: wrap; }

@@ -1,38 +1,13 @@
 // The shortcut reducer: which key does what on which page. Pure: the page feeds it keyboard
-// events. The Help page lists the shortcuts (HELP in terms.js).
-export const SHORTCUTS = {
-  SESSIONS: [["↑/↓", "select"], ["Enter", "open"], ["/", "filter"]],
-  // The session page has no key bar (spec 016 AC13, Q4): j/k step through turns, the tabs
-  // take arrow keys, Esc closes a dialog or the call details, and every action is a button
-  // or link reachable by Tab and Enter.
-  TURNS: [],
-  CALL: [],
-  // #/ungrouped and #/exchanges/{id}: level SESSIONS, no position, one way out (E17)
-  BACK: [["Backspace", "Sessions"]],
-};
+// events. The Help page lists the shortcuts (HELP in terms.js); on the session page every action
+// is also a button or a link (spec 016 AC13, Q4).
 
-// keyLevel names the level a route is at and which shortcut set works there.
+// keyLevel is the set of shortcuts that works on a page: the list's, the session page's, an open
+// call's, or, everywhere else, one way out (E17).
 export function keyLevel(route) {
-  switch (route.name) {
-    case "sessions":
-      return { level: "SESSIONS", set: "SESSIONS", noun: "session" };
-    case "session":
-      return route.call ? { level: "CALL", set: "CALL", noun: "call #" } : { level: "TURNS", set: "TURNS", noun: "turn" };
-    default:
-      return { level: "SESSIONS", set: "BACK", noun: "" };
-  }
-}
-
-// keyBar returns { level, position, shortcuts }; pos is { index, total } or null. A level
-// with no shortcuts has no bar: level is "".
-export function keyBar(route, pos) {
-  const { level, set, noun } = keyLevel(route);
-  if (SHORTCUTS[set].length === 0) return { level: "", position: "", shortcuts: [] };
-  let position = "";
-  if (noun && pos && pos.total > 0) {
-    position = noun.endsWith("#") ? `${noun}${pos.index}/${pos.total}` : `${noun} ${pos.index}/${pos.total}`;
-  }
-  return { level, position, shortcuts: SHORTCUTS[set].map(([key, label]) => ({ key, label })) };
+  if (route.name === "sessions") return "SESSIONS";
+  if (route.name === "session") return route.call ? "CALL" : "TURNS";
+  return "BACK";
 }
 
 // isTextInput says whether an element takes typed text (shortcuts must not fire there).
@@ -51,7 +26,7 @@ export function handleKey(route, press) {
   const k = press.key;
   if (press.inInput) return k === "Escape" ? { type: "leaveInput" } : null;
   if (k === "?") return { type: "help" };
-  const { set } = keyLevel(route);
+  const set = keyLevel(route);
   if (set === "SESSIONS") {
     if (k === "ArrowUp") return { type: "select", delta: -1 };
     if (k === "ArrowDown") return { type: "select", delta: 1 };

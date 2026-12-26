@@ -165,7 +165,7 @@ test("callPanelFoldsWithoutInnerScrolls", () => {
 // spec 017 AC12: the full exchange page's two header tables line up: the Name column has one
 // width in both, so Value starts at the same place (seen in the slice 3 check).
 test("exchangeHeaderTablesLineUp", () => {
-  assert.equal(rule(".exchange-page .sp-list th.hname").width, "18rem");
+  assert.equal(rule(".xp-folds .t th.hname").width, "16rem");
 });
 
 // ownWidths are the sessions table's set column widths (every column but Session), as a window
@@ -216,10 +216,11 @@ test("aTurnsTimesAreNotCutOffOnAPhone", () => {
   assert.match(phone, /\n  \.tabs-row > \.tabs \{ flex-wrap: wrap;/);
 });
 
-// spec 046 U2: the calls' table holds three token figures in one cell, so it wraps at every width.
-test("tokensWrapAtEveryWidth", () => {
-  const outsideMedia = css.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, "");
-  assert.match(outsideMedia, /\n\.page \.sp-list td\.tokens \{[^}]*white-space: normal/);
+// spec 046 U2, 073: the calls' table holds the tokens in and out in one cell: its column is wide
+// enough for both on one line, and the exact counts are on its hover.
+test("tokensFitTheirColumn", () => {
+  assert.equal(rule(".loose-page th.tokens").width, "11rem");
+  assert.ok("999.9k in · 999.9k out".length * 7 <= 11 * 16 - 24 + 8, "the longest pair of figures, at 7px a character");
 });
 
 // spec 027 C4 (Karthik, 2026-11-21): nothing shifts sideways when a scrollbar comes or goes:
@@ -276,12 +277,11 @@ test("turnListPinsWhereItStarts", () => {
   assert.equal(rule(".sesstabs > .tabs-row").top, "var(--head-h)");
 });
 
-// spec 043 review P2: the calls' table (.page .sp-list) keeps its automatic layout, so a long
-// title is cut with an ellipsis instead of widening the card.
-test("ungroupedTableKeepsItsAutomaticLayoutTitleAndTokenRules", () => {
-  const title = rule(".page .sp-list th.title, .page .sp-list td.title");
-  assert.equal(title.width, "100%");
-  assert.equal(title["max-width"], "0");
-  assert.equal(title["min-width"], "20rem");
-  assert.match(css, /\n\.page \.sp-list td\.tokens \{[^}]*min-width: 12\.5rem/);
+// spec 043 review P2, 073: the calls' table is the shared one: its columns are fixed and the
+// call's own takes what they leave, so a long title is cut instead of widening the card.
+test("theCallsTableKeepsItsColumnsAndCutsALongTitle", () => {
+  assert.equal(rule(".t")["table-layout"], "fixed");
+  assert.equal(rule(".t th, .t td")["text-overflow"], "ellipsis");
+  for (const c of ["at", "model", "client", "status", "tokens"]) assert.ok(rule(`.loose-page th.${c}`).width, `a set width for th.${c}`);
+  assert.doesNotMatch(css, /\.loose-page th\.title \{/, "the prompt's column has none");
 });

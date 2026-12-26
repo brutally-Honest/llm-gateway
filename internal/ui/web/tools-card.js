@@ -127,7 +127,7 @@ export function cardTable(label, columns, rows, total = null) {
 function time(ms, stat) {
   if (ms === null || ms === undefined) return ["—", "r", "not known"];
   if (!stat.approx) return [dur(ms), "r"];
-  return [`≈ ${dur(ms)}`, "r", `${num(stat.approx)} of ${plural(stat.timed, "timed call")} measured between the hooks, waits for approval included`];
+  return [`≈${dur(ms)}`, "r", `${num(stat.approx)} of ${plural(stat.timed, "timed call")} measured between the hooks, waits for approval included`];
 }
 
 // toolRows are the cells of the tool table, in the server's order. No failure is a quiet 0.

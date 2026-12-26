@@ -33,7 +33,7 @@ const COST = {
   "api-cost": { label: "API-equivalent cost", text: "What the tokens would cost at the published API price. It is not your bill, and a subscription is not charged this way." },
   "at-least": { label: AT_LEAST_SAMPLE, text: "At least this much. Some calls had no price or no token count, or a reply was cut short." },
   "tokens-in-out": { label: "Tokens in, tokens out", text: "What was sent to the model, leaving out what went to or came from its cache, and what the model wrote. The Context tab also shows the cache tokens." },
-  approx: { label: "≈ 0.4s", text: "The agent did not report how long it ran, so this was measured from outside. Waiting for your approval can be included." },
+  approx: { label: "≈0.4s", text: "The agent did not report how long it ran, so this was measured from outside. Waiting for your approval can be included." },
 };
 
 // Words that only a tooltip explains.

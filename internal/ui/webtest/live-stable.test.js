@@ -47,7 +47,7 @@ const inPage = (page, node) => all(page.el).includes(node);
 const grab = (page) => {
   const strip = withClass(page.el, "strip").at(-1);
   const turn = all(page.el).find((e) => e.id === "turn-1");
-  const list = withClass(page.el, "look")[0];
+  const list = withClass(page.el, "look-list")[0];
   const fact = (cls) => withClass(strip, cls)[0];
   const [time, context] = [fact("time"), fact("context")];
   return {

@@ -36,7 +36,7 @@ test("secretItemIsShownAndOpensItsTool", async () => {
   globalThis.document.getElementById = (id) => all(page.el).find((e) => e.id === id) || null;
   page.setView(view);
 
-  const li = byTag(withClass(page.el, "look")[0], "li");
+  const li = byTag(withClass(page.el, "look-list")[0], "li");
   assert.equal(li.length, 1);
   assert.equal(li[0].className, "warn");
   assert.equal(withClass(li[0], "lt")[0].textContent, "Read .env");
