@@ -118,19 +118,22 @@ func steady(t *testing.T, try func() (problem string)) {
 // Found by the review (D31): each batch of a hidden session's hook events listed them by
 // id, sorting every remaining row, so a batch's lock grew with the session (215 ms a batch
 // at 200,000 hook events). A batch must cost the same however many rows are left: on a
-// session 25 times larger the typical lock stays within a small factor. The pauses between
+// session 100 times larger the typical lock stays within a small factor. The larger size is
+// the one of the review: with SQLite outside the race detector the defect holds the lock 80 ms
+// there, twice the limit, and at 50,000 hook events it stays below it. The pauses between
 // batches do not change a lock's length, so they are off. ATTACK_HOOKS sets the larger size.
 func TestPrune_HiddenSessionBatchesDoNotGrowWithIt(t *testing.T) {
 	defer store.SetPrunePauseForTest(0, 0)()
-	big := envInt("ATTACK_HOOKS", 50000)
+	const few = 2000
+	big := envInt("ATTACK_HOOKS", 200_000)
 	steady(t, func() string {
-		small, smallStep, _ := typicalLock(t, 1, big/25, 1)
+		small, smallStep, _ := typicalLock(t, 1, few, 1)
 		large, largeStep, res := typicalLock(t, 1, big, 1)
 		t.Logf("typical lock: %v (%s) at %d hook events, %v (%s) at %d, in %d batches (longest %v)", small, smallStep,
-			big/25, large, largeStep, big, res.Batches, res.LongestLock)
+			few, large, largeStep, big, res.Batches, res.LongestLock)
 		if large <= 4*small+20*time.Millisecond {
 			return ""
 		}
-		return fmt.Sprintf("the lock grew with the session: %v at %d hook events, %v at %d", small, big/25, large, big)
+		return fmt.Sprintf("the lock grew with the session: %v at %d hook events, %v at %d", small, few, large, big)
 	})
 }

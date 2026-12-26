@@ -197,13 +197,14 @@ func repairRun(t *testing.T) (slow string) {
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
 	db.SetMaxOpenConns(1)
-	const pending = 20_000
+	// enough unchecked rows that one transaction for all of them is far over the limit below
+	const trashed, pending = 10_000, 50_000
 	stop := make(chan struct{})
 	wait := otherWriter(t, dir, stop, func() {
 		for _, q := range []string{
 			`PRAGMA journal_mode=WAL`,
 			fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < %d)
-			 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), i %% 2 FROM n`, pending-1),
+			 INSERT INTO prune_pending (hash, trashed) SELECT printf('%%064d', i), i %% %d = 0 FROM n`, pending-1, pending/trashed),
 		} {
 			if _, err := db.Exec(q); err != nil {
 				t.Fatalf("%.60s: %v", q, err)
@@ -231,7 +232,7 @@ func repairRun(t *testing.T) (slow string) {
 		t.Errorf("capture lost in the other process: %v", errs[0])
 	}
 	if repairs < 2 {
-		t.Errorf("repair of %d trashed rows ran in %d transactions: want it split", pending/2, repairs)
+		t.Errorf("repair of %d trashed rows ran in %d transactions: want it split", trashed, repairs)
 	}
 	if n := count(t, db, `SELECT COUNT(*) FROM prune_pending`); n != 0 {
 		t.Errorf("%d queued rows left after the run", n)
