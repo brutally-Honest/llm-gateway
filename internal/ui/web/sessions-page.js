@@ -376,9 +376,9 @@ function fillRow(parts, s, selected, accounts) {
 }
 
 // loader is what the list's box holds until a page arrives: grey rows the size of real ones,
-// with what is coming said for screen readers.
-function loader() {
-  const box = el("div", "sl-loading");
+// with what is coming said for screen readers. late ones are not drawn for a fast answer.
+function loader(late) {
+  const box = el("div", late ? "sl-loading late" : "sl-loading");
   box.setAttribute("role", "status");
   box.append(el("p", "sr-only", "Loading sessions…"), el("div", "sl-ghost-head"));
   for (let i = 0; i < GHOST_ROWS; i++) {
@@ -449,8 +449,9 @@ function commandLine(command) {
 // accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
 // todayError, todayErrorStatus, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
 // page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
-// are shown as given: the server filtered them.
-// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
+// are shown as given: the server filtered them. switching: the rows are still those of the page
+// or query before; they, the pager and the notes stay until the answer changes them together.
+// handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
 // onRetry(), onRetryTotals(), readHealth(), getJSON }.
 export function createSessionsPage(handlers) {
   const root = el("section", "sessions-page");
@@ -486,7 +487,6 @@ export function createSessionsPage(handlers) {
     value: "all",
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     onPick: (k) => {
-      kinds.set(kind);
       search.cancel();
       if (handlers.onKind) handlers.onKind(k);
     },
@@ -508,7 +508,16 @@ export function createSessionsPage(handlers) {
   list.tabIndex = -1;
 
   const foot = el("div", "sl-foot");
-  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d), rest: () => list });
+  // a click while the next rows are on their way counts from the page asked for, within the pages
+  // there are; the pager of the query before turns no page of the new one
+  const pages = pager({
+    go: (d) => {
+      const to = (state.page || 1) + d;
+      if (query() !== shownQuery || to < 1 || (!narrowed() && state.total > 0 && to > pageCount(state.total))) return;
+      if (handlers.onPage) handlers.onPage(to);
+    },
+    rest: () => list,
+  });
   pages.el.hidden = true;
   // The list's status line sits beside the pager, below the fixed-height box, so it never
   // moves the rows: how many rows a filter is still checking (spec 043 AC6), or that the
@@ -620,6 +629,8 @@ export function createSessionsPage(handlers) {
 
   // narrowed says whether a filter or the search is on
   const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
+  const query = () => JSON.stringify([kind, state.q || "", state.account || ""]);
+  let shownQuery = query(); // the query of the rows on screen
 
   // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
   // as an option.
@@ -782,6 +793,7 @@ export function createSessionsPage(handlers) {
   let builtUntied = "";
   let builtError = null;
   let errorBox = null;
+  let ghosts = null; // the grey rows on screen while a page loads
   // The no-match box names the filter and the search, with one next step (spec 046 U8). It is
   // built when its text changes and otherwise left in place, so a button with focus survives a
   // redraw.
@@ -881,7 +893,7 @@ export function createSessionsPage(handlers) {
     setHidden(stalledRetry, !stalled);
   }
 
-  let switching = false; // another account was picked and its rows are not here yet
+  let switching = false; // another page or query was picked and its rows are not here yet
 
   // drawFirstRun shows the first run while no session was ever recorded and no filter is on, and
   // only once the list is known. Health is read each time it comes to be shown.
@@ -893,6 +905,7 @@ export function createSessionsPage(handlers) {
 
   function redraw() {
     drawAccounts();
+    kinds.set(kind);
     if (Boolean(state.switching) !== switching) {
       switching = Boolean(state.switching);
       list.setAttribute("aria-busy", String(switching));
@@ -904,7 +917,7 @@ export function createSessionsPage(handlers) {
     }
     drawFirstRun();
     drawStatus();
-    kinds.set(kind);
+    shownQuery = query();
     drawTotals();
     // a page change starts at the top of the box
     if ((state.page || 1) !== lastPage) {
@@ -931,12 +944,18 @@ export function createSessionsPage(handlers) {
       }
       return;
     }
+    const afterError = builtError !== null;
     builtError = null;
     errorBox = null;
     if (!state.loaded) {
       shown = [];
       selected = "";
-      list.replaceChildren(loader());
+      // grey at once on the first page seen and after an error; a page come back to waits a
+      // moment, as its rows are mostly here before the eye takes in the grey
+      if (!ghosts || list.children[0] !== ghosts) {
+        ghosts = loader(Boolean(handlers.revisit) && !afterError);
+        list.replaceChildren(ghosts);
+      }
       return;
     }
     // the server has filtered and searched: every row held is a row shown
