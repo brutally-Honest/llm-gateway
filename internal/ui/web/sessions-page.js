@@ -64,7 +64,7 @@ export function rowCells(s) {
   return {
     id: s.id,
     key: s.session_key || "",
-    title: pending ? PENDING_TITLE : shownTitle(s.title) || NO_TITLE,
+    title: pending ? PENDING_TITLE : shownTitle(s.title, s.client) || NO_TITLE,
     pending,
     hooksOnly,
     active: Boolean(s.active),
