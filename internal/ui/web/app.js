@@ -149,8 +149,9 @@ async function walkFiltered(n, from, stale) {
 
 // loadPage shows page n of the list for the current kind, q and account: the rows are dropped (a
 // skeleton shows in the box) unless keep is set, and the page is read. While
-// sessionsSwitching is on, the kept rows are another account's: the page leaves everything
-// as it is until the answer replaces them, and an error drops them. Every call bumps
+// sessionsSwitching is on, the kept rows are another page's or another query's: the page leaves
+// everything as it is until the answer replaces them, and an error drops them, with lost, what
+// else was of the old query. Every call bumps
 // listGen and fetchSeq, so an answer to an older request (another page, another query) is
 // dropped, and it ends the follow-up fetches of the page before it (they start again from
 // this answer, with their time spent reset). Rows replace the held ones without the merge
@@ -162,7 +163,7 @@ async function walkFiltered(n, from, stale) {
 //   first, the last page reached is shown, and the URL says so unless rows are still being
 //   checked (spec 043 D13: the requested page stays the target, so a later answer can reach it).
 const NO_ROWS = { sessions: [], sessionsLoaded: false, sessionsSwitching: false };
-async function loadPage(n, keep = false) {
+async function loadPage(n, keep = false, lost = {}) {
   const gen = ++listGen;
   const seq = ++fetchSeq;
   curPage = n;
@@ -228,7 +229,7 @@ async function loadPage(n, keep = false) {
   } catch (e) {
     if (stale()) return;
     pageLoading = false;
-    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
+    store.set({ ...(store.get().sessionsSwitching ? { ...NO_ROWS, ...lost } : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
   }
   root.removeAttribute("data-boot"); // the first paint waited for this (boot.js)
 }
@@ -420,19 +421,28 @@ async function refetchHead() {
   }
 }
 
+// turnTo shows page n of the list with the rows on screen kept until the answer replaces them
+// (spec 064 AC11, 074); with none to keep, before the first answer or after an error, a skeleton
+// shows. query is the new query in the store's words, set with the rest at once, and lost is
+// loadPage's.
+function turnTo(n, query = {}, lost = {}) {
+  const s = store.get();
+  const keep = s.sessionsLoaded && !s.sessionsError;
+  store.set({ ...query, ...(keep ? { sessionsSwitching: true } : lost) });
+  loadPage(n, keep, lost);
+}
+
 // applyList makes kind, q and account the list's query and shows page n of it (1 unless the URL
-// names another): the rows are dropped (a skeleton shows) and the page positions forgotten.
-// When only the account changed (hold), the rows on screen stay until the answer replaces
-// them (spec 064 AC11). loadPage ends any follow-up fetches of the old query.
-function applyList({ kind, q, account }, n = 1, hold = false) {
+// names another); the page positions are forgotten. fresh is a page just built: it has no rows on
+// screen to keep. loadPage ends any follow-up fetches of the old query.
+const NO_COUNTS = { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 };
+function applyList({ kind, q, account }, n = 1, fresh = false) {
   list = { kind, q, account };
   starts = [undefined];
   scannedAt = [];
   checkingAt = [];
-  const s = store.get();
-  const keep = hold && s.sessionsLoaded && !s.sessionsError;
-  store.set({ ...(keep ? { sessionsSwitching: true } : { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 }), sessionsKind: kind, sessionsQ: q, sessionsAccount: account });
-  loadPage(n, keep);
+  if (fresh) store.set(NO_ROWS);
+  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account }, NO_COUNTS);
 }
 
 // onSession folds a live session event into the list (E10). A session the page holds is
@@ -445,8 +455,9 @@ function onSession(row) {
   const s = store.get();
   // a failed page keeps its error and Retry (spec 042 AC3)
   if (s.sessionsError) return;
-  // a load in flight may predate this event: note it, and loadPage refetches after it (spec 042 AC2)
-  if (!s.sessionsLoaded) {
+  // a load in flight may predate this event: note it, and loadPage refetches after it (spec 042
+  // AC2). Rows kept until then are of the page before: they take no new row
+  if (!s.sessionsLoaded || s.sessionsSwitching) {
     headDirty = true;
     return;
   }
@@ -994,13 +1005,14 @@ function cancelTyping() {
 function showSessions() {
   const r = parseRoute(location.hash);
   const pg = createSessionsPage({
+    revisit: opened,
     // a page click is a history entry; the hashchange loads it (see listSync)
     onPage: (n) => {
       cancelTyping();
       location.hash = buildRoute({ name: "sessions", ...list, page: n });
     },
     // Retry asks for the same page again; the URL stays, and listGen drops an older answer (spec 042 AC2, E3)
-    onRetry: () => loadPage(curPage),
+    onRetry: () => turnTo(curPage),
     // the empty page's live line reads /api/health once per time it is shown (spec 051)
     readHealth: () => getJSON("health"),
     // a filter click is a history entry; the hashchange loads it (see listSync). It goes
@@ -1037,9 +1049,8 @@ function showSessions() {
     apply: (next) => {
       cancelTyping();
       pg.setQuery(next.q);
-      if (next.kind !== list.kind || next.q !== list.q) applyList(next, next.page);
-      else if (next.account !== list.account) applyList(next, next.page, true);
-      else if (next.page !== curPage) loadPage(next.page);
+      if (next.kind !== list.kind || next.q !== list.q || next.account !== list.account) applyList(next, next.page);
+      else if (next.page !== curPage) turnTo(next.page);
     },
   };
   const draw = (s) => {
@@ -1077,9 +1088,9 @@ function showSessions() {
   list = { kind: r.kind, q: r.q, account: r.account };
   const forced = forceList;
   forceList = false;
-  // rows held from a switch that never got its answer are another account's
+  // rows held from a switch that never got its answer are another query's or another page's
   if (forced || held.sessionsSwitching || held.sessionsKind !== r.kind || held.sessionsQ !== r.q || held.sessionsAccount !== r.account) {
-    applyList(r, r.page);
+    applyList(r, r.page, true);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
   } else {

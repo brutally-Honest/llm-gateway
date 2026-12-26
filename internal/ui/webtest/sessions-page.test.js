@@ -175,8 +175,10 @@ test("kindButtonsAskTheAppAndShowEveryRowGiven", () => {
   kind("No model calls").fire("click");
   assert.deepEqual(asked, ["look", "hooks"]);
   assert.deepEqual(shown(), ["a", "b"], "a click filters nothing by itself");
-  assert.equal(kind("All").attrs["aria-pressed"], "true", "the kind is the URL's, not the click's");
+  assert.equal(kind("No model calls").attrs["aria-pressed"], "true", "the picked button changes at once");
+  assert.equal(kind("All").attrs["aria-pressed"], "false");
   p.page.update({ kind: "look", items: [rows[0]] });
+  assert.equal(kind("No model calls").attrs["aria-pressed"], "false", "the kind is the URL's, whatever was clicked");
   assert.equal(kind("Needs a look").attrs["aria-pressed"], "true");
   assert.equal(kind("All").attrs["aria-pressed"], "false");
   assert.deepEqual(shown(), ["a"]);
