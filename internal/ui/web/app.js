@@ -621,9 +621,12 @@ function stopStream() {
 
 // keepStream is the stream of a page that has nothing of its own to update: the page still goes
 // when its data is deleted, and the top bar's live state is true on it too.
-function keepStream(onReturn = () => {}) {
+function keepStream(onReturn = () => {}, onSession = () => {}) {
   stopStream();
-  closeStream = openStream((name) => name === "pruned" && reloadAll(), (st) => shell.setLive(...liveText(st)), "stream", onReturn);
+  closeStream = openStream((name, data) => {
+    if (name === "pruned") reloadAll();
+    else if (name === "session") onSession(data);
+  }, (st) => shell.setLive(...liveText(st)), "stream", onReturn);
 }
 
 function startStream() {
@@ -764,44 +767,48 @@ async function showSession(id) {
       return null;
     }
   };
+  // the page's own stream carries its live updates while the session runs. Before that, and on a
+  // session that is over, missing or not read, the plain stream says whether the gateway is
+  // there; it also tells when a session that was over goes on
+  let shown = false;
+  keepStream(undefined, (s) => {
+    if (shown && s && s.id === id && s.active) watch();
+  });
   const view = await read();
-  if (mine !== seq) return;
-  if (!view) {
-    keepStream(); // not found, or not read: the top bar still says whether the gateway is there
-    return;
-  }
+  if (!view || mine !== seq) return;
   page.setStatus("");
   page.setView(view);
   shell.setRoute(parseRoute(location.hash));
   followCall();
-  if (view.overview.status.word !== "active") {
-    keepStream(); // an ended session changes only by a cleanup
-    return;
+  shown = true;
+  if (view.overview.status.word === "active") watch();
+
+  function watch() {
+    stopStream();
+    closeStream = openStream(
+      (name, data) => {
+        if (mine !== seq) return;
+        if (name === "pruned") {
+          reloadAll();
+          return;
+        }
+        if (name === "snapshot_error") {
+          page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
+          // a cleanup may have deleted the session while the page had no stream to hear it on
+          getJSON(`sessions/${enc(id)}`).catch((e) => {
+            if (e.status === 404 && mine === seq) reloadAll();
+          });
+          return;
+        }
+        if (name !== "view") return;
+        page.setStatus("");
+        page.applyEvent(data);
+        calls.refresh(); // the open call stays; its details are fetched again (AC10)
+      },
+      (state) => shell.setLive(...liveText(state)),
+      `sessions/${enc(id)}/stream?view=1`,
+    );
   }
-  stopStream();
-  closeStream = openStream(
-    (name, data) => {
-      if (mine !== seq) return;
-      if (name === "pruned") {
-        reloadAll();
-        return;
-      }
-      if (name === "snapshot_error") {
-        page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
-        // a cleanup may have deleted the session while the page had no stream to hear it on
-        getJSON(`sessions/${enc(id)}`).catch((e) => {
-          if (e.status === 404 && mine === seq) reloadAll();
-        });
-        return;
-      }
-      if (name !== "view") return;
-      page.setStatus("");
-      page.applyEvent(data);
-      calls.refresh(); // the open call stays; its details are fetched again (AC10)
-    },
-    (state) => shell.setLive(...liveText(state)),
-    `sessions/${enc(id)}/stream?view=1`,
-  );
 }
 
 // setPage marks the page shown on <body>, so the stylesheet can give the session page the
