@@ -9,6 +9,19 @@ const PAGES = [
   { name: "settings", text: "Settings", href: "#/settings", under: [] },
 ];
 
+// pageName is what the page a route opens is called, in the browser's tab and by a screen reader.
+const NAMES = {
+  session: "Session",
+  exchange: "Model call",
+  ungrouped: "Calls not tied to a session",
+  unassigned: "Connections not tied to a session",
+};
+export function pageName(route) {
+  if (route.name === "files" && route.path) return "File";
+  const page = PAGES.find((p) => p.name === route.name);
+  return page ? page.text : NAMES[route.name] || "Page not found";
+}
+
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   if (text) e.textContent = text;
@@ -40,6 +53,7 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
     live.hidden = !busy && !state.text;
     const text = busy || state.text;
     if (liveWord.textContent !== text) liveWord.textContent = text;
+    live.className = text.length > 4 ? "live wide" : "live"; // a narrow bar hangs a long word below it
     live.title = busy ? "" : state.title;
     dot.className = `live-dot live-${state.tone}`;
     liveSlot.className = busy ? "live-slot standin" : "live-slot";
@@ -82,7 +96,11 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
     return { ...p, a };
   });
   nav.append(...links.map((l) => l.a));
-  head.replaceChildren(brand, nav, live, health, ...dialogs);
+  // said is read out when another page opens; the browser reads the first one itself
+  const said = el("span", "", "sr-only");
+  said.setAttribute("role", "status");
+  let name = "";
+  head.replaceChildren(brand, nav, live, health, said, ...dialogs);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -90,8 +108,14 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
   }
 
   return {
-    // setRoute marks the page of the top bar the route is, or belongs to.
+    // setRoute marks the page of the top bar the route is, or belongs to, and names the page.
     setRoute(route) {
+      const now = pageName(route);
+      if (now !== name) {
+        document.title = `${now} · Gateway`;
+        if (name) said.textContent = now;
+        name = now;
+      }
       for (const l of links) {
         if (l.name === route.name) l.a.setAttribute("aria-current", "page");
         else if (l.under.includes(route.name)) l.a.setAttribute("aria-current", "true");

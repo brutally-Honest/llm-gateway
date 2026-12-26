@@ -269,7 +269,7 @@ export const TOOL_ROWS = 5;
 // showAll shows the first rows of a list inside a page, and the rest on a click. nodes are the
 // rows; draw(nodes) puts them on screen. It returns the button, or null when all rows fit.
 // open is { has(), add() }: where "shown all" is kept, so a live update does not fold it again.
-export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = null } = {}) {
+export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = null, key = what } = {}) {
   if (nodes.length <= first || (open && open.has())) {
     draw(nodes);
     return null;
@@ -283,7 +283,25 @@ export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = nul
     if (target) target.focus({ preventScroll: true });
     b.remove();
   });
+  b.dataset.k = `all:${key}`; // the focus finds it again after a redraw, whatever it counts
   return b;
+}
+
+// keepFocus runs redraw, which draws box's content anew, and hands the focus to the control that
+// is what the focused one was: of the same data-k or address, and of several the one at the same
+// place. fallback takes the focus when there is none.
+export function keepFocus(box, redraw, fallback = null) {
+  const at = document.activeElement;
+  const keyOf = (n) => (n.dataset && n.dataset.k) || n.href || "";
+  const named = (n, key) => Array.from(n.children || []).flatMap((c) => [...(keyOf(c) === key ? [c] : []), ...named(c, key)]);
+  const held = Boolean(at) && at !== box && box.contains(at);
+  const key = held && keyOf(at);
+  const place = key ? named(box, key).indexOf(at) : 0;
+  redraw();
+  if (!held) return;
+  const now = key ? named(box, key) : [];
+  const twin = now[Math.min(place, now.length - 1)] || fallback;
+  if (twin) twin.focus({ preventScroll: true });
 }
 
 // focusable is the first link or button in a node, or null.

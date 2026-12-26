@@ -1,5 +1,5 @@
 import { dur, el, num, skeleton } from "./fmt.js";
-import { TOOL_ROWS, cell, failedBox, showAll, table } from "./parts.js";
+import { TOOL_ROWS, cell, failedBox, keepFocus, showAll, table } from "./parts.js";
 import { worded } from "./terms.js";
 
 // The Tools tab of a session (spec 070): each tool's calls and times, then the same split by
@@ -25,7 +25,7 @@ function toolTable(items, label, shown) {
   });
   const box = el("div", "tbox");
   box.append(t.el);
-  const more = showAll(rows, (list) => t.body.replaceChildren(...list), { first: TOOL_ROWS, what: "tools", open: { has: () => shown.has(label), add: () => shown.add(label) } });
+  const more = showAll(rows, (list) => t.body.replaceChildren(...list), { first: TOOL_ROWS, what: "tools", key: label, open: { has: () => shown.has(label), add: () => shown.add(label) } });
   return more ? [box, more] : [box];
 }
 
@@ -87,7 +87,7 @@ export function createToolsTab({ load } = {}) {
         const sig = JSON.stringify(d);
         if (sig === drawn) return;
         drawn = sig;
-        body.replaceChildren(...figures(d, shown));
+        keepFocus(body, () => body.replaceChildren(...figures(d, shown)));
       })
       .catch(fail)
       .then(() => {

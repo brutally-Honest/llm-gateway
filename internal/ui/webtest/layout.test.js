@@ -266,7 +266,7 @@ test("wholeSessionRowOpensTheSession", () => {
   assert.equal(rule(".sl-table tbody tr").position, "relative");
   assert.equal(rule(".sl-table a.stitle::after").position, "absolute");
   assert.equal(rule(".sl-table a.stitle::after").inset, "0");
-  assert.equal(rule(".sl-table a.cover, .sl-table input.rowpick")["z-index"], "1");
+  assert.equal(rule(".sl-table a.cover, .sl-table .check")["z-index"], "1");
   assert.match(rule(".sl-table tbody tr:has(a.stitle:focus-visible)").outline, /2px solid var\(--key\)/);
 });
 

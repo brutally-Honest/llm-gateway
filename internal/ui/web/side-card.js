@@ -1,5 +1,5 @@
 import { button, bytes, dur, el, num, plural, signed, timeNode, tokens, when } from "./fmt.js";
-import { cell, chip, factRow, pathNode, segment, showAll, table } from "./parts.js";
+import { cell, chip, factRow, keepFocus, pathNode, segment, showAll, table } from "./parts.js";
 import { chipTitle, worded } from "./terms.js";
 
 // The session's tabs (spec 016 AC9, AC10): Files, Commands, Sites and Context, beside the
@@ -57,7 +57,7 @@ function listTable(ctx, key, { label, columns, rows, what, first }) {
   const t = table({ label, columns, cls: `list ${key.split(":")[0]}-t` });
   const box = el("div", "tbox");
   box.append(t.el);
-  const more = showAll(rows, (shown) => t.body.replaceChildren(...shown), { first, what, open: { has: () => ctx.shown.has(key), add: () => ctx.shown.add(key) } });
+  const more = showAll(rows, (shown) => t.body.replaceChildren(...shown), { first, what, key, open: { has: () => ctx.shown.has(key), add: () => ctx.shown.add(key) } });
   return more ? [box, more] : [box];
 }
 
@@ -301,7 +301,7 @@ function chart(c, pick) {
     const bars = el("div", "bars");
     const name = g.turn ? `Turn ${g.turn}` : "Before the first prompt";
     const grew = last !== null && first !== null ? last - first : null;
-    const b = button("tbar", undefined, () => pick(g.turn));
+    const b = act(undefined, `bar:${g.turn}`, () => pick(g.turn), "tbar");
     b.style.transform = `scaleY(${(c.peak > 0 && last !== null ? last / c.peak : 0).toFixed(3)})`;
     if (grew > 0 && last > 0) {
       // the cap and the rest share the bar's height in proportion to their tokens
@@ -377,19 +377,6 @@ const SOURCE = {
   sites: (v) => v.sites && { ...v.sites, sum: ov(v).sites },
   context: (v) => v.context && { ...v.context, tokens: ov(v).tokens, side: v.side_calls },
 };
-
-const named = (n, key) => (n.dataset && n.dataset.k === key ? n : Array.from(n.children || []).reduce((hit, c) => hit || named(c, key), null));
-
-// keepFocus runs redraw and hands the focus to the new button of the same name, so a live
-// update does not drop it.
-function keepFocus(panel, redraw) {
-  let at = globalThis.document.activeElement;
-  const key = at && at.dataset && at.dataset.k;
-  while (at && at !== panel) at = at.parentNode;
-  redraw();
-  const twin = key && at ? named(panel, key) : null;
-  if (twin) twin.focus({ preventScroll: true });
-}
 
 // ctx.lead, when given, is a first tab the page owns: { id, label, count(view), el }. Its
 // panel is ctx.lead.el, never redrawn here (spec 027 C4: the story is the first tab).

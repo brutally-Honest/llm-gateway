@@ -330,7 +330,7 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   const slot = dot.parentNode;
   assert.equal(slot.className, "live-slot");
   assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
-  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
+  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner" && e.className !== "sr-only");
   assert.deepEqual(kids.map((e) => e.className), ["brand", "nav", "live"], "the live state is the bar's end");
   m.setLive("Live");
   m.showStandIn(true, "Cleaning up 3 of 33");

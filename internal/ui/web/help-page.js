@@ -59,6 +59,11 @@ export function createHelpPage() {
   toc.setAttribute("aria-label", "On this page");
   const sections = el("div", "help-sections");
   const links = [];
+  let picked = false;
+  const mark = (link) => {
+    for (const other of links) other.removeAttribute("aria-current");
+    link.setAttribute("aria-current", "true");
+  };
   for (const s of HELP) {
     const box = el("section", "help-sec");
     const h2 = el("h2", "", s.title);
@@ -71,15 +76,30 @@ export function createHelpPage() {
     link.href = "#/help";
     link.addEventListener("click", (e) => {
       e.preventDefault();
-      for (const other of links) other.removeAttribute("aria-current");
-      link.setAttribute("aria-current", "true");
+      mark(link);
       if (typeof box.scrollIntoView === "function") box.scrollIntoView({ block: "start" });
       h2.focus({ preventScroll: true });
+      picked = true;
     });
     links.push(link);
     toc.append(link);
   }
-  links[0].setAttribute("aria-current", "true");
+  mark(links[0]);
+  // the contents follow the reading: the section nearest the top is marked. A picked section stays
+  // marked until the reader scrolls on, as the last ones never reach the top.
+  if (typeof IntersectionObserver === "function") {
+    for (const ev of ["wheel", "touchmove", "keydown"]) page.addEventListener(ev, () => (picked = false), { passive: true });
+    const inView = new Set();
+    const watch = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) inView.add(e.target);
+        else inView.delete(e.target);
+      }
+      const k = [...sections.children].findIndex((s) => inView.has(s));
+      if (!picked && k >= 0) mark(links[k]);
+    }, { rootMargin: "-64px 0px -50% 0px" });
+    for (const s of sections.children) watch.observe(s);
+  }
   const grid = el("div", "help-grid");
   grid.append(toc, sections);
   page.append(titleRow({ title: "Help" }).el, grid);

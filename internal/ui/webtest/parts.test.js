@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
+import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // 073 AC6: the shared parts. Each is built once, in parts.js, and every page uses it.
 installDom();
@@ -203,4 +203,34 @@ test("whatNeedsALookIsThreeChipsAtMostEachSayingWhatItCounts", () => {
   assert.equal(P.lookChips([{ kind: "secret_attempt", count: 2 }]).children[0].children[1].textContent, "2 secrets");
   assert.equal(P.lookChips([]), null);
   assert.equal(P.lookChips(undefined), null);
+});
+
+// 073 AC37: a live update draws a list anew; the focus goes to the control that is what the
+// focused one was, by its key or its address, and of several the one at the same place.
+test("aRedrawHandsTheFocusToTheSameControl", () => {
+  const box = new StubElement("div");
+  const link = (href) => Object.assign(new StubElement("a"), { href });
+  const draw = (...nodes) => () => box.replaceChildren(...nodes);
+  const focused = () => document.activeElement;
+  draw(link("#/a"), link("#/b"), link("#/b"))();
+  box.children[2].focus();
+  P.keepFocus(box, draw(link("#/b"), link("#/a"), link("#/b")));
+  assert.equal(focused(), box.children[2], "the second link to b");
+  P.keepFocus(box, draw(link("#/a"), link("#/b")));
+  assert.equal(focused(), box.children[1], "the one that is left");
+  assert.deepEqual(focused().focusOptions, { preventScroll: true });
+
+  const rows = (n) => Array.from({ length: n }, () => new StubElement("tr"));
+  const more = (n) => P.showAll(rows(n), () => {}, { first: 5, what: "tools", key: "main" });
+  draw(more(8))();
+  box.children[0].focus();
+  P.keepFocus(box, draw(more(9)));
+  assert.equal(focused().textContent, "Show all 9 tools", "whatever it counts");
+
+  P.keepFocus(box, draw(link("#/z")), box);
+  assert.equal(focused(), box, "the fallback, when the control is gone");
+  const outside = new StubElement("button");
+  outside.focus();
+  P.keepFocus(box, draw(link("#/y")), box);
+  assert.equal(focused(), outside, "a focus elsewhere is left alone");
 });

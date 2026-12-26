@@ -50,6 +50,40 @@ test("settingsPagePicksThemeAndStyle", async () => {
   assert.equal(root.attrs["data-style"], "stark", "the theme keeps the style");
 });
 
+// 073 AC37: another page is read out and named in the browser's tab; the first one is not read
+// twice, and staying on a page says nothing.
+test("aPageChangeIsReadOutAndNamesTheTab", async () => {
+  const { StubElement, all, installDom } = await import("./dom-stub.js");
+  installDom();
+  const { mountShell } = await import("../web/shell.js");
+  const head = new StubElement("header");
+  const shell = mountShell({ head, root: new StubElement("html") });
+  const said = all(head).find((e) => e.className === "sr-only");
+  assert.equal(said.attrs.role, "status");
+  shell.setRoute({ name: "sessions" });
+  assert.equal(document.title, "Sessions · Gateway");
+  assert.equal(said.textContent, "", "the browser reads the first page");
+  for (const [route, name] of [
+    [{ name: "session", id: "x" }, "Session"],
+    [{ name: "files", path: "" }, "Files"],
+    [{ name: "files", path: "/a/b.go" }, "File"],
+    [{ name: "exchange", id: "x" }, "Model call"],
+    [{ name: "ungrouped" }, "Calls not tied to a session"],
+    [{ name: "unassigned" }, "Connections not tied to a session"],
+    [{ name: "help" }, "Help"],
+    [{ name: "settings" }, "Settings"],
+    [{ name: "unknown" }, "Page not found"],
+    [{ name: "sessions" }, "Sessions"],
+  ]) {
+    shell.setRoute(route);
+    assert.equal(said.textContent, name);
+    assert.equal(document.title, `${name} · Gateway`);
+  }
+  said.textContent = "";
+  shell.setRoute({ name: "sessions", page: 2 });
+  assert.equal(said.textContent, "", "the next page of a list is not another page");
+});
+
 // 073 AC1: every page's header names the four pages, and marks the one that is shown.
 test("theTopBarNamesFourPagesAndMarksTheOneShown", async () => {
   const { StubElement, all, installDom, textOf } = await import("./dom-stub.js");

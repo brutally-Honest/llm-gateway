@@ -3,7 +3,7 @@
 // nothing moves; only "Show all", a click, makes it longer.
 import { getJSON as apiGet } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
-import { TOOL_ROWS, failedBox, loadingBox, showAll, stateBox, table } from "./parts.js";
+import { TOOL_ROWS, failedBox, keepFocus, loadingBox, showAll, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
 
 // createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
@@ -43,9 +43,7 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     shownRange = range;
     failedWith = null;
     quiet.textContent = words(data, range);
-    // what held the focus is replaced: the focus stays in the part
-    if (body.contains(document.activeElement) && document.activeElement !== body) body.focus({ preventScroll: true });
-    body.replaceChildren(...draw(data));
+    keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays in the part
     const text = note(data);
     foot.textContent = text;
     foot.title = text;
