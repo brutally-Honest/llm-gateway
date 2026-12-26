@@ -7,13 +7,15 @@
 /* Four themes: a style (lean, stark) times dark or light. boot.js sets both before the first
    paint. Every text colour is at least 4.5:1 on every background it is drawn on. Green is live,
    active, ok and added; red failed, deleted and removed; amber needs a look. --key is ink in
-   Lean and violet in Stark: the main button, a link, what is picked. Charts are --bar, grey. */
+   Lean and violet in Stark: the main button, a link, what is picked. Charts are --bar, grey; the
+   three --tok greys are a context's input, what was read from the cache and what was written. */
 :root, :root[data-style="lean"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #0a0a0b; --card: #151517; --panel: #1c1c1f; --sel: #2a2a2e; --border: #303035; --line: #232327;
   --text: #d4d4d8; --hi: #fafafa; --muted: #a1a1aa; --key: #fafafa; --on-key: #0a0a0b; --link: #fafafa;
   --ok: #4ade80; --ok-bg: #12281a; --bad: #f87171; --bad-bg: #2d1618; --warn: #fbbf24; --warn-bg: #2b2110;
   --live: #34d399; --bar: #71717a; --on-logo: #03231a;
+  --tok-in: #fafafa; --tok-read: #71717a; --tok-write: #b0b0b8;
   --logo-grad: linear-gradient(135deg, #6ee7b7, #34d399 50%, #2dd4bf);
   --scrim: #000000a6; --shadow: 0 16px 48px #000000a6;
 }
@@ -23,6 +25,7 @@
   --text: #3f3f46; --hi: #09090b; --muted: #5b5b64; --key: #09090b; --on-key: #ffffff; --link: #09090b;
   --ok: #166534; --ok-bg: #e8f5ec; --bad: #b91c1c; --bad-bg: #fdecec; --warn: #8a3f0c; --warn-bg: #fdf1e0;
   --live: #059669; --bar: #8f8f98; --on-logo: #ffffff;
+  --tok-in: #09090b; --tok-read: #8f8f98; --tok-write: #52525b;
   --logo-grad: linear-gradient(135deg, #065f46, #047857 50%, #0f766e);
   --scrim: #09090b66; --shadow: 0 16px 48px #09090b33;
 }
@@ -32,6 +35,7 @@
   --text: #e6e6e6; --hi: #f5f5f5; --muted: #9b9b9b; --key: #a594f9; --on-key: #0a0a0b; --link: #a594f9;
   --ok: #4cc38a; --ok-bg: #0f2519; --bad: #ef6b70; --bad-bg: #2a1416; --warn: #e3aa58; --warn-bg: #2a1f10;
   --live: #34d399; --bar: #77777c; --on-logo: #0a0a0b;
+  --tok-in: #f5f5f5; --tok-read: #77777c; --tok-write: #b2b2b6;
   --logo-grad: linear-gradient(#a594f9, #a594f9);
   --scrim: #000000b3; --shadow: 0 16px 48px #000000b3;
 }
@@ -41,6 +45,7 @@
   --text: #282a30; --hi: #111215; --muted: #5f5e67; --key: #5b4fd6; --on-key: #ffffff; --link: #5b4fd6;
   --ok: #0e6e44; --ok-bg: #e9f6ef; --bad: #c42e38; --bad-bg: #fcefef; --warn: #8f5000; --warn-bg: #fbf2e3;
   --live: #059669; --bar: #8d8b98; --on-logo: #ffffff;
+  --tok-in: #111215; --tok-read: #8d8b98; --tok-write: #55535e;
   --logo-grad: linear-gradient(#5b4fd6, #5b4fd6);
   --scrim: #11121566; --shadow: 0 16px 48px #11121533;
 }
@@ -177,14 +182,18 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .l1 { font-size: var(--fs-md); font-weight: 500; color: var(--hi); }
 .l2 { font-size: var(--fs-xs); color: var(--muted); }
 :root[data-style="stark"] .t thead th { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .02em; }
-/* a path: the file's name whole, the folder before it cut */
+/* a path: the file's name whole, the folder before it cut. The folder keeps the room of a letter
+   and its "…", under which a browser shows the letter alone. */
 .path { display: flex; min-width: 0; white-space: nowrap; }
-.path .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.path .dir { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.path .dir.whole { flex: none; min-width: 0; }
+.path .sep { flex: none; color: var(--muted); }
 .path .name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--hi); }
+.path .sep + .name { max-width: calc(100% - 2em); }
 /* the end of a list: the pager for a page's main list, "Show all N" for a list inside a page */
 .pager { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
 .pager .pg-label { min-width: 13ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pager .pg-count { margin-left: auto; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager .pg-count { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 639px) {
   .pager { flex-wrap: wrap; }
 }
@@ -475,7 +484,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-foot { display: flex; align-items: center; gap: var(--s4); height: var(--ctl); }
 .sl-foot > .pager[hidden] { display: flex !important; visibility: hidden; }
 .sl-foot > .pager .pg-label { min-width: 17ch; }
-.sl-foot > .pager .pg-count { margin-left: 0; min-width: 12ch; white-space: nowrap; }
+.sl-foot > .pager .pg-count { min-width: 12ch; }
 .sessions-page .sp-status { display: flex; align-items: center; gap: var(--s3); min-width: 0; white-space: nowrap; font-size: var(--fs-sm); }
 .sessions-page .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 639px) {
@@ -768,11 +777,13 @@ ul.effs .linkish code { color: var(--link); }
 .t.list td .one-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
 .t.list .c-turn .linkish, .t.list td .host { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
 /* a narrow page: the first column, the names, keeps its room */
-@media (max-width: 959px) {
-  .t.list .c-what { width: 8.25rem; }
+@media (max-width: 1279px) {
+  .t.list .c-what { width: 7.5rem; }
   .t.list .c-num { width: 5.5rem; }
-  .t.list .c-turn { width: 8rem; }
-  .t.list .c-act { width: 5rem; }
+  .t.list .c-turn { width: 6.5rem; }
+  .t.list .c-act { width: 4.5rem; }
+}
+@media (max-width: 959px) {
   .t.list .c-bytes { width: 10rem; }
   .t.sites-t .c-num { width: 7.5rem; }
 }
@@ -780,9 +791,10 @@ ul.effs .linkish code { color: var(--link); }
 .ctxchart { display: flex; gap: var(--s1); }
 .ctxchart .ct { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .ctxchart .bars { display: flex; align-items: flex-end; height: 104px; border-bottom: 1px solid var(--border); }
-.ctxchart .tbar { display: flex; flex-direction: column; justify-content: flex-start; flex: 1; height: 100%; transform-origin: bottom; background: color-mix(in srgb, var(--bar) 55%, transparent); border-radius: 2px 2px 0 0; overflow: hidden; }
-/* the darker cap is what the turn added since its first call */
-.ctxchart .tbar .cap { display: block; flex-basis: 0; background: var(--bar); }
+.ctxchart .tbar { display: flex; flex-direction: column; justify-content: flex-start; flex: 1; height: 100%; transform-origin: bottom; background: var(--tok-read); border-radius: 2px 2px 0 0; overflow: hidden; }
+/* the cap is what the turn added since its first call, in the grey of what is written to the
+   cache; what it began with was read from it */
+.ctxchart .tbar .cap { display: block; flex-basis: 0; background: var(--tok-write); }
 .ctxchart .tbar .rest { display: block; flex-basis: 0; }
 .ctxchart .tbar:hover, .ctxchart .tbar:focus-visible { background: var(--muted); }
 .ctxchart .tbar:hover .cap, .ctxchart .tbar:focus-visible .cap { background: var(--hi); }
@@ -901,10 +913,9 @@ dialog.call-details > .call-scrim, dialog.call-details > .call-scrim:hover { top
 .call-jump .jump:hover, .call-jump .jump:focus-visible { color: var(--hi); background: var(--sel); }
 .ctx-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius); overflow: hidden; background: var(--sel); }
 .ctx-bar i { display: block; flex-basis: 0; }
-.ctx-bar .in, .sw-in dt::before { background: var(--text); }
-.ctx-bar .cr, .sw-cr dt::before { background: var(--link); }
-.ctx-bar .cw, .sw-cw dt::before { background: var(--hi); }
-/* Lean's model colour and accent are the same green, so cache read takes the muted ink */
+.ctx-bar .in, .sw-in dt::before { background: var(--tok-in); }
+.ctx-bar .cr, .sw-cr dt::before { background: var(--tok-read); }
+.ctx-bar .cw, .sw-cw dt::before { background: var(--tok-write); }
 .ctx-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
 .ctx-counts dd { font-size: var(--fs-lg); }
 .ctx-counts .sw-in dt::before, .ctx-counts .sw-cr dt::before, .ctx-counts .sw-cw dt::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--s1); border-radius: 50%; }

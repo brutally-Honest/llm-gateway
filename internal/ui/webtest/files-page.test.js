@@ -46,7 +46,7 @@ test("theListShowsFilesAndTheirLinks", async () => {
   assert.match(textOf(box), /Loading files/);
   await settle();
   assert.match(textOf(box), /File.*Changes.*Sessions.*Last change.*When/s);
-  assert.match(textOf(box), /~\/app\/.*a b\.go.*2.*1.*modified/s);
+  assert.match(textOf(box), /~\/app \/ a b\.go.*2.*1.*modified/s);
   assert.equal(withClass(box, "path")[0].title, "/home/me/app/a b.go", "the whole path on hover");
   assert.ok(withClass(box, "strong").length, "more than one change is bold");
   assert.equal(withClass(page.el, "files-box")[0], box, "the same box holds the rows");

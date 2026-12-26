@@ -303,7 +303,7 @@ test("callPanelIsNotDimmedByItsOwnScrim", () => {
 
 // input, cache read and cache write differ in the context bar, in greys and ink (073 AC14)
 test("theContextBarTellsItsPartsApart", () => {
-  const colour = (c) => css.match(new RegExp(`\\.ctx-bar \\.${c}, \\.sw-${c} dt::before \\{ background: var\\(--([a-z]+)\\); \\}`))[1];
+  const colour = (c) => css.match(new RegExp(`\\.ctx-bar \\.${c}, \\.sw-${c} dt::before \\{ background: var\\(--([a-z-]+)\\); \\}`))[1];
   assert.equal(new Set(["in", "cr", "cw"].map(colour)).size, 3, "input, cache read and cache write have a shade each");
 });
 

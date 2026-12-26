@@ -63,6 +63,30 @@ test("sessionPageIsOneScrollWithContentsInView", () => {
   assert.ok(!/\.story::after/.test(css), "no empty space under the last turn");
 });
 
+// A cut folder keeps room for a letter and its "…", the slash is never cut, and a name longer
+// than its cell leaves room for both.
+test("aCutFolderNeverShowsALooseLetter", () => {
+  const dir = rule(".path .dir");
+  assert.deepEqual([dir.flex, dir["min-width"], dir["text-overflow"]], ["0 1 auto", "1.5em", "ellipsis"]);
+  assert.equal(rule(".path .dir.whole").flex, "none");
+  assert.equal(rule(".path .sep").flex, "none");
+  assert.equal(rule(".path .sep + .name")["max-width"], "calc(100% - 2em)");
+});
+
+// Under 1280 px the session's tables give the file's name the room: at 960 px, beside the turns,
+// the other four columns leave it at least 11rem of the 36.
+test("aSessionsTablesGiveTheNameTheRoomInANarrowWindow", () => {
+  const narrow = media("max-width: 1279px");
+  const width = (c) => Number(narrow.match(new RegExp(`\\.t\\.list \\.${c} \\{ width: ([\\d.]+)rem; \\}`))[1]);
+  assert.ok(36 - ["c-what", "c-num", "c-turn", "c-act"].reduce((sum, c) => sum + width(c), 0) >= 11);
+});
+
+// The count under a list stands beside Next on every page, not at the far right on some.
+test("theCountUnderAListStandsBesideNext", () => {
+  assert.equal(rule(".pager .pg-count")["margin-left"], undefined);
+  assert.doesNotMatch(css, /pg-count \{[^}]*margin-left: auto/);
+});
+
 // media is every block of rules for one width query, joined.
 const media = (query) => [...css.matchAll(new RegExp(`@media \\(${query}\\) \\{\\n([\\s\\S]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
 
