@@ -148,7 +148,7 @@ func turnModels(calls []*vcall) []string {
 // step is one model call's line, with the tool calls it asked for.
 func (b *builder) step(c *vcall, lastOfSub bool) Step {
 	s := Step{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Errored: c.errored,
-		Thinking: c.thinking, Tools: []ToolLine{}, Several: []EffectLine{}, SeveralNames: []string{}}
+		Thinking: c.thinking, Tools: []ToolLine{}, Several: []EffectLine{}, SeveralNames: []string{}, ownErr: c.ownErr}
 	if c.errored {
 		s.Status = statusWord(c.status, c.errType)
 	}
@@ -343,7 +343,8 @@ func (b *builder) turnTimes(vt *vturn, mains []*vcall) {
 }
 
 // countTurn is a turn's chips: model calls, tool calls, distinct files changed and read,
-// searches, distinct sites, failed tool calls.
+// searches, distinct sites, and what failed: tool calls, and model calls the gateway could not
+// complete.
 func countTurn(t *Turn) TurnCounts {
 	var c TurnCounts
 	changed, read, sites := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -378,6 +379,9 @@ func countTurn(t *Turn) TurnCounts {
 	}
 	walkStep = func(s Step) {
 		c.Calls++
+		if s.ownErr {
+			c.Failed++
+		}
 		for _, l := range s.Tools {
 			walkTool(l)
 		}

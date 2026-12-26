@@ -499,6 +499,7 @@ type Step struct {
 	Tools        []ToolLine   `json:"tools,omitempty"`
 	Several      []EffectLine `json:"several,omitempty"`
 	SeveralNames []string     `json:"several_names,omitempty"`
+	ownErr       bool         // the gateway made the error, so countTurn counts it
 }
 
 // ToolLine is one tool call as a line (AC5).

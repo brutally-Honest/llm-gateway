@@ -302,7 +302,7 @@ func (d Deps) callUsages(ctx context.Context, c *store.CtxReader, exs []store.Ex
 			i := read[n]
 			s := exs[i]
 			usages[i] = timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
-				TTFBNS: s.TTFBNS, Status: s.Status}, evs[s.RequestID])
+				TTFBNS: s.TTFBNS, Status: s.Status, Parse: s.Parse, GatewayError: s.GatewayError}, evs[s.RequestID])
 			d.Calls.put(s.RequestID, usages[i])
 		})
 		return nil
