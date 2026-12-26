@@ -45,6 +45,7 @@ export function parseRoute(hash) {
       return { name: "files", path: decodeURIComponent(at.slice(8)), q: capQuery(p.get("q")), range: RANGES.includes(p.get("range")) ? p.get("range") : "30d" };
     }
     if (h === "#/ungrouped") return { name: "ungrouped" };
+    if (h === "#/settings") return { name: "settings" };
     if (h === "#/effects/unassigned") return { name: "unassigned" };
     if (h.startsWith("#/exchanges/")) {
       // #/exchanges/{id}/headers lands on the page's headers (research D43)
@@ -85,6 +86,8 @@ export function buildRoute(r) {
     }
     case "ungrouped":
       return "#/ungrouped";
+    case "settings":
+      return "#/settings";
     case "unassigned":
       return "#/effects/unassigned";
     case "exchange":

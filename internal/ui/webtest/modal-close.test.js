@@ -95,35 +95,31 @@ const details = (key) => () => {
   return { dlg: root, open: () => page.dialog.open(key, null) };
 };
 
-function shell({ busy = () => false, steps = [], sections = [] } = {}) {
+function shell() {
   const head = new StubElement("header");
-  const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", settingsSections: sections, settingsSteps: steps, canCloseSettings: () => !busy() });
+  const m = mountShell({ head, root: new StubElement("html") });
   const dlg = (cls) => byTag(head, "dialog").find((d) => d.className === cls);
   const press = (cls) => () => all(head).find((e) => e.className === cls).fire("click", {});
   return { m, dlg, press };
 }
 
-// cleanup is Settings with the cleanup's confirm step on screen; the answer to its Delete is held
-// back until release()
+// cleanup is the cleanup's confirm dialog; the answer to its Delete is held back until release()
 async function cleanup() {
-  let m = null;
   let release = () => {};
   const area = createStorage({
     pollMs: 0, idlePollMs: 0, reload() {}, showStandIn() {},
-    showStep: (v, id) => m.showSettingsStep(v, id),
-    closeSettings: () => m.closeSettings(),
     getJSON: async (path) => (path === "prune/status" ? { state: "idle" } : { days: 30, cutoff: "1", cutoff_time: "2023-11-14T22:13:20Z", sessions: 3, calls: 12, blob_files: 1, blob_bytes: 1024, inline_bytes: 0, pending: 0, token: "tok", expires_at: "x" }),
     postJSON: () => new Promise((r) => { release = () => r({ state: "idle" }); }),
   });
-  const s = shell({ sections: [area.el], steps: [area.step], busy: () => area.busy() });
-  m = s.m;
+  // the dialog was made before this file's stub learned dialogs: give it the browser's
+  const dlg = area.dialog;
+  dlg.getBoundingClientRect = () => BOX;
   const open = async () => {
-    s.press("settings-open")();
     byText(area.el, "Preview").fire("click", {});
     await settle();
-    assert.equal(area.isStepOpen(), true, "the confirm step is on screen");
+    assert.equal(area.dialogOpen(), true, "the confirm dialog is on screen");
   };
-  return { dlg: s.dlg("settings settings-main"), open, area, release: () => release() };
+  return { dlg, open, area, release: () => release() };
 }
 
 const row = (id) => ({ id, session_key: id, first_at: effect.at, last_at: effect.at, title: id, has_calls: true, model_calls: 1, models: ["m"], tool_states: {}, list: {} });
@@ -155,10 +151,6 @@ const DIALOGS = {
     const box = byTag(byTag(page.el, "thead")[0], "input")[0];
     box.fire("change", {});
     return { dlg: page.exporter.el, open: () => byText(page.el, "Export selected").fire("click", {}) };
-  },
-  Settings: () => {
-    const s = shell();
-    return { dlg: s.dlg("settings settings-main"), open: s.press("settings-open") };
   },
   "the cleanup's confirm step": cleanup,
   "the Legend": () => {
@@ -221,7 +213,7 @@ for (const [what, make] of Object.entries(DIALOGS)) {
 test("no way out works while the cleanup's request is on its way, and all do after it", async () => {
   const { dlg, open, area, release } = await cleanup();
   await open();
-  byText(area.step, "Delete").fire("click", {});
+  byText(dlg, "Delete").fire("click", {});
   assert.equal(area.busy(), true);
   const x = withClass(dlg, "x")[0];
   click(x, IN);
@@ -240,11 +232,11 @@ test("no way out works while the cleanup's request is on its way, and all do aft
 test("Esc in a dialog over a call closes only that dialog", () => {
   const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
   const keys = app.slice(app.indexOf('window.addEventListener("keydown"'));
-  assert.match(keys, /if \(shell\.modalOpen\(\)\) return;/);
+  assert.match(keys, /if \(shell\.modalOpen\(\) \|\| storageArea\.dialogOpen\(\)\) return;/);
   assert.match(keys, /act\.type === "close"\) \{\s*if \(tpage\.page\.dialogOpen\(\)\) return;/);
   const s = shell();
-  s.press("settings-open")();
-  const dlg = s.dlg("settings settings-main");
+  s.press("help-open")();
+  const dlg = s.dlg("settings help legend");
   let seen = null;
   // the page hears the key before the browser closes the dialog, so it still finds it open
   dlg.addEventListener("keydown", () => { seen = s.m.modalOpen(); });
@@ -266,9 +258,9 @@ test("every dialog in the page gets its ways out from modal.js", () => {
     if (f === "modal.js") continue;
     assert.doesNotMatch(src, /call-scrim|"cancel"/, `${f} wires its own way out`);
   }
-  assert.equal(dialogs, 6, "the shared frame, details, call, export, Settings, and the two text dialogs from one place");
+  assert.equal(dialogs, 5, "the shared frame, details, call, export, and the two text dialogs from one place");
   assert.doesNotMatch(readFileSync(new URL("index.html", web), "utf8"), /<dialog/);
   // each opens a dialog in the list above
-  assert.equal(Object.keys(DIALOGS).length, 10);
+  assert.equal(Object.keys(DIALOGS).length, 9);
   assert.ok(textOf(shell().dlg("settings help legend")).length > 0);
 });

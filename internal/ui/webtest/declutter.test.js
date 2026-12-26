@@ -325,35 +325,28 @@ test("theContextBarTellsItsPartsApart", () => {
   assert.equal(new Set(["in", "cr", "cw"].map(colour)).size, 3, "input, cache read and cache write have a shade each");
 });
 
-// the settings and shortcuts dialogs take focus themselves, so no option shows a ring on open
+// the header's text dialogs take focus themselves, so nothing shows a ring on open
 test("dialogsFocusThemselvesOnOpen", () => {
   const { head } = shell();
   const dialogs = byTag(head, "dialog");
-  assert.equal(dialogs.length, 3, "settings, shortcuts and the legend (spec 051)");
+  assert.equal(dialogs.length, 2, "the shortcuts and the legend (spec 051)");
   for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
-  const settings = dialogs.find((d) => d.className.split(" ").includes("settings-main"));
-  settings.showModal = () => { settings.open = true; };
-  let focused = null;
-  settings.focus = () => { focused = settings; };
-  find(head, (e) => e.className === "settings-open").fire("click");
-  assert.equal(settings.open, true);
-  assert.equal(focused, settings, "focus lands on the dialog, not its first option");
 });
 
-// a click outside the Settings dialog closes it, as with the other dialogs; a click on the
-// dialog's own blank space does not (its ::after covers the scrim within its box)
-test("settingsClosesOnAClickOutside", () => {
+// a click outside a header dialog closes it, as with the other dialogs; a click on its own blank
+// space does not (its ::after covers the scrim within its box)
+test("headerDialogClosesOnAClickOutside", () => {
   const { head } = shell();
-  const settings = byTag(head, "dialog").find((d) => d.className.split(" ").includes("settings-main"));
-  settings.showModal = () => { settings.open = true; };
-  settings.close = () => { settings.open = false; };
-  find(head, (e) => e.className === "settings-open").fire("click");
-  assert.equal(settings.open, true);
-  const scrim = withClass(settings, "call-scrim")[0];
+  const legend = byTag(head, "dialog").find((d) => d.className.split(" ").includes("legend"));
+  legend.showModal = () => { legend.open = true; };
+  legend.close = () => { legend.open = false; };
+  find(head, (e) => e.className === "help-open").fire("click");
+  assert.equal(legend.open, true);
+  const scrim = withClass(legend, "call-scrim")[0];
   assert.equal(scrim.tagName, "button", "a real button");
   assert.equal(scrim.attrs.tabindex, "-1", "out of the Tab order");
   scrim.fire("click");
-  assert.equal(settings.open, false);
+  assert.equal(legend.open, false);
   const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
 });

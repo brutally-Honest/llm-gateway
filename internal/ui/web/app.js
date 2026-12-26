@@ -18,6 +18,7 @@ import { installFades } from "./fade.js";
 import { createExchangePage, createUnknownPage } from "./exchange-detail.js";
 import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
+import { createSettingsPage } from "./settings-page.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -27,33 +28,23 @@ try {
 } catch {
   // storage blocked: the theme falls back to dark, the style to lean
 }
-// Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
-// live dot's place while a cleanup runs; shell is read only once the status first changes or
-// a step is shown
+// Storage (spec 061): the Storage and Clean up sections of the Settings page, kept for the page's
+// lifetime, with their dialog and the indicator in the live dot's place while a cleanup runs;
+// shell is read only once the status first changes
 const storageArea = createStorage({
   getJSON,
   postJSON,
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
   showStandIn: (on, words) => shell.showStandIn(on, words),
-  showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
-  closeSettings: () => shell.closeSettings(),
 });
+initTheme(storage, root);
+initStyle(storage, root);
 const shell = mountShell({
   head: document.getElementById("shell-head"),
-  storage,
   root,
-  theme: initTheme(storage, root),
-  look: initStyle(storage, root),
-  settingsSections: [storageArea.el],
-  settingsSteps: [storageArea.step],
+  dialogs: [storageArea.dialog],
   liveStandIn: storageArea.indicator,
-  onSettingsOpen: () => {
-    storageArea.refresh();
-    storageArea.status();
-  },
-  onSettingsClose: () => storageArea.reset(),
-  canCloseSettings: () => !storageArea.busy(),
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
@@ -1042,6 +1033,18 @@ function showFiles(r) {
   keepStream(() => pg.refresh());
 }
 
+// showSettings shows the Settings page. Its storage sections are the same nodes every time, so
+// a read after a cleanup keeps the focus and what was typed.
+function showSettings() {
+  const had = document.activeElement;
+  app.replaceChildren(createSettingsPage({ storage, root, storageArea }).el);
+  if (had && storageArea.el.contains?.(had) && typeof had.focus === "function") had.focus({ preventScroll: true });
+  keepStream(() => {
+    storageArea.refresh();
+    storageArea.status();
+  });
+}
+
 function route() {
   const forced = forceReload;
   forceReload = false;
@@ -1066,6 +1069,8 @@ function route() {
     return;
   }
   if (next.name !== "sessions") root.removeAttribute("data-boot");
+  // an offer to delete is left with its page
+  if (next.name !== "settings") storageArea.reset();
   filesSync = null;
   sessionSync = null;
   listSync = null;
@@ -1087,7 +1092,7 @@ function route() {
   const r = parseRoute(location.hash);
   // a new page starts at its top, not at the last page's scroll (seen in the 017 slice 3
   // check); the exchange page's headers route scrolls to them once drawn
-  if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
+  if (typeof window.scrollTo === "function" && !(forced && r.name === "settings")) window.scrollTo(0, 0);
   shell.setRoute(r);
   shell.setKeyBar(r, null);
   if (r.name === "sessions") {
@@ -1104,6 +1109,8 @@ function route() {
     showUnassigned();
   } else if (r.name === "files") {
     showFiles(r);
+  } else if (r.name === "settings") {
+    showSettings();
   } else {
     app.replaceChildren(createUnknownPage().el);
     keepStream();
@@ -1112,7 +1119,7 @@ function route() {
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
-  if (shell.modalOpen()) return; // the Settings, shortcuts and Help dialogs take no page keys
+  if (shell.modalOpen() || storageArea.dialogOpen()) return; // a dialog takes no page keys
   // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
   if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
