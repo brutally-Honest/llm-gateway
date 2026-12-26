@@ -20,6 +20,7 @@ import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
 import { createSettingsPage } from "./settings-page.js";
 import { createHelpPage } from "./help-page.js";
+import { setClients } from "./terms.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -56,6 +57,16 @@ let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
 let tpage = null; // the session page and its call dialog while a session is shown
+let help = null; // the Help page while it is shown
+// what the clients are called and what starts them, for the sentences that name one; without an
+// answer those say "your coding agent"
+getJSON("clients")
+  .then((p) => {
+    setClients(p.items);
+    store.set({ clients: p.items });
+    if (help) help.draw();
+  })
+  .catch(() => {});
 let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
@@ -1141,6 +1152,7 @@ function route() {
   todayDirty = false;
   stopStream();
   setPage("");
+  help = null;
   seq++;
   const r = parseRoute(location.hash);
   // a new page starts at its top, not at the last page's scroll (seen in the 017 slice 3
@@ -1164,7 +1176,8 @@ function route() {
   } else if (r.name === "settings") {
     showSettings();
   } else if (r.name === "help") {
-    app.replaceChildren(createHelpPage().el);
+    help = createHelpPage();
+    app.replaceChildren(help.el);
     keepStream();
   } else {
     app.replaceChildren(createUnknownPage().el);
