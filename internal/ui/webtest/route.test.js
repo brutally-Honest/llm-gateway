@@ -131,3 +131,10 @@ test("sessionsRouteCarriesTheAccount", () => {
     assert.deepEqual(parseRoute(buildRoute(r)), r, account);
   }
 });
+
+// 073 AC24, AC32: the Settings page has its own address
+test("settingsHasAnAddress", async () => {
+  const { buildRoute, parseRoute } = await import("../web/route.js");
+  assert.deepEqual(parseRoute("#/settings"), { name: "settings" });
+  assert.equal(buildRoute({ name: "settings" }), "#/settings");
+});

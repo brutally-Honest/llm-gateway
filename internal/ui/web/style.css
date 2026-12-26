@@ -1200,7 +1200,6 @@ dialog.export-dialog a.btn { text-decoration: none;
 /* ==== end: files ==== */
 
 /* ==== page: settings ==== */
-/* Settings (spec 027 C2): a header button opens a small dialog with the theme and style */
 /* Help: a "?" icon button beside the gear, its name in aria-label and the tooltip */
 .legend-list { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) 0 var(--s2); font-size: var(--fs-sm); }
 .legend-row { display: flex; flex-direction: column; gap: 2px; }
@@ -1219,46 +1218,37 @@ dialog.settings h2 { margin: 0 0 var(--s3); padding-right: var(--s5); font-size:
 /* the × of a header dialog: in its top right corner, there also when the dialog scrolls; its
    margins add up to minus its height, so it takes no place of its own */
 dialog.settings > .x { position: sticky; top: 0; z-index: 1; margin: calc(-1 * var(--s1)) calc(-1 * var(--s2)) calc(-1 * var(--s5)) auto; }
-.setting { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--line); }
-.setting-name { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .settings-foot { display: flex; justify-content: flex-end; padding-top: var(--s3); border-top: 1px solid var(--line); }
-/* Settings holds the Storage section too (spec 061 round 4), so it is wider than Help */
-dialog.settings-main { width: min(30rem, 94vw); }
-/* its views (the main one, the cleanup's confirm step) share one grid cell: the dialog is as
-   big as the biggest, so it keeps its size when they swap; the others are invisible and inert */
-.settings-views { display: grid; }
-.settings-view { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; }
-.settings-view.off { visibility: hidden; }
-.settings-view > .settings-foot { margin-top: auto; }
-/* spec 061: the Storage section of Settings and its confirm dialog. Everything the section
-   loads (the disk-usage line, the preview, the progress, the result) goes into a line whose
-   height is reserved for the longest answer at the dialog's width, so nothing moves when the
-   answers arrive. */
-.sp-storage { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0 var(--s3); border-top: 1px solid var(--line); font-size: var(--fs-sm); line-height: 1.5; }
-.sp-storage h3 { margin: 0; }
-.sp-storage h3:focus { outline: none; } /* the indicator's landing point, not a control */
-.sp-storage p { margin: 0; }
-.sp-storage-line { min-height: 3lh; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.sp-storage-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); color: var(--text); }
-.sp-days { font: inherit; width: 7ch; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s1) var(--s2); font-variant-numeric: tabular-nums; }
-.sp-days:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
-.sp-storage-out { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s1) var(--s3); min-height: 4lh; color: var(--text); }
-.sp-storage-out .sp-storage-msg { overflow-wrap: anywhere; }
-.sp-storage-out .error { color: var(--bad); padding: 0; } /* not the page-wide .error box: the line keeps its height */
-/* the confirm step (round 5, item 1) is a view of Settings, not a dialog of its own */
-.cleanup-body { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: var(--s3); font-size: var(--fs-sm); line-height: 1.5; }
-.cleanup-body p { margin: 0; overflow-wrap: anywhere; }
-/* the warning's place: a failed Delete puts its error there in the same box, which fills a
-   slot tall enough for three lines of either, so the dialog keeps its height */
-.cleanup-slot { display: flex; flex-direction: column; font-size: var(--fs-sm); line-height: 1.45; min-height: calc(3lh + 22px); }
-.cleanup-slot > p { flex: 1; }
+/* a section: its name and what it is for at the left, what it holds at the right */
+.settings-page { gap: 0; }
+.settings-page > .title-row { margin-bottom: var(--s3); }
+.set { display: grid; grid-template-columns: 16rem minmax(0, 1fr); align-items: start; gap: var(--s5); width: 100%; max-width: 60rem; padding: var(--s5) 0; border-top: 1px solid var(--border); }
+.set-head p { margin-top: var(--s1); }
+.set-head h2:focus { outline: none; } /* where the focus lands when Preview waits, not a control */
+.set-body { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.set-body p { margin: 0; }
+.set-opt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--ctl); }
+.set-name { width: 4.5rem; font-weight: 500; color: var(--hi); }
+/* the sizes' places are there before the sizes, and a failed read stands in the same room */
+.set-storage > .set:first-child .set-body { min-height: calc(3 * var(--row) + 4rem); }
+.set-total { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s3) !important; }
+.set-total b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.set-usage { max-width: 28rem; table-layout: auto; }
+.set-usage tbody th { white-space: normal; }
+.set-usage td { width: 7rem; }
+.set-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.set-days { width: 5rem; font-variant-numeric: tabular-nums; }
+.set-status { min-height: 3lh; color: var(--text); overflow-wrap: anywhere; }
+/* the confirm dialog */
+.cleanup-dialog .mb { gap: var(--s2); }
+.cleanup-dialog .mb p { margin: 0; overflow-wrap: anywhere; }
+.cleanup-dialog .mf .grow { flex: 1; }
+/* a failed Delete puts its error where "what stays" was, in a slot tall enough for either */
+.cleanup-slot { min-height: 3lh; }
 .cleanup-err { color: var(--bad); }
-.cleanup-slot .cleanup-err { border-left-color: var(--bad); }
-.cleanup-foot { flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.cleanup-foot .grow { flex: 1; }
-/* Back, Cancel, Delete and its waiting state: one width, so no label moves a button */
-.cleanup-foot .btn { min-width: 5.5rem; justify-content: center; }
-.cleanup-step h2:focus { outline: none; }
+@media (max-width: 639px) {
+  .set { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+}
 /* ==== end: settings ==== */
 
 /* ==== page: help ==== */
