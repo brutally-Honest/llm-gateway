@@ -228,7 +228,9 @@ function rowNode(id) {
   parts.account = el("span", "sacct");
   parts.where = el("span", "swhere");
   parts.model = el("span", "smodel");
-  parts.place.append(parts.account, parts.where, parts.model);
+  const rest = el("span", "srest");
+  rest.append(parts.where, parts.model);
+  parts.place.append(parts.account, rest);
   parts.titleCell.append(parts.a, parts.place);
   parts.lookCell = cover();
   td("look").append(parts.lookCell);

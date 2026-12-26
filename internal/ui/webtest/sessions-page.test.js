@@ -538,7 +538,7 @@ test("listFormatsForReading", () => {
   assert.match(hover(tds[3]), /^Tokens in: 3,707\nTokens out: not reported\nCache write: 0\nCache read: 15,074,885/, "the exact values are kept");
   assert.equal(p.link("s1").title, "Fix it\nsession key k-123", "the whole title, and the key, which shows on hover only");
   const place = withClass(tds[0], "splace")[0];
-  assert.equal(place.children.map((c) => c.textContent).join(""), "~/work/proj · m1 and 1 more");
+  assert.equal(textOf(place).replace(/\s+/g, " ").trim(), "~/work/proj · m1 and 1 more");
   assert.equal(place.title, "~/work/proj · m1, m2\n/home/u/work/proj", "the whole line with every model, then the full folder");
   assert.equal(p.cell("s1", 2), "2 prompts 2 files · 4 commands · 1 site");
   assert.equal(p.cell("s1", 4), "2m 05s");

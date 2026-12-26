@@ -478,10 +478,17 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-table a.cover:not(.l2) { color: inherit; }
 .sl-table a.stitle:focus-visible { outline: none; }
 .sl-table a.splace { display: flex; white-space: nowrap; }
-/* a narrow column cuts the folder, and the model only when no folder is left; never the account */
+/* a narrow column cuts the folder, and the model only when no folder is left; never the account.
+   After an account, a folder with no room for some letters and its "…" goes whole, so that no
+   loose dot stays: the box fills from its end, the model first, and a folder that does not fit
+   wraps out of its one line. */
 .sacct { flex: none; }
-.swhere { flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.smodel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.srest { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; flex: 0 1 auto; min-width: 0; height: 1lh; overflow: hidden; white-space: pre; }
+.swhere, .smodel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.swhere { order: 1; flex: 1 1 2.5rem; max-width: max-content; }
+.smodel { flex: 0 1 auto; max-width: 100%; }
+.sacct:empty + .srest { flex-wrap: nowrap; }
+.sacct:empty + .srest > .swhere { flex: 0 99999 auto; }
 .sl-table td.look { white-space: normal; }
 .sl-table td.look .chips { display: contents; }
 .sl-table td.look .chip { margin: 2px var(--s1) 2px 0; }
@@ -519,6 +526,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-foot > .pager .pg-count { min-width: 0; }
 /* one line, so a narrow column keeps the folder and cuts the model */
 .sl-table a.splace { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sl-table .srest, .swhere, .smodel { display: inline; }
 }
 /* the range's two tables, under the list: side by side, one above the other in a narrow window.
    Each is a box as high as a header and four rows, whatever it holds: with more it scrolls inside,

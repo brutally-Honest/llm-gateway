@@ -123,7 +123,7 @@ test("aRowShowsTheAccountBeforeTheFolder", () => {
   const p = listPage();
   p.page.update({ items: [row()], accounts: ["personal", "work"] });
   const place = withClass(p.page.el, "splace")[0];
-  assert.equal(place.children.map((c) => c.textContent).join(""), "work · ~/shop-api · m1");
+  assert.equal(textOf(place).replace(/\s+/g, " ").trim(), "work · ~/shop-api · m1");
   assert.equal(place.title, "work · ~/shop-api · m1\n/home/u/shop-api\norg 3fa2c1", "the whole line, then the full folder and the org");
   assert.doesNotMatch(textOf(p.page.el), /org 3fa2c1/);
   assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "~/.agent");
@@ -135,7 +135,7 @@ test("aRowShowsTheAccountBeforeTheFolder", () => {
 test("aLongAccountIsCutAndAPickedOneIsNotNamed", () => {
   const p = listPage();
   const place = () => withClass(p.page.el, "splace")[0];
-  const said = () => place().children.map((c) => c.textContent).join("");
+  const said = () => textOf(place()).replace(/\s+/g, " ").trim();
   p.page.update({ items: [row({ list: { folder: "~/shop-api", account: account({ label: "customer-project-northwind-2026" }) } })], accounts: ["customer-project-northwind-2026", "work"] });
   assert.equal(said(), "customer-project… · ~/shop-api · m1");
   assert.match(place().title, /^customer-project-northwind-2026 · ~\/shop-api · m1/);
@@ -145,7 +145,8 @@ test("aLongAccountIsCutAndAPickedOneIsNotNamed", () => {
   assert.equal(said(), "~/shop-api · m1");
   assert.doesNotMatch(place().title, /work|org/);
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
-  assert.match(css, /\n\.sacct \{ flex: none; \}\n\.swhere \{ flex: 0 99999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;/);
+  assert.match(css, /\n\.sacct \{ flex: none; \}\n\.srest \{ display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; [^}]*height: 1lh; overflow: hidden;/);
+  assert.match(css, /\n\.swhere \{ order: 1; flex: 1 1 2\.5rem; max-width: max-content; \}/, "a folder shows some letters or nothing");
 });
 
 // 074: the account stands in the title row, before the range, and says all of a cut name on hover.

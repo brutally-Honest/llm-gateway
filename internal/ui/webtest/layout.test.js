@@ -230,7 +230,7 @@ test("noTextLeavesAFixedColumnAtAnyWidth", () => {
   const cells = rule(".t th, .t td");
   assert.equal(cells.overflow, "hidden");
   assert.equal(cells["text-overflow"], "ellipsis");
-  for (const sel of [".l1, .l2", ".swork", ".swhere", ".smodel"]) assert.equal(rule(sel).overflow, "hidden", sel);
+  for (const sel of [".l1, .l2", ".swork", ".srest", ".swhere, .smodel"]) assert.equal(rule(sel).overflow, "hidden", sel);
   assert.equal(rule(".sl-table td.look")["white-space"], "normal");
   assert.doesNotMatch(css, /\.sl-table td[^{,]*\{[^}]*overflow: visible/);
 });
