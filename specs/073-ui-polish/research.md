@@ -87,3 +87,12 @@
   names and six levels. The story shows in 0.13 to 0.21 s and the Subagents side draws in 11 to
   30 ms. Two faults came out: names cut at the edge of their card, and a Context tab 326 px wider
   than a phone. Nesting deeper than four levels is drawn at the fourth, with the depth in words.
+- **Correction to "Main, before any change"** (2026-12-26): main's layout shift of 0.0257 did not
+  come back in 27 more loads of a session and of Files. It was one load per page, so it is not
+  counted as something this change fixed. Both versions are at 0 in ten loads each. Medians of the
+  last run: first rows 155.0 ms on main and 136.6 ms here, first story 99.7 and 96.6 ms.
+- **Flows, last run** (2026-12-26): 30 of 33 checks passed. A new turn that arrives above a reader
+  who has scrolled 120 px down still moves the story, as on main; earlier runs passed only because
+  no turn came in that time. And a single call's title said "Call" after a reload, not "Call #1":
+  the server leaves the number out when it holds no current view of the session (spec 017 AC12).
+  With no session running, Back and reload bring all 15 addresses back as they were.
