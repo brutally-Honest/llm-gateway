@@ -2,11 +2,11 @@ import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./ap
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
-import { addUnique, upsertSession } from "./entries.js";
+import { upsertSession } from "./entries.js";
 import { mergeRow, mergeRows } from "./merge.js";
 import { createStore } from "./store.js";
 import { createSessionPage } from "./session-page.js";
-import { createSessionsPage, note, pageCount, PAGE_SIZE } from "./sessions-page.js";
+import { createSessionsPage, pageCount, PAGE_SIZE } from "./sessions-page.js";
 import { initStyle, initTheme } from "./theme.js";
 import { initRange, pickRange, rangeQuery } from "./range.js";
 import { buildRoute, capQuery, parseRoute } from "./route.js";
@@ -15,9 +15,11 @@ import { createCallDialog } from "./call-dialog.js";
 import { mountShell } from "./shell.js";
 import { startHealthPoll } from "./health.js";
 import { installFades } from "./fade.js";
-import { createExchangePage } from "./exchange-detail.js";
+import { createExchangePage, createUnknownPage } from "./exchange-detail.js";
 import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
+import { createSettingsPage } from "./settings-page.js";
+import { createHelpPage } from "./help-page.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -27,39 +29,29 @@ try {
 } catch {
   // storage blocked: the theme falls back to dark, the style to lean
 }
-// Storage (spec 061): one section of Settings for the page's lifetime, and its indicator in the
-// live dot's place while a cleanup runs; shell is read only once the status first changes or
-// a step is shown
+// Storage (spec 061): the Storage and Clean up sections of the Settings page, kept for the page's
+// lifetime, with their dialog and the indicator in the live dot's place while a cleanup runs;
+// shell is read only once the status first changes
 const storageArea = createStorage({
   getJSON,
   postJSON,
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
-  showStandIn: (on) => shell.showStandIn(on),
-  showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
-  closeSettings: () => shell.closeSettings(),
+  showStandIn: (on, words) => shell.showStandIn(on, words),
 });
+initTheme(storage, root);
+initStyle(storage, root);
 const shell = mountShell({
   head: document.getElementById("shell-head"),
-  storage,
   root,
-  theme: initTheme(storage, root),
-  look: initStyle(storage, root),
-  settingsSections: [storageArea.el],
-  settingsSteps: [storageArea.step],
+  dialogs: [storageArea.dialog],
   liveStandIn: storageArea.indicator,
-  onSettingsOpen: () => {
-    storageArea.refresh();
-    storageArea.status();
-  },
-  onSettingsClose: () => storageArea.reset(),
-  canCloseSettings: () => !storageArea.busy(),
 });
 // the capture-health banner: read on load and every 15 s, one timer for the page's lifetime
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedGroups: null, showHarness: false });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", todayErrorStatus: 0, unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -81,12 +73,10 @@ let followDelay = 1000; // the delay before the next follow-up fetch; grows whil
 let unassignedSeen = null; // the unassigned count the list's section was last read for
 let forceReload = false; // the next route() builds the page from scratch, whatever it holds: a cleanup deleted data (spec 061)
 let forceList = false; // the sessions list is read again from the first page, keeping none of the rows it holds
-let queryTimer = null; // typing in the search box settles after this
 let headTimer = null; // a live session the filtered list does not hold refetches page 1 after this
 let headCool = null; // after a refetch, the next one waits for this (HEAD_EVERY_MS)
 let headDirty = false; // an event arrived that no refetch has covered yet
 let headFloor = null; // last_at (ms) of the oldest row of page 1, null when unknown or page 1 is not full
-const TYPING_MS = 300;
 const HEAD_MS = 500;
 const HEAD_EVERY_MS = 5000;
 // the follow-up fetch reads the page again every FOLLOW_MS while rows are pending or a filter
@@ -95,21 +85,6 @@ const HEAD_EVERY_MS = 5000;
 const FOLLOW_MS = 1000;
 const FOLLOW_MAX_MS = 4000;
 const FOLLOW_GIVE_UP_MS = 120000;
-
-// load reads the ungrouped list; the sessions list has its own loaders below.
-async function load(kind, after) {
-  try {
-    const page = await getJSON("ungrouped", { after });
-    const s = store.get();
-    store.set({
-      [kind]: after ? addUnique(s[kind], page.items) : page.items,
-      [`${kind}Next`]: page.next_after,
-      [`${kind}Error`]: "",
-    });
-  } catch (e) {
-    store.set({ [`${kind}Error`]: e.message });
-  }
-}
 
 const filtering = () => list.kind !== "all" || list.q !== "" || list.account !== "";
 
@@ -239,7 +214,7 @@ async function loadPage(n, keep = false) {
   } catch (e) {
     if (stale()) return;
     pageLoading = false;
-    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message });
+    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
   }
   root.removeAttribute("data-boot"); // the first paint waited for this (boot.js)
 }
@@ -539,10 +514,13 @@ async function loadToday() {
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
-    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false });
-  } catch {
-    // totals stay as they were (the picked range's, or none); the list itself still works
-    if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
+    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false, todayError: "" });
+  } catch (e) {
+    // totals of the picked range stay as they were; with none to keep the strip says so. The
+    // list itself still works
+    const s = store.get();
+    if (s.range !== range || (s.today && !s.todayLoading)) return;
+    store.set({ today: null, todayLoading: false, todayError: e.message || "not read", todayErrorStatus: e.status || 0 });
   }
 }
 
@@ -552,7 +530,18 @@ async function loadToday() {
 function pickTodayRange(r) {
   const range = pickRange(storage, r);
   if (range === store.get().range) return;
-  store.set({ range, todayLoading: true });
+  store.set({ range, todayLoading: true, todayError: "" });
+  readTotals();
+}
+
+// retryTotals is the strip's "Try again".
+function retryTotals() {
+  store.set({ todayError: "", todayLoading: true });
+  readTotals();
+}
+
+// readTotals reads the totals at once, past the spacing window.
+function readTotals() {
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
@@ -617,19 +606,27 @@ async function loadUngroupedHead() {
   }
 }
 
-// liveText is the header status for a stream state: its word, the dot's tone (green
-// when live, red while it retries), and the note shown beside the dot (only while the
-// stream is down; the snapshot error already has its own message on the page).
+// liveText is the top bar's live state for a stream state: its word, its hover and the dot's
+// tone, green when live and red while it retries.
 function liveText(state) {
-  if (state === "connected") return ["Live updates connected", "ok", ""];
-  if (state === "snapshot_error") return ["Live updates not connected: the snapshot failed, retrying in 30 s", "warn", ""];
-  return ["Live updates not connected, retrying", "warn", "reconnecting…"];
+  if (state === "connected") return ["Live", "This page is connected to the gateway and updates by itself.", "ok"];
+  if (state === "snapshot_error") return ["Reconnecting", "The gateway could not read this page's data. The page tries again in 30 seconds.", "warn"];
+  return ["Reconnecting", "The connection to the gateway is down. The page keeps trying.", "warn"];
 }
 
 function stopStream() {
   if (closeStream) closeStream();
   closeStream = null;
-  shell.setLive("");
+}
+
+// keepStream is the stream of a page that has nothing of its own to update: the page still goes
+// when its data is deleted, and the top bar's live state is true on it too.
+function keepStream(onReturn = () => {}, onSession = () => {}) {
+  stopStream();
+  closeStream = openStream((name, data) => {
+    if (name === "pruned") reloadAll();
+    else if (name === "session") onSession(data);
+  }, (st) => shell.setLive(...liveText(st)), "stream", onReturn);
 }
 
 function startStream() {
@@ -726,6 +723,8 @@ async function showSession(id) {
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
     loadTool: (tid) => getJSON(`sessions/${enc(id)}/tools/${enc(tid)}`),
     loadTools: () => getJSON(`sessions/${enc(id)}/tools`),
+    // the list already read says how many accounts there are; a page opened on its own asks
+    loadAccounts: async () => (store.get().sessionsLoaded ? store.get().sessionsAccounts : (await getJSON("sessions", { limit: 1 })).accounts),
     loadDiff: (eid) => getJSON(`effects/${enc(eid)}/diff`),
     loadContent: (eid) => getJSON(`effects/${enc(eid)}/content`),
   });
@@ -751,47 +750,65 @@ async function showSession(id) {
     },
   };
 
-  let view;
-  try {
-    view = await retryOn504(() => getJSON(`sessions/${enc(id)}/view`), () => page.setStatus("building session…"));
-  } catch (e) {
-    if (mine === seq) {
+  // read returns the view, or null when it could not be read or the page was left; a failed
+  // read offers to read again
+  const read = async () => {
+    try {
+      return await retryOn504(() => getJSON(`sessions/${enc(id)}/view`), () => page.setStatus("building session…"));
+    } catch (e) {
+      if (mine !== seq) return null;
       if (e.status === 404) {
-        shell.setRoute(parseRoute(location.hash), "Session not found");
+        shell.setRoute(parseRoute(location.hash));
         page.setMissing();
-      } else page.setStatus(e.message, "error");
+      } else page.setFailed(e, () => {
+        showSession(id);
+        app.focus({ preventScroll: true }); // the button that was pressed is gone with its page
+      });
+      return null;
     }
-    return;
-  }
-  if (mine !== seq) return;
+  };
+  // the page's own stream carries its live updates while the session runs. Before that, and on a
+  // session that is over, missing or not read, the plain stream says whether the gateway is
+  // there; it also tells when a session that was over goes on
+  let shown = false;
+  keepStream(undefined, (s) => {
+    if (shown && s && s.id === id && s.active) watch();
+  });
+  const view = await read();
+  if (!view || mine !== seq) return;
   page.setStatus("");
   page.setView(view);
-  shell.setRoute(parseRoute(location.hash), view.overview.title);
+  shell.setRoute(parseRoute(location.hash));
   followCall();
-  if (view.overview.status.word !== "active") return;
-  closeStream = openStream(
-    (name, data) => {
-      if (mine !== seq) return;
-      if (name === "pruned") {
-        reloadAll();
-        return;
-      }
-      if (name === "snapshot_error") {
-        page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
-        // a cleanup may have deleted the session while the page had no stream to hear it on
-        getJSON(`sessions/${enc(id)}`).catch((e) => {
-          if (e.status === 404 && mine === seq) reloadAll();
-        });
-        return;
-      }
-      if (name !== "view") return;
-      page.setStatus("");
-      page.applyEvent(data);
-      calls.refresh(); // the open call stays; its details are fetched again (AC10)
-    },
-    (state) => shell.setLive(...liveText(state)),
-    `sessions/${enc(id)}/stream?view=1`,
-  );
+  shown = true;
+  if (view.overview.status.word === "active") watch();
+
+  function watch() {
+    stopStream();
+    closeStream = openStream(
+      (name, data) => {
+        if (mine !== seq) return;
+        if (name === "pruned") {
+          reloadAll();
+          return;
+        }
+        if (name === "snapshot_error") {
+          page.setStatus(`Live snapshot failed: ${data.error ? data.error.message : "unknown"}`, "error");
+          // a cleanup may have deleted the session while the page had no stream to hear it on
+          getJSON(`sessions/${enc(id)}`).catch((e) => {
+            if (e.status === 404 && mine === seq) reloadAll();
+          });
+          return;
+        }
+        if (name !== "view") return;
+        page.setStatus("");
+        page.applyEvent(data);
+        calls.refresh(); // the open call stays; its details are fetched again (AC10)
+      },
+      (state) => shell.setLive(...liveText(state)),
+      `sessions/${enc(id)}/stream?view=1`,
+    );
+  }
 }
 
 // setPage marks the page shown on <body>, so the stylesheet can give the session page the
@@ -809,14 +826,14 @@ function setPage(name) {
 // of its own reloads the groups when the unassigned count moves.
 async function showUnassigned() {
   const mine = ++seq;
-  const open = new Set();
-  let state = { groups: null, files: [], loading: true, error: "" };
+  let state = { groups: null, files: [], loading: true, err: null };
   const draw = () => pg.render({ ...state, showHarness: store.get().showHarness, onToggleHarness: setShowHarness });
   const pg = createUnassignedPage({
-    isOpen: (k) => open.has(k),
-    setOpen: (k, on) => (on ? open.add(k) : open.delete(k)),
     getJSON,
-    redraw: draw,
+    retry: () => {
+      reloadAll();
+      app.focus({ preventScroll: true }); // the button that was pressed is gone with its page
+    },
   });
   app.replaceChildren(pg.el);
   draw();
@@ -839,10 +856,10 @@ async function showUnassigned() {
   try {
     const [groups, files] = await Promise.all([readGroups(), readFiles()]);
     if (mine !== seq) return;
-    state = { groups, files, loading: false, error: "" };
+    state = { groups, files, loading: false, err: null };
   } catch (e) {
     if (mine !== seq) return;
-    state = { groups: null, files: [], loading: false, error: e.message };
+    state = { groups: null, files: [], loading: false, err: e };
   }
   draw();
   // the count moved: read the groups again; a group that was open closes
@@ -866,8 +883,8 @@ async function showUnassigned() {
           const [groups, files] = await Promise.all([readGroups(), both ? readFiles() : state.files]);
           if (mine !== seq) return;
           // nothing new: what is on screen stays, with the groups that are open
-          if (!state.error && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
-          state = { ...state, groups, files, error: "" };
+          if (!state.err && JSON.stringify([groups, files]) === JSON.stringify([state.groups, state.files])) continue;
+          state = { ...state, groups, files, err: null };
           draw();
         } catch {
           filesToo ||= both; // the page keeps what it shows; the next read asks again
@@ -887,7 +904,7 @@ async function showUnassigned() {
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
       refresh();
     },
-    () => {},
+    (st) => shell.setLive(...liveText(st)),
     "stream",
     () => {
       filesToo = true;
@@ -896,40 +913,59 @@ async function showUnassigned() {
   );
 }
 
-// showExchange loads one exchange's detail; its bodies load only when their sections open.
-// Once it lands, the breadcrumb names its session and call, or Ungrouped (017 AC12).
+// showExchange loads one call's own page; its bodies load only when their sections open. Once it
+// lands, the way back names its session, or the calls not tied to one (017 AC12).
 async function showExchange(r) {
   const mine = ++seq;
   const pg = createExchangePage();
   app.replaceChildren(pg.el);
-  pg.render({ exchange: null });
-  try {
-    const exchange = await getJSON(`exchanges/${encodeURIComponent(r.id)}`);
-    if (mine !== seq) return;
-    shell.setRoute(r, "", { sessionId: exchange.session_id || "", sessionTitle: exchange.session_title || "", callN: exchange.call_n || 0 });
-    pg.render({ exchange, focus: r.focus || "" });
-  } catch (e) {
-    if (mine === seq) pg.render({ exchange: null, error: e.message });
-  }
+  const read = async () => {
+    pg.render({ exchange: null });
+    try {
+      const exchange = await getJSON(`exchanges/${encodeURIComponent(r.id)}`);
+      if (mine === seq) pg.render({ exchange, focus: r.focus || "" });
+    } catch (e) {
+      if (mine === seq) pg.render({ exchange: null, err: e, retry: read });
+    }
+  };
+  await read();
 }
 
-function show(kind, pg) {
+// showUngrouped lists the calls that are not tied to a session, a page at a time: the server
+// answers a page with the position the next one starts at, and the positions passed are kept, so
+// Previous asks for a page that was already seen.
+async function showUngrouped() {
+  const mine = ++seq;
+  const starts = [undefined]; // starts[n - 1] is where page n starts
+  let state = { page: 1, items: [], more: false, loading: true, busy: false, err: null };
+  const pg = createUngroupedPage({ go: (d) => read(state.page + d), retry: () => read(1) });
+  const draw = (change) => {
+    state = { ...state, ...change };
+    pg.render(state);
+  };
+  async function read(n) {
+    if (state.busy) return;
+    if (state.err) draw({ err: null, loading: true });
+    draw({ busy: true, problem: "" });
+    try {
+      const p = await getJSON("ungrouped", { after: starts[n - 1] });
+      if (mine !== seq) return;
+      starts[n] = p.next_after || undefined;
+      draw({ page: n, items: p.items || [], more: Boolean(p.next_after), loading: false, busy: false });
+    } catch (e) {
+      if (mine !== seq) return;
+      // the rows of the page on screen stay, as on the Files page, and Next or Previous tries again
+      if (state.items.length) draw({ busy: false, problem: `Could not load page ${n}: ${e.message}` });
+      else draw({ err: e, loading: false, busy: false });
+    }
+  }
   app.replaceChildren(pg.el);
-  const draw = (s) =>
-    pg.render({
-      items: s[kind],
-      next_after: s[`${kind}Next`],
-      error: s[`${kind}Error`],
-      onMore: () => load(kind, store.get()[`${kind}Next`]),
-    });
-  view = store.subscribe(draw);
-  draw(store.get());
-  load(kind);
+  keepStream(() => read(state.page));
+  await read(1);
 }
 
 function cancelTyping() {
-  if (queryTimer) clearTimeout(queryTimer);
-  queryTimer = null;
+  if (page) page.cancelSearch();
 }
 
 function showSessions() {
@@ -955,22 +991,17 @@ function showSessions() {
       cancelTyping();
       location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account });
     },
-    // typing settles, then the current history entry is replaced (Back steps through filter
-    // changes, not keystrokes); Esc and a cleared box do not wait
     onRange: pickTodayRange,
-    onToggleHarness: setShowHarness,
-    onQuery: (text, now) => {
+    onRetryTotals: retryTotals,
+    // the search box reports once typing settles (parts.js); the current history entry is then
+    // replaced, so Back steps through filter changes, not keystrokes
+    onQuery: (text) => {
       cancelTyping();
-      const go = () => {
-        queryTimer = null;
-        const q = capQuery(text.trim()).trimEnd();
-        pg.setQuery(q); // the box shows what is sent
-        if (q === list.q) return;
-        history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, q }));
-        applyList({ ...list, q });
-      };
-      if (now) go();
-      else queryTimer = setTimeout(go, TYPING_MS);
+      const q = capQuery(text.trim()).trimEnd();
+      pg.setQuery(q); // the box shows what is sent
+      if (q === list.q) return;
+      history.replaceState(history.state, "", buildRoute({ name: "sessions", ...list, q }));
+      applyList({ ...list, q });
     },
   });
   page = pg;
@@ -992,6 +1023,7 @@ function showSessions() {
       items: s.sessions,
       next_after: s.sessionsNext,
       error: s.sessionsError,
+      errorStatus: s.sessionsErrorStatus,
       loaded: Boolean(s.sessionsLoaded),
       switching: s.sessionsSwitching,
       kind: s.sessionsKind,
@@ -1007,12 +1039,12 @@ function showSessions() {
       today: s.today,
       range: s.range,
       todayLoading: s.todayLoading,
+      todayError: s.todayError,
+      todayErrorStatus: s.todayErrorStatus,
       ungrouped: s.ungroupedHead,
       unassigned: s.unassigned,
       unassignedGroups: s.unassignedGroups,
-      showHarness: s.showHarness,
     });
-    shell.setKeyBar(r, page.position());
   };
   view = store.subscribe(draw);
   // rows held for another query or page are dropped; the same ones are kept while the page
@@ -1039,9 +1071,22 @@ function showFiles(r) {
   const pg = createFilesPage(r, { getJSON, onRoute: (next) => (location.hash = buildRoute({ name: "files", ...next })) });
   filesSync = { apply: (next) => pg.apply(next) };
   app.replaceChildren(pg.el);
-  closeStream = openStream((name) => name === "pruned" && reloadAll(), () => {}, "stream", () => pg.refresh());
+  keepStream(() => pg.refresh());
 }
 
+// showSettings shows the Settings page. Its storage sections are the same nodes every time, so
+// a read after a cleanup keeps the focus and what was typed.
+function showSettings() {
+  const had = document.activeElement;
+  app.replaceChildren(createSettingsPage({ storage, root, storageArea }).el);
+  if (had && storageArea.el.contains?.(had) && typeof had.focus === "function") had.focus({ preventScroll: true });
+  keepStream(() => {
+    storageArea.refresh();
+    storageArea.status();
+  });
+}
+
+let opened = false; // a page was shown before this one
 function route() {
   const forced = forceReload;
   forceReload = false;
@@ -1051,7 +1096,7 @@ function route() {
     sessionSync = null;
     listSync = null;
     forceList = true;
-    store.set({ sessions: [], sessionsLoaded: false, ungrouped: [], ungroupedNext: null, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
+    store.set({ sessions: [], sessionsLoaded: false, ungroupedHead: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null });
   }
   if (sessionSync && next.name === "session" && next.id === sessionSync.id) {
     sessionSync.apply(next.call);
@@ -1062,10 +1107,13 @@ function route() {
     return;
   }
   if (filesSync && next.name === "files" && !forced) {
+    shell.setRoute(next);
     filesSync.apply(next);
     return;
   }
   if (next.name !== "sessions") root.removeAttribute("data-boot");
+  // an offer to delete is left with its page
+  if (next.name !== "settings") storageArea.reset();
   filesSync = null;
   sessionSync = null;
   listSync = null;
@@ -1087,30 +1135,40 @@ function route() {
   const r = parseRoute(location.hash);
   // a new page starts at its top, not at the last page's scroll (seen in the 017 slice 3
   // check); the exchange page's headers route scrolls to them once drawn
-  if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
-  shell.setRoute(r, "");
-  shell.setKeyBar(r, null);
+  if (typeof window.scrollTo === "function" && !(forced && r.name === "settings")) window.scrollTo(0, 0);
+  shell.setRoute(r);
   if (r.name === "sessions") {
     showSessions();
     startStream();
   } else if (r.name === "ungrouped") {
-    show("ungrouped", createUngroupedPage());
+    showUngrouped();
   } else if (r.name === "session") {
     showSession(r.id);
   } else if (r.name === "exchange") {
     showExchange(r);
+    keepStream();
   } else if (r.name === "unassigned") {
     showUnassigned();
   } else if (r.name === "files") {
     showFiles(r);
+  } else if (r.name === "settings") {
+    showSettings();
+  } else if (r.name === "help") {
+    app.replaceChildren(createHelpPage().el);
+    keepStream();
   } else {
-    app.replaceChildren(note("empty", "Nothing here."));
+    app.replaceChildren(createUnknownPage().el);
+    keepStream();
   }
+  // the link that was followed may have gone with its page: the next Tab starts in the new one
+  const at = document.activeElement;
+  if (opened && !forced && (!at || at === document.body)) app.focus({ preventScroll: true });
+  opened = true;
 }
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
 window.addEventListener("keydown", (e) => {
-  if (shell.modalOpen()) return; // the Settings, shortcuts and Help dialogs take no page keys
+  if (storageArea.dialogOpen()) return; // a dialog takes no page keys
   // the sessions list's export dialog is a dialog too: the list's keys are off while it is open
   if (page && typeof page.dialogOpen === "function" && page.dialogOpen()) return;
   const act = handleKey(parseRoute(location.hash), {
@@ -1124,12 +1182,13 @@ window.addEventListener("keydown", (e) => {
   if (act.type === "leaveInput") {
     document.activeElement.blur();
   } else if (act.type === "help") {
-    shell.openHelp();
+    // not over a dialog: it would be left open on a page that is gone
+    if (!document.querySelector?.("dialog[open]")) location.hash = "#/help";
   } else if (act.type === "toSessions") {
     location.hash = "#/";
   } else if (act.type === "select" && page) {
     e.preventDefault();
-    shell.setKeyBar(parseRoute(location.hash), page.select(act.delta));
+    page.select(act.delta);
   } else if (act.type === "open" && page) {
     // Enter on a focused button or box (Export, a row's checkbox) is theirs, not "open the row"
     const ae = document.activeElement;

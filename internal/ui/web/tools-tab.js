@@ -1,52 +1,48 @@
-import { button, dur, el, num, skeleton } from "./fmt.js";
+import { dur, el, num, skeleton } from "./fmt.js";
+import { TOOL_ROWS, cell, failedBox, keepFocus, part, showAll, someParts, table } from "./parts.js";
+import { agentName } from "./terms.js";
 
 // The Tools tab of a session (spec 070): each tool's calls and times, then the same split by
 // agent. The figures are the server's (GET /api/sessions/{id}/tools), loaded when the tab is
 // first opened and again, once it is seen, after the session changed. What is on screen
 // stays until the new answer is there.
 
-const HEADS = ["Tool", "Calls", "Failed", "Typical", "Longest", "Total"];
+const COLUMNS = [{ text: "Tool", cls: "c-main" }, { text: "Calls", cls: "c-num r" }, { text: "Failed", cls: "c-num r" }, { text: "Typical", cls: "c-num r" }, { text: "Longest", cls: "c-num r" }, { text: "Total", cls: "c-num r" }];
 
-function table(items, label) {
-  const wrap = el("div", "tooltable");
-  const t = el("table");
-  t.setAttribute("aria-label", label);
-  const head = el("tr");
-  for (const h of HEADS) {
-    const th = el("th", "", h);
-    th.setAttribute("scope", "col");
-    head.append(th);
-  }
-  const thead = el("thead");
-  thead.append(head);
-  const body = el("tbody");
-  for (const it of items) {
+// toolTable is a list of tools: the first five, then "Show all N tools", which stays pressed
+// through a reload of the figures.
+function toolTable(items, label, shown) {
+  const t = table({ label, columns: COLUMNS, cls: "list tools-t" });
+  const rows = items.map((it) => {
     const tr = el("tr");
-    const name = el("th", "", it.name);
+    const name = el("th", "c-main", it.name);
     name.setAttribute("scope", "row");
+    name.title = it.name;
     // ≈ marks a time taken from the gap between two hooks, not from the tool's own figure
-    const time = (ms) => el("td", "", ms === null || ms === undefined ? "—" : `${it.approx ? "≈" : ""}${dur(ms)}`);
-    tr.append(name, el("td", "", num(it.calls)), el("td", it.failed ? "bad" : "", num(it.failed)), time(it.median_ms), time(it.longest_ms), time(it.total_ms));
-    body.append(tr);
-  }
-  t.append(thead, body);
-  wrap.append(t);
-  return wrap;
+    const time = (ms) => cell(ms === null || ms === undefined ? "—" : `${it.approx ? "≈" : ""}${dur(ms)}`, "c-num r");
+    tr.append(name, cell(num(it.calls), "c-num r"), cell(num(it.failed), it.failed ? "c-num r bad" : "c-num r"), time(it.median_ms), time(it.longest_ms), time(it.total_ms));
+    return tr;
+  });
+  const box = el("div", "tbox");
+  box.append(t.el);
+  const more = showAll(rows, (list) => t.body.replaceChildren(...list), { first: TOOL_ROWS, what: "tools", key: label, open: { has: () => shown.has(label), add: () => shown.add(label) } });
+  return more ? [box, more] : [box];
 }
 
-function figures(d) {
+function figures(d, shown) {
   const out = [];
-  if (!d.has_hooks) out.push(el("p", "muted-note pad", "Run times need the hooks: no hook event was captured for this session."));
+  if (!d.has_hooks) out.push(el("p", "muted-note", "Run times need the hooks: no hook event was captured for this session."));
   const items = d.items || [];
   if (!items.length) {
-    out.push(el("p", "muted-note pad", "No tool ran in this session."));
+    out.push(el("p", "muted-note", "No tool ran in this session."));
     return out;
   }
-  out.push(table(items, "Every tool in this session"));
+  out.push(...toolTable(items, "Every tool in this session", shown));
   // with no subagent the split would only repeat the table
   const agents = d.agents || [];
   if (agents.length > 1) {
-    for (const a of agents) out.push(el("h3", "", a.name), table(a.items || [], `Tools of ${a.name}`));
+    const parts = agents.map((a) => part(el("h3", "", agentName(a.name)), ...toolTable(a.items || [], `Tools of ${agentName(a.name)}`, shown)));
+    out.push(...someParts(parts, "agents", "agents", shown));
   }
   if (items.some((i) => i.approx)) out.push(el("p", "tabfoot", "≈ timed from the gap between hooks."));
   return out;
@@ -69,14 +65,14 @@ export function createToolsTab({ load } = {}) {
   let loaded = false;
   let drawn = "";
   let seen = "";
+  const shown = new Set(); // the lists shown whole
 
   function fail(err) {
-    const retry = button("btn sm", "Retry", () => {
+    status.replaceChildren(failedBox("the tool figures", err, () => {
       stale = true;
       status.replaceChildren();
       fetchFigures();
-    });
-    status.replaceChildren(el("span", "bad", `Could not load the tool figures: ${(err && err.message) || "request failed"}`), " ", retry);
+    }));
     if (!loaded) body.replaceChildren();
   }
   function fetchFigures() {
@@ -92,7 +88,7 @@ export function createToolsTab({ load } = {}) {
         const sig = JSON.stringify(d);
         if (sig === drawn) return;
         drawn = sig;
-        body.replaceChildren(...figures(d));
+        keepFocus(body, () => body.replaceChildren(...figures(d, shown)));
       })
       .catch(fail)
       .then(() => {

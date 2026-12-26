@@ -18,9 +18,8 @@ function rule(sel) {
   return out;
 }
 
-// fixedWidths sums the sessions table's fixed columns (every th but Session) in px, as
-// style.css sets them below 1,600 px, or with the min-width: 1600px overrides applied.
-function fixedWidths(src, wide = false) {
+// fixedWidths sums the sessions table's fixed columns (every th but Session) in px.
+function fixedWidths(src) {
   const cols = ["status", "time", "work", "changes", "dur", "tokens"];
   const w = {};
   const apply = (block) => {
@@ -33,12 +32,7 @@ function fixedWidths(src, wide = false) {
       }
     }
   };
-  const media = src.match(/@media \(min-width: 1600px\) \{\n((?:\.sessions-page[^\n]*\n)+)\}/);
   apply(src.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, ""));
-  if (wide) {
-    assert.ok(media, "the 1,600 px widths are found");
-    apply(media[1]);
-  }
   for (const c of cols) assert.ok(w[c] > 0, `a fixed width for th.${c}`);
   return cols.reduce((a, c) => a + w[c], 0);
 }
@@ -65,19 +59,20 @@ test("sessionPageIsOneScrollWithContentsInView", () => {
   const story = rule(".story");
   assert.equal(story.overflow, undefined, "the story does not scroll inside a box");
   assert.equal(story["max-height"], undefined);
-  assert.equal(rule(".sesstabs > .tabs").position, "sticky");
+  assert.equal(rule(".sesstabs > .tabs-row").position, "sticky");
   assert.ok(!/\.story::after/.test(css), "no empty space under the last turn");
 });
 
-// Narrower windows give the contents less room; below 760 px they go and the story is alone.
+// media is every block of rules for one width query, joined.
+const media = (query) => [...css.matchAll(new RegExp(`@media \\(${query}\\) \\{\\n([\\s\\S]*?)\\n\\}`, "g"))].map((m) => m[1]).join("\n");
+
+// Narrower windows give the contents less room; on a phone they go and the story is alone.
 test("narrowWindowFallsBackToOnePage", () => {
-  const mid = css.match(/@media \(max-width: 1080px\) \{([\s\S]*?)\n\}/);
-  assert.ok(mid, "style.css has a 1080px media block");
-  assert.match(mid[1], /\.cols \{ grid-template-columns: 15rem minmax\(0, 1fr\);/);
-  const narrow = css.match(/@media \(max-width: 760px\) \{([\s\S]*?)\n\}/);
-  assert.ok(narrow, "style.css has a 760px media block");
-  assert.match(narrow[1], /grid-template-areas: "story"/);
-  assert.match(narrow[1], /\.toc \{ display: none; \}/);
+  assert.match(media("max-width: 959px"), /\.cols \{ grid-template-columns: 15\.5rem minmax\(0, 1fr\);/);
+  assert.match(media("max-width: 959px"), /\.tabs-row > \.tabs \{ flex-wrap: wrap;/, "seven tabs beside the turn list take a second row before the page scrolls sideways");
+  const narrow = media("max-width: 639px");
+  assert.match(narrow, /grid-template-areas: "story"/);
+  assert.match(narrow, /\.toc \{ display: none; \}/);
 });
 
 // The header can wrap to two lines, so the shell measures it and publishes its height,
@@ -131,12 +126,11 @@ test("callScrimDimsOnlyThePageBehind", () => {
   assert.equal(scrim.all, "unset");
   assert.equal(scrim.position, "fixed");
   assert.equal(scrim.inset, "0");
-  assert.equal(scrim.top, "var(--head-h)", "the header is never covered");
   assert.equal(scrim["z-index"], "-1");
-  assert.equal(rule(".call-scrim, .call-scrim:hover").background, "var(--scrim)", "it dims the page, on hover too");
-  const inModal = rule("dialog:modal .call-scrim, dialog:modal .call-scrim:hover");
-  assert.equal(inModal.background, "transparent", "a browser modal's backdrop dims instead");
-  assert.equal(inModal.top, "0");
+  assert.equal(rule(".call-scrim, .call-scrim:hover").background, "transparent", "a browser modal's backdrop dims, not its scrim");
+  const panel = rule("dialog.call-details > .call-scrim, dialog.call-details > .call-scrim:hover");
+  assert.equal(panel.background, "var(--scrim)", "the call panel's dims the page, on hover too");
+  assert.equal(panel.top, "var(--head-h)", "the header is never covered");
   assert.equal(rule("dialog.details::backdrop").background, "var(--scrim)", "the backdrop dims behind a modal");
 });
 
@@ -162,8 +156,8 @@ test("callPanelFoldsWithoutInnerScrolls", () => {
   assert.equal(msg.overflow, undefined);
   const panel = rule("dialog.call-details");
   // docked on the right under the header, which stays visible and undimmed (027 C7a)
-  assert.equal(panel.margin, "calc(var(--head-h) + 8px) 8px 8px auto", "docked on the right, under the header");
-  assert.equal(panel.height, "calc(100vh - var(--head-h) - 16px)", "the full height below the header");
+  assert.equal(panel.margin, "calc(var(--head-h) + var(--s2)) var(--s2) var(--s2) auto", "docked on the right, under the header");
+  assert.equal(panel.height, "calc(100vh - var(--head-h) - var(--s4))", "the full height below the header");
   assert.equal(panel.position, "fixed", "placed by itself: it is not in the top layer");
   assert.ok(Number(panel["z-index"]) < 20, "under the header's layer");
   assert.equal(rule(".mb").overflow, "auto", "the body is the one scroll");
@@ -172,76 +166,62 @@ test("callPanelFoldsWithoutInnerScrolls", () => {
 // spec 017 AC12: the full exchange page's two header tables line up: the Name column has one
 // width in both, so Value starts at the same place (seen in the slice 3 check).
 test("exchangeHeaderTablesLineUp", () => {
-  assert.equal(rule(".exchange-page .sp-list th.hname").width, "18rem");
+  assert.equal(rule(".xp-folds .t th.hname").width, "16rem");
 });
 
-// spec 017 AC1, research D49, spec 020 D17: at 1,440 px the sessions list's Session column
-// keeps at least 20rem and nothing is cut — it has that minimum, and Work, Changes and
-// Tokens wrap onto two lines at their dots to make the room (Tools and Time stay on one
-// line; the Tokens cell's cost stays a line of its own). Checked in the browser at 1,440
-// and 2,560.
+// ownWidths are the sessions table's set column widths (every column but Session), as a window
+// below the given width has them.
+function ownWidths(below) {
+  const out = {};
+  const take = (src) => {
+    for (const m of src.matchAll(/(?:^|\n)\.sl-table th\.(\w+) \{ width: (\d+)px; \}/g)) out[m[1]] = Number(m[2]);
+  };
+  take(css.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, ""));
+  if (below <= 1279) take(media("max-width: 1279px"));
+  return out;
+}
+
+// spec 017 AC1, 073 AC2: the Session column has no width of its own and takes what the set
+// columns leave, which is never a sliver: 20rem at 1440px, 11rem at 960px and 900px.
 test("sessionColumnKeepsItsMinimumAt1440", () => {
-  // fixed layout (spec 043 D16): Session has no width of its own and gets what the fixed
-  // columns leave of the table's 72rem floor; read from style.css at each breakpoint
-  assert.equal(rule(".sp-list table")["min-width"], "72rem");
-  const floor = 72 * 16;
-  const narrowSum = fixedWidths(css);
-  const wideSum = fixedWidths(css, true);
-  assert.ok(floor - narrowSum >= 20 * 16, `Session keeps 20rem below 1,600 px (has ${floor - narrowSum}px)`);
-  // from 1,600 px the table is as wide as the viewport less main#app's side padding and the
-  // stable scrollbar strips (17 px each side), never below its 72rem floor
-  const pad = Number(css.match(/main#app \{ padding: \d+px (\d+)px/)[1]);
-  const wideTable = Math.max(floor, 1600 - 2 * pad - 2 * 17);
-  assert.ok(wideTable - wideSum >= 20 * 16, `Session keeps 20rem at 1,600 px (has ${wideTable - wideSum}px)`);
-  // below the page's 1,600 px width (1,440 included) the automatic-layout tables wrap theirs too
-  const narrow = css.match(/@media \(max-width: 1599px\) \{\n(\.sp-list td\.work, \.sp-list td\.changes, \.sp-list td\.tokens \{[^}]*\}\n\.sessions-page[^}]*\})/);
-  assert.ok(narrow, "Work, Changes and Tokens wrap below 1,600 px");
-  assert.match(narrow[1], /white-space: normal/);
-  // the automatic layout's 12.5rem floor stays for the other .sp-list tables (ungrouped exchanges); the sessions table's fixed columns set its widths
-  assert.match(narrow[1], /\.sp-list td\.work, \.sp-list td\.changes, \.sp-list td\.tokens \{[^}]*min-width: 12\.5rem/);
-  assert.match(narrow[1], /\.sessions-page > \.sp-list td\.work, \.sessions-page > \.sp-list td\.changes, \.sessions-page > \.sp-list td\.tokens \{[^}]*min-width: 0/);
-  assert.equal(rule(".sp-list td.tokens .cost")["display"], "block", "the cost is a line of its own");
-  assert.equal(rule(".sp-list td.tokens .cost")["white-space"], "nowrap", "and never breaks inside");
+  const left = (width) => {
+    const w = ownWidths(width);
+    const hidden = width <= 959 ? ["did", "dur"] : [];
+    return width - 48 - Object.entries(w).filter(([k]) => !hidden.includes(k)).reduce((a, [, v]) => a + v, 0);
+  };
+  for (const c of ["sel", "look", "did", "cost", "dur", "last"]) assert.ok(ownWidths(1440)[c] > 0, `a set width for th.${c}`);
+  assert.ok(left(1440) >= 20 * 16, `${left(1440)}px at 1440`);
+  assert.ok(left(960) >= 11 * 16, `${left(960)}px at 960`);
+  assert.ok(left(900) >= 11 * 16, `${left(900)}px at 900`);
+  assert.match(media("max-width: 959px"), /\.sl-table \.hide-m \{ display: none; \}/);
 });
 
-// spec 068: a fixed column does not grow with its text, so in every column with a fixed width
-// the text wraps inside it, at every width of the window; it used to run into the next column
-// from 1,600 px up ("25 failed" into "790 commands").
+// spec 068: a fixed column does not grow with its text, so no cell lets its text out: the
+// shared table cuts it, each line of a two-line cell is cut too, and the chips wrap.
 test("noTextLeavesAFixedColumnAtAnyWidth", () => {
-  fixedWidths(css); // these five columns, and the glyph's, have a fixed width
-  const sel = ["time", "work", "changes", "dur", "tokens"].map((c) => `.sessions-page > .sp-list td.${c}`);
-  const cells = rule(sel.join(", "));
-  assert.equal(cells["white-space"], "normal");
-  assert.equal(cells["overflow-wrap"], "anywhere", "a word wider than its column breaks");
-  const later = css.slice(css.indexOf(`${sel.join(", ")} {`) + 1);
-  for (const m of later.matchAll(/\n([^\n{}]*\.sessions-page > \.sp-list td\.[^{}]*)\{([^}]*)\}/g)) assert.doesNotMatch(m[2], /nowrap/, `${m[1]} does not undo it`);
-  // a part between two dots stays together, and wraps inside itself only when it is alone wider
-  // than the column; an empty one (no failures) takes no line
-  const seg = rule(".sp-list td .seg");
-  assert.equal(seg.display, "inline-block");
-  assert.equal(seg["max-width"], "100%");
-  assert.equal(seg["white-space"], undefined);
-  assert.equal(rule(".sp-list td .seg:empty").display, "none");
+  const cells = rule(".t th, .t td");
+  assert.equal(cells.overflow, "hidden");
+  assert.equal(cells["text-overflow"], "ellipsis");
+  for (const sel of [".l1, .l2", ".swork", ".swhere", ".smodel"]) assert.equal(rule(sel).overflow, "hidden", sel);
+  assert.equal(rule(".sl-table td.look")["white-space"], "normal");
+  assert.doesNotMatch(css, /\.sl-table td[^{,]*\{[^}]*overflow: visible/);
 });
 
-// spec 068: on a phone the turn's times have a line of their own; beside the turn's number they
-// were cut off by the card's edge.
+// spec 068: a turn's times are never cut off by the card's edge on a phone: the header wraps,
+// so the duration takes a line of its own when there is no room beside the number.
 test("aTurnsTimesAreNotCutOffOnAPhone", () => {
-  assert.equal(rule(".th .dur span")["white-space"], undefined, "the times wrap");
-  const phone = css.match(/@media \(max-width: 760px\) \{\n  main#app[\s\S]*?\n\}/)[0];
-  assert.match(phone, /\n  \.th \{ grid-template-columns: minmax\(0, 1fr\); \}/);
-  assert.match(phone, /\n  \.th \.dur \{ grid-column: 1; grid-row: auto;/);
-  assert.match(phone, /\n  \.sesstabs > \.tabs \{ flex-wrap: wrap; \}/, "the tabs never widen the page");
+  assert.equal(rule(".th")["flex-wrap"], "wrap");
+  assert.equal(rule(".th .dur")["white-space"], undefined);
+  const phone = media("max-width: 639px");
+  assert.match(phone, /\n  \.sesstabs > \.tabs-row \{ flex-wrap: wrap; \}/, "the tabs never widen the page");
+  assert.match(phone, /\n  \.tabs-row > \.tabs \{ flex-wrap: wrap;/);
 });
 
-// spec 046 U2 (research D13): Tokens holds four figures, so it wraps at the dots at every
-// width, not only below 1,600 px.
-test("tokensWrapAtTheDotsAtEveryWidth", () => {
-  const outsideMedia = css.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, "");
-  const m = outsideMedia.match(/(^|\n)\.sp-list td\.tokens \{([^}]*)\}/);
-  assert.ok(m, "a rule outside any @media block styles .sp-list td.tokens");
-  assert.match(m[2], /(^|;)\s*white-space:\s*normal\s*(;|$)/, "Tokens wraps outside any media query");
-  assert.equal(rule(".sp-list td .seg").display, "inline-block", "each figure stays together");
+// spec 046 U2, 073: the calls' table holds the tokens in and out in one cell: its column is wide
+// enough for both on one line, and the exact counts are on its hover.
+test("tokensFitTheirColumn", () => {
+  assert.equal(rule(".loose-page th.tokens").width, "11rem");
+  assert.ok("999.9k in · 999.9k out".length * 7 <= 11 * 16 - 24 + 8, "the longest pair of figures, at 7px a character");
 });
 
 // spec 027 C4 (Karthik, 2026-11-21): nothing shifts sideways when a scrollbar comes or goes:
@@ -250,7 +230,7 @@ test("scrollbarsNeverShiftTheLayout", () => {
   assert.equal(rule("html")["scrollbar-gutter"], "stable both-edges", "the page, with a matching strip on the left");
   assert.equal(rule(".scroll")["scrollbar-gutter"], "stable", "the turn list");
   assert.equal(rule(".mb")["scrollbar-gutter"], "stable", "a dialog's body");
-  assert.equal(rule(".cols")["grid-template-columns"], "20rem minmax(0, 1fr)", "the turn list is 20rem wide");
+  assert.equal(rule(".cols")["grid-template-columns"], "18.75rem minmax(0, 1fr)", "the turn list is 300px wide");
 });
 
 // spec 027 C6a: a click outside an open dialog lands on its scrim, a fixed child that must
@@ -264,70 +244,45 @@ test("dialogsCloseOnAClickOutsideAndHoldThePage", () => {
   assert.equal(rule("html:has(dialog:modal), html:has(dialog.call-details[open])").overflow, "hidden", "the call panel holds the page too");
 });
 
-// spec 066 AC11: the cards fill the width evenly at every width, by fixed steps. auto-fit with
-// the full-width line in the same grid kept columns open that had no card.
-test("theSevenCardsFillTheirRowsEvenly", () => {
-  assert.doesNotMatch(css, /\.today \{[^}]*auto-fi/);
-  const steps = [...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \.sp-head \.today \{[^}]*grid-template-columns: repeat\((\d+), 1fr\)/g)].map((m) => [Number(m[1] || 0), Number(m[2])]);
-  assert.deepEqual(steps, [[0, 7], [1279, 12], [640, 2]]);
-  // four and three share the twelve columns: 4 x 3 and 3 x 4, no hole at the end
-  assert.equal(rule(".sessions-page .today .stat")["grid-column"], "span 3");
-  assert.equal(rule(".sessions-page .today .stat:nth-child(n+5)")["grid-column"], "span 4");
-  assert.equal(rule(".sessions-page .today .stat:last-child")["grid-column"], "1 / -1", "two in a row: the seventh takes the last row");
-  assert.equal(rule(".sp-head .today .stat b")["white-space"], "nowrap", "a value never breaks");
-  assert.equal((css.match(/\.today \.stat \{[^}]*padding: 10px 14px/g) || []).length, 1, "one padding for every card");
+// spec 066 AC11, 073: the totals are one strip: a value never breaks, a narrow window wraps the
+// facts and drops the chart.
+test("theTotalsStripWrapsAndNoValueBreaks", () => {
+  assert.equal(rule(".strip .fact")["white-space"], "nowrap");
+  const narrow = media("max-width: 959px");
+  assert.match(narrow, /\.strip \{ flex-wrap: wrap; \}/);
+  assert.match(narrow, /\.strip \.fact\.hide-m \{ display: none; \}/);
 });
 
-// spec 066 AC12: the space between the cards and the filter row, and between it and the table,
-// is the same with and without the "not captured" line, which stands inside the first one
+// spec 066 AC12: the space around the filter row is the page's one gap, with and without the
+// "not captured" line, which stands beside the heading.
 test("theSpaceAroundTheFilterRowIsEven", () => {
-  const px = (v) => v.split(" ").map((x) => Number.parseInt(x, 10));
-  const gap = px(rule(".sessions-page, .page").gap)[0];
-  const [above, side] = px(rule(".sessions-page > .filter-bar").margin);
-  assert.equal(side, 0);
-  const space = gap + above;
-  const line = rule(".sp-head .uncaptured");
-  const headGap = px(rule(".sessions-page .sp-head").gap)[0];
-  const [top, , bottom] = px(line.margin);
-  assert.equal(px(line.height)[0], space, "the line is as high as the space");
-  assert.equal(headGap + top + px(line.height)[0] + bottom, 0, "and adds nothing to it");
+  assert.equal(rule(".page, .sessions-page").gap, "var(--s3)");
+  assert.equal(rule(".sl-filters").margin, undefined);
   assert.equal(rule(".sel-bar .sel-msg").position, "absolute", "the 'at most' note stands in the space below, so the bar fits on the filter row");
 });
 
-// spec 027 C6a: a whole session row opens the session. The title stays the row's one real
-// link and stretches over the row, rather than a click handler on the row.
+// spec 027 C6a: a whole session row opens the session: the title link's ::after covers the row,
+// and what has a hover of its own is a link above the cover.
 test("wholeSessionRowOpensTheSession", () => {
-  assert.equal(rule(".sp-list tbody tr:has(a.stitle)").position, "relative");
-  const cover = rule(".sp-list a.stitle::after");
-  assert.equal(cover.position, "absolute");
-  assert.equal(cover.inset, "0");
-  assert.equal(cover.content, '""');
+  assert.equal(rule(".sl-table tbody tr").position, "relative");
+  assert.equal(rule(".sl-table a.stitle::after").position, "absolute");
+  assert.equal(rule(".sl-table a.stitle::after").inset, "0");
+  assert.equal(rule(".sl-table a.cover, .sl-table .check")["z-index"], "1");
+  assert.match(rule(".sl-table tbody tr:has(a.stitle:focus-visible)").outline, /2px solid var\(--key\)/);
 });
 
-// the turn list pins exactly where it starts: its sticky offset under the header equals the
-// page's top padding, so it does not slide a few pixels when scrolling begins (027 C7a)
+// the turn list and the tab row beside it pin on the same line, under the header, so neither
+// slides past the other when scrolling begins (027 C7a, 073)
 test("turnListPinsWhereItStarts", () => {
-  const pad = (decl) => decl.trim().split(/\s+/)[0];
-  assert.equal(rule(".toc").top, `calc(var(--head-h) + ${pad(rule(".cols").padding)})`);
-  const mid = css.match(/@media \(max-width: 1080px\) \{([\s\S]*?)\n\}/)[1];
-  const midPad = mid.match(/\.cols \{[^}]*padding: ([^;]+);/)[1];
-  assert.match(mid, new RegExp(`\\.toc \\{ top: calc\\(var\\(--head-h\\) \\+ ${pad(midPad)}\\);`));
+  assert.equal(rule(".toc").top, "var(--head-h)");
+  assert.equal(rule(".sesstabs > .tabs-row").top, "var(--head-h)");
 });
 
-// spec 043 review P2: the ungrouped exchanges table (an automatic-layout .sp-list) keeps main's
-// rules, so a long title is cut with an ellipsis instead of widening the card; only the sessions
-// table, whose fixed columns set the widths, turns them off.
-test("ungroupedTableKeepsItsAutomaticLayoutTitleAndTokenRules", () => {
-  const title = rule(".sp-list th.title, .sp-list td.title");
-  assert.equal(title.width, "100%");
-  assert.equal(title["max-width"], "0");
-  assert.equal(title["min-width"], "20rem");
-  const narrow = css.match(/@media \(max-width: 1599px\) \{\n([\s\S]*?)\n\}\n/)[1];
-  assert.match(narrow, /^\.sp-list td\.work, \.sp-list td\.changes, \.sp-list td\.tokens \{[^}]*min-width: 12\.5rem/m);
-  // the sessions table is the one exception, and its override comes after (same or higher specificity wins)
-  const sess = rule(".sessions-page > .sp-list th.title, .sessions-page > .sp-list td.title");
-  assert.deepEqual([sess.width, sess["max-width"], sess["min-width"]], ["auto", "none", "0"]);
-  assert.ok(css.indexOf(".sessions-page > .sp-list th.title,") > css.indexOf(".sp-list th.title, .sp-list td.title {"), "the override follows the base rule");
-  assert.equal(rule(".sessions-page > .sp-list table")["table-layout"], "fixed");
-  assert.match(narrow, /^\.sessions-page > \.sp-list td\.work, [^{]*\{[^}]*min-width: 0/m);
+// spec 043 review P2, 073: the calls' table is the shared one: its columns are fixed and the
+// call's own takes what they leave, so a long title is cut instead of widening the card.
+test("theCallsTableKeepsItsColumnsAndCutsALongTitle", () => {
+  assert.equal(rule(".t")["table-layout"], "fixed");
+  assert.equal(rule(".t th, .t td")["text-overflow"], "ellipsis");
+  for (const c of ["at", "model", "client", "status", "tokens"]) assert.ok(rule(`.loose-page th.${c}`).width, `a set width for th.${c}`);
+  assert.doesNotMatch(css, /\.loose-page th\.title \{/, "the prompt's column has none");
 });

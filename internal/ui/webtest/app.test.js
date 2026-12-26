@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { StubElement, all, installDom, textOf, withClass } from "./dom-stub.js";
+import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // E16 through the real app.js and api.js: only the browser is stubbed, so the stream's
 // error event travels the same path it does in a page.
@@ -86,21 +86,10 @@ Object.assign(globalThis, {
 });
 
 const settle = () => new Promise((r) => setImmediate(r));
-// the live indicator is a dot: its word is the accessible name (hidden text) and the title,
-// its tone the class (spec 027 C7a item 2)
-const liveDot = () => all(byId("shell-head")).find((e) => e.attrs.role === "status");
-const liveText = () => {
-  const d = liveDot();
-  assert.equal(d.title, textOf(d).trim(), "the tooltip carries the same word");
-  assert.equal(d.attrs["aria-label"], d.title, "and so does its accessible name");
-  return textOf(d).trim();
-};
+// the live state is a dot and its word, both on screen (073 AC20); its tone is the dot's class
+const liveDot = () => all(byId("shell-head")).find((e) => e.className.startsWith("live-dot"));
+const liveText = () => withClass(byId("shell-head"), "live-word")[0].textContent;
 const liveTone = () => liveDot().className;
-// liveNote is the dot's visible note: its text while shown, "" while hidden
-const liveNote = () => {
-  const n = withClass(byId("shell-head"), "live-note")[0];
-  return n.hidden ? "" : textOf(n).trim();
-};
 
 test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -118,30 +107,28 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   const first = streams.at(-1);
   assert.equal(first.url, "/api/sessions/s1/stream?view=1");
   first.onopen();
-  assert.equal(liveText(), "Live updates connected");
+  assert.equal(liveText(), "Live");
   assert.equal(liveTone(), "live-dot live-ok", "green while live");
-  assert.ok(!liveDot().hidden);
+  assert.ok(!withClass(byId("shell-head"), "live")[0].hidden);
   held();
 
   // the browser is retrying by itself
   first.readyState = FakeEventSource.CONNECTING;
   first.onerror();
-  assert.equal(liveText(), "Live updates not connected, retrying");
+  assert.equal(liveText(), "Reconnecting");
   assert.equal(liveTone(), "live-dot live-warn", "red while reconnecting");
-  assert.equal(liveNote(), "reconnecting…", "the note says so beside the dot");
   held();
 
   // the browser gave up: the page reopens the stream, and the view still holds meanwhile
   first.readyState = FakeEventSource.CLOSED;
   first.onerror();
-  assert.equal(liveText(), "Live updates not connected, retrying");
+  assert.equal(liveText(), "Reconnecting");
   held();
-  assert.equal(streams.length, 1);
+  const made = streams.length;
   t.mock.timers.tick(1000);
-  assert.equal(streams.length, 2);
-  streams[1].onopen();
-  assert.equal(liveText(), "Live updates connected");
-  assert.equal(liveNote(), "", "the note is hidden once the stream is back");
+  assert.equal(streams.length, made + 1);
+  streams.at(-1).onopen();
+  assert.equal(liveText(), "Live");
   held();
 });
 
@@ -203,8 +190,9 @@ test("aSessionDeletedWhileItsTabWasHiddenSaysNotFound", async () => {
   delete replies["/api/sessions/old/view"];
   streams.at(-1).emit("snapshot_error", failed);
   for (let i = 0; i < 4; i++) await settle();
-  assert.match(textOf(byId("app")), /Session not found\./);
-  assert.doesNotMatch(textOf(byId("app")), /Old one/);
+  assert.match(textOf(byId("app")), /This session is not here/);
+  assert.doesNotMatch(textOf(withClass(byId("app"), "sp-failed")[0]), /Old one/);
+  assert.equal(withClass(byId("app"), "sp-body")[0].hidden, true, "the old session is out of sight");
 });
 
 test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
@@ -216,13 +204,62 @@ test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
   await settle();
   await settle();
   const app = byId("app");
-  assert.match(textOf(app), /Session not found\./);
-  const link = all(app).find((e) => e.tagName === "a" && textOf(e).trim() === "Back to the sessions list");
+  assert.match(textOf(app), /This session is not here/);
+  assert.match(textOf(app), /A cleanup may have deleted it, or the address is wrong\./);
+  const link = all(app).find((e) => e.tagName === "a" && textOf(e).trim() === "All sessions");
   assert.ok(link, "a link back to the list");
   assert.equal(link.href, "#/");
   assert.equal(withClass(app, "loading").length, 0, "no skeleton remains");
   assert.doesNotMatch(textOf(app), /Loading turns|Loading the session|building session/);
   assert.equal(asked.filter((u) => u === path).length, 1, "a 404 is not retried");
+});
+
+// 073 AC20: the top bar's word is true on every page, so a session that is over, gone or could
+// not be read holds a stream too, and only one.
+test("aSessionThatIsNotRunningStillSaysWhetherTheGatewayIsThere", async () => {
+  const open = () => streams.filter((s) => s.readyState !== FakeEventSource.CLOSED);
+  const show = async (hash) => {
+    location.hash = hash;
+    for (const fn of listeners.hashchange) fn();
+    for (let i = 0; i < 4; i++) await settle();
+  };
+  replies["/api/sessions/over/view"] = viewOf("Over", false);
+  plans["/api/sessions/nowhere/view"] = [{ status: 404, statusText: "Not Found", code: "not_found", message: "no such session" }];
+  plans["/api/sessions/unread/view"] = [{ status: 500, statusText: "Internal Server Error", message: "store broke" }];
+  for (const id of ["over", "nowhere", "unread"]) {
+    await show(`#/sessions/${id}`);
+    assert.equal(open().length, 1, `${id}: one stream`);
+    assert.match(open()[0].url, /\/api\/stream$/, `${id}: the stream of a page with nothing to update`);
+  }
+  // "Try again" reads the session again and does not leave a second stream behind
+  replies["/api/sessions/unread/view"] = viewOf("Read now", true);
+  all(byId("app")).find((e) => e.tagName === "button" && textOf(e) === "Try again").fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(textOf(byId("app")), /Read now/);
+  assert.equal(open().length, 1);
+  assert.match(open()[0].url, /\/api\/sessions\/unread\/stream/);
+});
+
+// "Ended" is five quiet minutes, so an open page can see its session go on: it then updates live.
+// While the session is still being read there is a stream too, so "Live" is never only a word.
+test("aSessionThatGoesOnIsFollowedAgain", async () => {
+  const open = () => streams.filter((s) => s.readyState !== FakeEventSource.CLOSED);
+  const show = async (n) => {
+    for (const fn of listeners.hashchange) fn();
+    for (let i = 0; i < n; i++) await settle();
+  };
+  replies["/api/sessions/pause/view"] = viewOf("Paused", false);
+  location.hash = "#/sessions/pause";
+  await show(0);
+  assert.deepEqual(open().map((s) => s.url), ["/api/stream"], "while it loads");
+  for (let i = 0; i < 4; i++) await settle();
+  open()[0].emit("session", { id: "other", active: true });
+  open()[0].emit("session", { id: "pause", active: false });
+  assert.deepEqual(open().map((s) => s.url), ["/api/stream"], "another session, or this one still over");
+  open()[0].emit("session", { id: "pause", active: true });
+  assert.deepEqual(open().map((s) => s.url), ["/api/sessions/pause/stream?view=1"]);
+  open()[0].emit("view", viewOf("Going on", true));
+  assert.match(textOf(byId("app")), /Going on/);
 });
 
 test("aServerErrorShowsItsMessageAndNoTurnsSkeleton", async () => {
@@ -237,8 +274,9 @@ test("aServerErrorShowsItsMessageAndNoTurnsSkeleton", async () => {
   assert.match(textOf(app), /store broke/);
   assert.equal(withClass(app, "loading").length, 0, "no skeleton remains");
   assert.doesNotMatch(textOf(app), /Loading turns/);
-  assert.match(textOf(app), /Turns not loaded\./);
-  assert.doesNotMatch(textOf(app), /No turns\./);
+  assert.match(textOf(app), /Could not load this session/);
+  assert.ok(all(app).some((e) => e.tagName === "button" && textOf(e) === "Try again"), "it can be read again");
+  assert.equal(withClass(app, "sp-body")[0].hidden, true, "no tabs and no turn list beside it");
   assert.equal(asked.filter((u) => u === path).length, 1, "a 500 is not retried");
 });
 
@@ -280,7 +318,7 @@ test("callDetailSecond504ShowsTheReason", async () => {
   const r = await openCall("d2", [504, 504]);
   assert.deepEqual(r.delays, [1000]);
   assert.equal(r.detailAsks(), 2, "one retry only");
-  assert.match(r.text(), /Call details unavailable: store timed out/);
+  assert.match(r.text(), /Could not load the call details .*store timed out\./s);
 });
 
 // E3: a URL naming a call the session does not have shows the "no such call" note and no
@@ -320,23 +358,48 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   const app = byId("app");
   const page = withClass(app, "page")[0];
   assert.ok(page, "the page sits in the list's column");
-  const head = textOf(withClass(page, "sp-head")[0]).replace(/\s+/g, " ");
-  assert.match(head, /Ungrouped exchanges/);
-  assert.match(head, /2 exchanges/);
-  assert.match(head, /1 failed/);
-  const rows = withClass(withClass(page, "sp-list")[0], "status").filter((c) => c.tagName === "td").map((c) => textOf(c).trim());
+  assert.equal(byTag(page, "h1")[0].textContent, "Calls not tied to a session");
+  const rows = withClass(page, "status").filter((c) => c.tagName === "td").map((c) => textOf(c).replace(/\s+/g, " ").trim());
   assert.deepEqual(rows, ["✓ ok", "✗ failed"]);
   const tokens = withClass(page, "tokens").filter((c) => c.tagName === "td").map((c) => textOf(c).trim());
-  assert.deepEqual(tokens, ["120 in · 12 out · 0 cache read", "— in · — out · — cache read"]);
+  assert.deepEqual(tokens, ["120 in · 12 out", "— in · — out"], "a count that is not known is never 0");
+  assert.deepEqual(withClass(page, "tokens").filter((c) => c.tagName === "td").map((c) => c.title), ["cache write — · cache read 0", "cache write — · cache read —"], "the cache is on the hover");
   const links = withClass(page, "stitle").map((a) => [a.textContent, a.href]);
   assert.deepEqual(links, [["hello", "#/exchanges/x1"], ["no prompt captured", "#/exchanges/x2"]]);
-  const crumbs = textOf(all(byId("shell-head")).find((e) => e.tagName === "nav")).replace(/\s+/g, " ").trim();
-  assert.equal(crumbs, "Sessions /", "the page's heading says Ungrouped; the crumb is the way back");
+  const crumbs = textOf(withClass(page, "crumbs")[0]).replace(/\s+/g, " ").trim();
+  assert.equal(crumbs, "Sessions /", "the page's heading says which page it is; the crumb is the way back");
+});
+
+// 073 AC13, D21: when another page of the calls does not load, the rows on screen stay and the
+// pager says so; pressing it again asks for the same page.
+test("anotherPageOfUngroupedCallsThatFailsKeepsTheRows", async () => {
+  const u = { value: 1, unreported: 0 };
+  const item = (id, title) => ({ id, client: "unknown", models: ["m1"], first_at: "2026-01-01T00:00:00Z", errors: 0, title, usage: { input: u, output: u, cache_read: u } });
+  replies["/api/ungrouped"] = { items: [item("x1", "first page")], next_after: "p2" };
+  location.hash = "#/";
+  for (const fn of listeners.hashchange) fn();
+  location.hash = "#/ungrouped";
+  for (const fn of listeners.hashchange) fn();
+  for (let i = 0; i < 6; i++) await settle();
+  const page = withClass(byId("app"), "ungrouped-page")[0];
+  const [, next] = byTag(withClass(page, "pager")[0], "button");
+  const words = () => textOf(page).replace(/\s+/g, " ");
+  plans["/api/ungrouped"] = [{ status: 500, statusText: "Internal Server Error", message: "store broke" }];
+  next.fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(words(), /first page/, "the rows stay");
+  assert.match(words(), /Page 1 .*Could not load page 2: store broke/);
+  replies["/api/ungrouped"] = { items: [item("x2", "second page")], next_after: null };
+  next.fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(words(), /second page/);
+  assert.doesNotMatch(words(), /Could not load/);
+  assert.match(words(), /Page 2/);
 });
 
 // AC12, research D43: the full exchange page sits in the sessions list's column, titled with
 // its call's number, its status as glyph and word and its facts labelled; the breadcrumb
-// names its session and call, or Ungrouped for an exchange no session claims; the call
+// names its session and call, or the calls not tied to one for a call no session claims; the call
 // dialog's Headers link (#/exchanges/{id}/headers) lands on the request headers.
 test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   const base = { method: "POST", path: "/v1/messages", protocol: "test", client: "c", stream: false, parse: "ok", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:01Z", ttfb_ms: 120, duration_ms: 1000, request_body_stored: true, response_body_stored: true, request_headers: { "X-Test-Key": ["[REDACTED]"] }, response_headers: {} };
@@ -347,19 +410,20 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
     for (const fn of listeners.hashchange) fn();
     for (let i = 0; i < 6; i++) await settle();
   };
-  const crumbs = () => all(byId("shell-head")).find((e) => e.tagName === "nav");
+  const crumbs = () => withClass(byId("app"), "crumbs")[0];
   await go("#/exchanges/x1/headers");
   const page = withClass(byId("app"), "exchange-page")[0];
   assert.ok(page && page.className.split(" ").includes("page"), "the sessions list's column");
   assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Seeded /", "no crumb repeats the Call #2 heading");
   assert.equal(all(crumbs()).find((e) => e.tagName === "a" && e.textContent === "Seeded").href, "#/sessions/s1");
-  const head = withClass(page, "sp-head")[0];
+  const flat = (e) => textOf(e).replace(/\s+/g, " ").trim();
+  const head = withClass(page, "title-row")[0];
   assert.match(textOf(head), /Call #2/);
-  assert.equal(withClass(head, "st-ok")[0].textContent, "✓ 200 OK");
-  const facts = withClass(page, "mfact").map((f) => textOf(f).replace(/\s+/g, " ").trim());
-  for (const want of ["Input tokens 42", "Output tokens 7", "Cache write 0", "Cache read —", "Time to first byte 120 ms"]) assert.ok(facts.includes(want), want);
-  assert.ok(!facts.some((f) => /^Parse|^Stream/.test(f)), "a streamless exchange that parsed ok shows neither tile");
-  const headers = page.children.find((c) => c.id === "headers");
+  assert.equal(flat(withClass(head, "chip ok")[0] || withClass(head, "ok")[0]), "✓ 200 OK");
+  const facts = withClass(page, "fact").map(flat);
+  assert.deepEqual(facts, ["42 tokens in", "7 tokens out", "0 cache write", "— cache read", "0.1s to the first byte", "1.0s in all"]);
+  assert.ok(!byTag(page, "dt").some((d) => /^Read by/.test(d.textContent)), "a call that was read without trouble says nothing about it");
+  const headers = all(page).find((c) => c.id === "headers");
   assert.equal(headers.tagName, "details");
   assert.equal(textOf(all(headers).find((e) => e.tagName === "summary")), "Request headers (1)");
   assert.equal(headers.open, true, "the Headers link opens the folded request headers");
@@ -369,11 +433,11 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
   window.scrollTo = (x, y) => tops.push([x, y]);
   await go("#/exchanges/x2");
   assert.deepEqual(tops[0], [0, 0], "another page starts at its top");
-  assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Ungrouped /");
+  assert.equal(textOf(crumbs()).replace(/\s+/g, " ").trim(), "Sessions / Calls not tied to a session /");
   const page2 = withClass(byId("app"), "exchange-page")[0];
-  assert.match(textOf(withClass(page2, "sp-head")[0]), /Exchange/);
-  assert.equal(withClass(page2, "st-failed")[0].textContent, "✗ 500 Internal Server Error");
-  assert.ok(withClass(page2, "mfact").some((f) => /Tokens\s*not a model call/.test(textOf(f))));
+  assert.match(textOf(withClass(page2, "title-row")[0]), /Call/);
+  assert.equal(flat(withClass(page2, "bad")[0]), "✗ 500 Internal Server Error");
+  assert.equal(flat(withClass(page2, "fact")[0]), "— tokens, not a model call");
 });
 
 // spec 070: what a cleanup deleted leaves the Files page, wherever the cleanup was run.

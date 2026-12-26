@@ -17,10 +17,13 @@ function mount(handlers = {}) {
   page.update({ items: [], loaded: true });
   return page;
 }
-const buttons = (page) => byTag(withClass(page.el, "range-group")[0], "button");
-const todayEl = (page) => withClass(page.el, "today")[0];
-const tileTexts = (page) => withClass(todayEl(page), "stat").map((t) => textOf(t).replace(/\s+/g, " ").trim());
-const when = (page) => withClass(byTag(page.el, "h1")[0], "sp-when")[0];
+const buttons = (page) => byTag(withClass(page.el, "seg-group").find((g) => g.attrs["aria-label"] === "Totals range"), "button");
+const todayEl = (page) => withClass(page.el, "sl-totals")[0];
+const facts = (page) => withClass(todayEl(page), "fact");
+const tileTexts = (page) => facts(page).map((t) => textOf(t).replace(/\s+/g, " ").trim());
+// the range the numbers on screen are for: the strip's name, and each fact's hover
+const words = (page) => withClass(page.el, "strip")[0].attrs["aria-label"].replace("Totals, ", "");
+const since = (page) => facts(page)[1].title;
 
 test("rangePickerOffersTodaySevenAndThirtyDays", () => {
   const picked = [];
@@ -36,17 +39,13 @@ test("rangePickerOffersTodaySevenAndThirtyDays", () => {
   assert.equal(buttons(page)[1], btns[1], "the buttons are kept, not rebuilt");
 });
 
-test("headingNamesTheRange", () => {
+test("theStripNamesTheRange", () => {
   const page = mount();
-  page.update({ range: "7d" });
-  assert.equal(when(page).textContent, "last 7 days");
-  assert.match(when(page).title, /6 days ago/);
-  page.update({ range: "30d" });
-  assert.equal(when(page).textContent, "last 30 days");
-  assert.match(when(page).title, /29 days ago/);
-  page.update({ range: "today" });
-  assert.equal(when(page).textContent, "today");
-  assert.equal(when(page).title, "since local midnight");
+  for (const [range, said, hover] of [["7d", "last 7 days", /6 days ago/], ["30d", "last 30 days", /29 days ago/], ["today", "today", /since local midnight$/]]) {
+    page.update({ range, today: totals({ range }), todayLoading: false });
+    assert.equal(words(page), said);
+    assert.match(since(page), hover);
+  }
 });
 
 // spec 066 AC9: while a range loads, the numbers on screen stay under the words of their own
@@ -54,8 +53,8 @@ test("headingNamesTheRange", () => {
 test("aRangeSwitchKeepsNumbersAndWordsUntilTheAnswer", () => {
   const page = mount();
   page.update({ range: "30d", today: totals({ range: "30d", uncaptured: { known: true, count: 2 } }), todayLoading: false });
-  const line = withClass(page.el, "uncaptured")[0];
-  const shown = () => ({ tiles: tileTexts(page), words: when(page).textContent, hover: when(page).title, line: line.textContent });
+  const line = withClass(page.el, "sl-missed")[0];
+  const shown = () => ({ tiles: tileTexts(page), words: words(page), hover: since(page), line: line.textContent });
   const before = shown();
   assert.equal(before.words, "last 30 days");
   assert.match(before.line, /^2 runs/);
@@ -68,32 +67,29 @@ test("aRangeSwitchKeepsNumbersAndWordsUntilTheAnswer", () => {
   assert.deepEqual(shown(), before);
   page.update({ range: "7d", todayLoading: true });
   page.update({ today: totals({ range: "7d", sessions: 9 }), todayLoading: false });
-  assert.match(tileTexts(page)[0], /^9 sessions/);
-  assert.equal(when(page).textContent, "last 7 days");
+  assert.match(tileTexts(page)[1], /^9 sessions/);
+  assert.equal(words(page), "last 7 days");
   assert.equal(line.textContent, "");
-  assert.equal(withClass(page.el, "uncaptured")[0], line, "the line is kept, not rebuilt");
+  assert.equal(withClass(page.el, "sl-missed")[0], line, "the line is kept, not rebuilt");
   assert.equal(todayEl(page).attrs["aria-busy"], "false");
 });
 
-// With nothing to keep (a page opened on a stored range) the tiles show their loading state.
-test("tilesShowALoadingStateWhileTheFirstRangeLoads", () => {
+// With nothing to keep (a page opened on a stored range) the strip holds grey bars.
+test("theStripShowsGreyBarsWhileTheFirstRangeLoads", () => {
   const page = mount();
   page.update({ range: "7d", today: null, todayLoading: true });
-  assert.equal(when(page).textContent, "last 7 days");
+  assert.equal(words(page), "last 7 days");
   const today = todayEl(page);
   assert.equal(today.attrs["aria-busy"], "true");
-  const tiles = withClass(today, "stat");
-  assert.equal(tiles.length, 7, "the tiles keep their places");
-  for (const t of tiles) {
-    assert.ok(t.className.split(" ").includes("loading"));
-    assert.equal(byTag(t, "b")[0].textContent, "…", "no number while loading");
-  }
+  assert.equal(facts(page).length, 7, "the facts keep their places");
+  for (const f of facts(page).slice(0, 6)) assert.equal(withClass(f, "skel").length, 1, "a grey bar, no number");
+  assert.equal(withClass(facts(page)[6], "sl-chart")[0].children.length, 0, "the chart's place, empty");
   assert.ok(!/\d/.test(textOf(today)), "no figures at all");
-  // the answer replaces the loading tiles
+  // the answer replaces the bars
   page.update({ today: totals({ sessions: 9, calls: 40 }), todayLoading: false });
   assert.equal(today.attrs["aria-busy"], "false");
-  assert.match(tileTexts(page)[0], /^9 sessions/);
-  assert.ok(!withClass(today, "stat").some((t) => t.className.split(" ").includes("loading")));
+  assert.match(tileTexts(page)[1], /^9 sessions/);
+  assert.equal(withClass(today, "skel").length, 0);
 });
 
 // A ranged answer carries "daily"; the sparklines draw it the way they draw "hourly".
@@ -104,5 +100,7 @@ test("sparklinesReadTheDailySeriesWhenThereIsOne", () => {
   assert.equal(sparkCounts({ daily: { calls: [0, 0], peak_calls: 0 } }, "calls"), null);
   const page = mount();
   page.update({ range: "7d", today: totals({ daily }), todayLoading: false });
-  assert.equal(withClass(todayEl(page), "spark").length, 2, "sessions and calls tiles draw bars");
+  assert.equal(withClass(todayEl(page), "spark").length, 1, "the one chart draws them");
+  assert.equal(byTag(withClass(todayEl(page), "spark")[0], "i").length, 3);
+  assert.match(tileTexts(page).at(-1), /model calls by day$/);
 });

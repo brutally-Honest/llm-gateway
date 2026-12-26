@@ -40,123 +40,73 @@ test("brandIsALogoOnlyHomeLink", () => {
   assert.equal(brand.title, "Sessions");
   assert.equal(textOf(brand).trim(), "", "no visible text");
   assert.ok(!byTag(head, "h1").length, "no Gateway heading");
-  assert.match(css, /:root\[data-style="lean"\] a\.brand \{[^}]*var\(--accent-grad\)/);
-  assert.match(css, /:root\[data-style="stark"\] a\.brand \{[^}]*border-radius: 0/);
+  assert.match(css, /\na\.brand \{[^}]*background: var\(--logo-grad\); border-radius: var\(--radius\)/, "the theme's logo colour and corners");
+  assert.match(css, /:root\[data-style="stark"\] \{ --radius: 0;/);
 });
 
-// item 3: the sessions list shows no crumb, a deeper page keeps "Sessions /"
-test("sessionsListHasNoBreadcrumbAndDeeperPagesKeepTheWayBack", () => {
-  const { head, m } = shell();
-  const nav = find(head, (e) => e.tagName === "nav");
-  m.setRoute({ name: "sessions" }, "");
-  assert.equal(textOf(nav).trim(), "");
-  m.setRoute({ name: "session", id: "s" }, "Title");
-  assert.equal(textOf(nav).replace(/\s+/g, " ").trim(), "Sessions /");
+// item 3, 073: the way back stands in front of a deeper page's own heading
+test("aPagesTitleRowStartsWithTheWayBackAndATopPagesDoesNot", async () => {
+  const { crumbs, titleRow } = await import("../web/parts.js");
+  const { breadcrumb } = await import("../web/route.js");
+  assert.equal(crumbs(breadcrumb({ name: "sessions" })), null);
+  assert.equal(textOf(crumbs(breadcrumb({ name: "session", id: "s" }))).replace(/\s+/g, " ").trim(), "Sessions /");
+  const row = titleRow({ title: "Fix it", trail: breadcrumb({ name: "session", id: "s" }) });
+  assert.equal(textOf(row.el).replace(/\s+/g, " ").trim(), "Sessions / Fix it");
+  assert.equal(byTag(row.el, "h1").length, 1);
+  row.setTrail([]);
+  assert.equal(textOf(row.el).trim(), "Fix it");
 });
 
 // item 2: the live dot
-test("liveIndicatorIsADotWithItsWordAsNameAndTitle", () => {
+test("theLiveStateIsADotAndItsWord", () => {
   const { head, m } = shell();
-  const dot = find(head, (e) => e.attrs.role === "status");
-  assert.equal(dot.hidden, true, "no stream, nothing shown");
-  m.setLive("Live updates connected", "ok");
-  assert.equal(dot.hidden, false);
+  const live = find(head, (e) => e.className === "live");
+  const dot = find(live, (e) => e.className.startsWith("live-dot"));
+  const word = find(live, (e) => e.className === "live-word");
+  assert.equal(live.hidden, true, "nothing known yet, nothing shown");
+  m.setLive("Live", "It updates by itself.", "ok");
+  assert.equal(live.hidden, false);
   assert.equal(dot.className, "live-dot live-ok");
-  assert.equal(dot.title, "Live updates connected");
-  assert.equal(dot.attrs["aria-label"], "Live updates connected", "its name says what it means (spec 061 round 5, item 3)");
-  assert.equal(textOf(dot).trim(), "Live updates connected", "the word stays as hidden text");
-  assert.ok(withClass(dot, "sr-only").length);
-  m.setLive("live: disconnected, retrying", "warn");
+  assert.equal(word.textContent, "Live", "the word is on screen, not only in a tooltip (073 AC20)");
+  assert.equal(word.attrs.role, "status", "a change of it is read out");
+  assert.equal(dot.attrs["aria-hidden"], "true", "the word speaks for the dot");
+  assert.equal(live.title, "It updates by itself.");
+  m.setLive("Reconnecting", "It is down.", "warn");
   assert.equal(dot.className, "live-dot live-warn");
+  assert.equal(word.textContent, "Reconnecting");
   m.setLive("");
-  assert.equal(dot.hidden, true);
-  assert.equal(dot.attrs["aria-label"], undefined);
+  assert.equal(live.hidden, true);
   // the colours are checked in liveDotIsGreenOrRedAndRoundInBothStyles
 });
 
-// spec 046 U9: a dropped stream shows a short note beside the dot until it is back
-test("aDroppedStreamShowsAReconnectingNoteUntilItIsBack", () => {
-  const { head, m } = shell();
-  const note = find(head, (e) => e.className === "live-note");
-  assert.ok(note, "the note sits in the header");
-  m.setLive("live", "ok");
-  assert.equal(note.hidden, true, "no note while live");
-  m.setLive("live: disconnected, retrying", "warn", "reconnecting…");
-  assert.equal(note.hidden, false, "shown while the stream is down");
-  assert.equal(textOf(note).trim(), "reconnecting…");
-  assert.equal(note.attrs["aria-hidden"], "true", "the dot's word already speaks for it");
-  m.setLive("live", "ok");
-  assert.equal(note.hidden, true, "gone once the stream is back");
-  m.setLive("live: disconnected, retrying", "warn", "reconnecting…");
-  m.setLive("");
-  assert.equal(note.hidden, true, "gone with the dot");
-});
-
-// item 5: Settings is the gear alone, named for assistive tech
-test("settingsButtonIsTheGearWithAnAccessibleName", () => {
-  const { head } = shell();
-  const b = find(head, (e) => e.className === "settings-open");
-  assert.equal(b.textContent, "⚙");
-  assert.equal(b.attrs["aria-label"], "Settings");
-  assert.equal(b.title, "Settings");
-});
-
-// item 6: no key bar; the "?" key opens the page's shortcuts. The header's one "?" button is
-// Help (spec 061 round 4, item 3): it opens the Legend, never the shortcuts
-test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
+// item 6: no key bar; the "?" key opens the Help page, which lists the shortcuts (073 AC17)
+test("theShortcutsAreOnTheHelpPage", async () => {
+  const { HELP } = await import("../web/terms.js");
   assert.doesNotMatch(html, /keybar/);
   assert.doesNotMatch(css, /keybar/);
-  const { head, m } = shell();
-  const qs = all(head).filter((e) => e.tagName === "button" && e.textContent === "?");
-  assert.equal(qs.length, 1, "one ? button in the header");
-  assert.equal(qs[0].attrs["aria-label"], "Help");
-  const dlg = find(head, (e) => e.tagName === "dialog" && e.className === "settings help");
-  const legend = find(head, (e) => e.tagName === "dialog" && e.className.includes("legend"));
-  legend.showModal = () => { legend.open = true; };
-  qs[0].fire("click");
-  assert.equal(legend.open, true, "the ? button opens the Legend");
-  assert.equal(dlg.open, false, "not the shortcuts");
-  legend.open = false;
-  m.setKeyBar({ name: "sessions" }, { index: 2, total: 5 });
-  dlg.showModal = () => { dlg.open = true; };
-  dlg.close = () => { dlg.open = false; };
-  m.openHelp();
-  assert.equal(dlg.open, true);
-  assert.equal(m.modalOpen(), true);
-  const rows = withClass(dlg, "shortcut").map((r) => textOf(r).replace(/\s+/g, " ").trim());
-  assert.deepEqual(rows, ["↑/↓ select", "Enter open", "/ filter"]);
-  assert.match(textOf(dlg), /session 2\/5/);
-  const scrim = withClass(dlg, "call-scrim")[0];
-  assert.equal(scrim.tagName, "button", "a click outside lands on a real button");
-  scrim.fire("click");
-  assert.equal(dlg.open, false, "a click outside closes it");
-  // another page's shortcuts replace them
-  m.setKeyBar({ name: "ungrouped" }, null);
-  m.openHelp();
-  assert.deepEqual(withClass(dlg, "shortcut").map((r) => textOf(r).replace(/\s+/g, " ").trim()), ["Backspace Sessions"]);
-  dlg.open = false;
-  m.setKeyBar({ name: "session", id: "s", call: null }, null);
-  m.openHelp();
-  assert.equal(dlg.open, false, "no shortcuts, nothing to open");
+  const { head } = shell();
+  const help = all(head).filter((e) => e.tagName === "a" && e.textContent === "Help");
+  assert.equal(help.length, 1, "one Help link in the header");
+  assert.equal(help[0].href, "#/help");
+  const keys = HELP.find((s) => s.id === "keyboard").keys.map(([k]) => k);
+  assert.deepEqual(keys, ["/", "↑ ↓ then Enter", "j k", "↑ ↓", "Esc", "Backspace", "?"]);
+  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  assert.match(app, /querySelector\?\.\("dialog\[open\]"\)\) location\.hash = "#\/help"/, "never over a dialog");
 });
 
 // the stream's dot is green while connected and red otherwise, in both styles, and round
 test("liveDotIsGreenOrRedAndRoundInBothStyles", () => {
-  const block = (sel) => css.split(sel)[1].split("}")[0];
-  for (const theme of [':root, :root[data-theme="dark"] {', ':root[data-theme="light"] {']) {
-    assert.match(block(theme), /--live-on: #[0-9a-f]{6};/);
-    assert.match(block(theme), /--live-off: #[0-9a-f]{6};/);
-  }
-  assert.doesNotMatch(css, /data-style="(stark|lean)"\][^{]*\{[^}]*--live-(on|off)/, "no style overrides the dot's colours");
-  const dot = css.match(/\.live-dot \{([^}]*)\}/)[1];
+  // contrast.test.js checks that --live is one green in every style and --bad a red in each
+  const dot = css.match(/\n\.live-dot \{([^}]*)\}/)[1];
   assert.match(dot, /border-radius: 50%/);
-  assert.match(dot, /background: var\(--live-on\)/);
-  assert.match(css, /\.live-dot\.live-warn, \.live-dot\.live-bad \{[^}]*background: var\(--live-off\)/);
+  assert.match(dot, /background: var\(--live\)/);
+  assert.match(css, /\.live-dot\.live-warn, \.live-dot\.live-bad \{ background: var\(--bad\); \}/);
+  assert.doesNotMatch(css, /data-style[^{]*\.live-dot/, "no style overrides the dot");
 });
 
 // no underline on header links, at rest or on hover
 test("headerLinksAreNeverUnderlined", () => {
-  assert.match(css, /header#shell-head a, header#shell-head a:hover \{ text-decoration: none; \}/);
+  assert.match(css, /\.nav a:hover \{[^}]*text-decoration: none; \}/);
 });
 
 test("questionMarkKeyAsksForHelpOnEveryPageButNotInAnInput", () => {
@@ -184,61 +134,66 @@ const mount = (v) => {
   return page;
 };
 
-test("summaryBadgeShowsOnlyWhileActive", () => {
-  assert.equal(withClass(mount(view()).el, "status-pill").length, 0, "ended: no badge");
-  const live = withClass(mount(view({}, { status: { glyph: "●", word: "active" } })).el, "status-pill");
-  assert.equal(live.length, 1);
-  assert.match(live[0].textContent, /active/);
+test("activeMarkShowsOnlyWhileActive", () => {
+  const marks = (v) => textOf(withClass(mount(v).el, "title-marks")[0]);
+  assert.equal(marks(view()), "", "ended: no mark");
+  assert.match(marks(view({}, { status: { glyph: "●", word: "active" } })), /Active/);
 });
 
-test("summaryMetaNamesModelsOnlyWhenThereAreSeveral", () => {
-  const meta = (v) => textOf(withClass(mount(v).el, "meta")[0]);
-  const one = meta(view());
-  assert.doesNotMatch(one, /m1/);
+test("theQuietLineNamesOneModelAndCountsTheRest", () => {
+  const line = (v) => withClass(mount(v).el, "qline")[0];
+  const one = textOf(line(view()));
+  assert.match(one, /m1/);
   assert.match(one, /proj/, "the path stays");
-  assert.match(one, /c/, "the client stays");
-  assert.match(meta(view({}, { models: ["m1", "m2"] })), /m1, m2/);
+  assert.match(one, /C/, "the client stays");
+  const two = line(view({}, { models: ["m1", "m2"] }));
+  assert.match(textOf(two), /m1 and 1 more/);
+  assert.equal(withClass(two, "f-models")[0].title, "m1\nm2", "the hover names them all");
 });
 
-test("contextCardHasNoArrowButStillOpensTheContextTab", () => {
+test("theContextFactHasNoArrowButStillOpensTheContextTab", () => {
   const page = mount(view());
-  const kpi = byTag(page.el, "button").find((b) => b.className.includes("kpi") && /Context/.test(textOf(b)));
-  assert.ok(kpi, "the Context card is still a button");
-  assert.doesNotMatch(textOf(kpi), /→/);
+  const fact = byTag(withClass(page.el, "strip")[0], "button").find((b) => /tokens of context/.test(textOf(b)));
+  assert.ok(fact, "the context fact is a button");
+  assert.doesNotMatch(textOf(fact), /→/);
+  fact.fire("click");
+  assert.equal(page.side.selected(), "context");
 });
 
-test("summaryFootHidesAnUnknownCostAndShowsSideCallsAsPlainText", () => {
+test("anUnknownCostIsADashAndSideCallsAreListedInContext", () => {
   const none = mount(view({ side_calls: [{ n: 1, exchange_id: "q", name: "probe", at: "2026-01-01T00:00:00Z", dur_ms: 5, status: "ok" }] }));
-  assert.equal(withClass(none.el, "cost").length, 0, "no cost, no line");
-  assert.match(textOf(withClass(none.el, "foot")[0]), /1 side call/);
-  assert.doesNotMatch(css, /details\.side summary \{[^}]*(border|padding)/, "not styled as a chip");
-  const bare = mount(view());
-  assert.equal(withClass(bare.el, "foot").length, 0, "nothing at the foot at all");
+  const cost = (p) => textOf(withClass(withClass(p.el, "strip").at(-1), "first")[0]).trim();
+  assert.match(cost(none), /^—/);
+  none.side.select("context");
+  assert.match(textOf(all(none.el).find((e) => e.id === "tp-context")), /Side calls · 1.*probe/s);
   const priced = mount(view({}, { tokens: { cost: { priced: 1, usd: 1.5, source: "table" } } }));
-  assert.match(textOf(withClass(priced.el, "cost")[0]), /cost: \$1\.50|cost: \$/);
+  assert.match(cost(priced), /\$1\.50 API-equivalent cost/);
+  const noCalls = mount(view({}, { calls: 0, tokens: { cost: { priced: 1, usd: 0, source: "table" } } }));
+  assert.match(cost(noCalls), /^—/, "no model calls is not $0.00");
 });
 
-test("turnModelChipsHaveNoModelLabel", () => {
-  const page = mount(view());
+test("aTurnNamesItsModelsOnlyWhenTheyDiffer", () => {
+  assert.equal(withClass(mount(view()).el, "mdls").length, 0);
+  const page = mount(view({}, { models: ["m1", "m2"] }));
   const mdls = withClass(page.el, "mdls")[0];
   assert.deepEqual(withClass(mdls, "mdl").map((m) => m.textContent), ["m1"]);
-  assert.equal(withClass(mdls, "l").length, 0);
   assert.doesNotMatch(textOf(mdls), /Model/);
 });
 
-// item 21 was withdrawn: "All" is not a default view but the chip that opens the turn's whole
-// stepper, so it stays visible whatever is selected.
-test("allChipStaysAsTheWayIntoTheWholeStepper", () => {
+// "Show all steps" is not a default view but the button that opens the turn's whole stepper,
+// so it stays visible whatever is selected.
+test("showAllStepsStaysAsTheWayIntoTheWholeStepper", () => {
   const page = mount(view());
-  const chips = withClass(page.el, "chip");
-  const all_ = chips.find((b) => b.dataset.chip === "all");
-  const calls = chips.find((b) => /model call/.test(b.textContent));
+  const buttons = byTag(page.el, "button").filter((b) => b.dataset.chip);
+  const all_ = buttons.find((b) => b.dataset.chip === "all");
+  const calls = buttons.find((b) => /model call/.test(b.textContent));
   assert.ok(all_ && calls);
-  assert.ok(!all_.hidden, "nothing selected: All opens the whole stepper");
+  assert.equal(all_.textContent, "Show all steps");
   calls.fire("click");
   assert.ok(!all_.hidden);
   all_.fire("click");
-  assert.equal(all_.attrs["aria-expanded"], "true", "All opens it");
+  assert.equal(all_.attrs["aria-expanded"], "true");
+  assert.equal(all_.textContent, "Hide all steps");
 });
 
 // ---- call panel ----
@@ -266,7 +221,7 @@ test("callTopLineHidesAnUnknownCostAndRawHasNoNote", async () => {
   assert.doesNotMatch(unknown.text, /unparsed/);
   assert.match(unknown.text, /Raw/);
   const known = await callText({ status: "priced", usd: 0.5, source: "table" });
-  assert.match(known.text, /API-eq\. cost/);
+  assert.match(known.text, /API-equivalent cost/);
 });
 
 // ---- full exchange page ----
@@ -274,30 +229,32 @@ const base = { id: "x", method: "POST", path: "/v1/m", protocol: "p", client: "c
 const facts = (x) => {
   const pg = createExchangePage();
   pg.render({ exchange: { ...base, ...x } });
-  return { pg, labels: withClass(pg.el, "mfact").map((f) => withClass(f, "l")[0].textContent) };
+  const dl = withClass(pg.el, "fact-list")[0];
+  const values = byTag(dl, "dd").map((d) => textOf(d).replace(/\s+/g, " ").trim());
+  return { pg, facts: Object.fromEntries(byTag(dl, "dt").map((d, i) => [d.textContent, values[i]])) };
 };
 
 test("exchangeCaptureShowsOnlyWhenSomethingIsWrong", () => {
   const ok = facts({});
-  assert.match(textOf(ok.pg.el), /Captured in full/);
-  assert.ok(!byTag(ok.pg.el, "h2").some((h) => h.textContent === "Capture"));
-  assert.ok(!ok.labels.some((l) => /truncated|incomplete|disconnected|aborted|Gateway error/.test(l)));
-  for (const [k, v, label] of [["request_truncated", true, "Request truncated"], ["response_truncated", true, "Response truncated"], ["request_incomplete", true, "Request incomplete"], ["client_disconnected", true, "Client disconnected"], ["upstream_aborted", true, "Upstream aborted"], ["gateway_error", "boom", "Gateway error"]]) {
+  assert.equal(ok.facts.Recorded, "in full");
+  assert.equal(withClass(ok.pg.el, "warn").length, 0);
+  for (const [k, v, name, says] of [
+    ["request_truncated", true, "Request", /cut/], ["response_truncated", true, "Response", /cut/], ["request_incomplete", true, "Request", /incomplete/],
+    ["client_disconnected", true, "Client", /disconnected/], ["upstream_aborted", true, "Provider", /broke off/], ["gateway_error", "boom", "Gateway error", /boom/],
+  ]) {
     const bad = facts({ [k]: v });
-    assert.doesNotMatch(textOf(bad.pg.el), /Captured in full/, k);
-    assert.ok(bad.labels.includes(label), k);
-    assert.ok(byTag(bad.pg.el, "h2").some((h) => h.textContent === "Capture"), k);
+    assert.ok(!("Recorded" in bad.facts), k);
+    assert.match(bad.facts[name], says, k);
+    assert.equal(withClass(bad.pg.el, "warn").length, 1, `${k} is an amber chip`);
   }
 });
 
-test("exchangeSummaryTilesShowStreamAndParseOnlyWhenNotable", () => {
-  const plain = facts({});
-  assert.ok(!plain.labels.includes("Stream") && !plain.labels.includes("Parse"));
-  const streamed = facts({ stream: true });
-  assert.ok(streamed.labels.includes("Stream"));
-  assert.ok(!streamed.labels.includes("Parse"));
-  const bad = facts({ parse: "failed" });
-  assert.ok(bad.labels.includes("Parse") && !bad.labels.includes("Stream"));
+test("exchangeSaysHowItWasSentAndThatItCouldNotBeReadOnlyWhenSo", () => {
+  const plain = facts({}).facts;
+  assert.equal(plain.Answer, "sent in one piece");
+  assert.ok(!("Read by the gateway" in plain));
+  assert.equal(facts({ stream: true }).facts.Answer, "streamed");
+  assert.equal(facts({ parse: "failed" }).facts["Read by the gateway"], "✗ failed");
 });
 
 test("exchangeHeadersAreFoldedBehindDetails", () => {
@@ -312,9 +269,9 @@ test("exchangeHeadersAreFoldedBehindDetails", () => {
 test("ungroupedClientColumnIsDroppedWhenEveryClientIsUnknown", () => {
   const item = (id, client) => ({ id, client, models: ["m"], first_at: "2026-01-01T00:00:00Z", errors: 0, title: "t", usage: {} });
   const headsOf = (items) => {
-    const pg = createUngroupedPage();
+    const pg = createUngroupedPage({ go() {}, retry() {} });
     pg.render({ items });
-    return { heads: byTag(pg.el, "th").map((h) => h.textContent), cells: byTag(withClass(pg.el, "sp-list")[0], "tr").slice(1).map((r) => byTag(r, "td").length) };
+    return { heads: byTag(pg.el, "th").map((h) => h.textContent), cells: byTag(byTag(pg.el, "table")[0], "tr").slice(1).map((r) => byTag(r, "td").length) };
   };
   const none = headsOf([item("1", "unknown"), item("2", "")]);
   assert.ok(!none.heads.includes("Client"));
@@ -344,41 +301,21 @@ test("callPanelIsNotDimmedByItsOwnScrim", () => {
   for (const d of ["content: \"\"", "position: absolute", "inset: 0", "z-index: -1", "background: inherit"]) assert.ok(m[1].includes(d), d);
 });
 
-// Lean's input and cache read differ in the context bar (its model colour is its accent)
-test("leanContextBarTellsInputFromCacheRead", () => {
-  assert.match(css, /:root\[data-style="lean"\] \.ctx-bar \.cr, :root\[data-style="lean"\] \.sw-cr \.l::before \{ background: var\(--muted\); \}/);
+// input, cache read and cache write differ in the context bar, in greys and ink (073 AC14)
+test("theContextBarTellsItsPartsApart", () => {
+  const colour = (c) => css.match(new RegExp(`\\.ctx-bar \\.${c}, \\.sw-${c} dt::before \\{ background: var\\(--([a-z]+)\\); \\}`))[1];
+  assert.equal(new Set(["in", "cr", "cw"].map(colour)).size, 3, "input, cache read and cache write have a shade each");
 });
 
-// the settings and shortcuts dialogs take focus themselves, so no option shows a ring on open
-test("dialogsFocusThemselvesOnOpen", () => {
+// the header has no dialog of its own: Help and Settings are pages
+test("theHeaderHoldsNoDialogOfItsOwn", () => {
   const { head } = shell();
-  const dialogs = byTag(head, "dialog");
-  assert.equal(dialogs.length, 3, "settings, shortcuts and the legend (spec 051)");
-  for (const d of dialogs) assert.equal(d.tabIndex, -1, `${d.className} can take focus`);
-  const settings = dialogs.find((d) => d.className.split(" ").includes("settings-main"));
-  settings.showModal = () => { settings.open = true; };
-  let focused = null;
-  settings.focus = () => { focused = settings; };
-  find(head, (e) => e.className === "settings-open").fire("click");
-  assert.equal(settings.open, true);
-  assert.equal(focused, settings, "focus lands on the dialog, not its first option");
+  assert.equal(byTag(head, "dialog").length, 0);
 });
 
-// a click outside the Settings dialog closes it, as with the other dialogs; a click on the
-// dialog's own blank space does not (its ::after covers the scrim within its box)
-test("settingsClosesOnAClickOutside", () => {
-  const { head } = shell();
-  const settings = byTag(head, "dialog").find((d) => d.className.split(" ").includes("settings-main"));
-  settings.showModal = () => { settings.open = true; };
-  settings.close = () => { settings.open = false; };
-  find(head, (e) => e.className === "settings-open").fire("click");
-  assert.equal(settings.open, true);
-  const scrim = withClass(settings, "call-scrim")[0];
-  assert.equal(scrim.tagName, "button", "a real button");
-  assert.equal(scrim.attrs.tabindex, "-1", "out of the Tab order");
-  scrim.fire("click");
-  assert.equal(settings.open, false);
-  const cover = css.match(/dialog\.settings::after, dialog\.details::after \{([^}]*)\}/);
+// a dialog's own blank space is not a click outside it: its ::after covers the scrim within its box
+test("aDialogsBoxCoversItsScrim", () => {
+  const cover = css.match(/dialog\.details::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
 });
 
@@ -388,21 +325,27 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   const head = new StubElement("header");
   const ring = new StubElement("button");
   const m = mountShell({ head, storage: null, root: new StubElement("html"), theme: "dark", look: "lean", liveStandIn: ring });
-  const dot = find(head, (e) => e.attrs.role === "status");
+  const dot = find(head, (e) => e.className.startsWith("live-dot"));
+  const word = find(head, (e) => e.className === "live-word");
   const slot = dot.parentNode;
   assert.equal(slot.className, "live-slot");
   assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
-  assert.equal(slot.parentNode, head);
-  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
-  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "nav-files", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
-  m.setLive("Live updates connected", "ok");
-  m.showStandIn(true);
+  const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner" && e.className !== "sr-only");
+  assert.deepEqual(kids.map((e) => e.className), ["brand", "nav", "live"], "the live state is the bar's end");
+  m.setLive("Live");
+  m.showStandIn(true, "Cleaning up 3 of 33");
   assert.equal(slot.className, "live-slot standin");
+  assert.equal(word.textContent, "Cleaning up 3 of 33", "its words take the state's place too (073 AC20)");
+  m.setLive("Reconnecting", "", "warn");
+  assert.equal(word.textContent, "Cleaning up 3 of 33", "and keep it until the cleanup ends");
+  assert.equal(word.attrs["aria-hidden"], "true", "the ring says it in full, so it is not read twice");
   m.showStandIn(false);
+  assert.equal(word.attrs["aria-hidden"], undefined);
   assert.equal(slot.className, "live-slot", "the dot is back");
+  assert.equal(word.textContent, "Reconnecting", "with the state of now");
   // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header
-  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 9px; height: 9px;/);
-  assert.match(css, /\.live-dot \{[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 8px; height: 8px;/);
+  assert.match(css, /\.live-dot \{[^}]*width: 8px; height: 8px;/);
   assert.match(css, /\.cleanup-ind \{[^}]*position: absolute;/);
   assert.doesNotMatch(css, /\.cleanup-ind[^{]*\{[^}]*: pointer/, "the ring is no control: no pointer hand");
   assert.match(css, /\.live-slot\.standin > \.live-dot \{ visibility: hidden; \}/);

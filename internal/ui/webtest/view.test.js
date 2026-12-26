@@ -80,6 +80,10 @@ function mount(view = fixture(), extra = {}) {
 }
 
 const byId = (root, id) => all(root).find((e) => e.id === id);
+// chipsOf is a turn's counts and "Show all steps": the buttons that open a list of its steps.
+const chipsOf = (node) => all(node).filter((e) => e.dataset.chip);
+// rowsIn is a tab's table rows, without the header row.
+const rowsIn = (panel) => byTag(panel, "tbody").flatMap((b) => b.children);
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 test("rendersTurnsTabsAndDialogFromTheView", async () => {
@@ -87,18 +91,21 @@ test("rendersTurnsTabsAndDialogFromTheView", async () => {
   const story = textOf(page.el).replace(/\s+/g, " ");
   // turns: heading, times, reminders, pills, steps with their #n links, the answer
   assert.match(story, /Turn 1 .*prompt 1/);
-  assert.match(story, /model 4\.0s · tools 1\.4s · waiting 1\.7s/);
+  const turn1 = withClass(byId(page.el, "turn-1"), "dur")[0];
+  assert.equal(turn1.title, "model 4.0s · tools 1.4s · waiting 1.7s", "the split is on the duration's hover");
   const longest = all(page.el).find((e) => (e.className || "").split(" ").includes("one-line"));
   assert.equal(longest.textContent, "longest 5.4s · pandoc docs/checkout-fix.md -o docs/checkout-fix.pdf --pdf-engine=xelatex", "the whole command, cut by CSS only");
   assert.equal(longest.title, "pandoc docs/checkout-fix.md -o docs/checkout-fix.pdf --pdf-engine=xelatex");
-  assert.match(story, /Time 9\.0s model 5\.0s · tools 1\.5s · waiting 1\.0s · between turns 1\.5s/, "the Time card splits the clock into four parts");
+  const time = withClass(withClass(page.el, "strip").at(-1), "time")[0];
+  assert.match(textOf(time).replace(/\s+/g, " "), /9\.0s time/);
+  assert.equal(time.title, "model 5.0s · tools 1.5s · waiting 1.0s · between turns 1.5s", "the clock in four parts, on hover");
   assert.match(story, /\+1 reminder/);
-  assert.match(story, /All 3 model calls 3 tool calls 2 files changed 1 site ✗ 1 failed/);
+  assert.match(story, /Steps 3 model calls 3 tool calls 2 files changed 1 site ✗ 1 failed Show all steps/);
   const links = withClass(page.el, "call-link").map((a) => a.href);
   // the newest turn comes first (027 C8): turn 2's call, then turn 1's three
   assert.deepEqual(links.slice(0, 4), ["#/sessions/s1/call/e6", "#/sessions/s1/call/e3", "#/sessions/s1/call/e4", "#/sessions/s1/call/e5"]);
   assert.match(story, /Read the thinking/);
-  assert.match(story, /Final answer Fixed the retry\./, "the answer has no switch of its own; its copy control is an icon (027 C4)");
+  assert.match(story, /Answer Fixed the retry\./, "the answer has no switch of its own; its copy control is an icon (027 C4)");
   // tool lines: state as glyph and word (✓ alone), summary, lines, first error
   const t1 = byId(page.el, "tool-t1");
   assert.match(textOf(t1), /✗ failed Bash npm test/);
@@ -113,7 +120,7 @@ test("rendersTurnsTabsAndDialogFromTheView", async () => {
   assert.ok(byId(btw, "eff-4"));
   // hooks-only turn
   assert.match(textOf(byId(page.el, "turn-3")), /The hooks saw:.*\? unmatched Bash ls/s);
-  assert.doesNotMatch(textOf(byId(page.el, "turn-3")), /No model calls captured/, "said once, by the model chip (027 C4)");
+  assert.equal(textOf(byId(page.el, "turn-3")).match(/No model calls/g).length, 1, "said once, by the header's chip (027 C4)");
   // turn list: one entry per turn; the between block is in the story, not the list (027 C4)
   assert.equal(page.entries().length, 3);
 
@@ -122,12 +129,12 @@ test("rendersTurnsTabsAndDialogFromTheView", async () => {
   assert.deepEqual(tabs.map((t) => `${t.textContent}${t.children[0].textContent}`), ["Story", "Files2", "Commands1", "Sites1", "Context"]);
   assert.equal(byId(page.el, "tp-story").hidden, false, "the story is the tab shown first");
   assert.ok(byId(byId(page.el, "tp-story"), "turn-1"), "the turns are in the Story tab");
-  // a changed file in the Files tab is its name and its lines alone; the folder, turn and
-  // attribution are in its dialog, the full path on hover (research 2026-11-13)
-  const fileRows = withClass(byId(page.el, "tp-files"), "row").filter((r) => r.className.split(" ").includes("file"));
-  const rows = fileRows.map((r) => textOf(r).replace(/\s+/g, " ").trim());
-  assert.deepEqual(rows, ["▸ a.js +2 −1", "▸ notes.md"]);
-  assert.equal(fileRows[0].title, "/w/src/a.js");
+  // a changed file is one row: name whole, folder, what happened, lines, turn and Details; the
+  // full path on hover, the attribution in the dialog
+  const fileRows = rowsIn(byId(page.el, "tp-files"));
+  assert.deepEqual(fileRows.map((r) => r.children.map((c) => textOf(c).replace(/\s+/g, " ").trim()).slice(1, 4)), [["modified", "+2 −1", "turn 1"], ["modified", "—", "between turns 1 and 2"]]);
+  assert.match(textOf(fileRows[0].children[0]), /src.*a\.js/s);
+  assert.ok(all(fileRows[0]).some((n) => n.title === "/w/src/a.js"), "the full path on hover");
   assert.match(textOf(byId(page.el, "eff-1")).replace(/\s+/g, " "), /● named/);
   assert.match(textOf(byId(page.el, "eff-4")).replace(/\s+/g, " "), /○ outside any tool call/);
   tabs[4].fire("click");
@@ -247,15 +254,15 @@ function shown(n) {
 test("chipsOpenOnePanelAtATime", () => {
   const { page } = mount();
   const t1 = byId(page.el, "turn-1");
-  const chip = (id) => withClass(t1, "chip").find((b) => b.dataset.chip === id);
+  const chip = (id) => chipsOf(t1).find((b) => b.dataset.chip === id);
   const rowsOf = (id) => withClass(byId(t1, `cp-1-${id}`), "frow").map((r) => textOf(r).replace(/\s+/g, " ").trim());
   assert.ok(shown(withClass(t1, "prompt")[0]), "the prompt is shown");
   assert.ok(shown(withClass(t1, "answer")[0]), "the answer is shown");
-  assert.deepEqual(withClass(t1, "chip").map((b) => b.textContent), ["All", "3 model calls", "3 tool calls", "2 files changed", "1 site", "✗ 1 failed"]);
-  assert.equal(shown(byId(t1, "cp-1-all")), false, "no steps until a chip is clicked");
+  assert.deepEqual(chipsOf(t1).map((b) => b.textContent), ["3 model calls", "3 tool calls", "2 files changed", "1 site", "✗ 1 failed", "Show all steps"]);
+  assert.equal(shown(byId(t1, "cp-1-all")), false, "no steps until asked for");
   assert.equal(chip("all").attrs["aria-expanded"], "false");
 
-  // All: the whole stepper, each step's tool lines folded
+  // Show all steps: the whole stepper, each step's tool lines folded
   chip("all").fire("click");
   assert.ok(shown(byId(t1, "cp-1-all")));
   assert.ok(chip("all").classes.has("on"), "the chip is marked selected");
@@ -289,7 +296,7 @@ test("chipsOpenOnePanelAtATime", () => {
   assert.deepEqual(rowsOf("failed"), ["#3 ✗ failed Bash npm test 1.0s Error: 1 failing"]);
   chip("failed").fire("click");
   assert.equal(shown(byId(t1, "cp-1-failed")), false, "the selected chip closes its own panel");
-  assert.equal(withClass(t1, "chip").filter((b) => b.classes.has("on")).length, 0);
+  assert.equal(chipsOf(t1).filter((b) => b.classes.has("on")).length, 0);
 
   // a live event rebuilding turn 1 keeps its chip and its opened step
   chip("all").fire("click");
@@ -298,19 +305,19 @@ test("chipsOpenOnePanelAtATime", () => {
   const again = byId(page.el, "turn-1");
   assert.equal(again, t1, "the turn is patched in place (051)");
   assert.ok(shown(byId(again, "cp-1-all")));
-  assert.equal(withClass(again, "chip").find((b) => b.dataset.chip === "all").attrs["aria-expanded"], "true");
+  assert.equal(chipsOf(again).find((b) => b.dataset.chip === "all").attrs["aria-expanded"], "true");
   assert.equal(byId(again, "steps-e3").hidden, false);
   assert.equal(byId(again, "steps-e4").hidden, true);
 });
 
-// A hooks-only turn has no model-calls chip; its chips open what the hooks saw.
+// A turn with no model calls has no model-calls count; its counts open what the hooks saw.
 test("hooksOnlyTurnOpensItsHookTools", () => {
   const { page } = mount();
   const t3 = byId(page.el, "turn-3");
-  assert.deepEqual(withClass(t3, "chip").map((b) => b.textContent), ["All", "1 tool call"]);
-  withClass(t3, "chip")[1].fire("click");
+  assert.deepEqual(chipsOf(t3).map((b) => b.textContent), ["1 tool call", "Show all steps"]);
+  chipsOf(t3)[0].fire("click");
   assert.deepEqual(withClass(byId(t3, "cp-3-tools"), "frow").map((r) => textOf(r).replace(/\s+/g, " ").trim()), ["hooks ? unmatched Bash ls 0.4s"]);
-  withClass(t3, "chip")[0].fire("click");
+  chipsOf(t3)[1].fire("click");
   assert.match(textOf(byId(t3, "cp-3-all")), /The hooks saw: 1 tool call/);
 });
 
@@ -326,11 +333,11 @@ test("promptAndAnswerSwitchBetweenPreviewAndRaw", () => {
     const { page } = mount(v);
     const answer = withClass(byId(page.el, "turn-1"), "answer")[0];
     const md = withClass(answer, "md")[0];
-    assert.ok(md, "Preview by default");
+    assert.ok(md, "Formatted by default");
     assert.equal(textOf(byTag(md, "strong")[0]).trim(), "Done.");
     assert.equal(byTag(md, "li").length, 2);
     assert.equal(withClass(answer, "seg").length, 0, "no switch on the card");
-    const bar = withClass(page.el, "story-bar")[0];
+    const bar = withClass(page.el, "tabs-row")[0];
     const raw = withClass(bar, "seg").find((b) => b.dataset.mode === "raw");
     raw.fire("click");
     assert.equal(raw.attrs["aria-pressed"], "true");
@@ -357,11 +364,11 @@ test("longPromptIsShownWhole", () => {
   assert.match(textOf(prompt), /line 29/);
 });
 
-// The Sites tab is each host's name alone, like the Files tab (017 AC17).
-test("sitesTabListsHostsOnly", () => {
+// The Sites tab is a row per host: the name whole, its connections, bytes and turn (017 AC17).
+test("sitesTabListsHosts", () => {
   const { page } = mount();
-  const rows = withClass(byId(page.el, "tp-sites"), "row").map((r) => textOf(r).replace(/\s+/g, " ").trim());
-  assert.deepEqual(rows, ["telemetry.example"]);
+  const rows = rowsIn(byId(page.el, "tp-sites")).map((r) => r.children.map((c) => textOf(c).replace(/\s+/g, " ").trim()));
+  assert.deepEqual(rows, [["telemetry.example", "1", "↓ 20 B ↑ 10 B", "turn 1"]]);
 });
 
 // "Show in turn" opens the folds around the row it shows.
@@ -378,14 +385,13 @@ test("showInTurnOpensTheFoldAroundTheRow", async () => {
 // Each turn names the models its calls used, from the view (AC4 as amended).
 test("turnHeaderNamesItsModels", () => {
   const { page } = mount();
-  // spec 027 C4: one chip per model under the turn's header; a turn the hooks alone saw says
-  // none was captured; a turn with neither has no model row
+  // the header names a turn's models when they differ from the session's one; a turn the
+  // hooks alone saw says it has no model calls
   const head = withClass(byId(page.el, "turn-2"), "th")[0];
   assert.deepEqual(withClass(head, "mdl").map((m) => m.textContent), ["m1", "m2"]);
   assert.equal(withClass(withClass(byId(page.el, "turn-1"), "th")[0], "mdl").length, 0, "no models, no tag");
   assert.equal(withClass(withClass(byId(page.el, "turn-1"), "th")[0], "mdls").length, 0, "no model row");
-  const hooks = withClass(withClass(byId(page.el, "turn-3"), "th")[0], "mdl");
-  assert.deepEqual(hooks.map((m) => [m.textContent, m.className]), [["none captured", "mdl none"]]);
+  assert.match(textOf(withClass(byId(page.el, "turn-3"), "th")[0]), /No model calls/);
 });
 
 // The Context chart is one bar per turn: its height the context at the turn's last call,
@@ -407,7 +413,7 @@ test("contextChartIsOneBarPerTurn", () => {
   assert.match(bars[0].attrs["aria-label"], /Turn 1: 300 tokens at its end, \+200 inside the turn/);
   assert.deepEqual(withClass(page.el, "tl2").map((l) => l.textContent), ["T1", "T2"]);
   const scrolled = [];
-  const rows = byTag(byId(page.el, "tp-context"), "li").filter((li) => li.dataset.turn);
+  const rows = byTag(byId(page.el, "tp-context"), "tr").filter((tr) => tr.dataset.turn);
   for (const li of rows) li.scrollIntoView = () => scrolled.push(li.dataset.turn);
   bars[1].fire("click");
   assert.deepEqual(scrolled, ["2"], "a bar shows its turn's calls in the list");
@@ -474,7 +480,7 @@ test("everyCallLinkOpensTheDialog", async () => {
   const t1 = byId(page.el, "turn-1");
 
   // a step's #n
-  const chip = (id) => withClass(t1, "chip").find((b) => b.dataset.chip === id);
+  const chip = (id) => chipsOf(t1).find((b) => b.dataset.chip === id);
   chip("all").fire("click");
   const step = withClass(byId(t1, "cp-1-all"), "call-link")[0];
   assert.equal(step.href, href("e3"));
@@ -490,7 +496,7 @@ test("everyCallLinkOpensTheDialog", async () => {
 
   // a Context row (a Context bar keeps AC20 and opens no call)
   const ctxRows = byTag(byId(page.el, "tp-context"), "a").filter((a) => a.href.startsWith("#/sessions/"));
-  assert.deepEqual(ctxRows.map((a) => a.href), [href("e3"), href("e6")]);
+  assert.deepEqual(ctxRows.map((a) => a.href), [href("e3"), href("e6"), href("q")], "the calls, then the side call listed under them");
   ctxRows[1].fire("click");
   assert.equal(noted.at(-1), ctxRows[1]);
   assert.equal(byTag(withClass(page.el, "bars")[0], "a").length, 0, "a bar is not a call link");
@@ -514,12 +520,12 @@ test("backgroundTurnIsMarkedAndNotCountedAsAPrompt", () => {
   v.turns = [turn(1), turn(2, { background: true, prompt: "<task-notification>done</task-notification>" })];
   const { page } = mount(v);
   const t2 = byId(page.el, "turn-2");
-  assert.equal(withClass(withClass(t2, "th")[0], "bg")[0].textContent, "background task");
+  assert.match(textOf(withClass(t2, "th")[0]), /background task/);
   assert.equal(withClass(t2, "who")[0].textContent, "Background task");
   assert.equal(withClass(byId(page.el, "turn-1"), "who")[0].textContent, "Prompt");
-  assert.equal(withClass(withClass(byId(page.el, "turn-1"), "th")[0], "bg").length, 0, "a typed prompt has no tag");
+  assert.doesNotMatch(textOf(withClass(byId(page.el, "turn-1"), "th")[0]), /background task/, "a typed prompt has no tag");
   assert.ok(withClass(page.el, "toc-item").some((e) => textOf(e).includes("background task")));
-  assert.equal(withClass(page.el, "sub").find((e) => /prompt/.test(e.textContent)).textContent, "1 prompt");
+  assert.equal(textOf(withClass(withClass(page.el, "strip").at(-1), "prompts")[0]).replace(/\s+/g, " ").trim(), "1 prompt");
 });
 
 // spec 068: the turn list shows one line of a prompt; the rest is in its hover text.
@@ -566,36 +572,30 @@ test("promptAndAnswerCopyTheirText", async () => {
   }
 });
 
-// spec 027 C4: until the view arrives the page shows loaders, in the overview's place (spec
-// 066) and in the turn list, read out as statuses; a note ("building session…") takes the
-// loading line's place, an error replaces the loader, and the view replaces both.
+// spec 027 C4: until the view arrives the page shows loaders, read out as statuses; a note
+// ("building session…") takes the loading line's place, an error replaces the loaders, and the
+// view replaces both.
 test("sessionPageShowsLoadersUntilItsView", () => {
   const page = createSessionPage({});
-  const loaders = () => [...withClass(page.el, "wait"), ...withClass(page.el, "loading")];
+  const loaders = () => withClass(page.el, "sp-wait");
   const said = () => all(page.el).filter((e) => e.attrs.role === "status").map(textOf);
-  assert.equal(loaders().length, 2, "one in the overview's place, one in the turn list");
-  assert.equal(said().length, 2);
+  assert.equal(loaders().length, 1);
   assert.ok(said().some((s) => /Loading the session…/.test(s)));
   assert.ok(said().some((s) => /Loading turns…/.test(s)));
   page.setStatus("boom", "error");
-  assert.doesNotMatch(textOf(page.el), /Loading the session…/);
+  assert.doesNotMatch(textOf(page.el), /Loading the session…|Loading turns…/);
   page.setStatus("");
   page.setView(fixture());
   assert.equal(loaders().length, 0, "the view replaces the loaders");
 });
 
-// spec 066 AC1, AC4, AC6: while the page waits, a card with the overview's own parts holds its
-// place. Its made-up parts are hidden from a screen reader, its one line is a status, and a
-// note changes only that line's words.
-test("aWaitingCardHoldsTheOverviewsPlace", () => {
+// spec 066 AC1, AC4, AC6: while the page waits, grey shapes of the quiet line, the strip, the
+// turn list and a card hold its place. A screen reader finds only the status lines.
+test("aWaitingPageHoldsThePartsPlaces", () => {
   const page = createSessionPage({ sessionId: "s1" });
-  const box = withClass(page.el, "wait")[0];
-  assert.ok(box.className.split(" ").includes("hero"), "the overview's own card");
-  assert.deepEqual(box.children.map((c) => c.className || c.tagName.toLowerCase()), ["h1", "meta", "export-bar", "kpis", "attn", "foot"], "its parts, in its order");
-  assert.equal(withClass(box, "fact").length, 5, "time, folder, account, organisation, client");
-  assert.ok(withClass(box, "fact").some((f) => /^Account /.test(textOf(f))), "the account's facts are held too");
-  assert.equal(withClass(box, "kpi").length, 2);
-  assert.equal(withClass(box, "none").length, 1, "one item under Needs a look");
+  const box = withClass(page.el, "sp-wait")[0];
+  assert.deepEqual(box.children.map((c) => c.className), ["qline", "strip", "cols"], "its parts, in the page's order");
+  assert.equal(withClass(withClass(box, "strip")[0], "fact").length, 5);
   const read = [];
   const walk = (n) => {
     if (n.attrs && n.attrs["aria-hidden"] === "true") return;
@@ -603,66 +603,79 @@ test("aWaitingCardHoldsTheOverviewsPlace", () => {
     else n.children.forEach(walk);
   };
   walk(box);
-  assert.deepEqual(read.filter(Boolean), ["Loading the session…"], "all a screen reader finds");
+  assert.deepEqual(read.filter(Boolean), ["Loading turns…"], "all a screen reader finds among the shapes");
   const before = all(page.el);
   page.setStatus("building session…");
-  assert.deepEqual(all(box).filter((e) => e.attrs.role === "status").map(textOf), ["building session…"]);
+  assert.ok(all(page.el).some((e) => e.attrs.role === "status" && e.textContent === "building session…"));
   const after = all(page.el);
   assert.equal(after.length, before.length, "no line is added");
   assert.ok(after.every((n, i) => n === before[i]), "and no node replaced");
-  assert.equal(withClass(createSessionPage({}).el, "export-bar").length, 0, "no place for an export button that never comes");
 });
 
-// spec 066 AC2: how tall the overview will be is not known before the view, so the tabs and
-// the story are not on screen until then, and every part of the overview is a new node: a
-// node that was on screen before can move, a new one cannot.
+// spec 066 AC2: how tall the top of the page will be is not known before the view, so the tabs
+// and the story are not on screen until then, and the strip is a new node: a node that was on
+// screen before can move, a new one cannot.
 test("nothingDrawnWhileWaitingIsMovedByTheView", () => {
   const page = createSessionPage({ sessionId: "s1" });
   const tabs = page.side.el;
   const story = withClass(page.el, "story")[0];
   assert.equal(shown(tabs), false, "no tabs yet");
   assert.equal(shown(story), false, "no story yet");
-  const held = new Set(all(withClass(page.el, "wait")[0]));
+  const held = new Set(all(withClass(page.el, "sp-wait")[0]));
   page.setView(fixture());
-  assert.equal(withClass(page.el, "wait").length, 0, "the waiting card is gone");
+  assert.equal(withClass(page.el, "sp-wait").length, 0, "the waiting shapes are gone");
   assert.equal(shown(tabs), true);
   assert.equal(shown(story), true);
-  const hero = withClass(page.el, "hero");
-  assert.equal(hero.length, 1);
-  assert.ok(all(hero[0]).every((n) => !held.has(n)), "no part of the waiting card is filled in");
+  const strips = withClass(page.el, "strip");
+  assert.equal(strips.length, 1);
+  assert.ok(all(strips[0]).every((n) => !held.has(n)), "no part of the waiting strip is filled in");
   // a later view keeps what is there (spec 051)
   page.setView(fixture());
-  assert.equal(withClass(page.el, "hero")[0], hero[0]);
+  assert.equal(withClass(page.el, "strip")[0], strips[0]);
   assert.equal(shown(tabs), true);
 });
 
-// spec 066 AC5: a page that cannot load shows its message where it always did, with nothing
-// left that waits.
-test("aFailedLoadLeavesNoWaitingCard", () => {
-  for (const [fail, words] of [[(p) => p.setStatus("boom", "error"), /boom/], [(p) => p.setMissing(), /Session not found/]]) {
+// spec 066 AC5: a page that cannot load says so, with nothing left that waits and no empty
+// tabs or "No turns" beside the message.
+test("aFailedLoadLeavesNothingWaiting", () => {
+  for (const [fail, words] of [[(p) => p.setStatus("boom", "error"), /boom/], [(p) => p.setMissing(), /This session is not here/]]) {
     const page = createSessionPage({ sessionId: "s1" });
     fail(page);
-    assert.equal(withClass(page.el, "wait").length, 0);
-    assert.equal(withClass(page.el, "loading").length, 0);
-    const note = withClass(page.el, "page-note")[0];
-    assert.match(textOf(note), words);
-    assert.ok(shown(note), "the message is on screen");
+    assert.equal(withClass(page.el, "sp-wait").length, 0);
+    const box = withClass(page.el, "state")[0];
+    assert.match(textOf(box), words);
+    assert.ok(shown(box), "the message is on screen");
+    assert.equal(shown(page.side.el), false);
   }
 });
 
-// spec 066 AC3: a loader is not drawn for a fast answer, neither in the overview's place nor in
-// the turn list.
-test("aFastAnswerDrawsNoLoader", () => {
-  const css = readFileSync(new URL("style.css", web), "utf8");
-  assert.match(css, /\n\.hero\.wait, \.toc \.loading \{ animation: wait-in 0s \.2s backwards; \}\n@keyframes wait-in \{ from \{ visibility: hidden; \} \}/);
+// a failed read can be read again, and the loaders come back while it is
+test("aFailedLoadOffersToTryAgain", () => {
+  const page = createSessionPage({ sessionId: "s1" });
+  let asked = 0;
+  page.setFailed(Object.assign(new Error("store broke"), { status: 500 }), () => asked++);
+  assert.match(textOf(page.el), /Could not load this session/);
+  byTag(withClass(page.el, "state")[0], "button")[0].fire("click");
+  assert.equal(asked, 1);
+  assert.equal(withClass(page.el, "sp-failed")[0].hidden, true);
+  assert.match(textOf(page.el), /Loading the session…/);
 });
 
-// spec 066: the "Nothing so far" row is as tall as the item that replaces it. Its mark must not
-// take the two grid rows a file row's mark has: the empty second one made it 12px taller.
-test("nothingSoFarIsAsTallAsAnItem", () => {
+// spec 066 AC3: a loader is not drawn for a fast answer.
+test("aFastAnswerDrawsNoLoader", () => {
   const css = readFileSync(new URL("style.css", web), "utf8");
-  assert.match(css, /\n\.row \.ic \{[^}]*grid-row: span 2;/);
-  assert.match(css, /\n\.attn \.none \.ic \{ grid-row: auto;/);
+  assert.match(css, /\.sp-wait[^{]*\{[^}]*animation: wait-in 0s \.2s backwards;/);
+  assert.match(css, /@keyframes wait-in \{ from \{ visibility: hidden; \} \}/);
+});
+
+// spec 066: "nothing to check" takes the same room as the chips that replace it, so the first
+// item does not push the tabs down.
+test("nothingToCheckIsAsTallAsTheChips", () => {
+  const css = readFileSync(new URL("style.css", web), "utf8");
+  assert.match(css, /\n\.strip \.fact \{[^}]*min-height: 58px;/);
+  assert.match(css, /\n\.strip \.fact > b \{[^}]*line-height: 22px;/);
+  const none = css.match(/\n\.strip \.fact\.none > b \{([^}]*)\}/)[1];
+  assert.doesNotMatch(none, /line-height|padding|margin|height/);
 });
 
 // spec 066 AC2: both fonts load with the stylesheet, so text does not jump when its font comes
@@ -723,11 +736,40 @@ test("aTurnIsOneCardFromPromptToAnswer", () => {
   const body = withClass(turn, "tb")[0];
   const parts = body.children.map((c) => c.className.split(" ").find((x) => ["prompt", "answer", "turn-chips"].includes(x)) || c.className);
   assert.deepEqual(parts, ["prompt", "turn-chips", "answer"]);
-  assert.match(textOf(withClass(turn, "turn-chips")[0]), /^\s*How it got there/);
+  assert.match(textOf(withClass(turn, "turn-chips")[0]), /^\s*Steps/);
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   const card = css.match(/\.turn\.chapter \{([^}]*)\}/)[1];
   for (const d of ["border: 1px solid var(--border)", "background: var(--card)", "overflow: hidden"]) assert.ok(card.includes(d), d);
-  assert.match(css, /\.chapter \.tx \{[^}]*border: 0;[^}]*box-shadow: none;/, "the prompt and answer are parts, not cards of their own");
+  // the prompt and answer are parts, not cards of their own: a line under each part, no box
+  assert.match(css, /\.chapter \.tb > \* \{[^}]*border-bottom: 1px solid var\(--line\);/);
+  assert.doesNotMatch(css.match(/\.chapter \.tx \{([^}]*)\}/)[1], /border|background|shadow/);
+});
+
+// 073: a model call that ended in an error is a failure of its turn, as in "Needs a look": the
+// card's header and Steps count it, the turn list marks it and the list of failures shows it
+test("aFailedModelCallIsCountedOnItsTurn", () => {
+  const v = fixture();
+  v.turns[1].steps[0] = { ...v.turns[1].steps[0], errored: true, status: "500 Internal Server Error" };
+  const { page } = mount(v);
+  const card = byId(page.el, "turn-2");
+  const head = withClass(card, "head-failed")[0];
+  assert.equal(head.textContent, "✗ 1 failed");
+  const list = () => withClass(byId(card, "cp-2-failed"), "frow").map((r) => textOf(r).replace(/\s+/g, " ").trim());
+  head.fire("click");
+  assert.deepEqual(list(), ["#6 ✗ 500 Internal Server Error after 1.0s"]);
+  const row = withClass(page.el, "toc-item").find((b) => /prompt 2/.test(textOf(b)));
+  assert.equal(withClass(row, "bad")[0].attrs["aria-label"], "1 failed");
+});
+
+// 073: in the small figure a call that started a subagent is named as one, by the subagent's name
+test("theFigureNamesASubagentByItsOwnName", () => {
+  const v = fixture();
+  v.turns[1].figure = "boxes";
+  v.turns[1].steps[0].tools = [tool({ id: "t9", name: "Task", summary: "general · write the doc", spawned: { id: "a1", name: "write the doc", model: "m2", calls: 2, run_ms: 900 } })];
+  const box = withClass(byId(mount(v).page.el, "turn-2"), "ftool")[0];
+  assert.equal(textOf(box).replace(/\s+/g, " ").trim(), "✓ Subagent write the doc");
+  assert.equal(box.attrs["aria-label"], "ok Subagent write the doc");
+  assert.match(box.title, /Task/, "the tool's own name is on hover");
 });
 
 // 027 C5: Changed files switch between by file and by turn; by turn is the server's groups,
@@ -747,12 +789,10 @@ test("changedFilesSwitchBetweenByFileAndByTurn", () => {
   assert.deepEqual(seg.map(textOf), ["By file", "By turn"]);
   assert.equal(seg[0].attrs["aria-pressed"], "true");
   assert.equal(withClass(panel, "fgroup").length, 0, "by file has no turn headings");
-  assert.equal(withClass(panel, "file-item").length, 2);
+  assert.equal(rowsIn(panel).length, 2);
   seg[1].fire("click");
   assert.equal(seg[1].attrs["aria-pressed"], "true");
   assert.deepEqual(withClass(panel, "fgroup").map(textOf), ["Turn 2 · 1 file", "Between turns 1 and 2 · 1 file", "Turn 1 · 1 file"]);
-  const ids = withClass(panel, "file-changes").map((e) => e.id);
-  assert.equal(new Set(ids).size, ids.length, "a file in two turns keeps its rows apart");
   // a live update keeps the choice
   page.setView({ ...v });
   assert.equal(withClass(byId(page.el, "tp-files"), "fgroup").length, 3);

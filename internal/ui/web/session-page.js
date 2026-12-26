@@ -1,20 +1,21 @@
-import { button, clock, dur, el, num, plural, reconcile, skeleton } from "./fmt.js";
+import { button, dur, el, exact, num, plural, reconcile, skeleton, span, tokens } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
-import { termHelp } from "./terms.js";
+import { TERMS, agentName, clientName, shownTitle, termHelp, worded } from "./terms.js";
+import { chip, failedBox, focusable, lookChips, segment, stateBox, strip, titleRow } from "./parts.js";
+import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
 import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
 import { createToolsTab } from "./tools-tab.js";
-import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
+import { betweenNode, failedCount, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
 
-// The session page (spec 016, laid out as chapters in spec 027 C4): one page that scrolls,
-// the turns as contents on the left (they stay in view), then the overview and the tabs
-// Story · Files · Commands · Sites · Context, the story being the turns as chapters; one
-// details dialog. It renders the server's view (GET /api/sessions/{id}/view and the
-// stream's view events) and computes nothing: every count, time, label and place comes
-// from the view.
-
+// The session page (spec 016, laid out as chapters in 027 C4, redrawn in 073): the title with
+// Export, one quiet line, a strip of the session's numbers whose "Needs a look" opens its list
+// in place, then the turn list beside the tabs Story · Files · Commands · Sites · Tools ·
+// Context, the story being the turns as cards; one details dialog. It renders the server's view
+// (GET /api/sessions/{id}/view and the stream's view events) and computes nothing: every count,
+// time, label and place comes from the view.
 // turnId and betweenId are the element ids the turn list and "Show in turn" scroll to.
 export const turnId = (n) => `turn-${n}`;
 export const betweenId = (after) => `between-${after}`;
@@ -48,57 +49,82 @@ export function mergeView(held, ev) {
   return out;
 }
 
-// waitingOverview holds the overview's place until the session's data arrives (spec 066): the
-// overview's own card and parts, with made-up text that gives each part the lines a usual
-// session needs at this width. The text is painted over and hidden from a screen reader; the
-// one readable line is the status. The parts are new nodes, never filled in later: a longer
-// title would push the parts below it, and a node that is replaced moves nothing.
-function waitingOverview(withExport) {
-  const part = (tag, cls, ...kids) => {
-    const n = el(tag, cls);
-    n.append(...kids);
-    return n;
+// lookGo is the one action of a "Needs a look" row: what opens in the dialog says "Open",
+// what is a place in the story says where it goes.
+const OPENS = new Set(["tool", "file", "site", "call"]);
+const lookGo = (t = {}) => (OPENS.has(t.kind) ? "Open" : t.turn ? `Go to turn ${t.turn}` : "Show");
+
+// splitLine is the main agent's or the subagents' share in words.
+const splitLine = (name, t = {}) => {
+  const cost = totalCost((t.tokens || {}).cost);
+  return `${name}: ${dur(t.run_ms)} · ${plural(t.calls, "model call")} · ${cost.text === "—" ? "cost unknown" : cost.text}`;
+};
+
+// waiting holds the page's place until the view arrives (spec 066): grey shapes of the size of
+// the quiet line, the strip, the turn list and one card. They are nodes of their own, never
+// filled in later, so nothing that was on screen moves.
+function waiting() {
+  const box = el("div", "sp-wait");
+  const bar = (cls) => {
+    const b = el("div", `skel ${cls}`);
+    b.setAttribute("aria-hidden", "true");
+    return b;
   };
-  const bar = (tag, cls, text) => {
-    const n = el(tag, `${cls} skel`.trim(), text);
-    n.setAttribute("aria-hidden", "true");
-    return n;
-  };
-  const tile = (label, value, sub) => part("div", "kpi", bar("span", "l", label), bar("span", "v", value), bar("span", "s", sub));
-  const label = el("span");
-  label.setAttribute("role", "status");
-  const facts = ["10:00–10:05", "Folder ~/project-name", "Account personal · ~/.account-folder", "Org 2b551a", "Client client-name"];
-  const box = part(
-    "section",
-    "card hero wait",
-    part("h1", "", label),
-    part("div", "meta", ...facts.map((f) => bar("span", "fact", f))),
-    ...(withExport ? [part("div", "export-bar", part("span", "btn sm", bar("span", "", "Export")))] : []),
-    part("div", "kpis", tile("Time", "1m 40s", "model 12s · tools 0.3s · waiting 18s · between turns 1m 40s"), tile("Context", "48,213", "tokens in the last call")),
-    part(
-      "div",
-      "attn",
-      bar("h2", "", "Needs a look"),
-      part("ul", "", part("li", "none", part("div", "row", bar("span", "ic", "·"), part("span", "", bar("span", "t", "One thing to look at"), bar("span", "s", "what it is, and where"))))),
-    ),
-    part("div", "foot", bar("span", "cost", `${LABEL_LONG} cost: unknown`)),
-  );
-  box.setAttribute("aria-label", "Session overview");
-  return { box, label };
+  const line = el("p", "qline");
+  line.append(bar("w-line"));
+  const nums = strip("Session totals");
+  nums.set(["cost", "look", "time", "prompts", "context"].map((key) => ({ key, loading: true, value: "", label: "", cls: key === "cost" ? "first" : key })));
+  const cols = el("div", "cols");
+  const toc = el("div", "toc");
+  const turns = skeleton("Loading turns…", 8, "rows");
+  toc.append(bar("w-head"), turns);
+  const main = el("div", "storycol");
+  main.append(bar("w-head"), bar("w-card"));
+  cols.append(toc, main);
+  box.append(line, nums.el, cols);
+  return box;
 }
 
 // createSessionPage builds the page once; setView(view) and applyEvent(event) redraw it.
 // ctx: { sessionId, callHref(exchangeId), loadTool(id), loadDiff(id), loadContent(id),
-// noteOpener(node), openCall(exchangeId, opener), loadTools() } — callHref links a model call to the call
-// details dialog (spec 017 AC5).
+// noteOpener(node), openCall(exchangeId, opener), loadTools(), loadAccounts() } — callHref
+// links a model call to the call details dialog (spec 017 AC5); loadAccounts resolves to the
+// names of the accounts the gateway knows.
 export function createSessionPage(ctx = {}) {
-  const root = el("div", "cols");
+  const root = el("div", "page session-page");
+  // Export (spec 060): without a session id there is nothing to export and no button
+  const exporter = ctx.sessionId ? createExportDialog({ sessionId: ctx.sessionId }) : null;
+  let exportBtn = null;
+  if (exporter) {
+    exportBtn = button("btn", "Export", () => exporter.open(exportBtn));
+    exportBtn.setAttribute("aria-haspopup", "dialog");
+    exportBtn.hidden = true; // shown with the view, so a long title arriving moves no button
+  }
+  const title = titleRow({ trail: breadcrumb({ name: "session" }), right: exportBtn });
+  const marks = el("span", "title-marks");
+  if (exportBtn) title.el.insertBefore(marks, title.el.children[title.el.children.length - 1]);
+  else title.el.append(marks);
+  const loadingWord = el("span", "loading-word", "Loading the session…");
+  loadingWord.setAttribute("role", "status");
+  title.h1.replaceChildren(loadingWord);
+
+  const hold = waiting();
+  const content = el("div", "sp-body");
+  content.hidden = true;
+  const quiet = el("p", "qline");
+  const nums = strip("Session totals");
+  const lookList = el("ul", "look-list");
+  lookList.id = "look-list";
+  lookList.setAttribute("aria-label", "Needs a look");
+  lookList.hidden = true;
+
+  const cols = el("div", "cols");
   const toc = el("nav", "toc");
   toc.setAttribute("aria-label", "Turns");
   const tocHead = el("div", "colhead");
-  const tocSub = el("span", "sub");
-  const tocTitle = el("h2", "", "Turns");
-  // Main agent | Agents (spec 070): in the head, which keeps its height with and without it
+  const tocSub = el("span", "sub", "newest first");
+  const tocTitle = el("h2", "sr-only", "Turns");
+  // Main agent | Subagents (spec 070): in the head, which keeps its height with and without it
   const headSwitch = agentSwitch((m) => pickSide(m));
   const barSwitch = agentSwitch((m) => pickSide(m));
   tocHead.append(tocTitle, headSwitch.el, tocSub);
@@ -106,15 +132,18 @@ export function createSessionPage(ctx = {}) {
   const tocList = el("ol");
   tocScroll.append(tocList);
   toc.append(tocHead, tocScroll);
-  // the main column: the overview, then the tabs, the story first; the page scrolls
+  // the main column: the tabs, the story first; the page scrolls
   const storyCard = el("div", "storycol");
-  const heroSlot = el("div", "hero-slot");
   const story = el("div", "story");
   story.setAttribute("role", "region");
   story.setAttribute("aria-label", "Story");
   story.tabIndex = -1;
   const status = el("div", "page-status");
-  root.append(toc, storyCard);
+  cols.append(toc, storyCard);
+  content.append(quiet, nums.el, lookList, cols);
+  const failSlot = el("div", "sp-failed");
+  failSlot.hidden = true;
+  root.append(title.el, hold, failSlot, content);
 
   let view = null;
   let current = 0; // index of the current entry in the turn list
@@ -132,7 +161,6 @@ export function createSessionPage(ctx = {}) {
       return view;
     },
   };
-
   // place scrolls the story to an element id and highlights the row; a turn or between
   // block also becomes the current entry.
   function place(id, { flash = true } = {}) {
@@ -182,44 +210,35 @@ export function createSessionPage(ctx = {}) {
     loadDiff: ctx.loadDiff,
     loadContent: ctx.loadContent,
     callHref: ctx.callHref,
-    place,
+    place: (id) => goTo(id),
   });
   const tools = createToolsTab({ load: ctx.loadTools });
-  // the story is the first tab, with no count: the turn list says how many prompts (027 C4)
+  // one Formatted / Raw switch for every prompt and answer in the story (027 C4), at the tab
+  // row's end; on the other tabs it is out of sight and keeps its room
+  const modes = segment({
+    label: "Prompts and answers: formatted or raw",
+    options: [{ value: "preview", text: "Formatted" }, { value: "raw", text: "Raw" }],
+    value: textMode(),
+    onPick: setTextMode,
+    small: true,
+  });
+  for (const m of ["preview", "raw"]) modes.option(m).dataset.mode = m;
+  // the story is the first tab, with no count: the turn list says how many turns (027 C4)
   const side = createSideCard({
     open: (key, opener) => dialog.open(key, opener),
     callHref: ctx.callHref,
     noteOpener: ctx.noteOpener,
-    loadDiff: ctx.loadDiff,
-    loadContent: ctx.loadContent,
     showTurn: (n) => showTurn(n),
+    place: (id) => goTo(id),
     tools,
+    end: modes.el,
     lead: { id: "story", label: "Story", count: () => null, el: story },
   });
-  // one Preview / Raw switch for every prompt and answer in the story (027 C4)
+  // the second Main agent | Subagents switch is for a window too narrow for the turn list
   const storyBar = el("div", "story-bar");
-  const modes = el("div", "mode");
-  modes.setAttribute("role", "group");
-  modes.setAttribute("aria-label", "Prompts and answers: preview or raw");
-  const markMode = () => {
-    for (const b of modes.children) b.setAttribute("aria-pressed", String(b.dataset.mode === textMode()));
-  };
-  for (const [m, word] of [["preview", "Preview"], ["raw", "Raw"]]) {
-    const b = button("seg", word, () => {
-      setTextMode(m);
-      markMode();
-    });
-    b.dataset.mode = m;
-    modes.append(b);
-  }
-  markMode();
-  // the second switch is for a window too narrow for the turns list
-  storyBar.append(barSwitch.el, el("span", "muted-note", "Prompts and answers as"), modes);
-  storyCard.append(heroSlot, side.el);
+  storyBar.append(barSwitch.el);
+  storyCard.append(side.el);
   root.append(dialog.el);
-  // Export (spec 060): a button in the overview opens the export dialog; without a session
-  // id there is nothing to export and no button.
-  const exporter = ctx.sessionId ? createExportDialog({ sessionId: ctx.sessionId }) : null;
   if (exporter) root.append(exporter.el);
 
   // open handles a target from the overview, the story or a list: a tool, file or site
@@ -255,6 +274,7 @@ export function createSessionPage(ctx = {}) {
     setOpen: (key, open) => (open ? opened.add(key) : opened.delete(key)),
     openAgent: (id) => openAgent(id),
     showTurn: (n) => showTurn(n),
+    severalModels: () => (((view || {}).overview || {}).models || []).length > 1,
   };
 
   const hasAgents = () => Boolean(view && (view.agents || []).length);
@@ -272,9 +292,10 @@ export function createSessionPage(ctx = {}) {
     for (const s of [headSwitch, barSwitch]) s.set(on ? n : 0, mode);
     tocHead.className = on ? "colhead has-agents" : "colhead";
     storyBar.className = on ? "story-bar has-agents" : "story-bar";
-    const what = mode === "agents" ? "Agents" : "Turns";
+    const what = mode === "agents" ? "Subagents" : "Turns";
     toc.setAttribute("aria-label", what);
     if (tocTitle.textContent !== what) tocTitle.textContent = what;
+    tocSub.hidden = mode === "agents";
   }
   function setMode(next) {
     const want = next === "agents" && hasAgents() ? "agents" : "main";
@@ -299,6 +320,16 @@ export function createSessionPage(ctx = {}) {
     place(`agent-${id}`);
     // the control that was pressed is on the hidden side
     agentsBox.focus(id);
+  }
+  // goTo is place for a control that is gone or hidden once the story shows: the row's own
+  // control takes the focus, else the turn's heading.
+  function goTo(id) {
+    if (!place(id)) return;
+    const row = globalThis.document.getElementById(id);
+    let turn = null;
+    for (let n = row; n && !turn; n = n.parentNode) turn = [...turnEls.values()].find((k) => k.node === n) || null;
+    const to = focusable(row) || (turn && turnTitle(turn.node));
+    if (to) to.focus({ preventScroll: true });
   }
   function showTurn(n) {
     if (!place(turnId(n))) return;
@@ -371,16 +402,12 @@ export function createSessionPage(ctx = {}) {
       const command = t.kind === "command";
       const b = entry(turnId(t.n), command ? "toc-item command" : "toc-item");
       const meta = el("span", "m");
-      if (t.background) meta.append(el("span", "", "background task"));
-      const unknown = command && !(t.steps || []).length;
-      const sentWith = promptSentWith(t, view.turns);
-      const turnTime = el("span", "", t.hooks_only ? "hooks only" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
-      if (sentWith) turnTime.title = `It reached the agent together with turn ${sentWith.n}`;
-      if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
-      else if (t.running) railClocks.set(t.n, turnTime);
-      meta.append(turnTime);
       const c = t.counts || {};
-      if (c.changed) meta.append(el("span", "", `${plural(c.changed, "file")} changed`));
+      // what a row does not show is read out, and in the row's hover
+      const more = [];
+      if (t.background) more.push("background task");
+      if (c.changed) more.push(`${plural(c.changed, "file")} changed`);
+      for (const word of more) meta.append(el("span", "sr-only", word));
       // marks, not words, so a row's prompt keeps the same room as its neighbours'; the words
       // are the mark's name and tooltip (027 C7a)
       const mark = (cls, glyph, word) => {
@@ -389,9 +416,17 @@ export function createSessionPage(ctx = {}) {
         m.setAttribute("aria-label", word);
         meta.append(m);
       };
-      if (c.failed) mark("bad", "✗", `${c.failed} failed`);
-      if (t.end) mark(t.end.word === "ended by error" ? "bad" : "", t.end.glyph, t.end.word);
-      const prompt = el("span", "p clamp", t.title || t.prompt || "(no prompt text)");
+      const failed = failedCount(t);
+      if (failed) mark("bad", "✗", `${failed} failed`);
+      if (t.end) mark(t.end.word === "ended by error" ? "bad" : "ok", t.end.glyph, t.end.word);
+      const unknown = command && !(t.steps || []).length;
+      const sentWith = promptSentWith(t, view.turns);
+      const turnTime = el("span", "tm", t.hooks_only ? "no model calls" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
+      if (sentWith) turnTime.title = `It reached the agent together with turn ${sentWith.n}`;
+      if (t.hooks_only) turnTime.title = termHelp("turn-no-calls");
+      else if (t.running) railClocks.set(t.n, turnTime);
+      meta.append(turnTime);
+      const prompt = el("span", "p", t.title || t.prompt || "(no prompt text)");
       prompt.title = prompt.textContent; // the line is cut where the list is narrow (spec 068)
       if (command) {
         // a ! row's own mark, before the command itself
@@ -400,26 +435,24 @@ export function createSessionPage(ctx = {}) {
         prompt.textContent = "";
         prompt.append(sign, ` ${String(t.title || "").replace(/^! ?/, "")}`);
       }
+      if (more.length) b.title = more.join(" · ");
       b.append(el("span", "n", t.n ? String(t.n) : "·"), prompt, meta);
     }
     for (const a of mode === "agents" ? view.agents || [] : []) {
       const b = entry(`agent-${a.id}`, "toc-item agent-item", () => agentsBox.open(a.id));
       b.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
       const state = a.state || { glyph: "·", word: "" };
-      const sign = el("span", "n", state.glyph);
+      const sign = el("span", { failed: "n bad", running: "n ok" }[state.word] || "n", state.glyph);
       sign.title = state.word;
       sign.setAttribute("aria-label", state.word);
-      const name = el("span", "p clamp", a.name);
-      name.title = a.depth ? `${a.name} (nested ${a.depth} deep)` : a.name;
+      const name = el("span", "p", agentName(a.name));
+      name.title = a.depth ? `${agentName(a.name)} (nested ${a.depth} deep)` : agentName(a.name);
       const meta = el("span", "m");
-      meta.append(el("span", "", dur((a.totals || {}).run_ms)));
+      meta.append(el("span", "tm", dur((a.totals || {}).run_ms)));
       b.append(sign, name, meta);
     }
     entries = next;
     tocList.replaceChildren(...items);
-    const count = countText();
-    tocSub.textContent = count;
-    tocSub.title = count; // cut where the switch leaves it little room
     if (current >= entries.length) current = Math.max(0, entries.length - 1);
     entries.forEach((e, j) => e.button.setAttribute("aria-current", String(j === current)));
     // the list is drawn anew: the entry that held the focus gets it back
@@ -427,264 +460,174 @@ export function createSessionPage(ctx = {}) {
     if (again && typeof again.button.focus === "function") again.button.focus({ preventScroll: true });
   }
 
-  // countText is what the list's head counts: the prompts the user typed and their !
-  // commands (spec 070), or the subagents.
-  function countText() {
-    if (mode === "agents") return plural((view.agents || []).length, "subagent");
-    const o = view.overview || {};
-    if (o.prompts !== undefined || o.user_commands) {
-      const commands = o.user_commands ? ` · ${plural(o.user_commands, "! command")}` : "";
-      return `${plural(o.prompts || 0, "prompt")}${commands}`;
-    }
-    // a background task's turn is no prompt the user typed (018)
-    return plural((view.turns || []).filter((t) => t.n > 0 && !t.background).length, "prompt");
-  }
-
-  // createHero builds the summary card once; update() changes only the text and attributes
-  // that differ and keeps every node (spec 051): a live update must not remove and re-create
-  // the card, its tiles or its list, which flickers and shifts the page.
+  // The title row, the quiet line, the strip and the "Needs a look" list are kept and written
+  // into (spec 051): a live update must not remove and re-create them, which flickers, shifts
+  // the page and loses the focus.
   const setText = (node, text) => {
     if (node.textContent !== text) node.textContent = text;
   };
-  function createHero() {
-    const box = el("section", "card hero");
-    box.setAttribute("aria-label", "Session overview");
-    const pill = el("span", "status-pill active");
-    const h1 = el("h1");
-    const meta = el("div", "meta");
-    const facts = new Map(); // key -> the item of one fact, kept across updates
-    // fact is one item of plain text, not a control: a quiet label, the value, and a quiet note after it (spec 064 AC12)
-    const fact = (key, label, value, title = "", note = "") => {
-      let f = facts.get(key);
-      if (!f) {
-        f = { c: el("span", "fact"), v: el("span"), n: el("span", "l") };
-        if (label) f.c.append(el("span", "l", `${label} `));
-        f.c.append(f.v, f.n);
-        facts.set(key, f);
-      }
-      setText(f.v, value);
-      setText(f.n, note && ` · ${note}`);
-      if (f.c.title !== title) f.c.title = title;
-      return f.c;
-    };
-
-    const kpis = el("div", "kpis");
-    const kpi = (label, tab) => {
-      const k = tab ? button("kpi", undefined, () => side.select(tab, true)) : el("div", "kpi");
-      const v = el("span", "v");
-      const s = el("span", "s");
-      k.append(el("span", "l", label), v, s);
-      kpis.append(k);
-      return { v, s };
-    };
-    const timeK = kpi("Time");
-    // Files, Commands and Sites are tabs below with their counts and lines (027 C4)
-    const ctxK = kpi("Context", "context");
-    ctxK.s.textContent = "tokens in the last call";
-
-    // main and subagents apart (spec 070); the other tiles keep the session's totals. It is
-    // built only for a session with subagents, and its lines are one each, so it is never
-    // taller than its neighbours
-    let splitTile = null;
-    // the line holds the time and the cost, which fit a narrow tile; its hover has the calls and
-    // what the cost leaves out
-    const splitLine = (name, t = {}) => {
-      const cost = totalCost((t.tokens || {}).cost);
-      const text = `${name} ${dur(t.run_ms)} · ${cost.text === "—" ? "cost unknown" : cost.text}`;
-      return { text, title: [`${text} · ${plural(t.calls, "call")}`, cost.title].filter(Boolean).join("\n") };
-    };
-    function updateSplit(split) {
-      const base = [...kpis.children].filter((c) => !splitTile || c !== splitTile.k);
-      if (split && !splitTile) {
-        const k = button("kpi split", undefined, () => pickSide("agents"));
-        splitTile = { k, v: el("span", "v"), main: el("span", "one"), sub: el("span", "one") };
-        // both lines are one part, as in the Time tile, so no extra gap makes this one taller
-        const lines = el("span", "s");
-        lines.append(splitTile.main, splitTile.sub);
-        k.append(el("span", "l", "Agents"), splitTile.v, lines);
-      }
-      if (split) {
-        setText(splitTile.v, plural(split.agents, "subagent"));
-        for (const [node, name, t] of [[splitTile.main, "main", split.main || {}], [splitTile.sub, "agents", split.subagents || {}]]) {
-          const line = splitLine(name, t);
-          setText(node, line.text);
-          node.title = line.title;
-        }
-      }
-      reconcile(kpis, split ? [...base, splitTile.k] : base);
-      kpis.className = split ? "kpis has-split" : "kpis";
+  const facts = new Map(); // key -> the item of one fact of the quiet line
+  const fact = (key, value, hover = "") => {
+    let f = facts.get(key);
+    if (!f) {
+      f = el("span", `fact f-${key}`);
+      facts.set(key, f);
     }
+    setText(f, value);
+    if (f.title !== hover) f.title = hover;
+    return f;
+  };
 
-    const attn = el("div", "attn");
-    const attnUl = el("ul");
-    const more = el("p", "muted-note");
-    attn.append(el("h2", "", "Needs a look"), attnUl, more);
-    const lookRecs = new Map(); // item key -> { li, b, ic, t, s, go, it }
-    // while the session is active an empty list holds one row's place (051 #31, D33): the
-    // placeholder has an item's parts, so it is as tall as the item that replaces it
-    const noneLi = el("li", "none");
-    {
-      const row = el("div", "row");
-      const ic = el("span", "ic", "·");
-      ic.setAttribute("aria-hidden", "true");
-      const text = el("span");
-      text.append(el("span", "t", "Nothing so far"), el("span", "s", "items show here when a turn ends"));
-      row.append(ic, text);
-      noneLi.append(row);
+  // The account is shown only when the gateway knows more than one (073 AC16). The view names
+  // this session's alone, so the list of them is asked for once, after the first paint; the
+  // account is the line's last fact, so arriving late it moves nothing.
+  let accounts = null;
+  let asked = false;
+  function askAccounts() {
+    if (asked || !ctx.loadAccounts) return;
+    asked = true;
+    Promise.resolve().then(ctx.loadAccounts).then((list) => {
+      accounts = (list || []).filter((n) => n && n !== "unknown");
+      drawQuiet();
+    }, () => {
+      asked = false; // asked again with the next view
+    });
+  }
+  function drawQuiet() {
+    const o = view.overview || {};
+    const items = [];
+    if (o.from) items.push(fact("time", span(o.from, o.to), [exact(o.from), exact(o.to)].filter(Boolean).join(" to ")));
+    if (o.folder) items.push(fact("folder", o.folder, o.folder_full || o.folder));
+    const models = o.models || [];
+    if (models.length) items.push(fact("models", models.length > 1 ? `${models[0]} and ${num(models.length - 1)} more` : models[0], models.join("\n")));
+    const acct = o.account || {};
+    const orgs = (acct.orgs || []).join(", ");
+    if (o.client) items.push(fact("client", clientName(o.client), [`session ${o.key || ""}`, orgs].filter(Boolean).join("\n")));
+    if (acct.label && acct.label !== "unknown") {
+      askAccounts();
+      // the account (spec 064): a named folder stays reachable beside its name (AC2)
+      if (accounts && accounts.length > 1) items.push(fact("account", acct.label, [acct.folder_full || acct.folder, orgs].filter(Boolean).join("\n")));
     }
-    // shownLook is the list shown: while a turn runs it stays as it was, so the box never moves
-    // the story during a live turn; it changes once no turn runs (051 #31, D33)
-    let shownLook = null;
+    reconcile(quiet, items);
+  }
 
-    let exportBar = null;
-    if (exporter) {
-      exportBar = el("div", "export-bar");
-      const b = button("btn sm", "Export", () => exporter.open(b));
-      b.setAttribute("aria-haspopup", "dialog");
-      exportBar.append(b);
+  const activeMark = chip("ok", "Active", { glyph: "●", title: TERMS.active.text });
+  const noCallsMark = chip("", "No model calls", { title: termHelp("no-model-calls") });
+  function drawTitle() {
+    const o = view.overview || {};
+    const name = shownTitle(o.title, o.client) || "Session";
+    loadingWord.remove();
+    setText(title.h1, name);
+    if (title.h1.title !== name) title.h1.title = name;
+    const want = [];
+    if ((o.status || {}).word === "active") want.push(activeMark);
+    if (o.calls === 0 && (view.turns || []).length) want.push(noCallsMark);
+    reconcile(marks, want);
+  }
+
+  // shownLook is the list shown: while a turn runs it stays as it was, so nothing moves under
+  // the reader during a live turn; it changes once no turn runs (051 #31, D33)
+  let shownLook = null;
+  let lookOpen = false;
+  let lookMark = null; // { sig, node }: the strip's chips
+  const lookRecs = new Map(); // item key -> { li, ic, t, s, go, it }
+  const moreLi = el("li", "more muted");
+  function drawLook() {
+    const next = new Map();
+    const seen = new Map();
+    for (const it of shownLook.items) {
+      // the target names an item; a repeated target gets a counter
+      let key = JSON.stringify(it.target || {});
+      const n = seen.get(key) || 0;
+      seen.set(key, n + 1);
+      if (n) key += `#${n}`;
+      let r = lookRecs.get(key);
+      if (!r) {
+        r = { li: el("li"), ic: el("span", "ic"), t: el("b", "lt"), s: el("span", "s"), it };
+        r.go = button("linkish go", "", () => open(r.it.target, r.go));
+        r.ic.setAttribute("aria-hidden", "true");
+        const text = el("span", "tx-l");
+        text.append(r.t, " ", r.s);
+        r.li.append(r.ic, text, r.go);
+      }
+      r.it = it;
+      if (r.li.className !== (it.tone || "")) r.li.className = it.tone || "";
+      setText(r.ic, it.tone === "bad" ? "✗" : "!");
+      setText(r.t, worded(it.title ?? ""));
+      setText(r.s, worded(it.sub ?? ""));
+      r.li.title = `${worded(it.title ?? "")}\n${worded(it.sub ?? "")}`;
+      setText(r.go, lookGo(it.target));
+      next.set(key, r);
     }
-    const foot = el("div", "foot");
-    const costLine = el("span", "cost");
-    const sideBox = el("details", "side");
-    const sideSum = el("summary");
-    const sideUl = el("ul");
-    sideBox.append(sideSum, sideUl, el("p", "muted small", "The client's own calls: never a turn, never counted as an error."));
-    const sideRecs = new Map(); // exchange id -> { li, a, tail }
-    const note = el("p", "page-note");
+    lookRecs.clear();
+    for (const [k, r] of next) lookRecs.set(k, r);
+    if (shownLook.more) setText(moreLi, `and ${shownLook.more} more`);
+    reconcile(lookList, [...[...next.values()].map((r) => r.li), ...(shownLook.more ? [moreLi] : [])]);
+  }
+  function toggleLook() {
+    lookOpen = !lookOpen;
+    drawStrip();
+    tickClocks();
+  }
 
-    function updateLook(items, active) {
-      const next = new Map();
-      const seen = new Map();
-      for (const it of items) {
-        // the target names an item; a repeated target gets a counter
-        let key = JSON.stringify(it.target || {});
-        const n = seen.get(key) || 0;
-        seen.set(key, n + 1);
-        if (n) key += `#${n}`;
-        let r = lookRecs.get(key);
-        if (!r) {
-          r = { li: el("li"), ic: el("span", "ic"), t: el("span", "t"), s: el("span", "s"), go: el("span", "go"), it };
-          r.b = button("", undefined, () => open(r.it.target, r.b));
-          r.ic.setAttribute("aria-hidden", "true");
-          const text = el("span");
-          text.append(r.t, r.s);
-          r.b.append(r.ic, text, r.go);
-          r.li.append(r.b);
-        }
-        r.it = it;
-        if (r.li.className !== (it.tone || "")) r.li.className = it.tone || "";
-        setText(r.ic, it.glyph ?? "");
-        setText(r.t, it.title ?? "");
-        setText(r.s, it.sub ?? "");
-        setText(r.go, `${it.go} →`);
-        next.set(key, r);
-      }
-      lookRecs.clear();
-      for (const [k, r] of next) lookRecs.set(k, r);
-      reconcile(attnUl, next.size || !active ? [...next.values()].map((r) => r.li) : [noneLi]);
+  // timeValue holds the session's clock, which ticks while a turn runs
+  const timeValue = el("span");
+  function drawStrip() {
+    const o = view.overview || {};
+    const items = [];
+    const cost = totalCost((o.tokens || {}).cost);
+    const noCalls = o.calls === 0;
+    items.push({ key: "cost", cls: "first", value: noCalls ? "—" : cost.text, label: `${LABEL_LONG} cost`, title: noCalls ? "No model calls, so no cost is known." : `${cost.title}\nSide calls included.` });
+
+    const sig = JSON.stringify(shownLook.kinds);
+    if (!lookMark || lookMark.sig !== sig) lookMark = { sig, node: lookChips(shownLook.kinds) };
+    const any = shownLook.items.length > 0;
+    if (!any) lookOpen = false;
+    items.push({
+      key: "look", cls: any ? "look-fact" : "look-fact none", value: any ? lookMark.node || num(shownLook.items.length) : "nothing to check",
+      label: any ? `Needs a look ${lookOpen ? "▴" : "▾"}` : "Needs a look",
+      onClick: any ? toggleLook : null, expanded: any ? lookOpen : undefined, controls: any ? "look-list" : undefined,
+    });
+    lookList.hidden = !lookOpen;
+    drawLook();
+
+    const time = o.time || {};
+    timeValue.textContent = dur(time.clock_ms ?? 0);
+    items.push({ key: "time", cls: "time", value: timeValue, label: "time", title: `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}` });
+
+    // a background task's turn is no prompt the user typed (018)
+    const prompts = o.prompts !== undefined || o.user_commands ? o.prompts || 0 : (view.turns || []).filter((t) => t.n > 0 && !t.background).length;
+    const commands = o.user_commands ? ` · ${plural(o.user_commands, "! command")}` : "";
+    items.push({ key: "prompts", cls: "prompts", value: num(prompts), label: `${prompts === 1 ? "prompt" : "prompts"}${commands}` });
+
+    if (hasAgents()) {
+      const split = o.split || {};
+      const n = split.agents ?? view.agents.length;
+      const sub = totalCost(((split.subagents || {}).tokens || {}).cost);
+      items.push({
+        key: "subagents", cls: "subagents", value: num(n), label: `${n === 1 ? "subagent" : "subagents"}${sub.text === "—" ? "" : ` · ${sub.text}`}`,
+        title: o.split ? [splitLine("main agent", split.main), splitLine("subagents", split.subagents), sub.title].filter(Boolean).join("\n") : "",
+        onClick: () => pickSide("agents"),
+      });
     }
+    const last = (o.context || {}).last;
+    items.push({ key: "context", cls: "context", value: tokens(last), label: "tokens of context, last call", title: last === null || last === undefined ? "" : `${num(last)} tokens`, onClick: () => side.select("context", true) });
+    nums.set(items);
+  }
 
-    function updateSide(calls) {
-      const next = new Map();
-      for (const s of calls) {
-        const key = String(s.exchange_id ?? s.n);
-        let r = sideRecs.get(key);
-        if (!r) {
-          const a = el("a", "linkish");
-          r = { li: el("li"), a, tail: el("span", "muted") };
-          if (ctx.noteOpener) a.addEventListener("click", () => ctx.noteOpener(a));
-          r.li.append(r.a, r.tail);
-        }
-        setText(r.a, `#${s.n} ${s.name}`);
-        const href = ctx.callHref ? ctx.callHref(s.exchange_id) : "#";
-        if (r.a.href !== href) r.a.href = href;
-        setText(r.tail, ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}${s.agent ? ` · ${s.agent}` : ""}`);
-        next.set(key, r);
-      }
-      sideRecs.clear();
-      for (const [k, r] of next) sideRecs.set(k, r);
-      setText(sideSum, plural(calls.length, "side call"));
-      reconcile(sideUl, [...next.values()].map((r) => r.li));
-    }
-
-    function update() {
-      const o = view.overview || {};
-      const st = o.status || { glyph: "", word: "" };
-      const active = st.word === "active";
-      setText(pill, `${st.glyph} ${st.word}`);
-      setText(h1, o.title || "");
-
-      const chips = [];
-      if (o.from) chips.push(fact("time", "", `${clock(o.from, false)}–${clock(o.to, false)}`));
-      if (o.folder) chips.push(fact("folder", "Folder", o.folder, o.folder_full || o.folder));
-      // the account (spec 064): a named folder stays visible beside its name (AC2)
-      const acct = o.account;
-      if (acct && acct.label) {
-        chips.push(fact("account", "Account", acct.label, acct.folder_full || acct.folder || "", acct.name ? acct.folder : ""));
-        // the server's label is "org 2b551a": its first word is the chip's label
-        for (const org of acct.orgs || []) chips.push(fact(`org ${org}`, "Org", org.replace(/^org /, "")));
-      }
-      // each turn carries its model chip; the summary names models only when there were several
-      if ((o.models || []).length > 1) chips.push(fact("models", "Models", o.models.join(", ")));
-      chips.push(fact("client", "Client", o.client || "", `session ${o.key || ""}`));
-      reconcile(meta, chips);
-
-      const time = o.time || {};
-      setText(timeK.v, dur(time.clock_ms ?? 0));
-      setText(timeK.s, `model ${dur(time.model_ms ?? 0)} · tools ${dur(time.tool_ms ?? 0)} · waiting ${dur(time.wait_ms ?? 0)} · between turns ${dur(time.between_ms ?? 0)}`);
-      setText(ctxK.v, num((o.context || {}).last));
-      updateSplit(o.split);
-
-      const running = (view.turns || []).some((t) => t.running);
-      if (!shownLook || !running) shownLook = { items: o.needs_look || [], more: o.more_look || 0 };
-      const items = shownLook.items;
-      updateLook(items, active);
-      // while the session runs, the "and N more" line keeps its place even when empty, so it
-      // appearing does not push the story down (spec 051); an ended session has no such line
-      if (shownLook.more) {
-        more.className = "muted-note";
-        setText(more, `and ${shownLook.more} more`);
-      } else {
-        more.className = "muted-note hold";
-        setText(more, " ");
-      }
-      reconcile(attn, active || shownLook.more ? [attn.children[0], attnUl, more] : [attn.children[0], attnUl]);
-
-      // the token counts are in the Context tab (027 C4); the cost and side calls stay here
-      const cost = totalCost((o.tokens || {}).cost);
-      const footKids = [];
-      // no cost to state ("—") means no line
-      if (cost.text !== "—") {
-        setText(costLine, `${LABEL_LONG} cost: ${cost.text}`);
-        costLine.title = `${cost.title}\nSide calls included.`;
-        footKids.push(costLine);
-      }
-      const sideCalls = view.side_calls || [];
-      if (sideCalls.length) {
-        updateSide(sideCalls);
-        footKids.push(sideBox);
-      }
-      reconcile(foot, footKids);
-      if (o.empty) setText(note, o.empty);
-
-      // the badge is for a session still running; an ended one says nothing
-      const want = [];
-      if (active) want.push(pill);
-      want.push(h1, meta);
-      if (exportBar) want.push(exportBar);
-      want.push(kpis);
-      if (items.length || active) want.push(attn);
-      if (footKids.length) want.push(foot);
-      if (o.empty) want.push(note);
-      reconcile(box, want);
-    }
-    return { box, update, timeV: timeK.v };
+  function drawTop() {
+    const o = view.overview || {};
+    const running = (view.turns || []).some((t) => t.running);
+    if (!shownLook || !running) shownLook = { items: o.needs_look || [], more: o.more_look || 0, kinds: o.look_kinds || [] };
+    drawTitle();
+    drawQuiet();
+    drawStrip();
   }
 
   // drawStory updates the story by key: a turn whose hash is unchanged keeps its element,
   // a changed turn's element is patched in place (header, unchanged prompt, answer and
   // chips kept), so a live update never rebuilds the timeline (AC12) or flickers (051).
-  let hero = null;
+  const emptyNote = el("p", "page-note");
   function drawStory() {
     const next = new Map();
     const nextBtw = new Map();
@@ -693,11 +636,6 @@ export function createSessionPage(ctx = {}) {
     // the story runs newest first (027 C8): it is built oldest first, as the server sends it,
     // so each between-turns entry sits between the right two turns, then read backwards
     const seq = [];
-    if (!hero) {
-      hero = createHero();
-      heroSlot.replaceChildren(hero.box);
-    }
-    hero.update();
     const btw = (after) => {
       const b = between.get(after);
       if (!b) return;
@@ -722,7 +660,9 @@ export function createSessionPage(ctx = {}) {
     if (!hasAgents()) mode = "main";
     else if (mode === "agents") buildAgents();
     if (agentsBox && mode !== "agents") agentsBox.update(view);
-    const want = [storyBar, status, ...seq.reverse(), ...(agentsBox && hasAgents() ? [agentsBox.el] : [])];
+    const empty = (view.overview || {}).empty;
+    if (empty) emptyNote.textContent = worded(empty);
+    const want = [storyBar, status, ...(empty ? [emptyNote] : []), ...seq.reverse(), ...(agentsBox && hasAgents() ? [agentsBox.el] : [])];
     showMode();
     turnEls.clear();
     for (const [n, k] of next) turnEls.set(n, k);
@@ -780,17 +720,32 @@ export function createSessionPage(ctx = {}) {
     for (const key of [...ticking.keys()]) if (!keep.has(key)) ticking.delete(key);
     const st = ((view.overview || {}).time || {}).clock_ms ?? 0;
     const text = dur(tickValue("session", st, now));
-    if (hero && hero.timeV.textContent !== text) hero.timeV.textContent = text;
+    if (timeValue.textContent !== text) timeValue.textContent = text;
     tickTimer = setTimeout(tickClocks, 1000);
   }
 
+  // Until the view arrives the grey shapes hold the page. release takes them away; the parts
+  // that were hidden are new to the screen, so showing them moves nothing (spec 066).
+  let held = true;
+  const release = () => {
+    if (!held) return;
+    held = false;
+    hold.remove();
+  };
+  const showContent = () => {
+    release();
+    failSlot.hidden = true;
+    content.hidden = false;
+    if (exportBtn) exportBtn.hidden = false;
+  };
   page.setView = (next) => {
     const follow = view !== null && atTop();
     view = next;
-    release();
+    showContent();
     if (!hasAgents()) mode = "main";
     drawTurnList();
     drawStory();
+    drawTop();
     tickClocks();
     side.update(view);
     dialog.update(view);
@@ -798,56 +753,45 @@ export function createSessionPage(ctx = {}) {
     onScroll();
   };
   page.applyEvent = (ev) => page.setView(mergeView(view, ev));
-  // Until the view arrives the overview's place is held and the tabs are not drawn: how tall
-  // the overview will be is not known yet, and drawn now it would push them down (spec 066).
-  let waiting = null;
-  const hold = (text) => {
-    if (!waiting) {
-      waiting = waitingOverview(Boolean(exporter));
-      heroSlot.replaceChildren(waiting.box);
-      side.el.hidden = true;
+  // instead shows one state box where the page's content would be: no tabs and no turn list
+  const instead = (box, name) => {
+    release();
+    content.hidden = true;
+    if (exportBtn) exportBtn.hidden = true;
+    loadingWord.remove();
+    title.h1.textContent = name;
+    failSlot.replaceChildren(box);
+    failSlot.hidden = false;
+  };
+  // setFailed says the view could not be read; retry, when given, reads it again
+  page.setFailed = (err, retry) => {
+    if (view) {
+      page.setStatus(err.message, "error");
+      return;
     }
-    setText(waiting.label, text || "Loading the session…");
-  };
-  const release = () => {
-    if (!waiting) return;
-    waiting = null;
-    heroSlot.replaceChildren();
-    side.el.hidden = false;
-  };
-  // railNote replaces the rail's loading item with a note when no view is coming
-  const railNote = (text) => {
-    tocList.replaceChildren(el("li", "muted", text));
-    tocSub.textContent = "";
+    instead(failedBox("this session", err, retry && (() => {
+      // the grey shapes again, in new nodes
+      failSlot.hidden = true;
+      title.h1.replaceChildren(loadingWord);
+      loadingWord.textContent = "Loading the session…";
+      retry();
+    })), "Session");
   };
   page.setStatus = (text, kind = "note") => {
     status.replaceChildren();
-    // a note while the page waits ("building session…") takes the loading line's place
-    if (!view && kind !== "error") {
-      hold(text);
+    if (!view) {
+      // a note while the page waits ("building session…") takes the loading line's place
+      if (kind === "error") page.setFailed({ message: text, status: 1 });
+      else loadingWord.textContent = text || "Loading the session…";
       return;
     }
     if (text) status.append(el("p", `page-note${kind === "error" ? " error" : ""}`, text));
-    if (!view) {
-      release();
-      railNote("Turns not loaded.");
-      reconcile(story, [status]);
-    }
   };
-  // setMissing says the session does not exist: a note with a way back, and no waiting card
-  // or rail skeleton left on the page
+  // setMissing says the session does not exist, with a way back
   page.setMissing = () => {
-    status.replaceChildren();
-    const note = el("p", "page-note error", "Session not found. ");
-    const back = el("a", "", "Back to the sessions list");
-    back.href = "#/";
-    note.append(back);
-    status.append(note);
-    if (!view) {
-      release();
-      railNote("No turns.");
-      reconcile(story, [status]);
-    }
+    const box = stateBox({ title: "This session is not here", text: "A cleanup may have deleted it, or the address is wrong.", action: { text: "All sessions", href: "#/" } });
+    view = null;
+    instead(box, "Session");
   };
   page.moveTurn = (delta) => select(current + delta);
   page.dialogOpen = () => dialog.isOpen() || (exporter ? exporter.isOpen() : false);
@@ -863,9 +807,5 @@ export function createSessionPage(ctx = {}) {
   page.dialog = dialog;
   page.entries = () => entries;
   page.current = () => current;
-  const turnsWait = el("li");
-  turnsWait.append(skeleton("Loading turns…", 6, "rows"));
-  tocList.replaceChildren(turnsWait);
-  page.setStatus("");
   return page;
 }

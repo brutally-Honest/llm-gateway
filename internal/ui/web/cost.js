@@ -3,7 +3,6 @@
 // one module that shows money (it replaces 013 AC35's "no money", research D12), and every
 // amount it writes is labelled API-equivalent.
 
-export const LABEL = "API-eq.";
 export const LABEL_LONG = "API-equivalent";
 
 // explain is the hover that says what the amount is: what the tokens would cost at the
@@ -35,6 +34,9 @@ export function usd(s, places = 2) {
 // lowerBound marks an amount that may leave something out: "≥ $1.23". One below a cent stays
 // "< $0.01", as "≥ < $0.01" cannot be read; its hover still says what was left out.
 const lowerBound = (text) => (text.startsWith("<") ? text : `≥ ${text}`);
+
+// AT_LEAST_SAMPLE is what a total that leaves something out looks like, for the Help page.
+export const AT_LEAST_SAMPLE = lowerBound(usd("0.12"));
 
 const n = (v) => Number(v || 0);
 const calls = (k) => (k === 1 ? "1 call" : `${k} calls`);

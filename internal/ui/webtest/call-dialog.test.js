@@ -250,11 +250,11 @@ test("closeAlwaysLandsOnTheSessionUrl", async () => {
 });
 
 test("contextAndCountWords", () => {
-  assert.equal(changeText({ first: true }), "first call of its thread");
+  assert.equal(changeText({ first: true }), "first call of its conversation");
   assert.equal(changeText({ delta: 60, prev_n: 1 }), "+60 since #1");
   assert.equal(changeText({ delta: null }), "—");
   assert.equal(sawText({ carried: 2, new: 1 }), "2 carried over · 1 new");
-  assert.equal(sawText({ first: true, carried: 0, new: 3 }), "First call of its thread · 3 new");
+  assert.equal(sawText({ first: true, carried: 0, new: 3 }), "First call of its conversation · 3 new");
   assert.equal(sawText({ carried: null, new: null }), "Messages: —");
 });
 
@@ -274,19 +274,19 @@ test("callDialogShowsFactsAndContext", async () => {
   for (const re of [/Model m1/, /Duration 1\.0s/, /Stop reason end turn/, /Context 160/]) assert.match(t, re);
   // the thread is said once, under the title (027 C4)
   assert.doesNotMatch(textOf(withClass(h.root, "call-top")[0]), /Thread/);
-  assert.match(t, /Model call · turn 1/);
+  assert.match(t, /model call · turn 1/);
   assert.match(t, /Call #2/);
-  assert.match(t, /2 of 3 · main/);
+  assert.match(t, /2 of 3 · main agent · model call/);
   const ctx = byTag(h.root, "section").find((s) => /^Context/.test(textOf(s).trim()));
   const c = textOf(ctx).replace(/\s+/g, " ");
   // spec 027 C3: size and change are the section's heading; the bar is sized by the counts
   for (const re of [/^ ?Context 160 ?\+60 since #1/, /Input 120/, /Cache write 30/, /Cache read 10/, /Output 5/, /added #1's reply/]) assert.match(c, re);
   const bar = withClass(ctx, "ctx-bar")[0];
   assert.deepEqual(bar.children.map((i) => [i.className, i.style.flexGrow]), [["in", "120"], ["cr", "10"], ["cw", "30"]], "each part grows by its count");
-  assert.doesNotMatch(t, /first call of its thread/i, "a later call does not start its thread");
+  assert.doesNotMatch(t, /first call of its conversation/i, "a later call does not start its thread");
   const first = await openOne(detail("a"));
-  assert.match(first.text(), /first call of its thread/);
-  assert.match(first.text(), /First call of its thread · 1 new/);
+  assert.match(first.text(), /first call of its conversation/);
+  assert.match(first.text(), /First call of its conversation · 1 new/);
 });
 
 // AC8 (carries messagesMarkedCarriedOrNew): what the call saw, marked carried or new with
@@ -307,7 +307,7 @@ test("callDialogShowsSawThinkingResponse", async () => {
   const toolsOnly = await openOne(detail("b", { tools: [t1], response: { text: "", stop_reason: "tool use" },
     saw: { first: false, carried: 1, new: 1, messages: [{ role: "assistant", text: "", new: false }, { role: "user", text: "", new: true }] } }));
   assert.match(toolsOnly.text(), /No text in the reply: it asked for the tool calls below\./);
-  assert.equal(withClass(toolsOnly.root, "call-reply").length, 0, "no empty Preview / Raw block");
+  assert.equal(withClass(toolsOnly.root, "call-reply").length, 0, "no empty Formatted / Raw block");
   assert.equal((toolsOnly.text().match(/no text: tool calls, tool results or thinking only/g) || []).length, 2);
   const toggle = byTag(h.root, "button").find((b) => b.textContent === "Show thinking");
   const box = withClass(h.root, "call-thinking")[0];
@@ -331,7 +331,7 @@ test("callDialogShowsSawThinkingResponse", async () => {
 // AC8 (carries toolChainShowsThreeSteps, chainShowsRanWithReportedMissing in the dialog's
 // terms, research D40 item 2): each tool call the call asked for shows its state — the
 // glyph alone when it ran and reported, glyph and word otherwise (ran but its result never
-// reported stays pending) — its name and the sub-agent that ran it.
+// reported stays pending) — its name and the subagent that ran it.
 test("callDialogToolLinesShowStateAndAgent", async () => {
   const tools = [
     { id: "t1", name: "Bash", kind: "command", state: { glyph: "✓", word: "ok" }, chip: "ok", summary: "npm test", agent: "Explore x1" },
@@ -394,7 +394,7 @@ test("replyIsCappedWithShowAll", async () => {
     scroll = 900;
     byTag(reply(), "button").find((b) => b.textContent === "Raw").fire("click");
     assert.equal(all().hidden, false, "Raw taller than the cap shows the toggle");
-    byTag(reply(), "button").find((b) => b.textContent === "Preview").fire("click");
+    byTag(reply(), "button").find((b) => b.textContent === "Formatted").fire("click");
     scroll = 100;
     dlg.sync({ sessionId: "s1", callId: "a" });
     await tick();
@@ -476,7 +476,7 @@ test("callDialogHealthAndRaw", async () => {
   const hrefs = byTag(h.root, "a").map((a) => a.href);
   for (const want of ["/api/exchanges/b/body?part=request", "/api/exchanges/b/body?part=response", "#/exchanges/b"]) assert.ok(hrefs.includes(want), want);
   assert.doesNotMatch(h.text(), /Headers/, "no Headers link: it opened the full exchange page too (027 C4)");
-  assert.match(h.text(), /Full exchange page/);
+  assert.match(h.text(), /Everything about this call/);
   // spec 027 C3: trouble is said first, above Context; a healthy call has no Health section,
   // only its status in the top line
   assert.match(textOf(byTag(withClass(h.root, "mb")[0], "section")[0]), /^ ?Health/);
@@ -533,7 +533,7 @@ test("callDialogMissingDataSaysWhy", async () => {
   assert.equal(byTag((await openOne(detail("a"))).root, "a").filter((a) => /cut short/.test(a.textContent)).length, 0, "a whole reply has no such link");
   const failed = host({ start: [null, "b"], load: async () => { throw new Error("boom"); } });
   await tick();
-  assert.match(failed.text(), /Call details unavailable: boom/);
+  assert.match(failed.text(), /Could not load the call details.*Try again/s);
   assert.ok(byTag(failed.root, "a").some((a) => a.href === "#/exchanges/b"), "the raw links need only the id");
 });
 
@@ -541,7 +541,7 @@ test("callDialogMissingDataSaysWhy", async () => {
 test("sideCallIsNotRed", async () => {
   const d = detail("a", { turn: 0, facts: { model: "m1", dur_ms: 100, start: "", stop: { word: "429 Too Many Requests" }, thread: { kind: "side", label: "quota probe" }, ctx: 10 } });
   const h = await openOne(d);
-  assert.match(h.text(), /Side call/);
+  assert.match(h.text(), /side call/);
   assert.match(h.text(), /1 of 3 · quota probe/);
   assert.match(h.text(), /429 Too Many Requests/);
   assert.equal(withClass(h.root, "bad").length, 0, "not marked bad");
@@ -608,7 +608,7 @@ test("callDialogShowsCostBreakdown", async () => {
   h.clickTo(0);
   await tick();
   const t = h.text().replace(/\s+/g, " ");
-  assert.match(t, /API-eq\. cost \$0\.05/, "the top shows the call's cost");
+  assert.match(t, /API-equivalent cost \$0\.05/, "the top shows the call's cost");
   assert.match(t, /API-equivalent cost at Test's published API prices, not what was charged/);
   assert.match(t, /Cache read 226,054 × \$0\.2 \/ MTok = \$0\.0452/);
   assert.match(t, /Output 317 × \$20 \/ MTok = \$0\.0063/);

@@ -144,7 +144,7 @@ test("everyRequestFinishesAfterThirtyLoadsAndThirtyMovesInOneTab", async () => {
     for (let i = 1; i <= 30; i++) {
       const hash = places[i % places.length];
       await tab.tell(tab.page, { type: "go", hash });
-      await tab.idle(`move ${i} to ${hash}`, hash === "#/ungrouped" ? 0 : 1);
+      await tab.idle(`move ${i} to ${hash}`); // every page holds one stream: its live state is true on all (073)
     }
   } finally {
     await tab.close();
@@ -160,7 +160,7 @@ test("aPageBroughtBackIsLiveAndReadsItsRowsAgain", async () => {
     await tab.leave();
     assert.equal(tab.browser.streams().length, 0, "the page that was left holds nothing");
     await tab.load("#/ungrouped");
-    await tab.idle("the second page", 0);
+    await tab.idle("the second page");
     tab.browser.asked = [];
     await tab.back();
     await tab.idle("back");

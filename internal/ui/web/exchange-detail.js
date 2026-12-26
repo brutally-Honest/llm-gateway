@@ -1,114 +1,80 @@
 import { getBody } from "./api.js";
-import { timeElement } from "./entries.js";
-import { card, note, pageBox, tableWithHead } from "./sessions-page.js";
+import { DASH, dur, el, exactTokens, skeleton, timeNode, tokens } from "./fmt.js";
+import { cell, chip, factList, failedBox, keepFocus, loadingBox, stateBox, strip, table, titleRow } from "./parts.js";
+import { breadcrumb } from "./route.js";
+import { clientName } from "./terms.js";
 import { copyButton } from "./tool-card.js";
-import { skeleton } from "./fmt.js";
 
-// The full exchange page (spec 013, restyled by spec 017 AC12): one stored exchange in the
-// sessions list's column — its title and status as glyph and word, its facts as labelled
-// cards like the call dialog's, its headers as tables (the Headers link of a call lands on
-// them, research D43) and its two bodies, each loaded on first open.
+// One call's own page (#/exchanges/ID, specs 013 and 017 AC12, 073 AC13): how it ended, its
+// tokens and times, its details, its headers (the Headers link of a call lands on them, research
+// D43 of spec 017) and its two bodies, each read when it is first opened.
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-// fact is one labelled value (a string or a node), in the call dialog's fact card.
-function fact(label, value) {
-  const f = el("div", "mfact");
-  const v = el("span", "v");
-  if (value && typeof value === "object") v.append(value);
-  else v.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
-  f.append(el("span", "l", label), v);
-  return f;
-}
-
-function facts(...items) {
-  const box = el("div", "mfacts");
-  box.append(...items);
-  return box;
-}
-
-function sub(title, id) {
-  const h = el("h2", "page-sub", title);
-  if (id) {
-    h.id = id;
-    h.tabIndex = -1;
-  }
-  return h;
-}
-
-// statusOf is the exchange's status as glyph and word: ✓ under 400, ✗ from 400 on or when
-// none was recorded.
+// statusOf is the call's status: under 400 is ok; from 400 on, or with none recorded, it failed.
 export function statusOf(x) {
   const word = x.status_word || (x.status ? `status ${x.status}` : "no status");
-  return x.status && x.status < 400 ? { key: "ok", text: `✓ ${word}` } : { key: "failed", text: `✗ ${word}` };
+  return x.status && x.status < 400 ? { tone: "ok", glyph: "✓", text: word } : { tone: "bad", glyph: "✗", text: word };
 }
 
-// parseText is how the stored bodies parsed, as glyph and word.
+const spaced = (s) => String(s || "unknown").replace(/_/g, " ");
+
+// parseText is how the stored bodies were read, as glyph and word.
 export function parseText(p) {
   if (p === "ok") return "✓ ok";
   if (p === "failed") return "✗ failed";
-  return `– ${(p || "unknown").replace(/_/g, " ")}`;
+  return `– ${spaced(p)}`;
 }
 
-// usageFacts are the call's four counters, each labelled; "—" where the call did not report
-// one, never 0; a note when it is not a model call or reported no usage.
+// usageFacts are the call's four counts, whole on hover; "—" where the call did not report one, never 0.
 function usageFacts(u) {
-  if (!u) return [fact("Tokens", "not a model call")];
-  if (!u.has_usage) return [fact("Tokens", `no usage (${(u.no_usage || "unknown").replace(/_/g, " ")})`)];
-  const n = (v) => (v === null || v === undefined ? "—" : String(v));
-  const out = [fact("Input tokens", n(u.input)), fact("Output tokens", n(u.output)), fact("Cache write", n(u.cache_write)), fact("Cache read", n(u.cache_read))];
-  if (u.partial) out.push(fact("Usage", "partial"));
-  return out;
+  const has = u && u.has_usage;
+  const why = u ? (has ? "" : `no count: ${spaced(u.no_usage)}`) : "not a model call";
+  if (!has) return [{ key: "tokens", value: DASH, label: `tokens, ${why}` }];
+  return [["input", "tokens in"], ["output", "tokens out"], ["cache_write", "cache write"], ["cache_read", "cache read"]].map(([k, label]) => ({
+    key: k,
+    value: tokens(u[k]),
+    label: u.partial ? `${label}, so far` : label,
+    title: [exactTokens(u[k]), u.partial ? "The answer broke off, so the count may be too low." : ""].filter(Boolean).join("\n"),
+  }));
 }
 
-const ms = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)} ms`);
-const yesNo = (b) => (b ? "yes" : "no");
-
-function headersTable(h) {
+function headersTable(title, h) {
   const names = Object.keys(h || {}).sort();
-  if (names.length === 0) return card(note("empty", "No headers stored."));
-  const { table, body } = tableWithHead([["Name", "hname"], ["Value", "hvalue"]]);
+  if (names.length === 0) return el("p", "muted", "No headers stored.");
+  const t = table({ label: title, columns: [{ text: "Name", cls: "hname" }, { text: "Value", cls: "hvalue" }] });
   for (const n of names) {
     const tr = el("tr");
-    tr.append(el("td", "hname", n), el("td", "hvalue", (h[n] || []).join(", ")));
-    body.append(tr);
+    tr.append(cell(n, "hname"), cell((h[n] || []).join(", "), "hvalue"));
+    t.body.append(tr);
   }
-  return card(table);
+  return t.el;
 }
 
-// headersSection folds one header table behind a native <details>, closed until opened;
-// its summary counts the headers.
+// headersSection folds one header table behind a native <details>; its summary counts them.
 function headersSection(title, h, id) {
   const d = el("details", "hdrs");
-  d.append(el("summary", "", `${title} (${Object.keys(h || {}).length})`));
+  d.append(el("summary", "", `${title} (${Object.keys(h || {}).length})`), headersTable(title, h));
   if (id) {
     d.id = id;
     d.tabIndex = -1;
   }
-  d.append(headersTable(h));
   return d;
 }
 
-// captureProblems are the capture facts that say something went wrong; none means the
-// exchange was captured in full.
-function captureProblems(x) {
-  const out = [];
-  if (x.request_truncated) out.push(fact("Request truncated", "yes"));
-  if (x.response_truncated) out.push(fact("Response truncated", "yes"));
-  if (x.request_incomplete) out.push(fact("Request incomplete", "yes"));
-  if (x.client_disconnected) out.push(fact("Client disconnected", "yes"));
-  if (x.upstream_aborted) out.push(fact("Upstream aborted", "yes"));
-  if (x.gateway_error) out.push(fact("Gateway error", x.gateway_error));
-  return out;
+// captureFacts are what went wrong while the call was recorded; none means it is here in full.
+function captureFacts(x) {
+  const bad = (text) => chip("warn", text, { glyph: "!" });
+  return [
+    x.request_truncated && ["Request", bad("cut, the stored copy is shorter")],
+    x.request_incomplete && ["Request", bad("incomplete, the client did not send all of it")],
+    x.response_truncated && ["Response", bad("cut, the stored copy is shorter")],
+    x.client_disconnected && ["Client", bad("disconnected before the end")],
+    x.upstream_aborted && ["Provider", bad("broke off the answer")],
+    x.gateway_error && ["Gateway error", bad(x.gateway_error)],
+  ].filter(Boolean);
 }
 
 // bodySection is closed until opened. The raw body is fetched on the first open only, and
-// a body the metadata says is not stored is never requested.
+// a body the call's own facts say is not stored is never requested.
 function bodySection(id, part, stored, captureTruncated) {
   const title = part === "request" ? "Request body" : "Response body";
   const d = el("details", "body");
@@ -116,10 +82,10 @@ function bodySection(id, part, stored, captureTruncated) {
   const holder = el("div");
   d.append(holder);
   if (!stored) {
-    holder.append(note("empty", "This body was not stored."));
+    holder.append(el("p", "muted", "This body was not stored."));
     return d;
   }
-  if (captureTruncated) holder.append(el("p", "muted", "Capture cut this body; the stored bytes are partial."));
+  if (captureTruncated) holder.append(el("p", "muted", "This body was cut while it was recorded: what is here is not all of it."));
   let loaded = false;
   d.addEventListener("toggle", async () => {
     if (!d.open || loaded) return;
@@ -130,72 +96,106 @@ function bodySection(id, part, stored, captureTruncated) {
       const { text, truncated } = await getBody(id, part);
       notice.remove();
       holder.append(copyButton(() => text), el("pre", "", text));
-      if (truncated) holder.append(el("p", "muted", "Truncated: only the first 5 MiB are shown."));
+      if (truncated) holder.append(el("p", "muted", "Only the first 5 MB are shown."));
     } catch (e) {
       notice.remove();
       if (e.code === "body_not_stored") {
-        holder.append(note("empty", "This body was not stored."));
+        holder.append(el("p", "muted", "This body was not stored."));
       } else {
         // a failed load may be retried by opening the section again
         loaded = false;
-        holder.append(note("error", e.message));
+        holder.append(el("p", "error", e.message));
       }
     }
   });
   return d;
 }
 
-// exchangeTitle is the page's title: the call's number in its session, else "Exchange".
-export const exchangeTitle = (x) => (x && x.call_n ? `Call #${x.call_n}` : "Exchange");
+// exchangeTitle is the page's title: the call's number in its session, else "Call".
+export const exchangeTitle = (x) => (x && x.call_n ? `Call #${x.call_n}` : "Call");
 
-// createExchangePage returns { el, render(data) }; data = { exchange, error, focus }, the
-// exchange the API's JSON or null while it loads. focus "headers" scrolls to the request
-// headers and moves focus there once they are drawn.
+// createExchangePage returns { el, render(state) }; state = { exchange, err, focus, retry }, the
+// call as the API answers it or null while it loads. focus "headers" opens the request headers,
+// scrolls to them and moves the focus there once they are drawn.
 export function createExchangePage() {
-  const box = pageBox("exchange-page");
+  const box = el("div", "page loose-page exchange-page");
+  const carded = (node) => {
+    const c = el("div", "card");
+    c.append(node);
+    return c;
+  };
+  let h1 = null; // takes the focus when "Try again" is gone
   return {
     el: box,
-    render({ exchange: x, error = "", focus = "" }) {
-      box.replaceChildren();
-      if (error) return box.append(card(note("error", error)));
-      if (!x) return box.append(card(skeleton("Loading the exchange…", 5, "rows")));
-      const head = el("div", "sp-head");
-      const st = statusOf(x);
-      const line = el("p", "stats");
-      line.append(el("span", `st st-${st.key}`, st.text), el("code", "xp-path", `${x.method} ${x.path}`));
-      head.append(el("h1", "", exchangeTitle(x)), line);
-
-      let session = "none";
-      if (x.session_id) {
-        session = el("a", "", x.session_title || "this session");
-        session.href = `#/sessions/${encodeURIComponent(x.session_id)}`;
-      }
-      const started = el("span");
-      started.append(timeElement(x.started_at));
-      const ended = el("span");
-      ended.append(timeElement(x.ended_at));
-      const reqHead = headersSection("Request headers", x.request_headers, "headers");
-      const problems = captureProblems(x);
-      box.append(
-        head,
-        sub("Summary"),
-        // Stream shows only for a streamed exchange, Parse only when it did not parse ok
-        facts(...[fact("Client", x.client || "unknown"), fact("Protocol", x.protocol || "unknown"), fact("Model", x.model || "none recorded"), x.stream ? fact("Stream", yesNo(x.stream)) : null, x.parse !== "ok" ? fact("Parse", parseText(x.parse)) : null, fact("Session", session)].filter(Boolean)),
-        facts(...usageFacts(x.usage)),
-        sub("Timings"),
-        facts(fact("Started", started), fact("Time to first byte", ms(x.ttfb_ms)), fact("Ended", ended), fact("Duration", ms(x.duration_ms))),
-        // Capture is a section only when something is wrong; otherwise one line
-        ...(problems.length ? [sub("Capture"), facts(...problems)] : [el("p", "muted capture-ok", "Captured in full")]),
-        reqHead,
-        headersSection("Response headers", x.response_headers),
-        sub("Bodies"),
-        card(bodySection(x.id, "request", x.request_body_stored, x.request_truncated), bodySection(x.id, "response", x.response_body_stored, x.response_truncated)),
-      );
-      if (focus === "headers") {
-        reqHead.open = true; // the Headers link asked for them
-        if (typeof reqHead.scrollIntoView === "function") reqHead.scrollIntoView({ block: "start" });
-        if (typeof reqHead.focus === "function") reqHead.focus();
-      }
-    },
+    render: (state) => keepFocus(box, () => draw(state), () => h1),
   };
+  function draw({ exchange: x, err = null, focus = "", retry = null }) {
+    const trail = breadcrumb({ name: "exchange", id: x ? x.id : "" }, x ? { sessionId: x.session_id || "", sessionTitle: x.session_title || "" } : null);
+    const head = titleRow({ title: exchangeTitle(x), trail });
+    h1 = head.h1;
+    if (err) {
+      const gone = err.status === 404;
+      const state = gone
+        ? stateBox({ title: "This call is not here", text: "It was deleted by a cleanup, or the address is wrong.", action: { text: "All sessions", href: "#/" } })
+        : failedBox("this call", err, retry);
+      return box.replaceChildren(head.el, carded(state));
+    }
+    if (!x) return box.replaceChildren(head.el, carded(loadingBox("Loading the call…")));
+    const st = statusOf(x);
+    head.el.append(chip(st.tone, st.text, { glyph: st.glyph }), el("code", "", `${x.method} ${x.path}`));
+
+    const numbers = strip("The call in numbers");
+    numbers.set([
+      ...usageFacts(x.usage),
+      { key: "ttfb", value: dur(x.ttfb_ms), label: "to the first byte" },
+      { key: "took", value: dur(x.duration_ms), label: "in all" },
+    ]);
+    let session = "none";
+    if (x.session_id) {
+      session = el("a", "", x.session_title || "this session");
+      session.href = `#/sessions/${encodeURIComponent(x.session_id)}`;
+    }
+    const problems = captureFacts(x);
+    const details = factList([
+      ["Session", session],
+      ["Model", x.model || "none recorded"],
+      ["Client", x.client && x.client !== "unknown" ? clientName(x.client) : "unknown", x.client],
+      ["Protocol", x.protocol || "unknown"],
+      ["Started", timeNode(x.started_at)],
+      ["Ended", timeNode(x.ended_at)],
+      ["Answer", x.stream ? "streamed" : "sent in one piece"],
+      x.parse === "ok" ? null : ["Read by the gateway", parseText(x.parse)],
+      ...(problems.length ? problems : [["Recorded", "in full"]]),
+    ]);
+    const reqHead = headersSection("Request headers", x.request_headers, "headers");
+    const folds = el("div", "card xp-folds");
+    folds.append(
+      reqHead,
+      headersSection("Response headers", x.response_headers),
+      bodySection(x.id, "request", x.request_body_stored, x.request_truncated),
+      bodySection(x.id, "response", x.response_body_stored, x.response_truncated),
+    );
+    box.replaceChildren(head.el, numbers.el, details, folds);
+    if (focus === "headers") {
+      reqHead.open = true; // the Headers link asked for them
+      if (typeof reqHead.scrollIntoView === "function") reqHead.scrollIntoView({ block: "start" });
+      if (typeof reqHead.focus === "function") reqHead.focus();
+    }
+  }
+}
+
+// createUnknownPage is what an address that names no page shows: what happened and the way on.
+export function createUnknownPage() {
+  const box = el("div", "page loose-page unknown-page");
+  box.append(
+    titleRow({ title: "There is no page at this address" }).el,
+    carded404(),
+  );
+  return { el: box };
+}
+
+function carded404() {
+  const c = el("div", "card");
+  c.append(stateBox({ title: "Nothing to show here", text: "The address may be old, or a part of it is missing.", action: { text: "All sessions", href: "#/" } }));
+  return c;
 }

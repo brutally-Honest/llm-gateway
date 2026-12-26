@@ -1,12 +1,12 @@
-import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
 import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
-import { termHelp } from "./terms.js";
+import { agentName, termHelp } from "./terms.js";
 
 // DEEPEST is the last level a nested agent is indented to; deeper ones say their depth.
 export const DEEPEST = 4;
 
-// The agents of a session (spec 070): the Main agent | Agents switch and the subagents'
+// The agents of a session (spec 070): the Main agent | Subagents switch and the subagents'
 // groups with their runs. Every figure comes from the server's view. A bar's place and
 // length go to the stylesheet as numbers (--at, --len, --all), which does the rest.
 
@@ -16,18 +16,18 @@ export const GUESSED = "These calls did not name their agent: the gateway took t
 // agentSwitch is the switch above the turns list; pick("main" | "agents") is the user's
 // choice. set(n, mode) shows it for n subagents and hides it for none.
 export function agentSwitch(pick) {
-  const box = el("div", "seg-group agent-switch");
+  const box = el("div", "seg-group sm agent-switch");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Whose work to show");
   const main = button("seg", "Main agent", () => pick("main"));
-  const agents = button("seg", "Agents", () => pick("agents"));
+  const agents = button("seg", "Subagents", () => pick("agents"));
   box.append(main, agents);
   box.hidden = true;
   return {
     el: box,
     set(n, mode) {
       box.hidden = !n;
-      const text = `Agents ${n}`;
+      const text = `Subagents ${n}`;
       if (agents.textContent !== text) agents.textContent = text;
       main.setAttribute("aria-pressed", String(mode === "main"));
       agents.setAttribute("aria-pressed", String(mode === "agents"));
@@ -115,7 +115,7 @@ function createRun(ctx) {
   const cache = new Map();
   const steps = el("ol", "steps");
   const update = (r) => {
-    setText(head, [`Run ${r.n}: ${kindWord(r.kind)}`, r.turn ? `turn ${r.turn}` : "", clock(r.from), dur(r.run_ms), plural(r.calls, "call")].filter(Boolean).join(" · "));
+    setText(head, [`Run ${r.n}: ${kindWord(r.kind)}`, r.turn ? `turn ${r.turn}` : "", when(r.from), dur(r.run_ms), plural(r.calls, "call")].filter(Boolean).join(" · "));
     const want = [head];
     if (r.prompt) want.push(keep(cache, "prompt", r.prompt, () => textBlock("prompt", r.kind === "message" ? "Message" : "Prompt", r.prompt, leftOut(r.prompt_omitted_bytes), null, { shared: true })));
     const list = (r.steps || []).map((s) => keep(cache, `step:${s.exchange_id}`, JSON.stringify(s), () => stepNode(s, ctx)));
@@ -155,10 +155,10 @@ function createGroup(ctx, id) {
   function update(a) {
     latest = a;
     node.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
-    setText(name, a.name);
+    setText(name, agentName(a.name));
     const bits = [];
     const state = a.state || { glyph: "", word: "" };
-    bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", `agent-state${state.word === "failed" ? " bad" : ""}`, markText(state))));
+    bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", { failed: "agent-state bad", running: "agent-state ok" }[state.word] || "agent-state", markText(state))));
     const what = [a.type, (a.models || []).join(", ")].filter(Boolean).join(" · ");
     if (what) bits.push(keep(cache, "what", what, () => el("span", "muted", what)));
     if (a.depth) bits.push(keep(cache, "depth", String(a.depth), () => el("span", "muted", `nested ${a.depth} deep`)));
@@ -189,10 +189,10 @@ function createGroup(ctx, id) {
       const bar = el("span", "bar-run");
       bar.style.setProperty("--at", String(r.offset_ms));
       bar.style.setProperty("--len", String(r.run_ms ?? 0));
-      bar.title = `Run ${r.n}: ${dur(r.run_ms)}, from ${clock(r.from)}`;
+      bar.title = `Run ${r.n}: ${dur(r.run_ms)}, from ${when(r.from)}`;
       return bar;
     })));
-    const times = list.map((r) => `${clock(r.from)} for ${dur(r.run_ms)}`).join(", ");
+    const times = list.map((r) => `${when(r.from)} for ${dur(r.run_ms)}`).join(", ");
     track.setAttribute("aria-label", `When it ran, on the session’s clock: ${times || "not known"}`);
     if (!body.hidden) fill(a);
   }
@@ -214,11 +214,11 @@ function createGroup(ctx, id) {
     if (hooks.length) {
       want.push(keep(cache, "hooks", JSON.stringify(hooks), () => {
         const ol = el("ol", "steps");
-        ol.append(foldItem(ctx, `hooks:agent:${id}`, `Seen by hooks only: ${plural(hooks.length, "tool call")}`, [toolList(hooks, ctx)], "", termHelp("seen-by-hooks")));
+        ol.append(foldItem(ctx, `hooks:agent:${id}`, `Reported only by the hooks: ${plural(hooks.length, "tool call")}`, [toolList(hooks, ctx)], "", termHelp("tools-only-hooks")));
         return ol;
       }));
     }
-    if (!want.length) want.push(keep(cache, "none", "", () => el("p", "muted agent-none", "Only side calls, such as progress labels. The overview counts them.")));
+    if (!want.length) want.push(keep(cache, "none", "", () => el("p", "muted agent-none", "Only side calls, such as progress labels. The Context tab lists them.")));
     reconcile(body, want);
   }
   return { node, body, toggle, update };

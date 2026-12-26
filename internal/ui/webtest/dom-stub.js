@@ -5,8 +5,8 @@ export class StubElement {
     this.tagName = tag;
     this.parentNode = null;
     this.className = "";
-    this.textContent = "";
     this.children = [];
+    this.textContent = "";
     this.attrs = {};
     this.listeners = {};
     this.open = false;
@@ -16,6 +16,15 @@ export class StubElement {
     this.value = "";
     this.classes = new Set();
     this.classList = { add: (c) => this.classes.add(c), contains: (c) => this.classes.has(c), remove: (c) => this.classes.delete(c) };
+  }
+  get textContent() {
+    return this.ownText;
+  }
+  // setting the text removes the children, as in a browser
+  set textContent(v) {
+    for (const c of this.children) c.parentNode = null;
+    this.children = [];
+    this.ownText = String(v);
   }
   // adopt moves nodes here as the DOM does: out of any parent they had.
   adopt(nodes) {
@@ -43,6 +52,7 @@ export class StubElement {
       }
     }
     this.children = [];
+    this.ownText = ""; // the text goes with the children, as in a browser
     this.adopt(nodes);
     this.children = [...nodes];
   }

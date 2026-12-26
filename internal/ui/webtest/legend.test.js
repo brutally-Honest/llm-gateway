@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { StubElement, all, installDom, textOf, withClass } from "./dom-stub.js";
+import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
-// spec 051 AC5, AC6: one map of plain-word help for on-screen jargon, used for the hover
-// titles and for the header's Legend dialog.
+// spec 051 AC5, AC6, 073 AC25: one map of plain-word help for on-screen jargon, used for the
+// hover titles and for the Help page.
 
 installDom();
 const { TERMS, termHelp } = await import("../web/terms.js");
@@ -11,12 +11,14 @@ const { toolNode } = await import("../web/story.js");
 const { chipTitle } = await import("../web/terms.js");
 const { createSessionsPage } = await import("../web/sessions-page.js");
 const { createSessionPage } = await import("../web/session-page.js");
-const { mountShell } = await import("../web/shell.js");
+const { createHelpPage } = await import("../web/help-page.js");
+const { HELP } = await import("../web/terms.js");
 
-const KEYS = ["hooks-only", "seen-by-hooks", "turn-hooks-only", "unmatched", "no-hooks", "unassigned"];
+const KEYS = Object.keys(TERMS);
 
 test("oneMapHoldsEveryTermWithAOneLineExplanation", () => {
-  assert.deepEqual(Object.keys(TERMS).sort(), [...KEYS].sort());
+  // the words of design.md section 3 are all explained
+  for (const k of ["session", "prompt", "turn", "model-call", "tool-call", "step", "side-call", "subagent", "context", "active", "failed", "check", "no-model-calls", "unmatched", "no-hooks", "api-cost", "at-least", "approx"]) assert.ok(TERMS[k], k);
   for (const k of KEYS) {
     assert.ok(TERMS[k].label && TERMS[k].text, k);
     assert.ok(!TERMS[k].text.includes("\n"), `${k} is one line`);
@@ -49,12 +51,11 @@ test("sessionsPageLabelsCarryTheirHelp", () => {
   });
   const page = createSessionsPage({});
   page.update({ items: [sessionRow()], total: 1, unassigned: 2, unassignedItems: [] });
-  const icon = withClass(page.el, "sicon")[0];
-  assert.equal(icon.title, termHelp("hooks-only"));
-  const filter = all(page.el).find((e) => e.tagName === "button" && e.textContent === "Hooks only");
-  assert.match(filter.title, /^Show only sessions known from hook events/);
-  const h = all(page.el).find((e) => e.tagName === "h2" && /^Unassigned connections/.test(e.textContent));
-  assert.equal(h.title, termHelp("unassigned"));
+  const none = withClass(page.el, "chip").find((c) => textOf(c).trim() === "No model calls");
+  assert.equal(none.title, termHelp("no-model-calls"));
+  const filter = all(page.el).find((e) => e.tagName === "button" && e.textContent === "No model calls");
+  assert.equal(filter.title, termHelp("no-model-calls"));
+  assert.equal(withClass(page.el, "sl-untied")[0].title, termHelp("not-tied"));
 });
 
 test("sessionPageTurnLabelAndHooksFoldCarryTheirHelp", () => {
@@ -71,47 +72,47 @@ test("sessionPageTurnLabelAndHooksFoldCarryTheirHelp", () => {
       { n: 2, hash: "b", prompt: "", at: "2026-11-10T10:01:00Z", clock_ms: 0, hooks_only: true, counts, hook_tools: [hk] },
     ],
   });
-  const label = all(page.el).find((e) => e.textContent === "hooks only");
-  assert.equal(label.title, termHelp("turn-hooks-only"), "the rail's turn label");
-  const fold = all(page.el).find((e) => /^Seen by hooks only/.test(e.textContent || "") && e.children.length === 0);
+  const label = all(page.el).find((e) => e.textContent === "no model calls");
+  assert.equal(label.title, termHelp("turn-no-calls"), "the rail's turn label");
+  const fold = all(page.el).find((e) => /^Reported only by the hooks/.test(e.textContent || "") && e.children.length === 0);
   assert.ok(fold, "the fold is drawn");
-  assert.equal(fold.title, termHelp("seen-by-hooks"));
+  assert.equal(fold.title, termHelp("tools-only-hooks"));
 });
 
-function shellWith() {
-  const head = new StubElement("header");
-  const root = new StubElement("html");
-  const m = {};
-  const storage = { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } };
-  const shell = mountShell({ head, bar: new StubElement("footer"), storage, root, theme: "dark", look: "lean" });
-  const open = all(head).find((e) => e.className === "help-open");
-  const dlg = all(head).find((e) => e.tagName === "dialog" && /legend/.test(e.className));
-  dlg.showModal = () => { dlg.open = true; };
-  dlg.close = () => { dlg.open = false; };
-  return { shell, open, dlg };
-}
+const flat = (node) => textOf(node).replace(/\s+/g, " ");
 
-test("legendDialogListsEveryTermAndClosesWithItsButton", () => {
-  const { open, dlg } = shellWith();
-  assert.ok(open && dlg, "a Help button and its dialog");
-  // round 4, item 3: a "?" icon named Help by its label and its tooltip
-  assert.equal(open.textContent, "?");
-  assert.equal(open.attrs["aria-label"], "Help");
-  assert.equal(open.title, "Help");
-  assert.equal(open.attrs["aria-haspopup"], "dialog");
-  open.fire("click");
-  assert.equal(dlg.open, true);
-  const text = textOf(dlg).replace(/\s+/g, " ");
-  for (const k of KEYS) {
+test("theHelpPageHoldsEveryTermAndSection", () => {
+  const { el } = createHelpPage();
+  const text = flat(el);
+  for (const k of KEYS.filter((k) => HELP.some((s) => (s.terms || []).includes(k)))) {
     assert.ok(text.includes(TERMS[k].label), `${k} label`);
     assert.ok(text.includes(TERMS[k].text), `${k} explanation`);
   }
-  all(dlg).find((e) => e.tagName === "button" && e.textContent === "Close").fire("click");
-  assert.equal(dlg.open, false);
+  assert.deepEqual(all(el).filter((e) => e.tagName === "h2").map((h) => h.textContent), HELP.map((s) => s.title));
 });
 
-test("legendIsTheSameOnEveryPage", () => {
-  const a = shellWith();
-  const b = shellWith();
-  assert.equal(textOf(a.dlg), textOf(b.dlg), "same dialog, same wording, whatever page mounts the shell");
+test("theMarksAreTheRealOnesAndKeysAndCommandsAreDrawnAsSuch", () => {
+  const { el } = createHelpPage();
+  const chips = withClass(el, "chip");
+  assert.equal(chips.length, HELP.find((s) => s.id === "marks").terms.length);
+  assert.ok(chips.some((c) => c.className === "chip bad" && /failed/.test(textOf(c))));
+  assert.deepEqual([...new Set(all(el).filter((e) => e.tagName === "kbd").map((e) => e.textContent))], ["/", "↑", "↓", "Enter", "j", "k", "Esc", "Backspace", "?"]);
+  assert.deepEqual(all(el).filter((e) => e.tagName === "code").map((e) => e.textContent), ["gateway doctor", "gateway help"]);
+  assert.deepEqual(withClass(el, "copy").map((b) => b.attrs["aria-label"]), ["Copy gateway doctor", "Copy gateway help"]);
+});
+
+test("theContentsScrollAndMoveTheFocusWithoutChangingTheAddress", () => {
+  const { el } = createHelpPage();
+  const links = byTag(withClass(el, "help-toc")[0], "a");
+  assert.equal(links.length, HELP.length);
+  assert.ok(links.every((a) => a.href === "#/help"));
+  let scrolled = 0;
+  withClass(el, "help-sec")[2].scrollIntoView = () => scrolled++;
+  let stopped = false;
+  links[2].fire("click", { preventDefault: () => { stopped = true; } });
+  assert.ok(stopped, "the address is not touched");
+  assert.equal(scrolled, 1);
+  assert.equal(document.activeElement.textContent, HELP[2].title);
+  assert.deepEqual(links.map((a) => a.attrs["aria-current"]).filter(Boolean), ["true"]);
+  assert.equal(links[2].attrs["aria-current"], "true");
 });

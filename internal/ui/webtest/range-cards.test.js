@@ -33,9 +33,9 @@ test("toolRowsShowTimesAndMarkTheApproximateOnes", () => {
     stat({ name: "Agent", timed: 0, median_ms: null, longest_ms: null, total_ms: null }),
     stat({ name: "Grep", timed: 1, approx: 1, median_ms: 1200, longest_ms: 1200, total_ms: 1200 }),
   ]).map((r) => r.map((c) => c[0]));
-  assert.deepEqual(bash, ["Bash", "2", "1", "1m 22s", "2m 40s", "2m 43s"]);
+  assert.deepEqual(bash, ["Bash", "2", "✗ 1", "1m 22s", "2m 40s", "2m 43s"]);
   assert.deepEqual(agent.slice(3), ["—", "—", "—"], "no time for the agent tool");
-  assert.deepEqual(grep.slice(3), ["≈ 1.2s", "≈ 1.2s", "≈ 1.2s"]);
+  assert.deepEqual(grep.slice(3), ["≈1.2s", "≈1.2s", "≈1.2s"]);
   assert.equal(noHooksText(tools()), "1 of 4 sessions had no hooks, so its tool calls are not counted.");
   assert.equal(noHooksText(tools({ sessions_without_hooks: 0 })), "");
 });
@@ -106,14 +106,15 @@ test("aFailedReadOffersARetryAndKeepsTheSameRangesNumbers", async () => {
   const { asked, getJSON } = reads();
   const card = createCostsCard(getJSON);
   card.load("today");
-  asked[0].reject(new Error("the store could not be read"));
+  const failure = (message) => Object.assign(new Error(message), { status: 500 });
+  asked[0].reject(failure("the store could not be read"));
   await tick();
   assert.match(textOf(body(card)), /store could not be read/);
   const retry = byTag(body(card), "button")[0];
   retry.focus();
   retry.fire("click");
   assert.equal(byTag(body(card), "button")[0], retry, "the button stays while it is tried");
-  asked[1].reject(new Error("still unreadable"));
+  asked[1].reject(failure("still unreadable"));
   await tick();
   assert.match(textOf(body(card)), /still unreadable/);
   assert.equal(byTag(body(card), "button")[0], retry, "and when it fails again");
@@ -123,7 +124,8 @@ test("aFailedReadOffersARetryAndKeepsTheSameRangesNumbers", async () => {
   await tick();
   assert.equal(document.activeElement, body(card), "the button goes; the focus stays in the card");
   assert.match(textOf(body(card)), /model-a/);
-  assert.equal(line(card), "Subagent calls captured without an agent id count as main agent.");
+  assert.equal(byTag(body(card), "th")[3].title, "Subagent calls captured without an agent id count as main agent.");
+  assert.equal(line(card), "", "every model has a price");
   card.load("today");
   asked[3].reject(new Error("gone"));
   await tick();
@@ -148,7 +150,7 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   assert.equal(asked.length, 0, "nothing is read before the rows");
   assert.equal(box.className, "sp-cards off");
   page.update({ loaded: true });
-  assert.deepEqual(asked.map((a) => a.path), ["tools", "costs"]);
+  assert.deepEqual(asked.map((a) => a.path), ["costs", "tools"], "cost first");
   assert.equal(box.className, "sp-cards");
   let answered = 0;
   const answer = async () => {
@@ -203,19 +205,43 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
 
 test("aRowCountsPromptsCommandsAndSubagents", () => {
   const row = (list) => rowCells({ id: "s", has_calls: true, list: { prompts: 2, main_calls: 3, side_calls: 0, ...list }, tool_states: { ok: 4 } });
-  assert.equal(row({ user_commands: 1, subagents: 2 }).work, "2 prompts · 1 ! command · 3 calls · 4 tool calls · 2 subagents");
-  assert.equal(row({ user_commands: 3, subagents: 1 }).work, "2 prompts · 3 ! commands · 3 calls · 4 tool calls · 1 subagent");
-  assert.equal(row({}).work, "2 prompts · 3 calls · 4 tool calls");
+  assert.equal(row({ user_commands: 1, subagents: 2 }).work, "2 prompts · 1 ! command · 2 subagents");
+  assert.equal(row({ user_commands: 3, subagents: 1 }).work, "2 prompts · 3 ! commands · 1 subagent");
+  assert.equal(row({}).work, "2 prompts");
+  assert.equal(row({}).workTitle, "3 model calls\n4 tool calls");
 });
 
 test("theCardsHaveOneHeight", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
-  assert.match(css, /\.sp-card \{[^}]*height: 300px/);
-  assert.match(css, /\.sp-card-note \{[^}]*height: 28px/);
-  assert.match(css, /\.sp-card-body \{[^}]*overflow: auto/);
-  assert.match(css, /\.sp-card-body table \{[^}]*table-layout: fixed/, "columns have set widths");
+  assert.match(css, /\n\.sp-card-body \{[^}]*min-height: 244px/, "a header, five rows and Show all");
+  assert.match(css, /\.sp-costs > \.sp-card-body \{[^}]*height: 244px; overflow: auto/);
+  assert.match(css, /\.sp-card-head \{[^}]*height: 24px/);
+  assert.match(css, /\.sp-card-note \{[^}]*height: 20px/);
+  assert.match(css, /\n\.t \{[^}]*table-layout: fixed/, "columns have set widths");
   for (const w of ["w-calls", "w-failed", "w-time", "w-cost"]) assert.match(css, new RegExp(`th\\.${w} \\{ width: [\\d.]+rem`));
-  // nothing above the cards changes height
-  assert.match(css, /\.sessions-page > \.sp-status \{[^}]*height: 26px/);
-  assert.match(css, /\.sessions-page > \.sp-pager\[hidden\] \{[^}]*display: flex !important; visibility: hidden/);
+  // nothing above the tables changes height
+  assert.match(css, /\n\.sl-foot \{[^}]*height: var\(--ctl\)/);
+  assert.match(css, /\.sl-foot > \.pager\[hidden\] \{[^}]*display: flex !important; visibility: hidden/);
+});
+
+// 073: the tools show five, then "Show all N tools"; a later read keeps them all shown.
+test("theToolTableShowsFiveAndTheRestOnAClick", async () => {
+  installDom();
+  const { asked, getJSON } = reads();
+  const card = createToolsCard(getJSON);
+  const items = (n) => Array.from({ length: n }, (_, i) => stat({ name: `t${i}` }));
+  card.load("today");
+  asked[0].resolve(tools({ items: items(7) }));
+  await tick();
+  const rows = () => byTag(byTag(body(card), "tbody")[0], "tr").length;
+  assert.equal(rows(), 5);
+  const more = byTag(body(card), "button")[0];
+  assert.equal(more.textContent, "Show all 7 tools");
+  more.fire("click");
+  assert.equal(rows(), 7);
+  card.load("7d");
+  asked[1].resolve(tools({ items: items(8) }));
+  await tick();
+  assert.equal(rows(), 8, "still all of them");
+  assert.equal(byTag(body(card), "button").length, 0);
 });

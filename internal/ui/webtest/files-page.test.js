@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 installDom();
-const { createFilesPage, TYPING_MS, BY_BATCH, BY_TRIES } = await import("../web/files-page.js");
+const { createFilesPage, TYPING_MS, BY_BATCH, BY_TRIES, PAGE_ROWS } = await import("../web/files-page.js");
 const { allHistoryLink } = await import("../web/all-history.js");
 const { parseRoute } = await import("../web/route.js");
 
@@ -35,6 +35,9 @@ function server(answers) {
 
 const route = (over = {}) => ({ name: "files", path: "", q: "", range: "30d", ...over });
 const rangeButton = (page, text) => byTag(page.el, "button").find((b) => b.textContent === text);
+const views = (page) => withClass(page.el, "files-view");
+const pagerButton = (view, text) => byTag(view, "button").find((b) => b.textContent === text);
+const links = (page) => withClass(page.el, "files-link");
 
 test("theListShowsFilesAndTheirLinks", async () => {
   const s = server({ files: { items: [row("/home/me/app/a b.go")], total: 1, next_after: null } });
@@ -42,14 +45,19 @@ test("theListShowsFilesAndTheirLinks", async () => {
   const box = withClass(page.el, "files-box")[0];
   assert.match(textOf(box), /Loading files/);
   await settle();
-  assert.match(textOf(box), /a b\.go.*~\/app.*2 changes.*seen in 1 session.*modified/s);
+  assert.match(textOf(box), /File.*Changes.*Sessions.*Last change.*When/s);
+  assert.match(textOf(box), /~\/app\/.*a b\.go.*2.*1.*modified/s);
+  assert.equal(withClass(box, "path")[0].title, "/home/me/app/a b.go", "the whole path on hover");
+  assert.ok(withClass(box, "strong").length, "more than one change is bold");
   assert.equal(withClass(page.el, "files-box")[0], box, "the same box holds the rows");
-  const link = withClass(page.el, "files-row")[0];
+  const link = links(page)[0];
   assert.equal(parseRoute(link.href).path, "/home/me/app/a b.go");
   assert.equal(s.asked[0].path, "files");
   assert.ok(s.asked[0].params.since);
   assert.equal(s.asked[0].params.q, undefined);
-  assert.match(textOf(page.el), /1 file changed in the last 30 days/);
+  assert.equal(withClass(page.el, "pg-count")[0].textContent, "1 file");
+  assert.equal(withClass(page.el, "pg-label")[0].textContent, "Page 1 of 1");
+  assert.equal(s.asked[0].params.limit, PAGE_ROWS);
 });
 
 test("theRangeAndTheSearchAskAgain", async (t) => {
@@ -76,6 +84,10 @@ test("theRangeAndTheSearchAskAgain", async (t) => {
   assert.equal(s.asked.length, 3);
   assert.equal(s.asked[2].params.q, "100%");
   assert.match(textOf(page.el), /No changed file has “100%” in its path/);
+  input.value = "";
+  input.fire("keydown", { key: "Escape" });
+  assert.equal(s.asked.length, 3, "an empty box has nothing to empty");
+  input.value = "100%";
   input.fire("keydown", { key: "Escape" });
   await settle();
   assert.equal(input.value, "");
@@ -95,22 +107,75 @@ test("aLateAnswerIsDroppedAndAFailureCanBeRetried", async () => {
   rangeButton(page, "7 days").fire("click");
   waits[2].no(new Error("The gateway is not answering."));
   await settle();
-  assert.match(textOf(page.el), /not answering/);
-  rangeButton(page, "Retry").fire("click");
+  assert.match(textOf(page.el), /Could not load the files.*did not answer/s);
+  rangeButton(page, "Try again").fire("click");
   assert.equal(waits.length, 4);
 });
 
-test("loadMoreAddsTheNextPage", async () => {
-  const s = server({ files: (p) => (p.after ? { items: [row("/w/b")], total: 2, next_after: null } : { items: [row("/w/a")], total: 2, next_after: "c1" }) });
+test("previousAndNextWalkThePagesByTheirTokens", async () => {
+  const all150 = Array.from({ length: 120 }, (_, i) => row(`/w/f${i}`));
+  const s = server({
+    files: (p) => {
+      const from = p.after ? Number(p.after) : 0;
+      return { items: all150.slice(from, from + p.limit), total: all150.length, next_after: from + p.limit < all150.length ? String(from + p.limit) : null };
+    },
+  });
   const page = createFilesPage(route(), s);
   await settle();
-  const first = withClass(page.el, "files-row")[0];
-  rangeButton(page, "Load more").fire("click");
+  const [list] = views(page);
+  const next = pagerButton(list, "Next ›");
+  const prev = pagerButton(list, "‹ Previous");
+  const at = () => withClass(list, "pg-label")[0].textContent;
+  assert.equal(at(), "Page 1 of 3");
+  assert.equal(prev.disabled, true);
+  next.fire("click");
+  next.fire("click");
+  assert.equal(s.asked.length, 2, "a second click waits for the answer");
   await settle();
-  assert.equal(s.asked[1].params.after, "c1");
-  assert.equal(withClass(page.el, "files-row").length, 2);
-  assert.equal(withClass(page.el, "files-row")[0], first, "the rows shown stay");
-  assert.equal(rangeButton(page, "Load more").hidden, true);
+  next.fire("click");
+  await settle();
+  assert.equal(at(), "Page 3 of 3");
+  assert.equal(next.disabled, true);
+  assert.equal(links(page).length, 20);
+  prev.fire("click");
+  await settle();
+  assert.equal(at(), "Page 2 of 3");
+  assert.deepEqual(s.asked.map((a) => a.params.after), [undefined, "50", "100", "50"]);
+  // another range starts again at page 1
+  rangeButton(page, "7 days").fire("click");
+  await settle();
+  assert.equal(s.asked.at(-1).params.after, undefined);
+  assert.equal(at(), "Page 1 of 3");
+});
+
+test("aPageThatDoesNotLoadKeepsTheRowsAndSaysSo", async () => {
+  const s = server({ files: (p) => (p.after ? new Error("no answer") : { items: [row("/w/a")], total: 60, next_after: "c" }) });
+  const page = createFilesPage(route(), s);
+  await settle();
+  const link = links(page)[0];
+  rangeButton(page, "Next ›").fire("click");
+  await settle();
+  assert.equal(links(page)[0], link);
+  assert.match(textOf(page.el), /Could not load page 2: no answer/);
+});
+
+test("aLoadingListHoldsRowsAndAnEmptyOneOffersTheNextStep", async () => {
+  const s = server({ files: (p) => ({ items: [], total: 0, next_after: null, p }) });
+  const page = createFilesPage(route({ range: "today" }), s);
+  assert.equal(withClass(page.el, "files-wait").length, 14, "grey rows while it loads");
+  await settle();
+  assert.match(textOf(page.el), /No file changes in this range/);
+  rangeButton(page, "Show 30 days").fire("click");
+  await settle();
+  assert.equal(rangeButton(page, "30 days").attrs["aria-pressed"], "true");
+  assert.equal(byTag(withClass(page.el, "state")[0], "a")[0].href, "#/", "with 30 days, the next step is the sessions");
+
+  const none = createFilesPage(route({ q: "zz" }), s);
+  await settle();
+  rangeButton(none, "Clear search").fire("click");
+  await settle();
+  assert.equal(byTag(none.el, "input")[0].value, "");
+  assert.equal(s.asked.at(-1).params.q, undefined);
 });
 
 test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
@@ -123,7 +188,7 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
   });
   const page = createFilesPage(route({ path: "/w/a b.go" }), s);
   await settle();
-  const places = withClass(page.el, "files-who");
+  const places = withClass(page.el, "files-change");
   assert.equal(places.length, 2);
   assert.match(textOf(places[0]), /Looking up who made it/);
   assert.deepEqual(s.asked[1], { path: "files/by", params: { path: "/w/a b.go", ids: "31,12" } });
@@ -132,10 +197,10 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
       agent: { id: "a1", name: "Map the routes" }, tool: { id: "t6", name: "Edit" }, added: 12, removed: 3, lines: true, has_diff: true }],
   });
   await settle();
-  assert.equal(withClass(page.el, "files-who")[0], places[0], "the same place is filled");
-  assert.match(textOf(places[0]), /\+12 −3 · Edit · Map the routes · turn 4 ·.*Map the API/);
+  assert.equal(withClass(page.el, "files-change")[0], places[0], "the same row is filled");
+  assert.match(textOf(places[0]), /Map the API.*turn 4.*Map the routes.*Edit.*\+12.*−3/s);
   assert.equal(parseRoute(byTag(places[0], "a")[0].href).id, "s-two", "the credited session is linked");
-  assert.match(textOf(places[1]), /not recorded/);
+  assert.match(textOf(places[1]), /not recorded.*created/s);
 
   const toggles = withClass(page.el, "files-toggle");
   assert.equal(toggles[0].attrs["aria-expanded"], "false");
@@ -143,6 +208,9 @@ test("theRowsComeFirstAndWhoMadeThemFillsIn", async () => {
   await settle();
   assert.equal(toggles[0].attrs["aria-expanded"], "true");
   assert.equal(withClass(page.el, "diff").length, 1);
+  assert.equal(toggles[0].textContent, "Hide");
+  assert.equal(withClass(page.el, "files-detail")[0].hidden, false);
+  assert.match(withClass(page.el, "files-facts")[0].textContent, /^Modified · 812 B$/);
   toggles[0].fire("click");
   toggles[0].fire("click");
   await settle();
@@ -190,7 +258,7 @@ test("aFailedQuestionKeepsTheRowsAndCanBeRetried", async () => {
   assert.equal(withClass(page.el, "files-change").length, 1);
   assert.match(textOf(page.el), /who made it: not loaded/);
   fail = false;
-  rangeButton(page, "Retry").fire("click");
+  rangeButton(page, "Try again").fire("click");
   await settle();
   assert.match(textOf(page.el), /not recorded/);
 });
@@ -205,11 +273,11 @@ test("pendingChangesAreAskedAgain", async () => {
   });
   const page = createFilesPage(route({ path: "/w/f" }), s);
   for (let i = 0; i < 20; i++) await settle();
-  const places = withClass(page.el, "files-who");
-  assert.match(textOf(places[0]), /outside any tool call/);
+  const places = withClass(page.el, "files-change");
+  assert.match(textOf(places[0]), /Outside any tool call/);
   assert.match(textOf(places[1]), /not loaded/);
   assert.equal(asks, 2 + BY_TRIES);
-  assert.equal(rangeButton(page, "Retry").hidden, false);
+  assert.equal(rangeButton(page, "Try again").hidden, false);
 });
 
 test("aPageLeftBehindAsksNothingMore", async () => {
@@ -227,28 +295,30 @@ test("aPageLeftBehindAsksNothingMore", async () => {
 });
 
 test("aListReadAgainKeepsItsRowsAndPlace", async () => {
-  let files = Array.from({ length: 150 }, (_, i) => row(`/w/${i}`));
+  let files = Array.from({ length: 80 }, (_, i) => row(`/w/${i}`));
   let fail = false;
   const s = server({
     files: (p) => {
       if (fail) return new Error("no answer");
       const from = p.after ? Number(p.after) : 0;
-      const n = p.limit || 100;
+      const n = p.limit;
       return { items: files.slice(from, from + n), total: files.length, next_after: from + n < files.length ? String(from + n) : null };
     },
   });
   const page = createFilesPage(route(), s);
   await settle();
-  const more = rangeButton(page, "Load more");
-  more.fire("click");
+  rangeButton(page, "Next ›").fire("click");
   await settle();
   const rows = withClass(page.el, "files-row");
   const box = withClass(page.el, "files-box")[0];
-  assert.equal(rows.length, 150);
-  rows[120].focus();
-  box.scrollTop = 4600;
+  assert.equal(rows.length, 30);
+  const link = () => links(page)[20];
+  const focused = link();
+  focused.focus();
+  box.scrollTop = 600;
   await page.refresh();
   assert.deepEqual(withClass(page.el, "files-row"), rows, "the same answer draws nothing again");
+  assert.equal(s.asked.at(-1).params.after, "50", "the page on screen is the one read again");
 
   fail = true;
   await page.refresh();
@@ -256,15 +326,21 @@ test("aListReadAgainKeepsItsRowsAndPlace", async () => {
   fail = false;
 
   // a cleanup deleted one file, another changed: the one with the focus
-  files = files.filter((f) => f.path !== "/w/3").map((f) => (f.path === "/w/120" ? { ...f, changes: 9 } : f));
+  files = files.filter((f) => f.path !== "/w/53").map((f) => (f.path === "/w/70" ? { ...f, changes: 9 } : f));
   await page.refresh();
   const now = withClass(page.el, "files-row");
-  assert.equal(now.length, 149, "the rows of Load more are still there");
+  assert.equal(now.length, 29);
   assert.equal(now[0], rows[0]);
-  assert.notEqual(now[119], rows[120]);
-  assert.equal(document.activeElement, now[119], "the focus is on the same file");
-  assert.equal(box.scrollTop, 4600);
-  assert.match(textOf(page.el), /149 files changed/);
+  assert.notEqual(now[19], rows[20]);
+  assert.equal(document.activeElement, links(page)[19], "the focus is on the same file");
+  assert.equal(box.scrollTop, 600);
+  assert.equal(withClass(page.el, "pg-count")[0].textContent, "79 files");
+
+  files = files.slice(0, 20); // the page on screen is gone: page 1 shows
+  await page.refresh();
+  await settle();
+  assert.equal(withClass(page.el, "files-row").length, 20);
+  assert.equal(withClass(page.el, "pg-label")[0].textContent, "Page 1 of 1");
 
   files = [];
   await page.refresh();
@@ -304,7 +380,7 @@ test("theListBehindAFileIsReadAgain", async () => {
   await settle();
   page.apply(route());
   await settle();
-  assert.match(textOf(withClass(page.el, "files-row")[0]), /7 changes/);
+  assert.equal(byTag(withClass(page.el, "files-row")[0], "td")[0].textContent, "7");
 });
 
 test("aFileReadAgainKeepsWhatIsOpen", async () => {
@@ -327,7 +403,7 @@ test("aFileReadAgainKeepsWhatIsOpen", async () => {
   const now = withClass(page.el, "files-change");
   assert.equal(now.length, 2);
   assert.equal(now[1], first, "the open change is the same row");
-  assert.equal(withClass(first, "files-body")[0].hidden, false);
+  assert.equal(withClass(page.el, "files-detail")[1].hidden, false);
   assert.deepEqual(s.asked.filter((a) => a.path === "files/by").slice(asked).map((a) => a.params.ids), ["3"], "only the new change is asked for");
 
   fail = new Error("no answer");
@@ -401,12 +477,13 @@ test("theListIsKeptWhileAFileIsRead", async () => {
   const page = createFilesPage(route({ q: "a", range: "7d" }), s);
   await settle();
   const [list, file] = withClass(page.el, "files-view");
-  const link = withClass(page.el, "files-row")[0];
+  const link = links(page)[0];
   page.apply(parseRoute(link.href));
   await settle();
   assert.equal(list.hidden, true);
   assert.equal(file.hidden, false);
-  const back = withClass(file, "files-back")[0];
+  const back = byTag(withClass(file, "crumbs")[0], "a")[0];
+  assert.equal(back.textContent, "Files");
   assert.deepEqual(parseRoute(back.href), route({ q: "a", range: "7d" }));
   page.apply(parseRoute(back.href));
   await settle();
@@ -474,12 +551,12 @@ test("theCountIsWordedByWhatWasAsked", async () => {
   const page = createFilesPage(route(), { getJSON: () => new Promise((ok) => waits.push(ok)) });
   waits[0]({ items: [row("/w/a")], total: 1, next_after: null });
   await settle();
-  const old = withClass(page.el, "files-row")[0];
+  const old = links(page)[0];
   rangeButton(page, "7 days").fire("click");
   page.apply(parseRoute(old.href)); // an old row is opened while the 7 days load
   waits[1]({ items: [row("/w/a")], total: 2, next_after: null });
   await settle();
-  assert.match(textOf(page.el), /2 files changed in the last 7 days/);
+  assert.equal(withClass(page.el, "pg-count")[0].textContent, "2 files", "not worded as a match of the row opened");
 });
 
 test("aSearchCountsMatches", async () => {
@@ -495,8 +572,8 @@ test("aGuessIsNotShownAsFact", async () => {
     "files/by": { items: [by(1, "only_one"), by(2, "named")] },
   }));
   await settleMore();
-  const places = withClass(page.el, "files-who");
-  assert.match(textOf(places[0]), /Edit · main agent · only one running/);
+  const places = withClass(page.el, "files-change");
+  assert.match(textOf(places[0]), /Main agent.*Edit · only one running/s);
   assert.doesNotMatch(textOf(places[1]), /running|named/);
 });
 
@@ -524,7 +601,7 @@ test("aTimedOutQuestionIsAskedOnceMore", async () => {
   }
 });
 
-test("aFailedLoadMoreStaysSaidWhileWhoFillsIn", async () => {
+test("aFailedNextPageStaysSaidWhileWhoFillsIn", async () => {
   let tell;
   const s = server({
     "files/history": (p) => (p.after ? new Error("no answer") : { folder: "/w", items: [change(1)], next_after: "c" }),
@@ -532,34 +609,56 @@ test("aFailedLoadMoreStaysSaidWhileWhoFillsIn", async () => {
   });
   const page = createFilesPage(route({ path: "/w/f" }), s);
   await settleMore();
-  const [, file] = withClass(page.el, "files-view");
-  byTag(file, "button").find((b) => b.textContent === "Load more").fire("click");
+  const [, file] = views(page);
+  pagerButton(file, "Next ›").fire("click");
   await settleMore();
   tell({ items: [] });
   await settleMore();
-  assert.match(textOf(page.el), /Could not load more: no answer/);
+  assert.match(textOf(page.el), /Could not load page 2: no answer/);
+  assert.equal(withClass(page.el, "files-change").length, 1);
+});
+
+test("theHistoryHasPagesOnlyWhenThereIsMoreThanOne", async () => {
+  const s = server({
+    "files/history": (p) => (p.after ? { folder: "/w", items: [change(2)], next_after: null } : { folder: "/w", items: [change(1)], next_after: "c" }),
+    "files/by": { items: [] },
+  });
+  const page = createFilesPage(route({ path: "/w/f" }), s);
+  await settleMore();
+  const [, file] = views(page);
+  const foot = withClass(file, "files-pager")[0];
+  assert.doesNotMatch(foot.className, /\boff\b/);
+  pagerButton(file, "Next ›").fire("click");
+  await settleMore();
+  assert.equal(s.asked.filter((a) => a.path === "files/history").at(-1).params.after, "c");
+  assert.equal(withClass(page.el, "files-change").length, 1);
+  assert.equal(withClass(file, "pg-label")[0].textContent, "Page 2");
+
+  const one = createFilesPage(route({ path: "/w/g" }), server({ "files/history": { folder: "/w", items: [change(1)], next_after: null }, "files/by": { items: [] } }));
+  await settleMore();
+  assert.match(withClass(views(one)[1], "files-pager")[0].className, /\boff\b/);
 });
 
 test("theFocusFollowsWhatIsShown", async () => {
   const s = server({
-    files: (p) => (p.after ? { items: [row("/w/b")], total: 2, next_after: null } : { items: [row("/w/a")], total: 2, next_after: "c1" }),
+    files: (p) => (p.after ? { items: [row("/w/b")], total: 51, next_after: null } : { items: [row("/w/a")], total: 51, next_after: "c1" }),
     "files/history": { folder: "/w", items: [], next_after: null },
   });
   const page = createFilesPage(route(), s);
   await settle();
-  const more = rangeButton(page, "Load more");
-  more.focus();
-  more.fire("click");
-  assert.equal(more.attrs["aria-disabled"], "true");
-  assert.equal(more.disabled, undefined, "a disabled button would drop the focus");
+  const next = rangeButton(page, "Next ›");
+  next.focus();
+  next.fire("click");
+  assert.equal(next.attrs["aria-disabled"], "true");
+  assert.equal(next.disabled, false, "a disabled button would drop the focus");
   await settle();
-  const [a, b] = withClass(page.el, "files-row");
-  assert.equal(document.activeElement, b, "the first new row");
-  page.apply(parseRoute(a.href));
+  assert.equal(document.activeElement, rangeButton(page, "‹ Previous"), "the last page has no Next: the focus moves to Previous");
+  const b = links(page)[0];
+  page.apply(parseRoute(b.href));
   await settle();
-  assert.equal(document.activeElement.textContent, "a", "the file's heading");
+  assert.equal(document.activeElement.textContent, "b", "the file's heading");
   page.apply(route());
-  assert.equal(document.activeElement, a, "the row that was opened");
+  assert.equal(document.activeElement, b, "the row that was opened");
 });
 
 test("allHistoryLinksToTheFile", () => {
