@@ -82,7 +82,8 @@ and the same thing looks and works the same everywhere. `design.md` is the appro
 ### The rules
 - **AC27** — No file under `internal/`, other than `internal/ui/web/`, `internal/ui/webtest/`
   and Go tests of the page's text, shall change, so the JSON export and every `--json` output
-  stay byte for byte as on main.
+  stay byte for byte as on main. `json_golden_test.go` and `export_golden_test.go` in
+  `cmd/gateway/` prove it.
 - **AC28** — The page shall stay vanilla JS with no new dependency, no build step and nothing
   loaded from another host.
 - **AC29** — The layout shift shall be 0 while the sessions list, a session, Files, Settings and
