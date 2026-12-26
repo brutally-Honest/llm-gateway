@@ -634,8 +634,10 @@ function morph(old, fresh) {
   if ((old.title || "") !== (fresh.title || "")) old.title = fresh.title || "";
   const oc = [...old.children];
   const fc = [...fresh.children];
-  if (!fc.length && !oc.length) {
-    if (old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
+  if (!fc.length || !oc.length) {
+    // text on one side: a mark may be plain text now and a glyph with its word before
+    if (fc.length) old.replaceChildren(...(fresh.childNodes || fc));
+    else if (oc.length || old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
     return;
   }
   fc.forEach((f, i) => {

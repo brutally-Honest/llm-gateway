@@ -214,6 +214,32 @@ test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
   assert.equal(asked.filter((u) => u === path).length, 1, "a 404 is not retried");
 });
 
+// 073 AC20: the top bar's word is true on every page, so a session that is over, gone or could
+// not be read holds a stream too, and only one.
+test("aSessionThatIsNotRunningStillSaysWhetherTheGatewayIsThere", async () => {
+  const open = () => streams.filter((s) => s.readyState !== FakeEventSource.CLOSED);
+  const show = async (hash) => {
+    location.hash = hash;
+    for (const fn of listeners.hashchange) fn();
+    for (let i = 0; i < 4; i++) await settle();
+  };
+  replies["/api/sessions/over/view"] = viewOf("Over", false);
+  plans["/api/sessions/nowhere/view"] = [{ status: 404, statusText: "Not Found", code: "not_found", message: "no such session" }];
+  plans["/api/sessions/unread/view"] = [{ status: 500, statusText: "Internal Server Error", message: "store broke" }];
+  for (const id of ["over", "nowhere", "unread"]) {
+    await show(`#/sessions/${id}`);
+    assert.equal(open().length, 1, `${id}: one stream`);
+    assert.match(open()[0].url, /\/api\/stream$/, `${id}: the stream of a page with nothing to update`);
+  }
+  // "Try again" reads the session again and does not leave a second stream behind
+  replies["/api/sessions/unread/view"] = viewOf("Read now", true);
+  all(byId("app")).find((e) => e.tagName === "button" && textOf(e) === "Try again").fire("click");
+  for (let i = 0; i < 4; i++) await settle();
+  assert.match(textOf(byId("app")), /Read now/);
+  assert.equal(open().length, 1);
+  assert.match(open()[0].url, /\/api\/sessions\/unread\/stream/);
+});
+
 test("aServerErrorShowsItsMessageAndNoTurnsSkeleton", async () => {
   const path = "/api/sessions/broken/view";
   plans[path] = [{ status: 500, statusText: "Internal Server Error", message: "store broke" }];

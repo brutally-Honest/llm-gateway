@@ -62,3 +62,18 @@ test("liveUpdateKeepsAnOpenChipPanelOpenAndUpdated", () => {
   assert.deepEqual(rows(again), ["#1 ✗ failed Bash npm test 1.0s Error: one", "#2 ✗ failed Bash go vet 1.0s Error: two"], "(b) the panel shows the new failure");
   assert.equal(chip(again).textContent, "✗ 2 failed", "(c) the chip's count updated");
 });
+
+// The first hook of a turn can arrive before its first model call: the mark in the turn's head
+// goes from "No model calls" (a chip part) to the plain "◷ running", and back when the turn ends.
+test("aMarkInATurnsHeadChangesItsWordWhateverItWasBuiltFrom", async () => {
+  const { turnNode, updateTurn } = await import("../web/story.js");
+  const turn = (over) => ({ n: 1, hash: "h", prompt: "p", at: "2026-11-10T10:00:00Z", clock_ms: 1000, counts: {}, steps: [], hook_tools: [], loose: [], ...over });
+  const ctx = { isOpen: () => false, setOpen: () => {}, severalModels: () => false };
+  const box = turnNode(turn({ hooks_only: true }), ctx);
+  const chips = () => withClass(box, "chip").map((c) => textOf(c).trim());
+  assert.deepEqual(chips(), ["No model calls"]);
+  updateTurn(box, turn({ end: { glyph: "◷", word: "running" } }), ctx);
+  assert.deepEqual(chips(), ["◷ running"]);
+  updateTurn(box, turn({ hooks_only: true }), ctx);
+  assert.deepEqual(chips(), ["No model calls"]);
+});
