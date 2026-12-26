@@ -164,6 +164,9 @@ func TestMergeRemovesProxyVarsWhenOff(t *testing.T) {
 	}
 	doc, _ := mergeOK(t, string(first), settingsWith(nil))
 	for _, k := range ownedEnv {
+		if k == HintHeadersKey {
+			continue // written with or without network effects, so it stays
+		}
 		if dig(doc, "env", k) != nil {
 			t.Fatalf("%s kept after network effects went off", k)
 		}
@@ -171,6 +174,139 @@ func TestMergeRemovesProxyVarsWhenOff(t *testing.T) {
 	if dig(doc, "env", "FOO") != "1" || dig(doc, "env", "ANTHROPIC_BASE_URL") != base {
 		t.Fatalf("env %v", doc["env"])
 	}
+	if dig(doc, "env", HintHeadersKey) != "1" {
+		t.Fatalf("%s is %v, want 1", HintHeadersKey, dig(doc, "env", HintHeadersKey))
+	}
+}
+
+// The hint variable is written in both forms of the settings: with network effects and
+// without. A printed document with network effects carries it too; without them the
+// printed document has no env block, as before (spec 070 AC19).
+func TestHintHeadersWritten(t *testing.T) {
+	for name, doc := range map[string][]byte{
+		"install without network": settingsWith(nil),
+		"install with network":    settingsWith(netOn(true)),
+		"printed with network":    SettingsDoc(addr, netOn(false)),
+	} {
+		var d struct {
+			Env map[string]string `json:"env"`
+		}
+		if err := json.Unmarshal(doc, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Env[HintHeadersKey] != "1" {
+			t.Errorf("%s: env %v lacks %s=1", name, d.Env, HintHeadersKey)
+		}
+	}
+	var printed struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(SettingsDoc(addr, nil), &printed); err != nil || printed.Env != nil {
+		t.Fatalf("printed without network: env %v, err %v", printed.Env, err)
+	}
+}
+
+// A file the released version wrote has no hint variable. Install adds it and changes
+// nothing else: the decoded document is the old one plus that one value, and a second
+// install changes nothing.
+func TestMergeUpgradesReleasedFile(t *testing.T) {
+	// The file the released version wrote: today's document without the hint variable,
+	// plus the user's own keys.
+	var released map[string]any
+	if err := json.Unmarshal(settingsWith(netOn(true)), &released); err != nil {
+		t.Fatal(err)
+	}
+	delete(released["env"].(map[string]any), HintHeadersKey)
+	released["model"] = "x"
+	released["env"].(map[string]any)["FOO"] = "bar"
+	released["sandbox"].(map[string]any)["network"].(map[string]any)["allowAllUnixSockets"] = true
+	old, err := encodeSettings(released)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	merged, _, err := MergeSettings(old, settingsWith(netOn(true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after map[string]any
+	if err := json.Unmarshal(merged, &after); err != nil {
+		t.Fatal(err)
+	}
+	if dig(after, "env", HintHeadersKey) != "1" {
+		t.Fatalf("%s not added: %v", HintHeadersKey, after["env"])
+	}
+	delete(after["env"].(map[string]any), HintHeadersKey)
+	if !jsonEqual(released, after) {
+		t.Fatalf("more than the hint variable changed:\nbefore %v\nafter  %v", released, after)
+	}
+	again, reordered, err := MergeSettings(merged, settingsWith(netOn(true)))
+	if err != nil || reordered || string(again) != string(merged) {
+		t.Fatalf("second install changed the file (reordered %v, err %v)", reordered, err)
+	}
+}
+
+// A user value for the hint variable is an owned value: install's wins, as for any owned key.
+func TestMergeHintUserValueInstallWins(t *testing.T) {
+	doc, _ := mergeOK(t, `{"env":{"CLAUDE_CODE_GATEWAY_HINT_HEADERS":"0"}}`, settingsWith(nil))
+	if dig(doc, "env", HintHeadersKey) != "1" {
+		t.Fatalf("user value won: %v", doc["env"])
+	}
+}
+
+// OwnedSettings, the part the Plan diffs, shows the hint variable, so an upgrade's diff
+// names it.
+func TestOwnedSettingsShowsHint(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(OwnedSettings(settingsWith(nil)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if dig(doc, "env", HintHeadersKey) != "1" {
+		t.Fatalf("owned view lacks %s: %v", HintHeadersKey, doc)
+	}
+}
+
+// HintAdvice names a gap in the hint variable and is silent on the gateway's own file.
+func TestHintAdvice(t *testing.T) {
+	cases := map[string]struct {
+		data []byte
+		want string
+	}{
+		"written":  {settingsWith(nil), ""},
+		"missing":  {[]byte(`{"env":{"ANTHROPIC_BASE_URL":"` + base + `"}}`), "CLAUDE_CODE_GATEWAY_HINT_HEADERS is not set, the config gives 1"},
+		"set to 0": {[]byte(`{"env":{"CLAUDE_CODE_GATEWAY_HINT_HEADERS":"0"}}`), "CLAUDE_CODE_GATEWAY_HINT_HEADERS is 0, the config gives 1"},
+		"not JSON": {[]byte("{"), ""},
+		"no env":   {[]byte(`{}`), "CLAUDE_CODE_GATEWAY_HINT_HEADERS is not set, the config gives 1"},
+		"set to 1": {[]byte(`{"env":{"CLAUDE_CODE_GATEWAY_HINT_HEADERS":"1"}}`), ""},
+	}
+	for name, c := range cases {
+		if got := HintAdvice(c.data); got != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// A file without the hint variable is not a failure of CheckSettings: doctor reports the gap
+// through HintAdvice. Any other difference still fails.
+func TestCheckSettingsHintIsNotAFailure(t *testing.T) {
+	good := InstallSettings(addr, base, nil)
+	released := []byte(strings.Replace(string(good), `"CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"`, `"FOO": "bar"`, 1))
+	if why := CheckSettings(released, good, addr, base); why != "" {
+		t.Fatalf("a file without the hint variable fails: %s", why)
+	}
+	if HintAdvice(released) == "" {
+		t.Fatal("the gap is not reported")
+	}
+	moved := []byte(strings.Replace(string(released), addr, "127.0.0.1:1", 1))
+	if why := CheckSettings(moved, good, addr, base); why == "" {
+		t.Fatal("another difference passes")
+	}
+}
+
+func jsonEqual(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
 }
 
 func TestMergeInvalidJSON(t *testing.T) {

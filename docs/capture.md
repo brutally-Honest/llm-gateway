@@ -74,6 +74,33 @@ Raw bodies are stored whole, so raw request storage grows with each turn of a se
 Nothing is deleted on its own unless you set `capture.keep_days`. You can also delete old
 data by hand; see [section 6](#6-cleanup).
 
+**The store schema is version 8** (`PRAGMA user_version`). Version 8 adds
+`hook_events.duration_ms`, the run time a hook reports for a tool call. It is NULL on rows
+stored before this version and on hooks that send none. It also adds a partial index on
+`effects` for file changes, which a file's history across sessions reads. The change is made
+when the gateway starts. A gateway older than 1.2.0 cannot open the store after this upgrade: it
+refuses with `schema newer than gateway`. Back up the store first
+([section 7](#7-back-up-the-store)), then start the new version, and do not run an older one
+against the store again.
+
+**Who sent a call.** Each call's agent is read from its stored request headers when a view is
+built. `X-Claude-Code-Agent-Id` names the subagent that sent it, and
+`X-Claude-Code-Parent-Agent-Id` the subagent it was started under. Nothing new is written for
+this, so sessions stored before 1.2.0 are split too. A call with no such header, from an older
+Claude Code, follows the older text rules, and a subagent found that way is marked as guessed.
+With `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` (set by `gateway install`, see
+[claude-code.md](clients/claude-code.md#save-the-printed-settings-file)), Claude Code also
+sends `X-Claude-Code-Request-Class`. The gateway reads that class: `main`, `subagent` and
+`workflow` for an agent's own calls, and `auxiliary` (a helper call) or `compaction` for side
+calls. A class decides a side call before the text rules do. The variable also makes Claude
+Code send the agent type, the prompt id and the previous tool durations. The gateway stores
+those headers as sent and does not read them. Without the variable, side calls are recognised
+by their text alone.
+
+**`!` commands.** A `!` command you ran reaches the gateway as text inside a request, with its
+output. Claude Code does not send its exit code, its start time or its duration, so the gateway
+never stores them. The pages and the commands say "not reported" for each.
+
 ### Unassigned connections
 
 A network connection that no session claims is kept with no session. The web UI groups

@@ -394,7 +394,7 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   assert.equal(ring.parentNode, slot, "the ring sits in the dot's slot");
   assert.equal(slot.parentNode, head);
   const kids = head.children.filter((e) => e.tagName !== "dialog" && e.className !== "health-banner");
-  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
+  assert.deepEqual(kids.map((e) => e.className), ["brand", "crumbs", "nav-files", "live-slot", "live-note", "help-open", "settings-open"], "nothing between the dot and the buttons but the note");
   m.setLive("Live updates connected", "ok");
   m.showStandIn(true);
   assert.equal(slot.className, "live-slot standin");

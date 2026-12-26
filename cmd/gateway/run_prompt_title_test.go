@@ -78,8 +78,9 @@ func TestRun_PromptTitleRuleReachesTheView(t *testing.T) {
 	if len(view.Turns) != 2 {
 		t.Fatalf("turns = %+v, want 2", view.Turns)
 	}
-	if got := view.Turns[0].Title; got != "(system) tool loaded" {
-		t.Errorf("turn 1 title = %q, want %q", got, "(system) tool loaded")
+	// a text the client wrote starts no turn (spec 070 AC7): its call comes before the first
+	if got := view.Turns[0].Title; got != "Before the first prompt" {
+		t.Errorf("title of the calls before turn 1 = %q, want %q", got, "Before the first prompt")
 	}
 	if got := view.Turns[1].Title; got != "fix the login button" {
 		t.Errorf("turn 2 title = %q, want %q", got, "fix the login button")

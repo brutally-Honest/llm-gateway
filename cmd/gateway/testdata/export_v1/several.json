@@ -1,0 +1,2450 @@
+{
+  "format": "llm-gateway.sessions-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "sessions": [
+    {
+      "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtcGFyYWxsZWwiXQ",
+      "incomplete": false,
+      "session": {
+        "version": "",
+        "overview": {
+          "title": "Map the API and run the slow tests.",
+          "title_source": "prompt",
+          "status": {
+            "glyph": "■",
+            "word": "ended"
+          },
+          "from": "2026-07-06T10:00:00Z",
+          "to": "2026-07-06T10:01:18Z",
+          "folder": "~/app",
+          "folder_full": "/home/demo/app",
+          "account": {
+            "label": "~/.claude",
+            "folder": "~/.claude",
+            "folder_full": "/home/demo/.claude",
+            "orgs": []
+          },
+          "models": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "claude-sonnet-5-5"
+          ],
+          "client": "claude-code",
+          "key": "fx-parallel",
+          "turns": 4,
+          "calls": 10,
+          "time": {
+            "clock_ms": 78000,
+            "model_ms": 14000,
+            "tool_ms": 0,
+            "wait_ms": 2000,
+            "between_ms": 62000
+          },
+          "files": {
+            "changed": 1,
+            "added": 2,
+            "removed": 0,
+            "read": 0
+          },
+          "commands": {
+            "count": 1,
+            "longest": "make test",
+            "longest_ms": 60000
+          },
+          "sites": {
+            "count": 0,
+            "connections": 0
+          },
+          "context": {
+            "last": 4710
+          },
+          "needs_look": null,
+          "more_look": 0,
+          "look_kinds": [],
+          "tokens": {
+            "input": 1055,
+            "output": 2165,
+            "cache_write": 5000,
+            "cache_read": 40550,
+            "incomplete": false,
+            "cost": {
+              "usd": "0.0450937",
+              "source": "Anthropic",
+              "priced": 10,
+              "no_price": 0,
+              "no_price_models": [],
+              "no_usage": 0,
+              "errored": 0,
+              "estimated": 10,
+              "at_least": 0,
+              "partial": false
+            }
+          }
+        },
+        "side_calls": [],
+        "secrets": [],
+        "secret_attempts": [],
+        "turns": [
+          {
+            "n": 1,
+            "hash": "f0342606f5b98b7b",
+            "prompt": "Map the API and run the slow tests.",
+            "title": "Map the API and run the slow tests.",
+            "at": "2026-07-06T10:00:00Z",
+            "models": [
+              "claude-opus-5-5",
+              "claude-sonnet-5-5",
+              "claude-haiku-5-5"
+            ],
+            "clock_ms": 9000,
+            "model_ms": 7000,
+            "tool_ms": 0,
+            "wait_ms": 2000,
+            "counts": {
+              "calls": 7,
+              "tools": 5,
+              "changed": 0,
+              "read": 0,
+              "searched": 1,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 1,
+                "exchange_id": "fx-parallel-01",
+                "at": "2026-07-06T10:00:01Z",
+                "dur_ms": 4000,
+                "did": "wrote",
+                "tools": [
+                  {
+                    "id": "toolu_fx-parallel_t1",
+                    "name": "Agent",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "agent",
+                    "summary": "Explore · Map the API routes",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 500,
+                    "call_n": 1,
+                    "short": "#1 Agent Explore · Map",
+                    "turn": 1,
+                    "sub": {
+                      "label": "Explore",
+                      "calls": 3,
+                      "steps": [
+                        {
+                          "n": 2,
+                          "exchange_id": "fx-parallel-02",
+                          "at": "2026-07-06T10:00:06Z",
+                          "dur_ms": 3000,
+                          "did": "wrote",
+                          "agent": "Explore",
+                          "tools": [
+                            {
+                              "id": "toolu_fx-parallel_t3",
+                              "name": "Grep",
+                              "state": {
+                                "glyph": "✓",
+                                "word": "ok"
+                              },
+                              "chip": "ok",
+                              "kind": "search",
+                              "summary": "“mount”",
+                              "added": -1,
+                              "removed": -1,
+                              "dur_ms": 1200,
+                              "call_n": 2,
+                              "agent": "Explore",
+                              "short": "#2 Grep (agent) “mount”",
+                              "turn": 1
+                            }
+                          ]
+                        },
+                        {
+                          "n": 6,
+                          "exchange_id": "fx-parallel-06",
+                          "at": "2026-07-06T10:00:12Z",
+                          "dur_ms": 3000,
+                          "did": "wrote",
+                          "agent": "Explore",
+                          "tools": [
+                            {
+                              "id": "toolu_fx-parallel_t5",
+                              "name": "Write",
+                              "state": {
+                                "glyph": "✓",
+                                "word": "ok"
+                              },
+                              "chip": "ok",
+                              "kind": "file",
+                              "summary": "routes.md",
+                              "full_path": "/home/demo/app/routes.md",
+                              "added": 3,
+                              "removed": -1,
+                              "dur_ms": 200,
+                              "call_n": 6,
+                              "agent": "Explore",
+                              "short": "#6 Write (agent) routes.md",
+                              "turn": 2
+                            }
+                          ]
+                        },
+                        {
+                          "n": 7,
+                          "exchange_id": "fx-parallel-07",
+                          "at": "2026-07-06T10:00:16Z",
+                          "dur_ms": 4000,
+                          "did": "reported back to the main agent",
+                          "agent": "Explore"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "toolu_fx-parallel_t2",
+                    "name": "Agent",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "agent",
+                    "summary": "general-purpose · Run the slow tests",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 500,
+                    "call_n": 1,
+                    "short": "#1 Agent general-purpose · Run",
+                    "turn": 1,
+                    "sub": {
+                      "label": "general-purpose",
+                      "calls": 2,
+                      "steps": [
+                        {
+                          "n": 3,
+                          "exchange_id": "fx-parallel-03",
+                          "at": "2026-07-06T10:00:06.5Z",
+                          "dur_ms": 2000,
+                          "did": "wrote",
+                          "agent": "general-purpose",
+                          "tools": [
+                            {
+                              "id": "toolu_fx-parallel_t4",
+                              "name": "Bash",
+                              "state": {
+                                "glyph": "✓",
+                                "word": "ok"
+                              },
+                              "chip": "ok",
+                              "kind": "command",
+                              "summary": "make test",
+                              "added": -1,
+                              "removed": -1,
+                              "dur_ms": 60000,
+                              "call_n": 3,
+                              "agent": "general-purpose",
+                              "short": "#3 Bash (agent) make test",
+                              "turn": 1
+                            }
+                          ]
+                        },
+                        {
+                          "n": 9,
+                          "exchange_id": "fx-parallel-08",
+                          "at": "2026-07-06T10:01:10Z",
+                          "dur_ms": 3000,
+                          "did": "reported back to the main agent",
+                          "agent": "general-purpose"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "n": 4,
+                "exchange_id": "fx-parallel-04",
+                "at": "2026-07-06T10:00:07Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Both agents are running.",
+            "answer_call": 4,
+            "figure": "boxes"
+          },
+          {
+            "n": 2,
+            "hash": "4a991b4450abec29",
+            "prompt": "\u003ctask\u003eList every route.\u003c/task\u003e\n\u003crecent_steps\u003eGrep mount\u003c/recent_steps\u003e\nName the step.",
+            "title": "\u003ctask\u003eList every route.\u003c/task\u003e \u003crecent_steps\u003eGrep mount\u003c/recent_steps\u003e Name the step.",
+            "at": "2026-07-06T10:00:10Z",
+            "models": [
+              "claude-haiku-5-5",
+              "claude-sonnet-5-5"
+            ],
+            "clock_ms": 1000,
+            "model_ms": 1000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 1,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 5,
+                "exchange_id": "fx-parallel-05",
+                "at": "2026-07-06T10:00:10Z",
+                "dur_ms": 1000,
+                "did": "wrote the answer"
+              }
+            ],
+            "loose": [
+              {
+                "id": 1,
+                "kind": "change",
+                "at": "2026-07-06T10:00:15.1Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "routes.md",
+                "full_path": "/home/demo/app/routes.md",
+                "change": "modified",
+                "size": 19,
+                "added": 2,
+                "removed": 0,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "#3 Bash, #6 Write",
+                "turn": 2,
+                "where": "turn 2"
+              }
+            ],
+            "answer": "Searching the routes",
+            "answer_call": 5,
+            "figure": "boxes"
+          },
+          {
+            "n": 3,
+            "hash": "fded5f3f8a6eb6d1",
+            "prompt": "",
+            "title": "",
+            "reminders": [
+              "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Map the API routes\" completed\u003c/summary\u003e\n\u003cresult\u003eThere are 2 routes.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+            ],
+            "at": "2026-07-06T10:00:21Z",
+            "models": [
+              "claude-opus-5-5",
+              "claude-haiku-5-5"
+            ],
+            "clock_ms": 3000,
+            "model_ms": 3000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 8,
+                "exchange_id": "fx-parallel-09",
+                "at": "2026-07-06T10:00:21Z",
+                "dur_ms": 3000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "The API has 2 routes.",
+            "answer_call": 8,
+            "figure": "boxes"
+          },
+          {
+            "n": 4,
+            "hash": "3e96fc6ac544e306",
+            "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Map the API routes\" completed\u003c/summary\u003e\n\u003cresult\u003eThere are 2 routes.\u003c/result\u003e\n\u003c/task-notification\u003e",
+            "title": "Agent \"Map the API routes\" completed",
+            "at": "2026-07-06T10:00:21Z",
+            "clock_ms": 0,
+            "model_ms": 0,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "hooks_only": true,
+            "background": true,
+            "counts": {
+              "calls": 0,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            }
+          },
+          {
+            "n": 5,
+            "hash": "781118fa7eb67b86",
+            "prompt": "",
+            "title": "",
+            "reminders": [
+              "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Run the slow tests\" completed\u003c/summary\u003e\n\u003cresult\u003eAll 120 tests pass.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+            ],
+            "at": "2026-07-06T10:01:14Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 3000,
+            "model_ms": 3000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 10,
+                "exchange_id": "fx-parallel-10",
+                "at": "2026-07-06T10:01:14Z",
+                "dur_ms": 3000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "The tests pass too.",
+            "answer_call": 10,
+            "figure": "boxes"
+          },
+          {
+            "n": 6,
+            "hash": "17759b22c0fd6f8b",
+            "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Run the slow tests\" completed\u003c/summary\u003e\n\u003cresult\u003eAll 120 tests pass.\u003c/result\u003e\n\u003c/task-notification\u003e",
+            "title": "Agent \"Run the slow tests\" completed",
+            "at": "2026-07-06T10:01:14Z",
+            "clock_ms": 0,
+            "model_ms": 0,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "hooks_only": true,
+            "background": true,
+            "counts": {
+              "calls": 0,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            }
+          }
+        ],
+        "between": [],
+        "files": {
+          "changed": [
+            {
+              "path": "routes.md",
+              "full_path": "/home/demo/app/routes.md",
+              "added": 2,
+              "removed": 0,
+              "lines": true,
+              "last": {
+                "id": 1,
+                "kind": "change",
+                "at": "2026-07-06T10:00:15.1Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "routes.md",
+                "full_path": "/home/demo/app/routes.md",
+                "change": "modified",
+                "size": 19,
+                "added": 2,
+                "removed": 0,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "#3 Bash, #6 Write",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 1,
+                  "kind": "change",
+                  "at": "2026-07-06T10:00:15.1Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "routes.md",
+                  "full_path": "/home/demo/app/routes.md",
+                  "change": "modified",
+                  "size": 19,
+                  "added": 2,
+                  "removed": 0,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "#3 Bash, #6 Write",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            }
+          ],
+          "read": [],
+          "searches": [
+            {
+              "tool_id": "toolu_fx-parallel_t3",
+              "name": "Grep",
+              "summary": "“mount”",
+              "where": "turn 1",
+              "agent": "Explore"
+            }
+          ],
+          "by_turn": [
+            {
+              "label": "Turn 2",
+              "turn": 2,
+              "files": [
+                {
+                  "path": "routes.md",
+                  "full_path": "/home/demo/app/routes.md",
+                  "added": 2,
+                  "removed": 0,
+                  "lines": true,
+                  "last": {
+                    "id": 1,
+                    "kind": "change",
+                    "at": "2026-07-06T10:00:15.1Z",
+                    "what": {
+                      "glyph": "~",
+                      "word": "modified"
+                    },
+                    "path": "routes.md",
+                    "full_path": "/home/demo/app/routes.md",
+                    "change": "modified",
+                    "size": 19,
+                    "added": 2,
+                    "removed": 0,
+                    "has_diff": true,
+                    "has_copy": true,
+                    "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                    "during": "#3 Bash, #6 Write",
+                    "turn": 2,
+                    "where": "turn 2"
+                  },
+                  "changes": [
+                    {
+                      "id": 1,
+                      "kind": "change",
+                      "at": "2026-07-06T10:00:15.1Z",
+                      "what": {
+                        "glyph": "~",
+                        "word": "modified"
+                      },
+                      "path": "routes.md",
+                      "full_path": "/home/demo/app/routes.md",
+                      "change": "modified",
+                      "size": 19,
+                      "added": 2,
+                      "removed": 0,
+                      "has_diff": true,
+                      "has_copy": true,
+                      "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                      "during": "#3 Bash, #6 Write",
+                      "turn": 2,
+                      "where": "turn 2"
+                    }
+                  ],
+                  "reads": []
+                }
+              ]
+            }
+          ],
+          "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+        },
+        "commands": {
+          "items": [
+            {
+              "tool_id": "toolu_fx-parallel_t4",
+              "summary": "make test",
+              "state": {
+                "glyph": "✓",
+                "word": "ok"
+              },
+              "chip": "ok",
+              "turn": 1,
+              "dur_ms": 60000,
+              "did": "nothing changed"
+            }
+          ],
+          "coverage": "Every shell command the client's hooks or model calls show, in the order it ran."
+        },
+        "sites": {
+          "items": [],
+          "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+          "empty": "No connections through the gateway's proxy were seen in this session."
+        },
+        "context": {
+          "now": 4710,
+          "first": 4611,
+          "growth": 99,
+          "peak": 4710,
+          "main": [
+            {
+              "n": 1,
+              "exchange_id": "fx-parallel-01",
+              "turn": 1,
+              "ctx": 4611,
+              "delta": null,
+              "why": "first call: system prompt, tool definitions and your prompt"
+            },
+            {
+              "n": 4,
+              "exchange_id": "fx-parallel-04",
+              "turn": 1,
+              "ctx": 4644,
+              "delta": 33,
+              "why": "added #1's reply, 2 tool results (Agent ×2)"
+            },
+            {
+              "n": 5,
+              "exchange_id": "fx-parallel-05",
+              "turn": 2,
+              "ctx": 4655,
+              "delta": 11,
+              "why": "added #4's reply, your next prompt"
+            },
+            {
+              "n": 8,
+              "exchange_id": "fx-parallel-09",
+              "turn": 3,
+              "ctx": 4699,
+              "delta": 44,
+              "why": "added #5's reply, your next prompt"
+            },
+            {
+              "n": 10,
+              "exchange_id": "fx-parallel-10",
+              "turn": 5,
+              "ctx": 4710,
+              "delta": 11,
+              "why": "added #8's reply, your next prompt"
+            }
+          ],
+          "subs": [
+            {
+              "label": "Sub-agent Explore",
+              "rows": [
+                {
+                  "n": 2,
+                  "exchange_id": "fx-parallel-02",
+                  "turn": 1,
+                  "ctx": 4622,
+                  "delta": null,
+                  "why": "first call of the sub-agent: its instructions and task"
+                },
+                {
+                  "n": 6,
+                  "exchange_id": "fx-parallel-06",
+                  "turn": 2,
+                  "ctx": 4666,
+                  "delta": 44,
+                  "why": "added #2's reply, 1 tool result (Grep), your next prompt"
+                },
+                {
+                  "n": 7,
+                  "exchange_id": "fx-parallel-07",
+                  "turn": 2,
+                  "ctx": 4677,
+                  "delta": 11,
+                  "why": "added #6's reply, 1 tool result (Write)"
+                }
+              ]
+            },
+            {
+              "label": "Sub-agent general-purpose",
+              "rows": [
+                {
+                  "n": 3,
+                  "exchange_id": "fx-parallel-03",
+                  "turn": 1,
+                  "ctx": 4633,
+                  "delta": null,
+                  "why": "first call of the sub-agent: its instructions and task"
+                },
+                {
+                  "n": 9,
+                  "exchange_id": "fx-parallel-08",
+                  "turn": 3,
+                  "ctx": 4688,
+                  "delta": 55,
+                  "why": "added #3's reply, 1 tool result (Bash), your next prompt"
+                }
+              ]
+            }
+          ],
+          "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out.",
+          "note": "Turn 4 has no model calls captured. Turn 6 has no model calls captured."
+        }
+      },
+      "diffs": null
+    },
+    {
+      "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtYmFuZyJd",
+      "incomplete": false,
+      "session": {
+        "version": "",
+        "overview": {
+          "title": "Add a health route.",
+          "title_source": "prompt",
+          "status": {
+            "glyph": "■",
+            "word": "ended"
+          },
+          "from": "2026-07-06T10:00:00Z",
+          "to": "2026-07-06T10:04:22Z",
+          "folder": "~/app",
+          "folder_full": "/home/demo/app",
+          "account": {
+            "label": "~/.claude",
+            "folder": "~/.claude",
+            "folder_full": "/home/demo/.claude",
+            "orgs": []
+          },
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "client": "claude-code",
+          "key": "fx-bang",
+          "turns": 5,
+          "calls": 6,
+          "time": {
+            "clock_ms": 262000,
+            "model_ms": 13000,
+            "tool_ms": 1000,
+            "wait_ms": 2000,
+            "between_ms": 246000
+          },
+          "files": {
+            "changed": 0,
+            "added": 0,
+            "removed": 0,
+            "read": 0
+          },
+          "commands": {
+            "count": 1,
+            "longest": "git commit -am health",
+            "longest_ms": 1000
+          },
+          "sites": {
+            "count": 0,
+            "connections": 0
+          },
+          "context": {
+            "last": 4666
+          },
+          "needs_look": null,
+          "more_look": 0,
+          "look_kinds": [],
+          "tokens": {
+            "input": 621,
+            "output": 1263,
+            "cache_write": 3000,
+            "cache_read": 24210,
+            "incomplete": false,
+            "cost": {
+              "usd": "0.047586",
+              "source": "Anthropic",
+              "priced": 6,
+              "no_price": 0,
+              "no_price_models": [],
+              "no_usage": 0,
+              "errored": 0,
+              "estimated": 6,
+              "at_least": 0,
+              "partial": false
+            }
+          }
+        },
+        "side_calls": [],
+        "secrets": [],
+        "secret_attempts": [],
+        "turns": [
+          {
+            "n": 1,
+            "hash": "6d098a145b35e4e7",
+            "prompt": "Add a health route.",
+            "title": "Add a health route.",
+            "at": "2026-07-06T10:00:00Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 4000,
+            "model_ms": 3000,
+            "tool_ms": 0,
+            "wait_ms": 1000,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 1,
+                "exchange_id": "fx-bang-01",
+                "at": "2026-07-06T10:00:01Z",
+                "dur_ms": 3000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Added.",
+            "answer_call": 1,
+            "figure": "boxes"
+          },
+          {
+            "n": 2,
+            "hash": "41463e97bb800c68",
+            "prompt": "\u003clocal-command-caveat\u003eCaveat: the messages below were generated by the user while running local commands.\u003c/local-command-caveat\u003e\n\u003cbash-input\u003els\u003c/bash-input\u003e\n\u003cbash-stdout\u003eapi.go\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "title": "\u003cbash-input\u003els\u003c/bash-input\u003e \u003cbash-stdout\u003eapi.go \u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "at": "2026-07-06T10:01:00Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 2,
+                "exchange_id": "fx-bang-02",
+                "at": "2026-07-06T10:01:00Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "One file.",
+            "answer_call": 2,
+            "figure": "boxes"
+          },
+          {
+            "n": 3,
+            "hash": "695097be57a08baf",
+            "prompt": "\u003cbash-input\u003egit status --short\u003c/bash-input\u003e\n\u003cbash-stdout\u003e M api.go\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e\nCommit that.",
+            "title": "\u003cbash-input\u003egit status --short\u003c/bash-input\u003e \u003cbash-stdout\u003e M api.go \u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e Commit that",
+            "at": "2026-07-06T10:02:00Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 6000,
+            "model_ms": 4000,
+            "tool_ms": 1000,
+            "wait_ms": 1000,
+            "counts": {
+              "calls": 2,
+              "tools": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 3,
+                "exchange_id": "fx-bang-03",
+                "at": "2026-07-06T10:02:00Z",
+                "dur_ms": 2000,
+                "did": "wrote",
+                "tools": [
+                  {
+                    "id": "toolu_fx-bang_t1",
+                    "name": "Bash",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "command",
+                    "summary": "git commit -am health",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 1000,
+                    "call_n": 3,
+                    "short": "#3 Bash git commit",
+                    "turn": 3
+                  }
+                ]
+              },
+              {
+                "n": 4,
+                "exchange_id": "fx-bang-04",
+                "at": "2026-07-06T10:02:04Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Committed.",
+            "answer_call": 4,
+            "figure": "boxes"
+          },
+          {
+            "n": 4,
+            "hash": "03f866a416aa525a",
+            "prompt": "\u003clocal-command-caveat\u003eCaveat: the messages below were generated by the user while running local commands.\u003c/local-command-caveat\u003e\n\u003cbash-input\u003ego vet ./...\u003c/bash-input\u003e\n\u003cbash-stdout\u003e\u003c/bash-stdout\u003e\u003cbash-stderr\u003eapi.go:3: unused\u003c/bash-stderr\u003e\n\u003cbash-input\u003ecat api.go\u003c/bash-input\u003e\n\u003cbash-stdout\u003epackage api\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e\nFix the vet error.",
+            "title": "\u003cbash-input\u003ego vet ./...\u003c/bash-input\u003e \u003cbash-stdout\u003e\u003c/bash-stdout\u003e\u003cbash-stderr\u003eapi.go:3: unused\u003c/bash-stderr\u003e \u003cbash-input",
+            "at": "2026-07-06T10:03:20Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 5,
+                "exchange_id": "fx-bang-05",
+                "at": "2026-07-06T10:03:20Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Fixed.",
+            "answer_call": 5,
+            "figure": "boxes"
+          },
+          {
+            "n": 5,
+            "hash": "a3a3c08ec841816c",
+            "prompt": "\u003cbash-input\u003epwd\u003c/bash-input\u003e\n\u003cbash-stdout\u003e/home/demo/app\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "title": "\u003cbash-input\u003epwd\u003c/bash-input\u003e \u003cbash-stdout\u003e/home/demo/app \u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "at": "2026-07-06T10:04:20Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 6,
+                "exchange_id": "fx-bang-06",
+                "at": "2026-07-06T10:04:20Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "That is the project folder.",
+            "answer_call": 6,
+            "figure": "boxes"
+          }
+        ],
+        "between": [],
+        "files": {
+          "changed": [],
+          "read": [],
+          "searches": [],
+          "by_turn": [],
+          "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+          "empty": "No file changes, reads or searches were seen in this session."
+        },
+        "commands": {
+          "items": [
+            {
+              "tool_id": "toolu_fx-bang_t1",
+              "summary": "git commit -am health",
+              "state": {
+                "glyph": "✓",
+                "word": "ok"
+              },
+              "chip": "ok",
+              "turn": 3,
+              "dur_ms": 1000,
+              "did": "nothing changed"
+            }
+          ],
+          "coverage": "Every shell command the client's hooks or model calls show, in the order it ran."
+        },
+        "sites": {
+          "items": [],
+          "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+          "empty": "No connections through the gateway's proxy were seen in this session."
+        },
+        "context": {
+          "now": 4666,
+          "first": 4611,
+          "growth": 55,
+          "peak": 4666,
+          "main": [
+            {
+              "n": 1,
+              "exchange_id": "fx-bang-01",
+              "turn": 1,
+              "ctx": 4611,
+              "delta": null,
+              "why": "first call: system prompt, tool definitions and your prompt"
+            },
+            {
+              "n": 2,
+              "exchange_id": "fx-bang-02",
+              "turn": 2,
+              "ctx": 4622,
+              "delta": 11,
+              "why": "added #1's reply, your next prompt"
+            },
+            {
+              "n": 3,
+              "exchange_id": "fx-bang-03",
+              "turn": 3,
+              "ctx": 4633,
+              "delta": 11,
+              "why": "added #2's reply, your next prompt"
+            },
+            {
+              "n": 4,
+              "exchange_id": "fx-bang-04",
+              "turn": 3,
+              "ctx": 4644,
+              "delta": 11,
+              "why": "added #3's reply, 1 tool result (Bash)"
+            },
+            {
+              "n": 5,
+              "exchange_id": "fx-bang-05",
+              "turn": 4,
+              "ctx": 4655,
+              "delta": 11,
+              "why": "added #4's reply, your next prompt"
+            },
+            {
+              "n": 6,
+              "exchange_id": "fx-bang-06",
+              "turn": 5,
+              "ctx": 4666,
+              "delta": 11,
+              "why": "added #5's reply, your next prompt"
+            }
+          ],
+          "subs": [],
+          "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+        }
+      },
+      "diffs": null
+    },
+    {
+      "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtZm91cnJvd3MiXQ",
+      "incomplete": false,
+      "session": {
+        "version": "",
+        "overview": {
+          "title": "Review the three packages.",
+          "title_source": "prompt",
+          "status": {
+            "glyph": "■",
+            "word": "ended"
+          },
+          "from": "2026-07-06T10:00:00Z",
+          "to": "2026-07-06T10:02:03Z",
+          "folder": "~/app",
+          "folder_full": "/home/demo/app",
+          "account": {
+            "label": "~/.claude",
+            "folder": "~/.claude",
+            "folder_full": "/home/demo/.claude",
+            "orgs": []
+          },
+          "models": [
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+            "claude-made-up-1",
+            "claude-sonnet-5-5"
+          ],
+          "client": "claude-code",
+          "key": "fx-fourrows",
+          "turns": 8,
+          "calls": 12,
+          "time": {
+            "clock_ms": 123000,
+            "model_ms": 25000,
+            "tool_ms": 0,
+            "wait_ms": 6000,
+            "between_ms": 92000
+          },
+          "files": {
+            "changed": 0,
+            "added": 0,
+            "removed": 0,
+            "read": 0
+          },
+          "commands": {
+            "count": 0
+          },
+          "sites": {
+            "count": 0,
+            "connections": 0
+          },
+          "context": {
+            "last": 4732
+          },
+          "needs_look": null,
+          "more_look": 0,
+          "look_kinds": [],
+          "tokens": {
+            "input": 1278,
+            "output": 2634,
+            "cache_write": 6000,
+            "cache_read": 48780,
+            "incomplete": false,
+            "cost": {
+              "usd": "0.0701769",
+              "source": "Anthropic",
+              "priced": 11,
+              "no_price": 1,
+              "no_price_models": [
+                "claude-made-up-1"
+              ],
+              "no_usage": 0,
+              "errored": 0,
+              "estimated": 11,
+              "at_least": 0,
+              "partial": true
+            }
+          }
+        },
+        "side_calls": [],
+        "secrets": [],
+        "secret_attempts": [],
+        "turns": [
+          {
+            "n": 1,
+            "hash": "504bdf6488b1efad",
+            "prompt": "Review the three packages.",
+            "title": "Review the three packages.",
+            "at": "2026-07-06T10:00:00Z",
+            "models": [
+              "claude-opus-5-5",
+              "claude-sonnet-5-5",
+              "claude-haiku-5-5",
+              "claude-made-up-1"
+            ],
+            "end": {
+              "glyph": "■",
+              "word": "interrupted"
+            },
+            "clock_ms": 14000,
+            "model_ms": 9000,
+            "tool_ms": 0,
+            "wait_ms": 5000,
+            "counts": {
+              "calls": 4,
+              "tools": 3,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 1,
+                "exchange_id": "fx-fourrows-01",
+                "at": "2026-07-06T10:00:01Z",
+                "dur_ms": 3000,
+                "did": "wrote",
+                "tools": [
+                  {
+                    "id": "toolu_fx-fourrows_t1",
+                    "name": "Agent",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "agent",
+                    "summary": "Explore · Review api",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 500,
+                    "call_n": 1,
+                    "short": "#1 Agent Explore · Review",
+                    "turn": 1,
+                    "sub": {
+                      "label": "Explore",
+                      "calls": 1,
+                      "steps": [
+                        {
+                          "n": 2,
+                          "exchange_id": "fx-fourrows-02",
+                          "at": "2026-07-06T10:00:08Z",
+                          "dur_ms": 4000,
+                          "did": "reported back to the main agent",
+                          "agent": "Explore"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "toolu_fx-fourrows_t2",
+                    "name": "Agent",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "agent",
+                    "summary": "Explore · Review store",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 500,
+                    "call_n": 1,
+                    "short": "#1 Agent Explore · Review",
+                    "turn": 1,
+                    "sub": {
+                      "label": "Explore",
+                      "calls": 1,
+                      "steps": [
+                        {
+                          "n": 3,
+                          "exchange_id": "fx-fourrows-04",
+                          "at": "2026-07-06T10:00:09Z",
+                          "dur_ms": 4000,
+                          "did": "reported back to the main agent",
+                          "agent": "Explore"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": "toolu_fx-fourrows_t3",
+                    "name": "Agent",
+                    "state": {
+                      "glyph": "✓",
+                      "word": "ok"
+                    },
+                    "chip": "ok",
+                    "kind": "agent",
+                    "summary": "Explore · Review web",
+                    "added": -1,
+                    "removed": -1,
+                    "dur_ms": 500,
+                    "call_n": 1,
+                    "short": "#1 Agent Explore · Review",
+                    "turn": 1,
+                    "sub": {
+                      "label": "Explore",
+                      "calls": 1,
+                      "steps": [
+                        {
+                          "n": 4,
+                          "exchange_id": "fx-fourrows-05",
+                          "at": "2026-07-06T10:00:10Z",
+                          "dur_ms": 4000,
+                          "did": "reported back to the main agent",
+                          "agent": "Explore"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ],
+            "figure": "boxes"
+          },
+          {
+            "n": 2,
+            "hash": "6b9edaaf83cf76f6",
+            "prompt": "\u003ctask\u003eReview api now.\u003c/task\u003e\n\u003crecent_steps\u003eRead api.go\u003c/recent_steps\u003e\nName the step.",
+            "title": "\u003ctask\u003eReview api now.\u003c/task\u003e \u003crecent_steps\u003eRead api.go\u003c/recent_steps\u003e Name the step.",
+            "at": "2026-07-06T10:00:12Z",
+            "models": [
+              "claude-haiku-5-5",
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 4000,
+            "model_ms": 3000,
+            "tool_ms": 0,
+            "wait_ms": 1000,
+            "counts": {
+              "calls": 2,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 5,
+                "exchange_id": "fx-fourrows-03",
+                "at": "2026-07-06T10:00:12Z",
+                "dur_ms": 1000,
+                "did": "wrote the answer"
+              },
+              {
+                "n": 6,
+                "exchange_id": "fx-fourrows-06",
+                "at": "2026-07-06T10:00:14Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Three reviews are running.",
+            "answer_call": 6,
+            "figure": "boxes"
+          },
+          {
+            "n": 3,
+            "hash": "3aade52a8b1ef987",
+            "prompt": "",
+            "title": "",
+            "reminders": [
+              "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review api\" completed\u003c/summary\u003e\n\u003cresult\u003eReview api: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+            ],
+            "at": "2026-07-06T10:00:20Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 7,
+                "exchange_id": "fx-fourrows-07",
+                "at": "2026-07-06T10:00:20Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Review api is done.",
+            "answer_call": 7,
+            "figure": "boxes"
+          },
+          {
+            "n": 4,
+            "hash": "cc216d74f8e46200",
+            "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review api\" completed\u003c/summary\u003e\n\u003cresult\u003eReview api: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+            "title": "Agent \"Review api\" completed",
+            "at": "2026-07-06T10:00:20Z",
+            "clock_ms": 0,
+            "model_ms": 0,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "hooks_only": true,
+            "background": true,
+            "counts": {
+              "calls": 0,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            }
+          },
+          {
+            "n": 5,
+            "hash": "c4affd053237b5cb",
+            "prompt": "",
+            "title": "",
+            "reminders": [
+              "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review store\" completed\u003c/summary\u003e\n\u003cresult\u003eReview store: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+            ],
+            "at": "2026-07-06T10:00:25Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 8,
+                "exchange_id": "fx-fourrows-08",
+                "at": "2026-07-06T10:00:25Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Review store is done.",
+            "answer_call": 8,
+            "figure": "boxes"
+          },
+          {
+            "n": 6,
+            "hash": "a81e39b56cbc46b2",
+            "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review store\" completed\u003c/summary\u003e\n\u003cresult\u003eReview store: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+            "title": "Agent \"Review store\" completed",
+            "at": "2026-07-06T10:00:25Z",
+            "clock_ms": 0,
+            "model_ms": 0,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "hooks_only": true,
+            "background": true,
+            "counts": {
+              "calls": 0,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            }
+          },
+          {
+            "n": 7,
+            "hash": "c74bdee34a86655b",
+            "prompt": "",
+            "title": "",
+            "reminders": [
+              "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea4c9e8b7a6d50003\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t3\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review web\" completed\u003c/summary\u003e\n\u003cresult\u003eReview web: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+            ],
+            "at": "2026-07-06T10:00:30Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 9,
+                "exchange_id": "fx-fourrows-09",
+                "at": "2026-07-06T10:00:30Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Review web is done.",
+            "answer_call": 9,
+            "figure": "boxes"
+          },
+          {
+            "n": 8,
+            "hash": "ce1b30b1858faaca",
+            "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea4c9e8b7a6d50003\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-fourrows_t3\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Review web\" completed\u003c/summary\u003e\n\u003cresult\u003eReview web: no problem.\u003c/result\u003e\n\u003c/task-notification\u003e",
+            "title": "Agent \"Review web\" completed",
+            "at": "2026-07-06T10:00:30Z",
+            "clock_ms": 0,
+            "model_ms": 0,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "hooks_only": true,
+            "background": true,
+            "counts": {
+              "calls": 0,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            }
+          },
+          {
+            "n": 9,
+            "hash": "c841116e06b6454e",
+            "prompt": "Summarise the reviews.",
+            "title": "Summarise the reviews.",
+            "at": "2026-07-06T10:01:00Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 3000,
+            "model_ms": 3000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 10,
+                "exchange_id": "fx-fourrows-10",
+                "at": "2026-07-06T10:01:00Z",
+                "dur_ms": 3000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "No problem in any of the three.",
+            "answer_call": 10,
+            "figure": "boxes"
+          },
+          {
+            "n": 10,
+            "hash": "f3117d59a87b8d01",
+            "prompt": "\u003clocal-command-caveat\u003eCaveat: the messages below were generated by the user while running local commands.\u003c/local-command-caveat\u003e\n\u003cbash-input\u003egit log --oneline -1\u003c/bash-input\u003e\n\u003cbash-stdout\u003eabc123 add health\n\u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "title": "\u003cbash-input\u003egit log --oneline -1\u003c/bash-input\u003e \u003cbash-stdout\u003eabc123 add health \u003c/bash-stdout\u003e\u003cbash-stderr\u003e\u003c/bash-stderr\u003e",
+            "at": "2026-07-06T10:01:30Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 11,
+                "exchange_id": "fx-fourrows-11",
+                "at": "2026-07-06T10:01:30Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "One commit.",
+            "answer_call": 11,
+            "figure": "boxes"
+          },
+          {
+            "n": 11,
+            "hash": "e51f7bd184f78c14",
+            "prompt": "Thanks, stop here.",
+            "title": "Thanks, stop here.",
+            "at": "2026-07-06T10:02:00Z",
+            "models": [
+              "claude-opus-5-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 12,
+                "exchange_id": "fx-fourrows-12",
+                "at": "2026-07-06T10:02:00Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Stopping.",
+            "answer_call": 12,
+            "figure": "boxes"
+          }
+        ],
+        "between": [],
+        "files": {
+          "changed": [],
+          "read": [],
+          "searches": [],
+          "by_turn": [],
+          "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+          "empty": "No file changes, reads or searches were seen in this session."
+        },
+        "commands": {
+          "items": [],
+          "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+          "empty": "No shell commands were seen in this session."
+        },
+        "sites": {
+          "items": [],
+          "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+          "empty": "No connections through the gateway's proxy were seen in this session."
+        },
+        "context": {
+          "now": 4732,
+          "first": 4611,
+          "growth": 121,
+          "peak": 4732,
+          "main": [
+            {
+              "n": 1,
+              "exchange_id": "fx-fourrows-01",
+              "turn": 1,
+              "ctx": 4611,
+              "delta": null,
+              "why": "first call: system prompt, tool definitions and your prompt"
+            },
+            {
+              "n": 5,
+              "exchange_id": "fx-fourrows-03",
+              "turn": 2,
+              "ctx": 4633,
+              "delta": 22,
+              "why": "added #1's reply, 3 tool results (Agent ×3), your next prompt"
+            },
+            {
+              "n": 6,
+              "exchange_id": "fx-fourrows-06",
+              "turn": 2,
+              "ctx": 4666,
+              "delta": 33,
+              "why": "added #5's reply"
+            },
+            {
+              "n": 7,
+              "exchange_id": "fx-fourrows-07",
+              "turn": 3,
+              "ctx": 4677,
+              "delta": 11,
+              "why": "added #6's reply, your next prompt"
+            },
+            {
+              "n": 8,
+              "exchange_id": "fx-fourrows-08",
+              "turn": 5,
+              "ctx": 4688,
+              "delta": 11,
+              "why": "added #7's reply, your next prompt"
+            },
+            {
+              "n": 9,
+              "exchange_id": "fx-fourrows-09",
+              "turn": 7,
+              "ctx": 4699,
+              "delta": 11,
+              "why": "added #8's reply, your next prompt"
+            },
+            {
+              "n": 10,
+              "exchange_id": "fx-fourrows-10",
+              "turn": 9,
+              "ctx": 4710,
+              "delta": 11,
+              "why": "added #9's reply, your next prompt"
+            },
+            {
+              "n": 11,
+              "exchange_id": "fx-fourrows-11",
+              "turn": 10,
+              "ctx": 4721,
+              "delta": 11,
+              "why": "added #10's reply, your next prompt"
+            },
+            {
+              "n": 12,
+              "exchange_id": "fx-fourrows-12",
+              "turn": 11,
+              "ctx": 4732,
+              "delta": 11,
+              "why": "added #11's reply, your next prompt"
+            }
+          ],
+          "subs": [
+            {
+              "label": "Sub-agent Explore",
+              "rows": [
+                {
+                  "n": 2,
+                  "exchange_id": "fx-fourrows-02",
+                  "turn": 1,
+                  "ctx": 4622,
+                  "delta": null,
+                  "why": "first call of the sub-agent: its instructions and task"
+                }
+              ]
+            },
+            {
+              "label": "Sub-agent Explore",
+              "rows": [
+                {
+                  "n": 3,
+                  "exchange_id": "fx-fourrows-04",
+                  "turn": 1,
+                  "ctx": 4644,
+                  "delta": null,
+                  "why": "first call of the sub-agent: its instructions and task"
+                }
+              ]
+            },
+            {
+              "label": "Sub-agent Explore",
+              "rows": [
+                {
+                  "n": 4,
+                  "exchange_id": "fx-fourrows-05",
+                  "turn": 1,
+                  "ctx": 4655,
+                  "delta": null,
+                  "why": "first call of the sub-agent: its instructions and task"
+                }
+              ]
+            }
+          ],
+          "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out.",
+          "note": "Turn 4 has no model calls captured. Turn 6 has no model calls captured. Turn 8 has no model calls captured."
+        }
+      },
+      "diffs": null
+    },
+    {
+      "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiczA2MC1ub3JtYWwiXQ",
+      "incomplete": false,
+      "session": {
+        "version": "",
+        "overview": {
+          "title": "Refactor the greeting module.",
+          "title_source": "prompt",
+          "status": {
+            "glyph": "■",
+            "word": "ended"
+          },
+          "from": "2026-07-06T09:10:00Z",
+          "to": "2026-07-06T09:30:02Z",
+          "folder": "/work",
+          "folder_full": "/work",
+          "account": {
+            "label": "unknown",
+            "orgs": []
+          },
+          "models": [
+            "claude-sonnet-5"
+          ],
+          "client": "claude-code",
+          "key": "s060-normal",
+          "turns": 3,
+          "calls": 3,
+          "time": {
+            "clock_ms": 1202000,
+            "model_ms": 6000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "between_ms": 1196000
+          },
+          "files": {
+            "changed": 3,
+            "added": 8,
+            "removed": 3,
+            "read": 0
+          },
+          "commands": {
+            "count": 0
+          },
+          "sites": {
+            "count": 0,
+            "connections": 0
+          },
+          "context": {
+            "last": null
+          },
+          "needs_look": [
+            {
+              "kind": "unmatched",
+              "tone": "info",
+              "glyph": "?",
+              "title": "Edit normal/src/greet.go ran with no captured call asking for it",
+              "sub": "turn 1 · ? unmatched",
+              "go": "Open",
+              "target": {
+                "kind": "tool",
+                "id": "n-t1",
+                "turn": 1
+              }
+            },
+            {
+              "kind": "unmatched",
+              "tone": "info",
+              "glyph": "?",
+              "title": "Write normal/docs/notes.md ran with no captured call asking for it",
+              "sub": "turn 2 · ? unmatched",
+              "go": "Open",
+              "target": {
+                "kind": "tool",
+                "id": "n-t2",
+                "turn": 2
+              }
+            }
+          ],
+          "more_look": 0,
+          "look_kinds": [
+            {
+              "kind": "unmatched",
+              "count": 2,
+              "words": "2 unmatched tool calls"
+            }
+          ],
+          "tokens": {
+            "input": 3600,
+            "output": 720,
+            "cache_write": null,
+            "cache_read": null,
+            "incomplete": true,
+            "cost": {
+              "usd": "0.0144",
+              "source": "Anthropic",
+              "priced": 3,
+              "no_price": 0,
+              "no_price_models": [],
+              "no_usage": 0,
+              "errored": 0,
+              "estimated": 0,
+              "at_least": 3,
+              "partial": true
+            }
+          }
+        },
+        "side_calls": [],
+        "secrets": [],
+        "secret_attempts": [],
+        "turns": [
+          {
+            "n": 1,
+            "hash": "208e6aadc4c7a63f",
+            "prompt": "Refactor the greeting module.",
+            "title": "Refactor the greeting module.",
+            "at": "2026-07-06T09:10:00Z",
+            "models": [
+              "claude-sonnet-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "tools": 1,
+              "changed": 1,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 1,
+                "exchange_id": "s060-normal-01",
+                "at": "2026-07-06T09:10:00Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "hook_tools": [
+              {
+                "id": "n-t1",
+                "name": "Edit",
+                "state": {
+                  "glyph": "?",
+                  "word": "unmatched"
+                },
+                "chip": "unmatched",
+                "kind": "file",
+                "summary": "normal/src/greet.go",
+                "full_path": "/work/normal/src/greet.go",
+                "added": 0,
+                "removed": 0,
+                "dur_ms": 60000,
+                "short": "Edit normal/src/greet.go",
+                "turn": 1
+              }
+            ],
+            "loose": [
+              {
+                "id": 2,
+                "kind": "change",
+                "at": "2026-07-06T09:16:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "normal/src/greet.go",
+                "full_path": "/work/normal/src/greet.go",
+                "change": "modified",
+                "size": 146,
+                "added": 5,
+                "removed": 1,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Edit",
+                "turn": 1,
+                "where": "turn 1"
+              }
+            ],
+            "answer": "I will start with greet.go.",
+            "answer_call": 1,
+            "figure": "boxes"
+          },
+          {
+            "n": 2,
+            "hash": "a685295afea75456",
+            "prompt": "Handle an empty name too.",
+            "title": "Handle an empty name too.",
+            "at": "2026-07-06T09:20:00Z",
+            "models": [
+              "claude-sonnet-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "tools": 1,
+              "changed": 2,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 2,
+                "exchange_id": "s060-normal-02",
+                "at": "2026-07-06T09:20:00Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "hook_tools": [
+              {
+                "id": "n-t2",
+                "name": "Write",
+                "state": {
+                  "glyph": "?",
+                  "word": "unmatched"
+                },
+                "chip": "unmatched",
+                "kind": "file",
+                "summary": "normal/docs/notes.md",
+                "full_path": "/work/normal/docs/notes.md",
+                "added": 0,
+                "removed": -1,
+                "dur_ms": 60000,
+                "short": "Write normal/docs/notes.md",
+                "turn": 2
+              }
+            ],
+            "loose": [
+              {
+                "id": 3,
+                "kind": "change",
+                "at": "2026-07-06T09:26:00Z",
+                "what": {
+                  "glyph": "+",
+                  "word": "created"
+                },
+                "path": "normal/docs/notes.md",
+                "full_path": "/work/normal/docs/notes.md",
+                "change": "created",
+                "size": 49,
+                "added": 3,
+                "removed": 0,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Write",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              {
+                "id": 4,
+                "kind": "change",
+                "at": "2026-07-06T09:27:00Z",
+                "what": {
+                  "glyph": "−",
+                  "word": "deleted"
+                },
+                "path": "normal/old.txt",
+                "full_path": "/work/normal/old.txt",
+                "change": "deleted",
+                "added": 0,
+                "removed": 2,
+                "has_diff": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 2,
+                "where": "turn 2"
+              }
+            ],
+            "answer": "Done. Hello now uses world for an empty name.",
+            "answer_call": 2,
+            "figure": "boxes"
+          },
+          {
+            "n": 3,
+            "hash": "076e2a893b56978e",
+            "prompt": "Write a short note about it.",
+            "title": "Write a short note about it.",
+            "at": "2026-07-06T09:30:00Z",
+            "models": [
+              "claude-sonnet-5"
+            ],
+            "clock_ms": 2000,
+            "model_ms": 2000,
+            "tool_ms": 0,
+            "wait_ms": 0,
+            "counts": {
+              "calls": 1,
+              "changed": 0,
+              "read": 0,
+              "searched": 0,
+              "sites": 0,
+              "failed": 0
+            },
+            "steps": [
+              {
+                "n": 3,
+                "exchange_id": "s060-normal-03",
+                "at": "2026-07-06T09:30:00Z",
+                "dur_ms": 2000,
+                "did": "wrote the answer"
+              }
+            ],
+            "answer": "Added docs/notes.md.",
+            "answer_call": 3,
+            "figure": "boxes"
+          }
+        ],
+        "between": [],
+        "files": {
+          "changed": [
+            {
+              "path": "normal/src/greet.go",
+              "full_path": "/work/normal/src/greet.go",
+              "added": 5,
+              "removed": 1,
+              "lines": true,
+              "last": {
+                "id": 2,
+                "kind": "change",
+                "at": "2026-07-06T09:16:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "normal/src/greet.go",
+                "full_path": "/work/normal/src/greet.go",
+                "change": "modified",
+                "size": 146,
+                "added": 5,
+                "removed": 1,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Edit",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 2,
+                  "kind": "change",
+                  "at": "2026-07-06T09:16:00Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "normal/src/greet.go",
+                  "full_path": "/work/normal/src/greet.go",
+                  "change": "modified",
+                  "size": 146,
+                  "added": 5,
+                  "removed": 1,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "Edit",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "normal/docs/notes.md",
+              "full_path": "/work/normal/docs/notes.md",
+              "added": 3,
+              "removed": 0,
+              "lines": true,
+              "last": {
+                "id": 3,
+                "kind": "change",
+                "at": "2026-07-06T09:26:00Z",
+                "what": {
+                  "glyph": "+",
+                  "word": "created"
+                },
+                "path": "normal/docs/notes.md",
+                "full_path": "/work/normal/docs/notes.md",
+                "change": "created",
+                "size": 49,
+                "added": 3,
+                "removed": 0,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Write",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 3,
+                  "kind": "change",
+                  "at": "2026-07-06T09:26:00Z",
+                  "what": {
+                    "glyph": "+",
+                    "word": "created"
+                  },
+                  "path": "normal/docs/notes.md",
+                  "full_path": "/work/normal/docs/notes.md",
+                  "change": "created",
+                  "size": 49,
+                  "added": 3,
+                  "removed": 0,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "Write",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "normal/old.txt",
+              "full_path": "/work/normal/old.txt",
+              "added": 0,
+              "removed": 2,
+              "lines": true,
+              "last": {
+                "id": 4,
+                "kind": "change",
+                "at": "2026-07-06T09:27:00Z",
+                "what": {
+                  "glyph": "−",
+                  "word": "deleted"
+                },
+                "path": "normal/old.txt",
+                "full_path": "/work/normal/old.txt",
+                "change": "deleted",
+                "added": 0,
+                "removed": 2,
+                "has_diff": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 4,
+                  "kind": "change",
+                  "at": "2026-07-06T09:27:00Z",
+                  "what": {
+                    "glyph": "−",
+                    "word": "deleted"
+                  },
+                  "path": "normal/old.txt",
+                  "full_path": "/work/normal/old.txt",
+                  "change": "deleted",
+                  "added": 0,
+                  "removed": 2,
+                  "has_diff": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            }
+          ],
+          "read": [],
+          "searches": [],
+          "by_turn": [
+            {
+              "label": "Turn 1",
+              "turn": 1,
+              "files": [
+                {
+                  "path": "normal/src/greet.go",
+                  "full_path": "/work/normal/src/greet.go",
+                  "added": 5,
+                  "removed": 1,
+                  "lines": true,
+                  "last": {
+                    "id": 2,
+                    "kind": "change",
+                    "at": "2026-07-06T09:16:00Z",
+                    "what": {
+                      "glyph": "~",
+                      "word": "modified"
+                    },
+                    "path": "normal/src/greet.go",
+                    "full_path": "/work/normal/src/greet.go",
+                    "change": "modified",
+                    "size": 146,
+                    "added": 5,
+                    "removed": 1,
+                    "has_diff": true,
+                    "has_copy": true,
+                    "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                    "during": "Edit",
+                    "turn": 1,
+                    "where": "turn 1"
+                  },
+                  "changes": [
+                    {
+                      "id": 2,
+                      "kind": "change",
+                      "at": "2026-07-06T09:16:00Z",
+                      "what": {
+                        "glyph": "~",
+                        "word": "modified"
+                      },
+                      "path": "normal/src/greet.go",
+                      "full_path": "/work/normal/src/greet.go",
+                      "change": "modified",
+                      "size": 146,
+                      "added": 5,
+                      "removed": 1,
+                      "has_diff": true,
+                      "has_copy": true,
+                      "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                      "during": "Edit",
+                      "turn": 1,
+                      "where": "turn 1"
+                    }
+                  ],
+                  "reads": []
+                }
+              ]
+            },
+            {
+              "label": "Turn 2",
+              "turn": 2,
+              "files": [
+                {
+                  "path": "normal/docs/notes.md",
+                  "full_path": "/work/normal/docs/notes.md",
+                  "added": 3,
+                  "removed": 0,
+                  "lines": true,
+                  "last": {
+                    "id": 3,
+                    "kind": "change",
+                    "at": "2026-07-06T09:26:00Z",
+                    "what": {
+                      "glyph": "+",
+                      "word": "created"
+                    },
+                    "path": "normal/docs/notes.md",
+                    "full_path": "/work/normal/docs/notes.md",
+                    "change": "created",
+                    "size": 49,
+                    "added": 3,
+                    "removed": 0,
+                    "has_copy": true,
+                    "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                    "during": "Write",
+                    "turn": 2,
+                    "where": "turn 2"
+                  },
+                  "changes": [
+                    {
+                      "id": 3,
+                      "kind": "change",
+                      "at": "2026-07-06T09:26:00Z",
+                      "what": {
+                        "glyph": "+",
+                        "word": "created"
+                      },
+                      "path": "normal/docs/notes.md",
+                      "full_path": "/work/normal/docs/notes.md",
+                      "change": "created",
+                      "size": 49,
+                      "added": 3,
+                      "removed": 0,
+                      "has_copy": true,
+                      "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                      "during": "Write",
+                      "turn": 2,
+                      "where": "turn 2"
+                    }
+                  ],
+                  "reads": []
+                },
+                {
+                  "path": "normal/old.txt",
+                  "full_path": "/work/normal/old.txt",
+                  "added": 0,
+                  "removed": 2,
+                  "lines": true,
+                  "last": {
+                    "id": 4,
+                    "kind": "change",
+                    "at": "2026-07-06T09:27:00Z",
+                    "what": {
+                      "glyph": "−",
+                      "word": "deleted"
+                    },
+                    "path": "normal/old.txt",
+                    "full_path": "/work/normal/old.txt",
+                    "change": "deleted",
+                    "added": 0,
+                    "removed": 2,
+                    "has_diff": true,
+                    "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                    "turn": 2,
+                    "where": "turn 2"
+                  },
+                  "changes": [
+                    {
+                      "id": 4,
+                      "kind": "change",
+                      "at": "2026-07-06T09:27:00Z",
+                      "what": {
+                        "glyph": "−",
+                        "word": "deleted"
+                      },
+                      "path": "normal/old.txt",
+                      "full_path": "/work/normal/old.txt",
+                      "change": "deleted",
+                      "added": 0,
+                      "removed": 2,
+                      "has_diff": true,
+                      "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                      "turn": 2,
+                      "where": "turn 2"
+                    }
+                  ],
+                  "reads": []
+                }
+              ]
+            }
+          ],
+          "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+        },
+        "commands": {
+          "items": [],
+          "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+          "empty": "No shell commands were seen in this session."
+        },
+        "sites": {
+          "items": [],
+          "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+          "empty": "No connections through the gateway's proxy were seen in this session."
+        },
+        "context": {
+          "now": null,
+          "first": null,
+          "growth": null,
+          "peak": 0,
+          "main": [
+            {
+              "n": 1,
+              "exchange_id": "s060-normal-01",
+              "turn": 1,
+              "ctx": null,
+              "delta": null,
+              "why": "first call: system prompt, tool definitions and your prompt"
+            },
+            {
+              "n": 2,
+              "exchange_id": "s060-normal-02",
+              "turn": 2,
+              "ctx": null,
+              "delta": null,
+              "why": "added #1's reply, your next prompt"
+            },
+            {
+              "n": 3,
+              "exchange_id": "s060-normal-03",
+              "turn": 3,
+              "ctx": null,
+              "delta": null,
+              "why": "added #2's reply, your next prompt"
+            }
+          ],
+          "subs": [],
+          "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+        }
+      },
+      "diffs": null
+    }
+  ]
+}

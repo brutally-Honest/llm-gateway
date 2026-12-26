@@ -120,3 +120,33 @@ func TestProfile_EmptyHeaderIsPresent(t *testing.T) {
 		t.Fatalf("SessionKey() = %q, %v, want empty and present", got, ok)
 	}
 }
+
+// 070 AC1, AC3: the agent, its parent and whether a call is a side call come from the
+// request's headers; a class this gateway does not know leaves that to the text rules.
+func TestProfile_CallAgent(t *testing.T) {
+	const id, parent, class = "x-claude-code-agent-id", "x-claude-code-parent-agent-id", "x-claude-code-request-class"
+	for _, c := range []struct {
+		name string
+		set  map[string]string
+		want core.CallAgent
+	}{
+		{"main, no hints", nil, core.CallAgent{}},
+		{"subagent", map[string]string{id: "a1"}, core.CallAgent{ID: "a1"}},
+		{"nested", map[string]string{id: "a2", parent: "a1"}, core.CallAgent{ID: "a2", ParentID: "a1"}},
+		{"parent alone", map[string]string{parent: "a1"}, core.CallAgent{}},
+		{"class main", map[string]string{class: "main"}, core.CallAgent{Known: true}},
+		{"class subagent", map[string]string{id: "a1", class: "subagent"}, core.CallAgent{ID: "a1", Known: true}},
+		{"class workflow", map[string]string{class: "workflow"}, core.CallAgent{Known: true}},
+		{"a subagent's helper call", map[string]string{id: "a1", class: "auxiliary"}, core.CallAgent{ID: "a1", Side: true, Known: true, SideName: "helper call"}},
+		{"compaction", map[string]string{class: "compaction"}, core.CallAgent{Side: true, Known: true, SideName: "compaction"}},
+		{"a new class", map[string]string{class: "future"}, core.CallAgent{}},
+	} {
+		h := http.Header{}
+		for k, v := range c.set {
+			h.Set(k, v)
+		}
+		if got := (claudecode.Profile{}).CallAgent(h); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}

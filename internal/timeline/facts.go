@@ -134,6 +134,18 @@ type CallFact struct {
 	New       int
 	Prompt    string
 	UserTexts []string
+	// Prompted says whether the thread holds a user prompt at all.
+	Prompted bool
+	// Guess says that today's text rules put the thread under a sub-agent: a tool call of it
+	// carries an agent id, or its first prompt is an agent tool call's. Unlike Sub it does not
+	// count an agent type alone, which also marks a session started as an agent (spec 070 AC2).
+	Guess bool
+	// Asked says that the thread begins with the prompt of an agent tool call made in another
+	// thread: all of it is that sub-agent's, unlike a thread it shares with the main agent.
+	Asked bool
+	// Helper names a call the client made on its own behalf by the rules of HelperCaller; ""
+	// for none.
+	Helper string
 }
 
 // CallFacts classifies every model call of a session, keyed by request id. A thread is
@@ -154,6 +166,8 @@ func CallFactsWith(built []Entry, rules FactRules, shapes func(requestID string)
 	var calls []call
 	reqThread := map[string]int{}
 	sub := map[int]bool{}
+	guess := map[int]bool{} // sub, an agent type alone left out
+	asked := map[int]bool{}
 	hasPrompt := map[int]bool{}
 	firstPrompt := map[int]string{}
 	agentPrompts := map[string]int{} // prompt of an agent tool call -> thread that made it
@@ -179,6 +193,9 @@ func CallFactsWith(built []Entry, rules FactRules, shapes func(requestID string)
 				New: NewMessages(e.RequestMessages, e.Carried), UserTexts: userTexts}
 			if rules != nil {
 				f.SideCall, f.SideName = sideCallOf(rules, shape)
+				if hr, ok := rules.(HelperCaller); ok && !f.SideCall {
+					f.Helper, _ = hr.HelperCallOf(shape)
+				}
 			}
 			for _, t := range userTexts {
 				if rules != nil {
@@ -206,6 +223,9 @@ func CallFactsWith(built []Entry, rules FactRules, shapes func(requestID string)
 			if e.AgentID != "" || e.AgentType != "" {
 				sub[th] = true
 			}
+			if e.AgentID != "" {
+				guess[th] = true
+			}
 			if rules != nil && rules.IsAgentTool(e.Name) {
 				if p := agentPrompt(e.Text); p != "" {
 					agentPrompts[p] = th
@@ -215,7 +235,7 @@ func CallFactsWith(built []Entry, rules FactRules, shapes func(requestID string)
 	}
 	for th, p := range firstPrompt {
 		if parent, ok := agentPrompts[p]; ok && parent != th {
-			sub[th] = true
+			sub[th], guess[th], asked[th] = true, true, true
 		}
 	}
 	for _, c := range calls {
@@ -225,6 +245,7 @@ func CallFactsWith(built []Entry, rules FactRules, shapes func(requestID string)
 		f := facts[c.req]
 		f.Sub = sub[c.thread] && !f.SideCall
 		f.Main = hasPrompt[c.thread] && !f.SideCall && !sub[c.thread]
+		f.Prompted, f.Guess, f.Asked = hasPrompt[c.thread], guess[c.thread], asked[c.thread]
 	}
 	return facts, nil
 }

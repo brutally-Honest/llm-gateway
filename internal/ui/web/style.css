@@ -1063,16 +1063,16 @@ pre, .mb pre { --fade-bg: var(--bg); }
 .md pre { --fade-bg: var(--panel2); }
 .reminder-list pre { --fade-bg: var(--panel); }
 .diff { --fade-bg: var(--bg); }
-.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list { --fade-bg: var(--card); }
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box { --fade-bg: var(--card); }
 pre, .mb pre { padding-bottom: 10px; --pad-b: 10px; }
 .reminder-list pre { padding-bottom: 8px; --pad-b: 8px; }
 .md pre, .sessions-page > .sp-list { padding-bottom: 4px; --pad-b: 4px; }
 .chapter .tx > .tx-b { padding-bottom: 14px; --pad-b: 14px; }
-.call-reply.is-capped .tx-b, .diff { padding-bottom: 0px; --pad-b: 0px; }
-pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after {
+.call-reply.is-capped .tx-b, .diff, .files-box { padding-bottom: 0px; --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after {
   content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: 2.4em; margin-top: -2.4em; opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after { opacity: 1; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after { opacity: 1; }
 /* a box that drops the cap never scrolls on its own: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
 
@@ -1157,3 +1157,176 @@ dialog.export-dialog a.btn { text-decoration: none;
 .cleanup-step h2:focus { outline: none; }
 .btn[aria-disabled="true"] { opacity: .55;
   cursor: progress; }
+
+/* ==== spec 070, lane 1: the Files page and "All history" ==== */
+a.nav-files { font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+a.nav-files:hover, a.nav-files[aria-current="page"] { color: var(--hi); }
+a.nav-files[aria-current="page"] { font-weight: 600; }
+.files-view { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.files-view[hidden] { display: none; }
+.files-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px; }
+.files-title h1 { margin: 0; min-width: 0; font-size: 20px; font-weight: 700; color: var(--hi); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-search { align-self: flex-start; width: 24rem; max-width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; }
+.files-back { align-self: flex-start; font-size: 13px; }
+.files-folder { margin: -10px 0 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a box of fixed height that scrolls inside, so loading, empty, error and rows are one size */
+.files-box { height: calc(100vh - 260px); min-height: 320px; overflow: auto; scrollbar-gutter: stable; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.files-box[aria-busy="true"] > ul { opacity: .55; transition: opacity .15s linear .4s; }
+.files-box > .loading { padding: 12px 16px; }
+.files-note { display: flex; align-items: center; gap: 12px; margin: 0; padding: 1.5rem 1.25rem; }
+.files-note > .error { padding: 0; }
+/* the messages give way, the buttons keep their places */
+.files-foot { display: flex; align-items: center; gap: 12px; height: 32px; font-size: 13px; }
+.files-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-status:empty { flex-grow: 0; }
+.files-slot { flex: none; display: flex; justify-content: flex-end; width: 7rem; }
+.files-rows { list-style: none; margin: 0; padding: 0; }
+.files-rows > li { border-bottom: 1px solid var(--line); }
+.files-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 10rem 5rem 9rem; gap: 12px; align-items: center; height: 40px; padding: 0 14px; font-size: 13px; color: var(--text); text-decoration: none; }
+.files-row:hover { background: var(--panel); }
+.files-row:focus-visible, .files-toggle:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.files-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-name b { color: var(--hi); font-weight: 600; }
+.files-n, .files-when { font-variant-numeric: tabular-nums; color: var(--muted); }
+.files-kind { color: var(--muted); }
+/* one change: its button and who made it on one line of a fixed height */
+.files-line { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; font-size: 13px; }
+.files-toggle { flex: none; display: grid; grid-template-columns: 1rem 9rem 5rem 5rem; gap: 8px; align-items: center; text-align: left; border-color: transparent; background: transparent; padding: 4px 6px; }
+.files-toggle .chev { color: var(--muted); font-size: 11px; }
+.files-toggle[aria-expanded="true"] .chev { display: inline-block; transform: rotate(90deg); }
+.files-who { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* the words and the link each take what they need; short of room, each gets at least half */
+.files-who:has(a) { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); }
+.files-who > * { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.files-who > a:focus-visible { outline-offset: -2px; }
+.files-body { padding: 4px 14px 14px 36px; }
+.files-body[hidden] { display: none; }
+/* one height for the loader and the diff: what arrives scrolls inside and pushes nothing */
+.files-body.sized { display: flex; flex-direction: column; gap: 4px; height: 20rem; }
+.files-body.sized > .diff, .files-body.sized > pre.content { flex: 0 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.files-body.sized > p { margin: 0; }
+.files-body > .muted-note { margin: 4px 0; }
+@media (max-width: 760px) {
+  .files-row { grid-template-columns: minmax(0, 1fr) 6rem 9rem; }
+  .files-sessions, .files-row > .files-kind { display: none; }
+  .files-line { flex-direction: column; align-items: stretch; gap: 0; height: 62px; padding: 4px 8px; }
+  .files-toggle { grid-template-columns: 1rem 9rem 5rem 1fr; }
+  .files-who { flex: none; padding-left: 30px; }
+  .files-body { padding-left: 14px; }
+}
+/* very narrow: the name and folder get a line of their own */
+@media (max-width: 500px) {
+  .files-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; height: 52px; align-content: center; }
+  .files-row > .files-name { grid-column: 1 / -1; }
+  .files-toggle { grid-template-columns: 1rem 8.5rem 4.5rem 1fr; }
+}
+/* ==== end of lane 1 ==== */
+
+/* ==== spec 070, lane 2: the tool and cost cards ==== */
+/* two cards side by side under the sessions table, one above the other in a narrow window.
+   Their height is fixed and their tables scroll inside, so loading, an empty range, an error
+   and a live update move nothing. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.sp-cards.off { visibility: hidden; }
+/* nothing above the cards changes height: the list's status line has one height with and
+   without its words, and a pager that has nothing to page keeps its place */
+.sessions-page > .sp-status { height: 26px; flex-wrap: nowrap; white-space: nowrap; }
+.sessions-page > .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sessions-page > .sp-pager[hidden] { display: flex !important; visibility: hidden; }
+@media (max-width: 1099px) {
+.sp-cards { grid-template-columns: minmax(0, 1fr); }
+}
+.sp-card { display: flex; flex-direction: column; height: 300px; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+:root[data-style="lean"] .sp-card { background-image: var(--card-sheen); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: var(--shadow); }
+.sp-card-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 6px; white-space: nowrap; overflow: hidden; }
+.sp-card-head h2 { margin: 0; font-size: 14px; font-weight: 700; color: var(--hi); }
+.sp-card-range { font-size: 12px; color: var(--muted); }
+.sp-card-body { flex: 1; min-height: 0; overflow: auto; padding: 0 6px; font-size: 13px; }
+.sp-card-body:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: -2px; }
+.sp-card-body > p { margin: 8px; }
+.sp-card-body > .btn { margin: 0 8px; }
+/* set column widths, the name column taking the rest: a value that grows moves no column */
+.sp-card-body table { table-layout: fixed; min-width: 30rem; }
+.sp-card-body th, .sp-card-body td { padding: .3rem .5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-card-body th.w-calls { width: 3.5rem; }
+.sp-card-body th.w-failed { width: 4rem; }
+.sp-card-body th.w-time { width: 5.5rem; }
+.sp-card-body th.w-cost { width: 6.5rem; }
+.sp-card-body th { position: sticky; top: 0; background: var(--card-solid); }
+.sp-card-body .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sp-card-body td.bad { color: var(--bad); font-weight: 600; }
+.sp-card-note { height: 28px; margin: 0; padding: 0 14px; font-size: 12px; line-height: 28px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ==== end of lane 2 ==== */
+
+/* ==== spec 070, lane 3: agents, ! commands and the Tools tab ==== */
+/* the switch sits in the list's head, no taller than its title, so it takes its place
+   without moving the list; the title stays for a screen reader */
+.colhead.has-agents h2 { position: absolute; clip-path: inset(50%); white-space: nowrap; }
+.colhead h2, .colhead .sub { line-height: 18px; }
+.seg-group.agent-switch { flex: none; }
+.colhead .sub { min-width: 0; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-switch[hidden] { display: none; }
+.seg-group.agent-switch .seg { flex: none; font-size: 11.5px; line-height: 16px; padding: 0 5px; white-space: nowrap; }
+.colhead.has-agents { gap: 6px; padding-left: 2px; padding-right: 0; }
+.colhead.has-agents .sub { font-size: 11px; }
+.story-bar .agent-switch { display: none; margin-right: auto; }
+.story.on-agents > .turn, .story.on-agents > .btwentry { display: none; }
+.agents[hidden] { display: none; }
+.agents { display: flex; flex-direction: column; gap: 12px; }
+.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + 3rem); }
+.agent-head { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; background: var(--panel); }
+.agent-head h2 { margin: 0; font-size: 14px; color: var(--hi); }
+.agent-head .fold { text-align: left; overflow-wrap: anywhere; }
+.agent-head p, .agent-guess { margin: 0; }
+.agent-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; overflow-wrap: anywhere; }
+.agent-state.bad { color: var(--bad); }
+.guess-mark { border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 0 6px; color: var(--muted); }
+.agent-guess { padding: 8px 16px 0; }
+/* a nested agent's words are indented and its bars are not: every track is one clock */
+.agent-head > :not(.track), .agent-group > .fold-body { margin-left: var(--in); }
+.agent-none { margin: 0; padding: 12px 16px; }
+/* one bar per run, placed on the session's clock, so agents that ran at once line up */
+.track { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--panel2); }
+.bar-run { position: absolute; top: 0; bottom: 0; left: min(calc(var(--at) / var(--all) * 100%), calc(100% - 2px)); width: max(calc(var(--len) / var(--all) * 100%), 2px); background: var(--accent); border-radius: var(--radius-pill); }
+.run { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.run h3 { margin: 0; font-size: 12px; color: var(--muted); }
+.agent-group .fold-body > .steps { padding: 8px 16px; }
+.toc-item.agent-item { padding-left: calc(10px + var(--depth, 0) * 12px); }
+.reads p { margin: 4px 0 0; font-size: 13px; }
+.spawned { white-space: normal; }
+/* a ! command: its own mark in the list and on its card */
+.cmd-sign { font-family: var(--font-mono); font-weight: 700; color: var(--accent); }
+.th .cmd-mark { font-family: var(--font-mono); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 6px; color: var(--accent); }
+.usercmd { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+.usercmd p { margin: 0; }
+.cmd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.cmd-head code { min-width: 0; white-space: pre-wrap; }
+.cmd-out .l { font-size: 12px; font-weight: 600; color: var(--muted); }
+.cmd-out.err .l { color: var(--bad); }
+.cmd-out pre { margin: 4px 0 0; max-height: 16rem; overflow: auto; }
+/* the split between main and subagents: one line each, so the tile is never the tallest */
+.kpi.split {
+  cursor: pointer; }
+.kpi.split:hover { background: var(--panel); }
+.kpi.split:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.kpi .s .one { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools-tab { min-height: 16rem; }
+.tools-status { padding: 0 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.tools-status .bad { color: var(--bad); }
+.tooltable { overflow-x: auto; }
+.tooltable table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tooltable th, .tooltable td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.tooltable th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+/* a tool's name keeps its own letters: a style's capitals are for column heads */
+:root .tooltable tbody th { text-transform: none; letter-spacing: 0; color: var(--hi); }
+.tooltable thead th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.tooltable td.bad { color: var(--bad); }
+/* narrower than the list: the switch moves above the story, and the split tile, which would
+   start a row of its own, is left out */
+@media (max-width: 760px) {
+  .story-bar .agent-switch:not([hidden]) { display: inline-flex; }
+  .story-bar.has-agents .muted-note { display: none; }
+  .kpi.split { display: none; }
+  .agent-group { --in: calc(var(--depth, 0) * 8px); }
+}
+/* ==== end of lane 3 ==== */

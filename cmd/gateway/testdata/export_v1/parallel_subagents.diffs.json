@@ -1,0 +1,725 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtcGFyYWxsZWwiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Map the API and run the slow tests.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:01:18Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5",
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-parallel",
+      "turns": 4,
+      "calls": 10,
+      "time": {
+        "clock_ms": 78000,
+        "model_ms": 14000,
+        "tool_ms": 0,
+        "wait_ms": 2000,
+        "between_ms": 62000
+      },
+      "files": {
+        "changed": 1,
+        "added": 2,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 1,
+        "longest": "make test",
+        "longest_ms": 60000
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4710
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 1055,
+        "output": 2165,
+        "cache_write": 5000,
+        "cache_read": 40550,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.0450937",
+          "source": "Anthropic",
+          "priced": 10,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 10,
+          "at_least": 0,
+          "partial": false
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "f0342606f5b98b7b",
+        "prompt": "Map the API and run the slow tests.",
+        "title": "Map the API and run the slow tests.",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5"
+        ],
+        "clock_ms": 9000,
+        "model_ms": 7000,
+        "tool_ms": 0,
+        "wait_ms": 2000,
+        "counts": {
+          "calls": 7,
+          "tools": 5,
+          "changed": 0,
+          "read": 0,
+          "searched": 1,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-parallel-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 4000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-parallel_t1",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Map the API routes",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 500,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Map",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 3,
+                  "steps": [
+                    {
+                      "n": 2,
+                      "exchange_id": "fx-parallel-02",
+                      "at": "2026-07-06T10:00:06Z",
+                      "dur_ms": 3000,
+                      "did": "wrote",
+                      "agent": "Explore",
+                      "tools": [
+                        {
+                          "id": "toolu_fx-parallel_t3",
+                          "name": "Grep",
+                          "state": {
+                            "glyph": "✓",
+                            "word": "ok"
+                          },
+                          "chip": "ok",
+                          "kind": "search",
+                          "summary": "“mount”",
+                          "added": -1,
+                          "removed": -1,
+                          "dur_ms": 1200,
+                          "call_n": 2,
+                          "agent": "Explore",
+                          "short": "#2 Grep (agent) “mount”",
+                          "turn": 1
+                        }
+                      ]
+                    },
+                    {
+                      "n": 6,
+                      "exchange_id": "fx-parallel-06",
+                      "at": "2026-07-06T10:00:12Z",
+                      "dur_ms": 3000,
+                      "did": "wrote",
+                      "agent": "Explore",
+                      "tools": [
+                        {
+                          "id": "toolu_fx-parallel_t5",
+                          "name": "Write",
+                          "state": {
+                            "glyph": "✓",
+                            "word": "ok"
+                          },
+                          "chip": "ok",
+                          "kind": "file",
+                          "summary": "routes.md",
+                          "full_path": "/home/demo/app/routes.md",
+                          "added": 3,
+                          "removed": -1,
+                          "dur_ms": 200,
+                          "call_n": 6,
+                          "agent": "Explore",
+                          "short": "#6 Write (agent) routes.md",
+                          "turn": 2
+                        }
+                      ]
+                    },
+                    {
+                      "n": 7,
+                      "exchange_id": "fx-parallel-07",
+                      "at": "2026-07-06T10:00:16Z",
+                      "dur_ms": 4000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "toolu_fx-parallel_t2",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "general-purpose · Run the slow tests",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 500,
+                "call_n": 1,
+                "short": "#1 Agent general-purpose · Run",
+                "turn": 1,
+                "sub": {
+                  "label": "general-purpose",
+                  "calls": 2,
+                  "steps": [
+                    {
+                      "n": 3,
+                      "exchange_id": "fx-parallel-03",
+                      "at": "2026-07-06T10:00:06.5Z",
+                      "dur_ms": 2000,
+                      "did": "wrote",
+                      "agent": "general-purpose",
+                      "tools": [
+                        {
+                          "id": "toolu_fx-parallel_t4",
+                          "name": "Bash",
+                          "state": {
+                            "glyph": "✓",
+                            "word": "ok"
+                          },
+                          "chip": "ok",
+                          "kind": "command",
+                          "summary": "make test",
+                          "added": -1,
+                          "removed": -1,
+                          "dur_ms": 60000,
+                          "call_n": 3,
+                          "agent": "general-purpose",
+                          "short": "#3 Bash (agent) make test",
+                          "turn": 1
+                        }
+                      ]
+                    },
+                    {
+                      "n": 9,
+                      "exchange_id": "fx-parallel-08",
+                      "at": "2026-07-06T10:01:10Z",
+                      "dur_ms": 3000,
+                      "did": "reported back to the main agent",
+                      "agent": "general-purpose"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "n": 4,
+            "exchange_id": "fx-parallel-04",
+            "at": "2026-07-06T10:00:07Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Both agents are running.",
+        "answer_call": 4,
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "4a991b4450abec29",
+        "prompt": "\u003ctask\u003eList every route.\u003c/task\u003e\n\u003crecent_steps\u003eGrep mount\u003c/recent_steps\u003e\nName the step.",
+        "title": "\u003ctask\u003eList every route.\u003c/task\u003e \u003crecent_steps\u003eGrep mount\u003c/recent_steps\u003e Name the step.",
+        "at": "2026-07-06T10:00:10Z",
+        "models": [
+          "claude-haiku-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "clock_ms": 1000,
+        "model_ms": 1000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 1,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 5,
+            "exchange_id": "fx-parallel-05",
+            "at": "2026-07-06T10:00:10Z",
+            "dur_ms": 1000,
+            "did": "wrote the answer"
+          }
+        ],
+        "loose": [
+          {
+            "id": 1,
+            "kind": "change",
+            "at": "2026-07-06T10:00:15.1Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "routes.md",
+            "full_path": "/home/demo/app/routes.md",
+            "change": "modified",
+            "size": 19,
+            "added": 2,
+            "removed": 0,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "#3 Bash, #6 Write",
+            "turn": 2,
+            "where": "turn 2"
+          }
+        ],
+        "answer": "Searching the routes",
+        "answer_call": 5,
+        "figure": "boxes"
+      },
+      {
+        "n": 3,
+        "hash": "fded5f3f8a6eb6d1",
+        "prompt": "",
+        "title": "",
+        "reminders": [
+          "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Map the API routes\" completed\u003c/summary\u003e\n\u003cresult\u003eThere are 2 routes.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:00:21Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-haiku-5-5"
+        ],
+        "clock_ms": 3000,
+        "model_ms": 3000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 8,
+            "exchange_id": "fx-parallel-09",
+            "at": "2026-07-06T10:00:21Z",
+            "dur_ms": 3000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The API has 2 routes.",
+        "answer_call": 8,
+        "figure": "boxes"
+      },
+      {
+        "n": 4,
+        "hash": "3e96fc6ac544e306",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea1f0c2d3e4b50001\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t1\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Map the API routes\" completed\u003c/summary\u003e\n\u003cresult\u003eThere are 2 routes.\u003c/result\u003e\n\u003c/task-notification\u003e",
+        "title": "Agent \"Map the API routes\" completed",
+        "at": "2026-07-06T10:00:21Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      },
+      {
+        "n": 5,
+        "hash": "781118fa7eb67b86",
+        "prompt": "",
+        "title": "",
+        "reminders": [
+          "\u003csystem-reminder\u003e\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event, NOT a message from the user.\n\n\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Run the slow tests\" completed\u003c/summary\u003e\n\u003cresult\u003eAll 120 tests pass.\u003c/result\u003e\n\u003c/task-notification\u003e\n\u003c/system-reminder\u003e"
+        ],
+        "at": "2026-07-06T10:01:14Z",
+        "models": [
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 3000,
+        "model_ms": 3000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 10,
+            "exchange_id": "fx-parallel-10",
+            "at": "2026-07-06T10:01:14Z",
+            "dur_ms": 3000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The tests pass too.",
+        "answer_call": 10,
+        "figure": "boxes"
+      },
+      {
+        "n": 6,
+        "hash": "17759b22c0fd6f8b",
+        "prompt": "\u003ctask-notification\u003e\n\u003ctask-id\u003ea7b1d5e6f7c80002\u003c/task-id\u003e\n\u003ctool-use-id\u003etoolu_fx-parallel_t2\u003c/tool-use-id\u003e\n\u003cstatus\u003ecompleted\u003c/status\u003e\n\u003csummary\u003eAgent \"Run the slow tests\" completed\u003c/summary\u003e\n\u003cresult\u003eAll 120 tests pass.\u003c/result\u003e\n\u003c/task-notification\u003e",
+        "title": "Agent \"Run the slow tests\" completed",
+        "at": "2026-07-06T10:01:14Z",
+        "clock_ms": 0,
+        "model_ms": 0,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "hooks_only": true,
+        "background": true,
+        "counts": {
+          "calls": 0,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        }
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [
+        {
+          "path": "routes.md",
+          "full_path": "/home/demo/app/routes.md",
+          "added": 2,
+          "removed": 0,
+          "lines": true,
+          "last": {
+            "id": 1,
+            "kind": "change",
+            "at": "2026-07-06T10:00:15.1Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "routes.md",
+            "full_path": "/home/demo/app/routes.md",
+            "change": "modified",
+            "size": 19,
+            "added": 2,
+            "removed": 0,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "#3 Bash, #6 Write",
+            "turn": 2,
+            "where": "turn 2"
+          },
+          "changes": [
+            {
+              "id": 1,
+              "kind": "change",
+              "at": "2026-07-06T10:00:15.1Z",
+              "what": {
+                "glyph": "~",
+                "word": "modified"
+              },
+              "path": "routes.md",
+              "full_path": "/home/demo/app/routes.md",
+              "change": "modified",
+              "size": 19,
+              "added": 2,
+              "removed": 0,
+              "has_diff": true,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "during": "#3 Bash, #6 Write",
+              "turn": 2,
+              "where": "turn 2"
+            }
+          ],
+          "reads": []
+        }
+      ],
+      "read": [],
+      "searches": [
+        {
+          "tool_id": "toolu_fx-parallel_t3",
+          "name": "Grep",
+          "summary": "“mount”",
+          "where": "turn 1",
+          "agent": "Explore"
+        }
+      ],
+      "by_turn": [
+        {
+          "label": "Turn 2",
+          "turn": 2,
+          "files": [
+            {
+              "path": "routes.md",
+              "full_path": "/home/demo/app/routes.md",
+              "added": 2,
+              "removed": 0,
+              "lines": true,
+              "last": {
+                "id": 1,
+                "kind": "change",
+                "at": "2026-07-06T10:00:15.1Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "routes.md",
+                "full_path": "/home/demo/app/routes.md",
+                "change": "modified",
+                "size": 19,
+                "added": 2,
+                "removed": 0,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "#3 Bash, #6 Write",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 1,
+                  "kind": "change",
+                  "at": "2026-07-06T10:00:15.1Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "routes.md",
+                  "full_path": "/home/demo/app/routes.md",
+                  "change": "modified",
+                  "size": 19,
+                  "added": 2,
+                  "removed": 0,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "#3 Bash, #6 Write",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            }
+          ]
+        }
+      ],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+    },
+    "commands": {
+      "items": [
+        {
+          "tool_id": "toolu_fx-parallel_t4",
+          "summary": "make test",
+          "state": {
+            "glyph": "✓",
+            "word": "ok"
+          },
+          "chip": "ok",
+          "turn": 1,
+          "dur_ms": 60000,
+          "did": "nothing changed"
+        }
+      ],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4710,
+      "first": 4611,
+      "growth": 99,
+      "peak": 4710,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-parallel-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 4,
+          "exchange_id": "fx-parallel-04",
+          "turn": 1,
+          "ctx": 4644,
+          "delta": 33,
+          "why": "added #1's reply, 2 tool results (Agent ×2)"
+        },
+        {
+          "n": 5,
+          "exchange_id": "fx-parallel-05",
+          "turn": 2,
+          "ctx": 4655,
+          "delta": 11,
+          "why": "added #4's reply, your next prompt"
+        },
+        {
+          "n": 8,
+          "exchange_id": "fx-parallel-09",
+          "turn": 3,
+          "ctx": 4699,
+          "delta": 44,
+          "why": "added #5's reply, your next prompt"
+        },
+        {
+          "n": 10,
+          "exchange_id": "fx-parallel-10",
+          "turn": 5,
+          "ctx": 4710,
+          "delta": 11,
+          "why": "added #8's reply, your next prompt"
+        }
+      ],
+      "subs": [
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 2,
+              "exchange_id": "fx-parallel-02",
+              "turn": 1,
+              "ctx": 4622,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            },
+            {
+              "n": 6,
+              "exchange_id": "fx-parallel-06",
+              "turn": 2,
+              "ctx": 4666,
+              "delta": 44,
+              "why": "added #2's reply, 1 tool result (Grep), your next prompt"
+            },
+            {
+              "n": 7,
+              "exchange_id": "fx-parallel-07",
+              "turn": 2,
+              "ctx": 4677,
+              "delta": 11,
+              "why": "added #6's reply, 1 tool result (Write)"
+            }
+          ]
+        },
+        {
+          "label": "Sub-agent general-purpose",
+          "rows": [
+            {
+              "n": 3,
+              "exchange_id": "fx-parallel-03",
+              "turn": 1,
+              "ctx": 4633,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            },
+            {
+              "n": 9,
+              "exchange_id": "fx-parallel-08",
+              "turn": 3,
+              "ctx": 4688,
+              "delta": 55,
+              "why": "added #3's reply, 1 tool result (Bash), your next prompt"
+            }
+          ]
+        }
+      ],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out.",
+      "note": "Turn 4 has no model calls captured. Turn 6 has no model calls captured."
+    }
+  },
+  "diffs": {
+    "items": [
+      {
+        "effect_id": 1,
+        "path": "/home/demo/app/routes.md",
+        "change": "modified",
+        "at": "2026-07-06T10:00:15.1Z",
+        "status": "ok",
+        "note": "",
+        "diff": "@@ -1 +1,3 @@\n # Routes\n+- /a\n+- /b\n",
+        "truncated": false
+      }
+    ],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}

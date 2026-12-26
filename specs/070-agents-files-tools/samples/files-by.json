@@ -1,0 +1,37 @@
+{
+ "items": [
+  {
+   "effect_id": 31,
+   "credit_id": 30,
+   "label": "named",
+   "session": {
+    "id": "s-one",
+    "title": "Map the API"
+   },
+   "turn": 4,
+   "agent": {
+    "id": "a1f0c2d3",
+    "name": "Map the API routes"
+   },
+   "tool": {
+    "id": "t6",
+    "name": "Edit"
+   },
+   "added": 12,
+   "removed": 3,
+   "lines": true
+  },
+  {
+   "effect_id": 12,
+   "credit_id": 12,
+   "label": "outside",
+   "session": {
+    "id": "s-one",
+    "title": "Map the API"
+   },
+   "added": 0,
+   "removed": 0,
+   "lines": false
+  }
+ ]
+}

@@ -1,0 +1,491 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtcmVwZWF0ZWQiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Run the tests and read the log.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:03:22Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-repeated",
+      "turns": 4,
+      "calls": 11,
+      "time": {
+        "clock_ms": 202000,
+        "model_ms": 20000,
+        "tool_ms": 600,
+        "wait_ms": 6400,
+        "between_ms": 175000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4710
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 1166,
+        "output": 2398,
+        "cache_write": 5500,
+        "cache_read": 44660,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.0650516",
+          "source": "Anthropic",
+          "priced": 11,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 11,
+          "at_least": 0,
+          "partial": false
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "d9a929088acea77a",
+        "prompt": "Run the tests and read the log.",
+        "title": "Run the tests and read the log.",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "end": {
+          "glyph": "■",
+          "word": "interrupted"
+        },
+        "clock_ms": 6000,
+        "model_ms": 4000,
+        "tool_ms": 0,
+        "wait_ms": 2000,
+        "counts": {
+          "calls": 5,
+          "tools": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-repeated-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-repeated_t1",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Run the tests",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 4000,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Run",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 4,
+                  "steps": [
+                    {
+                      "n": 2,
+                      "exchange_id": "fx-repeated-02",
+                      "at": "2026-07-06T10:00:04Z",
+                      "dur_ms": 2000,
+                      "did": "wrote the answer",
+                      "agent": "Explore"
+                    },
+                    {
+                      "n": 6,
+                      "exchange_id": "fx-repeated-06",
+                      "at": "2026-07-06T10:01:03Z",
+                      "dur_ms": 2000,
+                      "did": "wrote the answer",
+                      "agent": "Explore"
+                    },
+                    {
+                      "n": 9,
+                      "exchange_id": "fx-repeated-09",
+                      "at": "2026-07-06T10:02:03Z",
+                      "dur_ms": 2000,
+                      "did": "wrote the answer",
+                      "agent": "Explore"
+                    },
+                    {
+                      "n": 11,
+                      "exchange_id": "fx-repeated-11",
+                      "at": "2026-07-06T10:03:20Z",
+                      "dur_ms": 2000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "toolu_fx-repeated_t2",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Read the log",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 5000,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Read",
+                "turn": 1
+              }
+            ]
+          }
+        ],
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "86f472056a4d2888",
+        "prompt": "Read the log now.",
+        "title": "Read the log now.",
+        "at": "2026-07-06T10:00:05Z",
+        "models": [
+          "claude-haiku-5-5",
+          "claude-opus-5-5"
+        ],
+        "clock_ms": 5000,
+        "model_ms": 4000,
+        "tool_ms": 0,
+        "wait_ms": 1000,
+        "counts": {
+          "calls": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 3,
+            "exchange_id": "fx-repeated-03",
+            "at": "2026-07-06T10:00:05Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          },
+          {
+            "n": 4,
+            "exchange_id": "fx-repeated-04",
+            "at": "2026-07-06T10:00:08Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The tests pass.",
+        "answer_call": 4,
+        "figure": "boxes"
+      },
+      {
+        "n": 3,
+        "hash": "ad82387418b529ed",
+        "prompt": "Once more, please.",
+        "title": "Once more, please.",
+        "at": "2026-07-06T10:01:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "clock_ms": 8000,
+        "model_ms": 6000,
+        "tool_ms": 300,
+        "wait_ms": 1700,
+        "counts": {
+          "calls": 2,
+          "tools": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 5,
+            "exchange_id": "fx-repeated-05",
+            "at": "2026-07-06T10:01:00Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-repeated_again1",
+                "name": "SendMessage",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "other",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 300,
+                "call_n": 5,
+                "short": "#5 SendMessage",
+                "turn": 3
+              }
+            ]
+          },
+          {
+            "n": 7,
+            "exchange_id": "fx-repeated-07",
+            "at": "2026-07-06T10:01:06Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Asked.",
+        "answer_call": 7,
+        "figure": "boxes"
+      },
+      {
+        "n": 4,
+        "hash": "b4a58c69348b06ea",
+        "prompt": "Once more, please.",
+        "title": "Once more, please.",
+        "at": "2026-07-06T10:02:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "clock_ms": 8000,
+        "model_ms": 6000,
+        "tool_ms": 300,
+        "wait_ms": 1700,
+        "counts": {
+          "calls": 2,
+          "tools": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 8,
+            "exchange_id": "fx-repeated-08",
+            "at": "2026-07-06T10:02:00Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-repeated_again2",
+                "name": "SendMessage",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "other",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 300,
+                "call_n": 8,
+                "short": "#8 SendMessage",
+                "turn": 4
+              }
+            ]
+          },
+          {
+            "n": 10,
+            "exchange_id": "fx-repeated-10",
+            "at": "2026-07-06T10:02:06Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Asked.",
+        "answer_call": 10,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads.",
+      "empty": "No file changes, reads or searches were seen in this session."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4710,
+      "first": 4611,
+      "growth": 99,
+      "peak": 4710,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-repeated-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 3,
+          "exchange_id": "fx-repeated-03",
+          "turn": 2,
+          "ctx": 4633,
+          "delta": 22,
+          "why": "added #1's reply, 2 tool results (Agent ×2), your next prompt"
+        },
+        {
+          "n": 4,
+          "exchange_id": "fx-repeated-04",
+          "turn": 2,
+          "ctx": 4644,
+          "delta": 11,
+          "why": "added #3's reply"
+        },
+        {
+          "n": 5,
+          "exchange_id": "fx-repeated-05",
+          "turn": 3,
+          "ctx": 4655,
+          "delta": 11,
+          "why": "added #4's reply, your next prompt"
+        },
+        {
+          "n": 7,
+          "exchange_id": "fx-repeated-07",
+          "turn": 3,
+          "ctx": 4677,
+          "delta": 22,
+          "why": "added #5's reply, 1 tool result (SendMessage)"
+        },
+        {
+          "n": 8,
+          "exchange_id": "fx-repeated-08",
+          "turn": 4,
+          "ctx": 4688,
+          "delta": 11,
+          "why": "added #7's reply, your next prompt"
+        },
+        {
+          "n": 10,
+          "exchange_id": "fx-repeated-10",
+          "turn": 4,
+          "ctx": 4710,
+          "delta": 22,
+          "why": "added #8's reply, 1 tool result (SendMessage)"
+        }
+      ],
+      "subs": [
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 2,
+              "exchange_id": "fx-repeated-02",
+              "turn": 1,
+              "ctx": 4622,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            },
+            {
+              "n": 6,
+              "exchange_id": "fx-repeated-06",
+              "turn": 3,
+              "ctx": 4666,
+              "delta": 44,
+              "why": "added #2's reply, your next prompt"
+            },
+            {
+              "n": 9,
+              "exchange_id": "fx-repeated-09",
+              "turn": 4,
+              "ctx": 4699,
+              "delta": 33,
+              "why": "added #6's reply, your next prompt"
+            },
+            {
+              "n": 11,
+              "exchange_id": "fx-repeated-11",
+              "turn": 4,
+              "ctx": 4721,
+              "delta": 22,
+              "why": "added #9's reply"
+            }
+          ]
+        }
+      ],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}

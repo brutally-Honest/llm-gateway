@@ -22,13 +22,23 @@ type vcall struct {
 	errored    bool
 	errType    string
 	prompt     *Entry // the call's own user prompt, when it has one
-	texts      []string
-	secrets    []string // the kinds of secret in the call's own user messages (063)
-	thinking   bool
-	tools      []*vtool
-	turn       *vturn
-	subOf      *vtool     // the agent tool call whose sub-agent made this call
-	several    []*vEffect // several-running effects whose latest candidate this call asked for
+	// side, sideName and main are the call's place: a call the client made on its own behalf,
+	// and one of the main agent's conversation.
+	side     bool
+	sideName string
+	main     bool
+	owner    *vagent       // the sub-agent that made it; nil is the main agent
+	msgs     []*Entry      // the request's own user and system messages
+	fresh    int           // msgs[fresh:] came after the model's last reply
+	parts    []MessagePart // what those say, side calls left out
+	reads    []MessagePart // the reports and messages among them
+	texts    []string
+	secrets  []string // the kinds of secret in the call's own user messages (063)
+	thinking bool
+	tools    []*vtool
+	turn     *vturn
+	subOf    *vtool     // the agent tool call whose sub-agent made this call
+	several  []*vEffect // several-running effects whose latest candidate this call asked for
 }
 
 // vtool is one tool call while the view is built: asked by a captured call, or seen by
@@ -48,6 +58,9 @@ type vtool struct {
 	resultText      string
 	hasResult       bool              // a captured call carried the result
 	secrets         []string          // the kinds of secret in the tool's output (063)
+	owner           *vagent           // the sub-agent that made it; nil is the main agent
+	spawned         *vagent           // the sub-agent an agent tool call started
+	timed           bool              // its run time is reported or measured, not a guess
 	files           *NamedFiles       // the files its whole input names; nil when not read yet (063)
 	refused         Refusals          // what its output says was not allowed (063)
 	ended           core.HarnessPhase // how its hooks say it ended; "" when none does (063)
@@ -68,7 +81,13 @@ type vturn struct {
 	// hookPrompt is the typed prompt of the prompt hook matched to a call turn; used only
 	// when the stored message holds no typed text (spec 056 AC3).
 	hookPrompt string
-	loose      []*vEffect // harness, outside and unlabelled effects of the turn
+	// text is the turn's prompt as sent and omitted what was cut off it; titleText, when set,
+	// is the part of it the title is made from; cmd is a "!" command's turn (spec 070).
+	text      string
+	omitted   int
+	titleText string
+	cmd       *MessagePart
+	loose     []*vEffect // harness, outside and unlabelled effects of the turn
 }
 
 // promptHook is one prompt hook event.
@@ -77,6 +96,7 @@ type promptHook struct {
 	text       string
 	used       bool
 	background bool // a background task's notice, not a typed prompt (018)
+	message    bool // a separate session's message (070)
 }
 
 // builder holds one BuildView run.
@@ -92,6 +112,9 @@ type builder struct {
 	results   map[string]*Entry
 	effects   []*vEffect
 	between   map[int][]*vEffect // after turn N -> the edits seen between N and N+1
+	agents    map[string]*vagent
+	agentList []*vagent // in order of first call, a parent before its children
+	split     *Split
 }
 
 // BuildView builds one session's view from one timeline build, its hook rows and its
@@ -102,12 +125,22 @@ func BuildView(in ViewInput) View {
 	b.readEntries()
 	b.readHooks()
 	b.summarize()
-	b.buildTurns()
-	b.nestSubAgents()
-	b.toolTimes()
+	if in.OldGrouping {
+		b.buildTurns()
+		b.nestSubAgents()
+		b.toolTimes()
+	} else {
+		b.own()
+		b.readMessages()
+		b.linkAgents()
+		b.toolTimes()
+		b.promptTurns()
+		b.agentRuns()
+	}
 	b.placeEffects()
 	v := View{Version: in.Version}
 	b.renderTurns(&v)
+	b.renderAgents(&v)
 	b.lists(&v)
 	v.Secrets, v.SecretAttempts = b.secretTouches()
 	b.overview(&v)
@@ -136,11 +169,13 @@ func (b *builder) content(hash string) []byte {
 // the tool results, from the timeline entries.
 func (b *builder) readEntries() {
 	var cur *vcall
+	asked := 0    // how many of the exchange's coming messages are the request's own
+	replied := -1 // the messages before the last reply among them; -1 when nothing followed one
 	for i := range b.in.Entries {
 		e := &b.in.Entries[i]
 		switch e.Kind {
 		case KindExchange, KindFolded:
-			cur = nil
+			cur, asked, replied = nil, NewMessages(e.RequestMessages, e.Carried), -1
 			if e.Call == nil {
 				continue
 			}
@@ -157,6 +192,7 @@ func (b *builder) readEntries() {
 			if cur.fact == nil {
 				cur.fact = &CallFact{Thread: -1}
 			}
+			cur.side, cur.sideName, cur.main = cur.fact.SideCall, cur.fact.SideName, cur.fact.Main
 			if e.Status >= 400 {
 				cur.errored = true
 			}
@@ -165,6 +201,17 @@ func (b *builder) readEntries() {
 		case KindMessage:
 			if cur == nil {
 				continue
+			}
+			if ofRequest := asked > 0; ofRequest && !b.in.OldGrouping {
+				asked--
+				if e.Role == "assistant" {
+					replied = len(cur.msgs)
+				} else if replied >= 0 { // an earlier reply sent again: what follows it is new
+					cur.fresh, cur.texts, replied = replied, nil, -1
+				}
+				if e.Role != "assistant" && (strings.TrimSpace(e.Text) != "" || e.Omitted > 0) {
+					cur.msgs = append(cur.msgs, e)
+				}
 			}
 			if e.Thinking != "" {
 				cur.thinking = true
@@ -270,18 +317,28 @@ func (b *builder) readHooks() {
 		}
 		switch core.HarnessPhase(h.Phase) {
 		case core.PhasePreTool:
-			if t.start == 0 || h.ReceivedAt < t.start {
+			if !t.timed && (t.start == 0 || h.ReceivedAt < t.start) {
 				t.start = h.ReceivedAt
 			}
 			if t.input == "" && h.InputHash != "" {
 				t.input = string(b.content(h.InputHash))
 			}
 		case core.PhasePostTool, core.PhasePostToolFailed, core.PhasePermissionDenied:
-			if t.end == 0 || h.ReceivedAt < t.end {
+			if !t.timed && (t.end == 0 || h.ReceivedAt < t.end) {
 				t.end = h.ReceivedAt
+			}
+			if h.DurationMS != nil && !b.in.OldGrouping && !t.timed {
+				// the hook's own figure leaves approval waits out; the gap between hooks does not
+				t.timed, t.end = true, h.ReceivedAt
+				t.start = t.end - *h.DurationMS*int64(time.Millisecond)
 			}
 			t.endedAs(core.HarnessPhase(h.Phase))
 			b.hookSecrets(t, h)
+		}
+	}
+	if b.in.OldGrouping {
+		for _, t := range b.toolOrder {
+			t.timed = t.hasHooks
 		}
 	}
 }
@@ -495,7 +552,7 @@ func (b *builder) toolTimes() {
 	last := map[int]*vcall{}
 	for _, c := range b.calls {
 		th := c.fact.Thread
-		if th < 0 || c.fact.SideCall {
+		if th < 0 || c.side {
 			continue
 		}
 		if p, ok := last[th]; ok {
@@ -519,7 +576,7 @@ func (t *vtool) span() (from, to int64, approx, ok bool) {
 	if t.start == 0 || t.end == 0 || t.end < t.start {
 		return 0, 0, false, false
 	}
-	return t.start, t.end, !t.hasHooks, true
+	return t.start, t.end, !t.timed, true
 }
 
 // union is the length of the union of the spans, each cut to [lo, hi].

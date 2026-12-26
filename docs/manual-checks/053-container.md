@@ -106,3 +106,12 @@ Each check says when to reset. This removes everything install made, then the bi
 ```sh
 docker rm -f llmgw-053
 ```
+
+## The upgrade run (070)
+
+`test/container/upgrade-070.sh <gateway binary>` runs this container by itself, in one go: it
+installs the released v1.1.0 with install.sh, makes a session of made-up traffic, upgrades to
+the binary given with `gateway install`, and checks doctor, the old and new sessions, a second
+install that restarts nothing, and `uninstall --purge`. It starts and removes its own container
+(named `llmgw-070-upgrade-<pid>`) and mounts nothing from the host. Run it from the repository
+root, on the branch under test; the header of the script says what each check proves.

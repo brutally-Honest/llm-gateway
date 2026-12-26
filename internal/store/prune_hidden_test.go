@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
 	"reflect"
 	"slices"
 	"testing"
@@ -198,6 +200,22 @@ func reads(t *testing.T, s *store.Store, dir string) map[string]any {
 	put("EffectTotalsSince", []int{ch, sites}, err)
 	hs, err := c.HookSessionsSince(0)
 	put("HookSessionsSince", hs, err)
+	th, err := c.ToolHooksSince(0)
+	put("ToolHooksSince", sortedByJSON(th), err)
+	cs, err := c.CallSessionsSince(0)
+	put("CallSessionsSince", sortedByJSON(cs), err)
+	hooked, err := c.HookedSessions(both)
+	put("HookedSessions", byKey(hooked), err)
+	for _, id := range both {
+		ct, err := c.CapturedTools(id)
+		put("CapturedTools "+id.Key, ct, err)
+	}
+	all := func([]byte) bool { return true }
+	ce, err := c.CallEventsBetween(0, math.MaxInt64, all)
+	put("CallEventsBetween", ce, err)
+	each := map[string]http.Header{}
+	err = c.EachRequestHeader(0, math.MaxInt64, all, func(id string, h http.Header) { each[id] = h })
+	put("EachRequestHeader", each, err)
 	hb, err := c.HookSessionsByHour(daysAgo(50).UnixNano(), 24*60)
 	put("HookSessionsByHour", hb, err)
 	ev, err := c.EffectVersions(both)
@@ -222,6 +240,17 @@ func reads(t *testing.T, s *store.Store, dir string) map[string]any {
 	slices.SortFunc(act, func(x, y store.ActiveSession) int { return cmpStr(x.Key, y.Key) })
 	put("ActiveSessions", act, err)
 	return out
+}
+
+// sortedByJSON is list in the order of its JSON values without row ids, for a read that
+// promises none.
+func sortedByJSON[T any](list []T) []T {
+	key := func(v T) string {
+		b, _ := json.Marshal(norm(v))
+		return string(b)
+	}
+	slices.SortFunc(list, func(x, y T) int { return cmpStr(key(x), key(y)) })
+	return list
 }
 
 // byKey is m keyed by session key, so it encodes as JSON.

@@ -72,7 +72,7 @@ One row per session, newest activity first. The columns are:
 | (status icon) | `●` active, `✗` failed, `◇` hooks only. An ordinary ended session shows none. |
 | **Last active** | When the session last did something. Hover for its start. |
 | **Session** | The title (the first real prompt), the folder, account and model, and, when there are any, the kinds of thing that need a look: "~/shop-api · account ~/.claude · claude-sonnet-5". Hover the line for the full folder and the organisation label. A session with no known account says "account unknown". Hover a line that is cut for all of it. |
-| **Work** | Prompts, calls and tool calls. |
+| **Work** | Prompts you typed, `!` commands you ran, model calls, tool calls and subagents (`3 subagents`, when there are any). Prompts and `!` commands are counted apart, and a subagent's messages are not prompts. |
 | **Changes** | Files changed, commands and sites. |
 | **Time** | How long the session took. |
 | **Tokens** | Input, output, cache write and cache read, with a bar, and the API-equivalent cost on a second line. |
@@ -135,6 +135,20 @@ page's turn list), **Seen by hooks only**, the `? unmatched` and `– no hooks` 
 **Unassigned connections** for a one-line explanation. The **?** button in the header (named
 **Help**, beside the gear) opens the Legend, a dialog that lists the same labels with the
 same words, on every page. The wording lives in one map, `internal/ui/web/terms.js`, used by both.
+
+### Tools and cost cards
+
+Under the rows, two cards show the picked range: **Today**, **7 days** or **30 days**. They load
+after the rows, so the rows do not wait for them, and each keeps its place while it loads.
+
+- **Tools** lists each tool's calls, failed calls, and its typical (median), longest and total
+  run time. A `≈` marks a time measured between two hooks. The Agent tool has no time, since a
+  subagent's work is not tool time. A hook that arrives twice is counted once. A line under the
+  table says how many sessions had no hooks, so their tool calls are not counted. The source is
+  `GET /api/tools?since=`.
+- **Cost by model** lists each model's calls and cost, split into main agent and subagents. A
+  subagent call with no agent id counts as main agent. A model with no price is left out of the
+  amounts, and the card names it. The source is `GET /api/costs?since=`.
 
 ### Below the list
 
@@ -241,17 +255,23 @@ GET-only.
 Any program on this machine can call this route too, as it can read the rest of the UI.
 The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
 
-### Every UI write and its command
+### Every UI feature and its command
 
-Every change the UI can make can also be made from the command line, with the same checks,
-by a script or an agent with no terminal ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)).
-The commands never wait for input: without a terminal they refuse at once unless told to go
-ahead, and `--json` gives one JSON document on stdout. A new UI write is added here with its
-command.
+Every feature the UI shows or changes has a command with `--json`, and the rule is in
+[ADR 0028](decisions/0028-one-write-route-for-cleanup.md). This table lists each one. A new
+feature is added here with its command.
 
-| What the UI changes | Where in the UI | Command |
+| What the UI shows or changes | Where in the UI | Command |
 |---|---|---|
 | Delete data older than N days | Settings → Storage → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
+| The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] --json` |
+| Tool stats, for a range or one session | Sessions page: **Tools** card. Session page: **Tools** tab | `gateway tools [--since 7d \| --session <id>] --json` |
+| Cost by model | Sessions page: **Cost by model** card | `gateway costs [--since 30d] --json` |
+| Changed files, and one file's history | **Files** page (`#/files`), **All history** | `gateway files [--since 30d] [--match text] --json`, `gateway files <path> [--diffs] --json` |
+| A session's turns | Session page: the turn list | `gateway turns <session-id> --json` |
+| Who did what in a session | Session page: the **Agents** view | `gateway agents <session-id> --json` |
+
+The read commands and their options are in [Read commands](#read-commands).
 
 The page's **Export** changes nothing, but its command follows the same rule:
 `gateway export --json …` reports a failure as JSON and never reads stdin
@@ -273,6 +293,18 @@ The **Turns** rail on the left lists each prompt as a turn, with its number, a t
 duration, how many files it changed and an end marker. A turn started by a background task
 is labelled "background task". Press `j` and `k` to step through the turns.
 
+The list holds what you typed and your `!` commands, and nothing else. A turn starts with a
+prompt you typed or a `!` command you ran. A `!` command has its own row, marked `!`. A message
+from another session keeps its own row. A subagent's report or message is not a turn: it is a
+step, "Read the report from <name>" or "Read a message from <name>", in the turn that was open
+when it arrived. Text you type after a report starts a new turn. The list's head counts prompts
+and `!` commands apart.
+
+**Main agent | Agents.** When a session has subagents, a switch above the list offers **Main
+agent** and **Agents N**, where N is the number of subagents. Main agent shows the turns and the
+Story. Agents shows one row per subagent in place of the turns, with its state mark and run time,
+and a nested subagent is indented. With no subagents there is no switch.
+
 **Turn titles.** The title is the prompt with the wrappers Claude Code adds taken off, and
 whitespace collapsed. The full prompt is still in the story. When the prompt is text that
 Claude Code added by itself, the title starts with "(system)" and says what it is. The
@@ -292,7 +324,8 @@ rule is `PromptTitle` in `internal/clients/claudecode/rules.go`. The titles are:
   `/name args`.
 
 When real text follows such a block, the real text becomes the title. The session's own title
-skips these and takes the first real prompt. A turn titled this way is still a turn.
+skips these and takes the first real prompt. A message that holds nothing but such a block starts
+no turn; only the JSON export, which keeps the old grouping, still has turns titled this way.
 
 ### Overview
 
@@ -306,6 +339,9 @@ At the top of the page:
   See [More than one account](clients/claude-code.md#more-than-one-account).
 - **Time**, split into model, tools, waiting and between turns. While a turn runs, Time
   and the turn's own clock tick once a second, even when nothing new has been stored.
+- **Agents**, when the session has subagents: their number, then one line each for the main agent
+  and for the subagents, with run time and cost. Hover for the calls. Click it to open the Agents
+  view.
 - **Context**, the tokens in the last call. Click it to open the Context tab.
 - **Needs a look**: items worth a second look, each a button that takes you to the place. Up
   to 8 are shown, then "and N more". The kinds are listed in
@@ -316,13 +352,14 @@ At the top of the page:
   file that was blocked or failed is an item of its own, "Tried to read .env (blocked)"
   ([Secret alerts](capture.md#secret-alerts)).
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
-  prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
-  left out. A model with no price is left out, and the cost is never an error.
+  prices, not what you were charged. A partial total reads "≥ $N", or "< $0.01" below one cent,
+  and its hover says what was left out. A model with no price is left out, and the cost is never
+  an error.
 - A **side calls** disclosure: the client's own calls, never a turn and never an error.
 
 ### Tabs
 
-**Story**, **Files**, **Commands**, **Sites** and **Context**.
+**Story**, **Files**, **Commands**, **Sites**, **Tools** and **Context**.
 
 - **Story** is the turns as chapters: the prompt, the model's steps with their tool calls,
   and the answer. Each tool call shows a chip: `✓ ok`, `✗ failed`, `… pending`, `⊘ not run`,
@@ -334,16 +371,65 @@ At the top of the page:
   reminders a client adds before it (`+N reminders`) are shortened instead when a message is
   long, and the page says how much it left out. If a stored request holds no typed text,
   the prompt comes from the client's prompt hook, and the page says so. Either way the stored
-  request is complete: a call's details show all of it.
+  request is complete: a call's details show all of it. A subagent that a call started is one
+  line on that call: its name, model, calls, run time and cost. The name opens its group in the
+  Agents view, where its own steps are.
 - **Files** has **Changed**, **Read** and **Searched**, and switches between **By file** and
-  **By turn**. Changes show added and removed lines and open a diff.
-- **Commands** lists the shell commands, with the longest one.
+  **By turn**. Changes show added and removed lines and open a diff. Each changed file has
+  **All history**, which opens the file's history on the [Files page](#files-page).
+- **Commands** lists the shell commands, with the longest one. **You ran** lists your `!`
+  commands, each with its turn. The agent's own commands are under **The agent ran**.
+- **Tools** lists each tool's calls, failed calls, and typical, longest and total run time in this
+  session, then the same split by agent when there are subagents. A `≈` marks a time measured
+  between two hooks. Run times need the hooks: without them the tab says so.
 - **Sites** lists hosts that were contacted, with a link to the unassigned connections.
 - **Context** shows tokens at the end of each turn, and the token counts: input, output,
   **cache write** and cache read.
 
 Click a call number such as `#3` to open its details: what the model saw, and the response.
 The URL changes, so you can share the link.
+
+### Subagents
+
+The **Agents** view is the other side of the switch. Each subagent has a group, in the order its
+first call came in, with a parent before its children. A subagent that another subagent started is
+nested under that parent's group, up to four levels deep; a deeper one says how deep it is. A group
+shows:
+
+- **Its name**: the description of the Agent call that started it. A subagent whose call gives
+  no description is named by its type. A subagent with no name at all is named "Subagent" and the
+  first four characters of its id, and it is still counted.
+- **Its state**: running, done, failed or stopped, with its type and models.
+- **A guessed mark**, when its calls did not name their agent. The gateway took them for a
+  subagent from what they sent. The mark says so on hover.
+- **Its totals**: calls, tool calls, failed calls, run time, model time, tool time and cost.
+- **Started in turn N**: a link to the turn it started in. A subagent whose calls end after
+  that turn stays with that turn.
+- **Its runs.** Run 1 is its task. A new run begins each time it is messaged or resumed. Idle
+  time between runs is not counted. Each run lists its steps, as the Story does, and the tool
+  calls that only hooks saw.
+- **A bar track** on the session's clock, one bar per run. Subagents that ran together show
+  bars in the same place, nested ones too: only the words are indented.
+
+The main agent and the subagents add up to the session for calls, tool calls, tokens and cost.
+Running time does not add up: subagents run beside each other and beside the main agent.
+
+### `!` commands
+
+A `!` command you ran has its own turn, marked `!` in the list and "! your command" in the turn's
+header. The turn shows:
+
+- the command, with a copy button;
+- **Output**, and **Errors** when there were any. Output longer than the page shows says how
+  many bytes are left out. The stored request is complete;
+- **The reply**, when the agent answered it. A command with no reply shows its output and
+  no answer;
+- the facts "Exit code: not reported" and "Time: not reported". When the command reached the
+  agent together with what you typed next, a third fact says so, and its row in the list says
+  "before this prompt".
+
+With no reply the turn header says "time not reported"; with one it shows the reply's own time. Several commands and a prompt in one message show one
+row per command, then the prompt's turn.
 
 ### Content that is not there
 
@@ -355,8 +441,12 @@ The call is kept, and the rest of the page works. The cause and the fix are in
 
 The **Export** button under the session title opens a dialog. Choose the format:
 
-- **Markdown** (the default): the session as a Markdown document.
-- **JSON**: the same session as structured data, in the format described below.
+- **Markdown** (the default): the session as a Markdown document. It has a **Who did what**
+  table, the main agent and each subagent; your `!` commands, with their output and reply; and a
+  **Subagents** part with each subagent's runs.
+- **JSON**: the same session as structured data, in the format described below. It stays
+  version 1, with the grouping it has always had: a subagent's steps stay inside its Agent call.
+  Version 2 is on the [roadmap](roadmap.md).
 
 **Include full file diffs** is off by default. Turn it on to add the file diffs. Before the
 download, the dialog shows this warning: "The file holds prompts, replies and tool output as
@@ -470,6 +560,94 @@ block, with a fence longer than any run of backticks inside it, and line endings
 normalised. Paths are in code spans. Captured text cannot change the structure of the
 document.
 
+## Files page
+
+`#/files` lists the files that changed in a range. The **Files** link in the header goes there
+from any page. Files are identified by their absolute path, so two project folders with the
+same relative path are two files.
+
+- **Range** picks **Today**, **7 days** or **30 days**. It starts at 30 days.
+- **Search paths** keeps the files whose path holds the text you type, after a short pause.
+  Esc clears it. The range and the search are in the address, so a link comes back to the same
+  list: `#/files?range=30d&q=api`.
+- **Each row** shows the file's name and folder, its number of changes, the number of sessions
+  that saw it, and its last change and time. Rows come first. **Load more** adds the next 100.
+- **Opening a row** shows the file's history, at `#/files/<path>`: one line per change, with
+  its time, what changed and its size. Open a change to see its diff. A version with no kept copy
+  has no diff, and a deleted file says so.
+- **Who made each change** is looked up after the rows, and fills in its place: the tool, the
+  agent, the turn and the session. A change that two sessions recorded in one folder shows once,
+  credited to the session whose tool made it. When no tool is named, the change says what the
+  gateway knows: "only one running", "several running", "outside any tool call" or "harness".
+- **The page is not live.** It reads again after a cleanup, and when you come back to its tab.
+  Your place in the list and the changes you opened are kept.
+
+## Read commands
+
+Six commands read what the pages show, for scripts and agents: `gateway files`, `gateway tools`,
+`gateway costs`, `gateway sessions`, `gateway turns` and `gateway agents`. They call the same code
+as the pages, so the numbers match.
+
+| Command | Options and defaults | `format` |
+|---|---|---|
+| `gateway files [--since 30d] [--match text] [--limit N]` | The changed files in the range, 30 days by default. `--match` keeps the paths that hold the text. `--limit` is 100 by default, at most 500. | `llm-gateway.files` |
+| `gateway files <path> [--since …] [--limit N] [--diffs]` | One file's history, all time unless `--since`. `--limit` counts changes, 100 by default, at most 500. `--diffs` adds each change's diff. `--match` is not allowed with a path. | `llm-gateway.file-history` |
+| `gateway tools [--since 7d]` or `gateway tools --session <id>` | Tool stats of the range, 7 days by default, or of one session. The two cannot be combined. | `llm-gateway.tools` |
+| `gateway costs [--since 30d]` | Cost by model, split into main agent and subagents, 30 days by default. | `llm-gateway.costs` |
+| `gateway sessions [--since 7d] [--limit N]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
+| `gateway turns <session-id>` | One session's turns. | `llm-gateway.turns` |
+| `gateway agents <session-id>` | Who did what in one session: the main agent and each subagent. | `llm-gateway.agents` |
+
+Every command also takes `--config <path>`, and `--json`, which is described below.
+
+**Shared rules**
+
+- **Read only.** A command opens the store read-only, so it works while the gateway runs or is
+  stopped. It changes nothing, and it never reads stdin.
+- **Migrated store.** A store that an older gateway wrote and this one has not migrated is
+  refused with `store_old_schema`. Start the gateway once to migrate it.
+- **Days.** `--since 7d` counts whole days from local midnight, today being the first, as the
+  pages' ranges do. Days go from 1 to 36500. An RFC 3339 time, such as `2026-12-01T00:00:00Z`,
+  is also accepted.
+- **`--json`** writes one document on stdout. It starts with `format` and `version`, then the
+  answer. Every version is 1. The answer's fields are those of the API route the page uses. Without
+  `--json`, the output is text for reading. Scripts should use `--json`.
+- **Errors** with `--json` are one document, such as
+  `{"format":"llm-gateway.error","version":1,"error":{"code":"session_not_found","message":"session not found"}}`.
+  Without `--json`, the reason goes to stderr.
+
+| Code | Exit | When |
+|---|---|---|
+| `usage` | 2 | A bad flag or argument. |
+| `config` | 2 | The config or `capture.dir` cannot be used. |
+| `store_not_found` | 1 | There is no store in `capture.dir`. |
+| `store_unreadable` | 1 | The store cannot be read. |
+| `store_old_schema` | 1 | The store is older than this gateway: start the gateway once. |
+| `session_not_found` | 1 | The session id names no session. |
+| `file_not_found` | 1 | No stored change has that path. |
+| `write_failed` | 1 | Writing to stdout failed. No document can be written then, so the reason goes to stderr. |
+
+Codes are never renamed. Exit 0 means success.
+
+**Per command**
+
+- **`files <path>`** takes the path from the current folder and makes it absolute. A path through
+  a symbolic link is also tried with the link resolved. Each change has `by`: its tool, agent,
+  turn and session, and its added and removed lines when known. It is `null` when nothing is
+  recorded for the change. With `--diffs`, one diff holds up to 256 KiB, and all the diffs of one
+  answer up to 4 MiB. A diff that is cut, or left out because the answer is full, has
+  `diff_truncated: true`. One whose stored copy is gone has `diff_unavailable: true`.
+- **`tools --session`** lists the main agent first, with an empty id, then each subagent. When
+  `has_hooks` is `false`, the session had no hooks, so its calls have no times.
+- **`costs`** counts a model with no price, and its cost is unknown. It is never an error.
+- **`sessions`** answers with the rows of the sessions list, in the list's order, and the number
+  of sessions in the range. A row with `pending: true` is a session whose data cannot be read.
+- **`turns`** lists one row per turn, with its number, kind, title, time, model, tool and wait
+  times, counts, and the agents it started.
+- **`agents`** lists each agent of the session, with its runs and totals. `split` holds the main
+  agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
+  lists and hashes are left out: the steps are on the session page.
+
 ## Live updates
 
 An active session page updates by itself. New calls, hook events and effects appear without
@@ -483,7 +661,9 @@ red and the page shows "Live snapshot failed: …" with the reason. Hovering the
 screen reader, says what it means: "Live updates connected", "Live updates not connected,
 retrying" or "Live updates not connected: the snapshot failed, retrying in 30 s". If the gateway cannot read or
 rebuild the session for an update, it closes the page's live connection instead of leaving it
-stale, and the reconnect brings the current view. Ended sessions have no live connection.
+stale, and the reconnect brings the current view. Ended sessions have no live connection. The
+Agents view redraws only the subagents that changed, and the Tools tab reads its figures again
+once the session has changed.
 
 When you leave the page for another address, its live connection closes, so a tab can be used
 for as long as you like. If the Back button shows the page again, it connects again and reads

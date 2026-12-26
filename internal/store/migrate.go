@@ -201,6 +201,15 @@ CREATE TABLE content_links (
 ) WITHOUT ROWID;
 CREATE INDEX content_links_child ON content_links(child);
 `,
+
+	// 8: how long a tool ran, as the client's hook says it (spec 070): run time without the
+	// wait for an approval. Null on every row stored before this step and on a hook that
+	// says nothing; readers then use the gap between the hooks. The index serves a file's
+	// history across sessions.
+	`
+ALTER TABLE hook_events ADD COLUMN duration_ms INTEGER;
+CREATE INDEX effects_file_changes ON effects(root, path, at) WHERE kind = 'file_change';
+`,
 }
 
 // migrate brings the database to len(migrations) inside one BEGIN IMMEDIATE, so

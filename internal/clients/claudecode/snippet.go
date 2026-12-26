@@ -37,6 +37,15 @@ func HookSnippet(addr string) []byte {
 	return append(out, '\n')
 }
 
+// HintHeadersKey is the env variable that makes Claude Code add its request-class,
+// agent-type, prompt-id and previous-tool-durations headers (spec 070, AC19). Without it a
+// side call (a compaction, an auxiliary call) keeps no class and is labelled by the text
+// rules alone. Every settings file the gateway writes sets it to hintHeadersValue.
+const (
+	HintHeadersKey   = "CLAUDE_CODE_GATEWAY_HINT_HEADERS"
+	hintHeadersValue = "1"
+)
+
 // allowedDomains is the list of hosts the sandbox's network filter lets through, under
 // sandbox.network: "host" or "host:port". Claude Code joins the lists of all its files.
 const allowedDomains = "allowedDomains"
@@ -73,6 +82,7 @@ func SettingsDoc(hooksAddr string, net *NetSettings) []byte {
 		"NO_PROXY":           "127.0.0.1,localhost",
 		// Node ignores the proxy variables without it (spec 024 AC3, NodeNote).
 		"NODE_USE_ENV_PROXY": "1",
+		HintHeadersKey:       hintHeadersValue,
 	}
 	if net.Sandbox {
 		network := map[string]any{"httpProxyPort": net.HTTPProxyPort, allowedDomains: []any{hooksAddr}}

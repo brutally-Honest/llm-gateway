@@ -1,6 +1,7 @@
 package timeline
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 
@@ -35,6 +36,9 @@ func (b *builder) renderTurn(vt *vturn) {
 	t.At = rfc(vt.at)
 	t.Reminders = []string{}
 	text, cutBytes := vt.hookText, 0
+	if !b.in.OldGrouping && !t.HooksOnly {
+		text, cutBytes = vt.text, vt.omitted
+	}
 	if vt.prompt != nil {
 		text, cutBytes = vt.prompt.Text, vt.prompt.Omitted
 		if cutBytes > 0 && len(vt.calls) > 0 {
@@ -51,7 +55,7 @@ func (b *builder) renderTurn(vt *vturn) {
 	} else {
 		t.Prompt = strings.TrimSpace(text)
 	}
-	if vt.prompt != nil && !t.Background && vt.hookPrompt != "" && noTypedText(t.Prompt) {
+	if (vt.prompt != nil || !b.in.OldGrouping) && !t.Background && vt.hookPrompt != "" && noTypedText(t.Prompt) {
 		t.Prompt, t.PromptSource = strings.TrimSpace(vt.hookPrompt), PromptFromHook
 	}
 	if rem != nil {
@@ -61,15 +65,19 @@ func (b *builder) renderTurn(vt *vturn) {
 	if t.N == 0 {
 		t.Prompt = "Before the first prompt"
 	}
-	t.Title, t.synthetic = turnTitle(b.in.Rules, t.Prompt)
+	t.Title, t.synthetic = turnTitle(b.in.Rules, cmp.Or(vt.titleText, t.Prompt))
 	if t.N == 0 {
 		t.Title, t.synthetic = cutRunes(strings.Join(strings.Fields(t.Prompt), " "), titleRunes), false
+	}
+
+	if vt.cmd != nil {
+		b.renderCommand(vt)
 	}
 
 	t.Steps = []Step{}
 	var mains []*vcall
 	for _, c := range vt.calls {
-		if c.subOf == nil {
+		if c.subOf == nil && c.owner == nil {
 			mains = append(mains, c)
 			t.Steps = append(t.Steps, b.step(c, false))
 		}
@@ -83,7 +91,13 @@ func (b *builder) renderTurn(vt *vturn) {
 		t.Loose = append(t.Loose, e.line)
 	}
 	t.Models = turnModels(vt.calls)
+	if !b.in.OldGrouping {
+		t.Models = turnModels(mains)
+	}
 	b.turnTimes(vt, mains)
+	if t.Command != nil && !t.Command.Waited {
+		t.Command.Replied = t.AnswerCall != 0
+	}
 	// 051 #31: a hook can reach the gateway before the capture worker stores the call that
 	// asked for the tool, so while the turn runs a hook-only tool is pending, not unmatched
 	t.Running = b.in.Active && t.AnswerCall == 0 && len(b.turns) > 0 && b.turns[len(b.turns)-1] == vt
@@ -120,7 +134,7 @@ func turnModels(calls []*vcall) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, c := range calls {
-		if c.usage == nil || c.usage.Model == UnknownModel || c.usage.Model == "" || (c.fact != nil && c.fact.SideCall) {
+		if c.usage == nil || c.usage.Model == UnknownModel || c.usage.Model == "" || c.side {
 			continue
 		}
 		if !seen[c.usage.Model] {
@@ -141,6 +155,10 @@ func (b *builder) step(c *vcall, lastOfSub bool) Step {
 	if c.subOf != nil {
 		s.Agent = c.subOf.agentLabel()
 	}
+	if c.owner != nil {
+		s.Agent = c.owner.name
+	}
+	s.Reads = b.readLines(c)
 	switch {
 	case c.errored:
 		s.Did = "failed"
@@ -149,7 +167,7 @@ func (b *builder) step(c *vcall, lastOfSub bool) Step {
 	case len(c.tools) > 0:
 		s.Did = "wrote"
 	case lastOfSub:
-		s.Did = "reported back to the main agent"
+		s.Did = "reported back to " + c.owner.parentName()
 	default:
 		s.Did = "wrote the answer"
 	}
@@ -200,7 +218,10 @@ func (b *builder) toolLine(t *vtool) ToolLine {
 	if t.call != nil {
 		l.CallN = t.call.n
 	}
-	if t.agentID != "" || t.agentType != "" {
+	switch {
+	case !b.in.OldGrouping:
+		l.Agent, l.Spawned = t.owner.nameOf(), t.spawned.line()
+	case t.agentID != "" || t.agentType != "":
 		l.Agent = t.agentType
 		if l.Agent == "" {
 			l.Agent = t.agentID
@@ -293,7 +314,7 @@ func (b *builder) turnTimes(vt *vturn, mains []*vcall) {
 	}
 	var last *vcall
 	for _, c := range mains {
-		if c.fact.Main {
+		if c.main {
 			last = c
 		}
 	}
@@ -306,6 +327,7 @@ func (b *builder) turnTimes(vt *vturn, mains []*vcall) {
 		end = last.end
 		t.Answer = strings.Join(last.texts, "\n\n")
 		t.AnswerCall = last.n
+	case t.Command != nil && t.Command.Waited: // its answer is the next row's
 	case isLast && b.in.Active:
 		t.End = &Mark{"◷", "running"}
 	case last != nil && last.errored:

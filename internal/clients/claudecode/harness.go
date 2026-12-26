@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 )
@@ -29,6 +30,10 @@ var phases = map[string]core.HarnessPhase{
 	"PostCompact":        core.PhaseCompactEnd,
 }
 
+// maxDurationMS is the longest tool run believed, thirty days; past it the figure is broken
+// and is left out.
+const maxDurationMS = 30 * 24 * 60 * 60 * 1000
+
 // MapHarness reads a Claude Code hook body leniently. A body that is not a JSON object,
 // or has no readable hook_event_name, maps to PhaseUnknown with whatever was readable;
 // a field of the wrong type is left empty. session_id is passed verbatim.
@@ -52,6 +57,12 @@ func (Profile) MapHarness(body []byte) core.HarnessEvent {
 	ev.AgentID = str("agent_id")
 	ev.AgentType = str("agent_type")
 	ev.WorkDir = str("cwd")
+	// PostToolUse and PostToolUseFailure say how long the tool ran, approval waits left out
+	var ms *float64
+	if json.Unmarshal(m["duration_ms"], &ms) == nil && ms != nil && *ms >= 0 && *ms < maxDurationMS {
+		d := time.Duration(*ms * float64(time.Millisecond))
+		ev.Duration = &d
+	}
 	if raw, ok := m["tool_input"]; ok {
 		var buf bytes.Buffer
 		if json.Compact(&buf, raw) == nil && buf.String() != "null" {

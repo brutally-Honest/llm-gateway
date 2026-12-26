@@ -34,6 +34,10 @@ type ViewSettings struct {
 	// OrgLabel makes a short label of the organisation a call's response headers name, by
 	// the call's protocol; "" for none, and nil labels none.
 	OrgLabel func(protocol string, response http.Header) string
+
+	// oldGrouping builds the view as version 1 of the JSON export knows it. Only the export
+	// sets it: such a view must reach no cache (spec 070 D4).
+	oldGrouping bool
 }
 
 // buildOptions are the settings of this view's timeline build. A nil *secretscan.Rules becomes
@@ -141,6 +145,8 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 		Active:    active,
 		Version:   version,
 		TextLimit: entryCut,
+
+		OldGrouping: vd.oldGrouping,
 	}
 	if rules != nil {
 		in.Rules = rules

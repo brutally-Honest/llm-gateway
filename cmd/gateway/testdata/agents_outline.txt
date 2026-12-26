@@ -1,0 +1,304 @@
+=== committed: "Fruit count and todo summary.txt", 1 prompts, 0 commands
+turn 1 "Use the Task tool to launch a sub-agent that reads fruit.txt and returns the total count of fruit. Then read todo.txt yo" starts 1
+  #3 wrote (Agent no hooks -> Count fruit in fruit.txt done 2/2) (Bash no hooks)
+  #5 wrote the answer
+  #7 wrote [Read a message from Count fruit in fruit.txt] (Bash no hooks)
+  #8 wrote the answer [Read the report from Count fruit in fruit.txt]
+side #1 quota probe 
+side #2 title generation 
+side #9 prompt suggestion 
+side #10 prompt suggestion 
+agent "Count fruit in fruit.txt" type=general-purpose depth=0 turn=1 guessed=false done calls=2 tools=2 run=3865
+  run 1 task turn=1 at=12263 for=3865 "Read /tmp/capture-work/fruit.txt and compute the total count of fruit it lists (sum quantities if quantities are given; otherwise count fruit entries). Do not modify any files. Return the total as a number, plus a one-line explanation of how you computed it (e.g., per-fruit breakdown)." => ""
+    #4 wrote (Read no hooks)
+    #6 wrote (SubagentHandback no hooks)
+
+=== task_notifications: "Run the slow check in the background, then read the config.", 2 prompts, 0 commands
+turn 1 "Run the slow check in the background, then read the config."
+  #1 wrote (Read not run)
+  #2 wrote the answer [Read the result of a background command]
+  #3 wrote the answer [Read the result of a background command]
+turn 2 hooks-only "Commit this."
+
+=== side_calls: "Fix the retry in the upstream client.", 3 prompts, 0 commands
+turn 1 "Fix the retry in the upstream client."
+  #1 wrote the answer
+turn 2 "Why does a recap request start with \"The user stepped away and is coming back.\" and a guess with \"[SUGGESTION MODE:\"?"
+  #3 wrote the answer
+turn 3 "Commit this."
+  #5 wrote the answer
+side #2 away summary 
+side #4 prompt suggestion 
+
+=== auto_one_classifier: "Echo a word", 1 prompts, 0 commands
+turn 1 "Run this with your Bash tool and tell me what it printed: echo fixture-056"
+  #3 wrote (Bash no hooks)
+  #5 wrote the answer
+side #1 quota probe 
+side #2 title generation 
+side #4 auto-mode classifier (CLAUDE.md) 
+side #6 prompt suggestion 
+
+=== auto_two_classifiers: "Echo a word", 1 prompts, 0 commands
+turn 1 "Run this with your Bash tool and tell me what it printed: echo fixture-056"
+  #3 wrote (Bash no hooks)
+  #6 wrote the answer
+side #1 quota probe 
+side #2 title generation 
+side #4 auto-mode classifier (CLAUDE.md) 
+side #5 auto-mode classifier (transcript) 
+side #7 prompt suggestion 
+
+=== auto_two_classifiers_new_title: "Fixture echo check", 1 prompts, 0 commands
+turn 1 "Run this with your Bash tool and tell me what it printed: echo fixture-056"
+  #3 wrote (Bash no hooks)
+  #6 wrote the answer
+side #1 quota probe 
+side #2 title generation 
+side #4 auto-mode classifier (CLAUDE.md) 
+side #5 auto-mode classifier (transcript) 
+side #7 prompt suggestion 
+
+=== parallel_subagents: "Map the API and run the slow tests.", 1 prompts, 0 commands
+turn 1 "Map the API and run the slow tests." starts 2
+  #1 wrote (Agent ok -> Map the API routes done 4/2) (Agent ok -> Run the slow tests done 2/1)
+  #4 wrote the answer
+  #8 wrote the answer [Read the report from Map the API routes]
+  #10 wrote the answer [Read the report from Run the slow tests]
+side #5 progress label Map the API routes
+agent "Map the API routes" type=Explore depth=0 turn=1 guessed=false done calls=4 tools=2 run=14000
+  run 1 task turn=1 at=6000 for=14000 "List every route." => "There are 2 routes."
+    #2 wrote (Grep ok)
+    #6 wrote (Write ok)
+    #7 reported back to the main agent
+agent "Run the slow tests" type=general-purpose depth=0 turn=1 guessed=false done calls=2 tools=1 run=66500
+  run 1 task turn=1 at=6500 for=66500 "Run the slow tests." => "All 120 tests pass."
+    #3 wrote (Bash ok)
+    #9 reported back to the main agent
+
+=== nested_subagent: "Check that the docs list every route.", 1 prompts, 0 commands
+turn 1 "Check that the docs list every route." starts 2
+  #1 wrote (Agent ok -> Map the API routes done 2/1)
+  #5 wrote the answer
+agent "Map the API routes" type=Explore depth=0 turn=1 guessed=false done calls=2 tools=1 run=11000
+  run 1 task turn=1 at=4000 for=11000 "List every route." => "2 routes, both documented."
+    #2 wrote (Agent ok -> Check the docs done 1/0)
+    #4 reported back to the main agent
+agent "Check the docs" type=Explore depth=1 turn=1 guessed=false done calls=1 tools=0 run=5000
+  run 1 task turn=1 at=7000 for=5000 "Do the docs list every route?" => "Yes, both."
+    #3 reported back to Map the API routes
+
+=== resumed_subagent: "Count the routes.", 2 prompts, 0 commands
+turn 1 "Count the routes." starts 1
+  #1 wrote (Agent ok -> Count the routes done 4/2)
+  #3 wrote the answer
+turn 2 "Ask it to count the POST routes too."
+  #4 wrote (SendMessage ok)
+  #5 wrote the answer
+  #9 wrote the answer [Read a message from Count the routes]
+agent "Count the routes" type=Explore depth=0 turn=1 guessed=false done calls=4 tools=2 run=9000
+  run 1 task turn=1 at=4000 for=3000 "Count the GET routes." => "14 GET routes."
+    #2 reported back to the main agent
+  run 2 message turn=2 at=305000 for=2500 "Also count the POST routes." => ""
+    #6 wrote (Grep ok)
+  run 3 message turn=2 at=308000 for=2500 "Name the file too." => ""
+    #7 wrote (Grep ok)
+  run 4 message turn=2 at=311000 for=1000 "Give the line number." => "One POST route, api.go:30."
+    #8 reported back to the main agent
+
+=== subagent_message: "Watch the build.", 3 prompts, 0 commands
+turn 1 "Watch the build." starts 1
+  #1 wrote (Agent ok -> Watch the build done 1/0)
+  #3 wrote the answer
+turn 2 "Good. Now tag nothing and stop."
+  #4 wrote the answer [Read a message from Watch the build]
+turn 3 message "(system) message from another session"
+  #5 wrote the answer
+turn 4 "Run the tests once more."
+  #6 wrote (Bash ok)
+  #7 wrote the answer [Read a message from Watch the build]
+agent "Watch the build" type=general-purpose depth=0 turn=1 guessed=false done calls=1 tools=0 run=2000
+  run 1 task turn=1 at=5000 for=2000 "Watch the build and message me." => "The build is green."
+    #2 reported back to the main agent
+
+=== finish_notices: "Start the checks.", 2 prompts, 0 commands
+turn 1 "Start the checks." starts 6
+  #1 wrote (Agent ok -> Check routes done 1/0) (Agent ok -> Check tests done 1/0) (Agent ok -> Check docs done 1/0) (Agent ok -> Check lint done 1/0) (Agent ok -> Check style done 1/0) (Agent ok -> Check links done 1/0) (Bash ok)
+  #8 wrote the answer
+  #9 wrote the answer [Read the report from Check routes]
+  #10 wrote the answer [Read the report from Check tests]
+turn 2 "Commit that."
+  #11 wrote [Read the report from Check docs] (Bash ok)
+  #12 wrote the answer [Read the report from Check lint]
+  #13 wrote the answer [Read the report from Check style] [Read the report from Check links]
+  #14 wrote the answer [Read the result of a background command]
+agent "Check routes" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=10000 for=1000 "Check routes now." => "Check routes: fine."
+    #2 reported back to the main agent
+agent "Check tests" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=11000 for=1000 "Check tests now." => "Check tests: fine."
+    #3 reported back to the main agent
+agent "Check docs" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=12000 for=1000 "Check docs now." => "Check docs: fine."
+    #4 reported back to the main agent
+agent "Check lint" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=13000 for=1000 "Check lint now." => "Check lint: fine."
+    #5 reported back to the main agent
+agent "Check style" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=14000 for=1000 "Check style now." => "Check style: fine."
+    #6 reported back to the main agent
+agent "Check links" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=15000 for=1000 "Check links now." => "Check links: fine."
+    #7 reported back to the main agent
+
+=== bang_commands: "Add a health route.", 3 prompts, 5 commands
+turn 1 "Add a health route."
+  #1 wrote the answer
+turn 2 command "ls" out="api.go" err="" waited=false replied=true
+  #2 wrote the answer
+turn 3 command "git status --short" out=" M api.go" err="" waited=true replied=false
+turn 4 "Commit that."
+  #3 wrote (Bash ok)
+  #4 wrote the answer
+turn 5 command "go vet ./..." out="" err="api.go:3: unused" waited=true replied=false
+turn 6 command "cat api.go" out="package api" err="" waited=true replied=false
+turn 7 "Fix the vet error."
+  #5 wrote the answer
+turn 8 command "pwd" out="/home/demo/app" err="" waited=false replied=true
+  #6 wrote the answer
+
+=== started_with_agent: "Review the change.", 1 prompts, 0 commands
+turn 1 "Review the change."
+  #1 wrote (Read ok)
+  #2 wrote the answer
+
+=== old_capture: "Find the retry code.", 1 prompts, 0 commands
+turn 1 "Find the retry code." starts 1
+  #1 wrote (Agent ok -> Find retry code done 2/1)
+  #4 wrote the answer
+agent "Find retry code" type=Explore depth=0 turn=1 guessed=true done calls=2 tools=1 run=5000
+  run 1 task turn=1 at=4000 for=5000 "Search for the retry loop." => "It is at api.go:20."
+    #2 wrote (Grep ok)
+    #3 reported back to the main agent
+
+=== four_rows: "Review the three packages.", 3 prompts, 1 commands
+turn 1 "Review the three packages." starts 3
+  #1 wrote (Agent ok -> Review api done 2/0) (Agent ok -> Review store done 1/0) (Agent ok -> Review web done 1/0)
+  #6 wrote the answer
+  #7 wrote the answer [Read the report from Review api]
+  #8 wrote the answer [Read the report from Review store]
+  #9 wrote the answer [Read the report from Review web]
+turn 2 "Summarise the reviews."
+  #10 wrote the answer
+turn 3 command "git log --oneline -1" out="abc123 add health" err="" waited=false replied=true
+  #11 wrote the answer
+turn 4 "Thanks, stop here."
+  #12 wrote the answer
+side #5 progress label Review api
+agent "Review api" type=Explore depth=0 turn=1 guessed=false done calls=2 tools=0 run=4000
+  run 1 task turn=1 at=8000 for=4000 "Review api now." => "Review api: no problem."
+    #2 reported back to the main agent
+agent "Review store" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=4000
+  run 1 task turn=1 at=9000 for=4000 "Review store now." => "Review store: no problem."
+    #3 reported back to the main agent
+agent "Review web" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=4000
+  run 1 task turn=1 at=10000 for=4000 "Review web now." => "Review web: no problem."
+    #4 reported back to the main agent
+
+=== shared_thread: "Check the store and the docs.", 2 prompts, 0 commands
+turn 1 "Check the store and the docs." starts 1
+  #1 wrote (Agent ok -> Check the store done 2/1)
+  #4 wrote (Read ok)
+  #5 wrote the answer
+turn 2 "Is that all?"
+  #6 wrote the answer
+agent "Check the store" type=fork depth=0 turn=1 guessed=false done calls=2 tools=1 run=5000
+  run 1 task turn=1 at=4000 for=5000 "Check the store." => "The store has one TODO."
+    #2 wrote (Grep ok)
+    #3 reported back to the main agent
+
+=== unanswered_prompts: "Fix", 5 prompts, 0 commands
+turn 1 "Fix"
+  #1 failed
+turn 2 "Fixture names are wrong too."
+  #2 wrote the answer
+turn 3 "Add a test."
+  #3 failed
+turn 4 "Name it after the parser."
+  #4 failed
+turn 5 "Then run it."
+  #5 wrote the answer
+
+=== repeated_messages: "Run the tests and read the log.", 3 prompts, 0 commands
+turn 1 "Run the tests and read the log." starts 2
+  #1 wrote (Agent ok -> Run the tests done 4/0) (Agent ok -> Read the log done 1/0)
+  #4 wrote the answer
+turn 2 "Once more, please."
+  #5 wrote (SendMessage ok)
+  #7 wrote the answer
+turn 3 "Once more, please."
+  #8 wrote (SendMessage ok)
+  #10 wrote the answer
+agent "Run the tests" type=Explore depth=0 turn=1 guessed=false done calls=4 tools=0 run=8000
+  run 1 task turn=1 at=4000 for=2000 "Run the tests." => "They pass."
+    #2 reported back to the main agent
+  run 2 message turn=2 at=63000 for=2000 "Run them again." => "They pass."
+    #6 reported back to the main agent
+  run 3 message turn=3 at=123000 for=2000 "Run them again." => "They pass."
+    #9 reported back to the main agent
+  run 4 message turn=3 at=200000 for=2000 "" => "It is."
+    #11 reported back to the main agent
+agent "Read the log" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=2000
+  run 1 task turn=1 at=5000 for=2000 "Read the log now." => "Nothing new."
+    #3 reported back to the main agent
+
+=== long_output: "Explain the log.", 2 prompts, 1 commands
+turn 1 command "cat api.log" out=(16205 bytes) err="" waited=true replied=false
+turn 2 from-hook "Explain the log."
+  #1 wrote the answer
+turn 3 from-hook "Is the build done?"
+  #2 wrote the answer [Read the result of a background command]
+
+=== caught_halfway: "No prompt · /home/demo/app", 0 prompts, 0 commands
+turn 0 "Before the first prompt" starts 1
+  hook tool Read unmatched
+agent "Subagent a1f0" type= depth=0 turn=0 guessed=false done calls=1 tools=0 run=2000
+  run 1 task turn=0 at=0 for=2000 "Count the routes." => "14 routes."
+    #1 reported back to the main agent
+
+=== ids_midway: "Count the routes.", 2 prompts, 0 commands
+turn 1 "Count the routes." starts 1
+  #1 wrote (Agent ok -> Count the routes done 3/1)
+  #4 wrote the answer
+turn 2 "And the POST routes?"
+  #5 wrote (SendMessage ok)
+  #7 wrote the answer
+agent "Count the routes" type=Explore depth=0 turn=1 guessed=false done calls=3 tools=1 run=7000
+  run 1 task turn=1 at=4000 for=5000 "Count the GET routes." => "14 GET routes."
+    #2 wrote (Grep ok)
+    #3 reported back to the main agent
+  run 2 message turn=2 at=303000 for=2000 "Count the POST routes too." => "3 POST routes."
+    #6 reported back to the main agent
+
+=== unanswered_commands: "Add a test.", 8 prompts, 2 commands
+turn 1 command "ls" out="api.go" err="" waited=true replied=false
+turn 2 "Add a test."
+  #1 failed
+turn 3 "Then run it."
+  #2 wrote the answer
+turn 4 "Name it."
+  #3 failed
+turn 5 command "pwd" out="/home/demo/app" err="" waited=true replied=false
+turn 6 "Go on."
+  #4 wrote the answer
+turn 7 "Wait for the build."
+  #5 failed
+  #6 wrote the answer [Read the result of a background command]
+turn 8 "Fix"
+  #7 failed
+turn 9 "Fix the names in api.go."
+  #8 wrote the answer
+  #9 failed [Read the result of a background command]
+turn 10 "What did the check say?"
+  #10 wrote the answer [Read the result of a background command]
+

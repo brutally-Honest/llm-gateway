@@ -32,6 +32,46 @@ type ViewCache struct {
 	minGen int64
 	// jobs runs the background full builds that write disk views (040 D20)
 	jobs viewJobs
+	// building counts the views being built for a request; idle, set while there is one, is
+	// closed when the last of them ends.
+	building int
+	idle     chan struct{}
+}
+
+// build counts one view built for a request until the function it returns is called.
+func (c *ViewCache) build() (done func()) {
+	if c == nil {
+		return func() {}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.building++; c.building == 1 {
+		c.idle = make(chan struct{})
+	}
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.building--; c.building == 0 {
+			close(c.idle)
+		}
+	}
+}
+
+// waitIdle returns when no view is being built for a request, or ctx ends.
+func (c *ViewCache) waitIdle(ctx context.Context) {
+	for c != nil {
+		c.mu.Lock()
+		busy, ch := c.building > 0, c.idle
+		c.mu.Unlock()
+		if !busy {
+			return
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 type viewEntry struct {
@@ -266,6 +306,9 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 	if v, ok := d.viewHit(ctx, c, ident, ver, ev, now, true); ok {
 		return v, true, nil
 	}
+	if !isBackground(ctx) {
+		defer d.Views.build()()
+	}
 	get := d.Timelines.latest
 	if fresh {
 		get = d.Timelines.get
@@ -295,6 +338,14 @@ func (d Deps) buildView(ctx context.Context, who sessIdent, fresh bool) (_ timel
 		return timeline.View{}, false, err
 	}
 	if degraded {
+		// Out of time halfway through the texts: the rows without one would look like real
+		// ones. The build of a session at rest goes on in the background, for the next request.
+		if err := ctx.Err(); errors.Is(err, context.DeadlineExceeded) {
+			if built.ver == ver && !active && d.Disk != nil && d.Views != nil {
+				d.Views.jobs.submit(d.Log, ident, key, func() { d.fullViewToDisk(who, ident, ver, ev, key) })
+			}
+			return timeline.View{}, false, err
+		}
 		return v, false, nil // served, kept nowhere (D16)
 	}
 	from, to := activityRange(built.bs, hooks)

@@ -36,7 +36,12 @@ export class StubElement {
   }
   replaceChildren(...items) {
     const nodes = items.map(asNode);
-    for (const c of this.children) if (c && typeof c === "object") c.parentNode = null;
+    for (const c of this.children) {
+      if (c && typeof c === "object") {
+        c.blur();
+        c.parentNode = null;
+      }
+    }
     this.children = [];
     this.adopt(nodes);
     this.children = [...nodes];
@@ -48,9 +53,21 @@ export class StubElement {
     else this.children.splice(i, 0, node);
     return node;
   }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
+  // blur drops the focus when the focused element is this one or under it, as taking a node
+  // out of the document does in a browser.
+  blur() {
+    for (let n = globalThis.document && globalThis.document.activeElement; n; n = n.parentNode) {
+      if (n === this) globalThis.document.activeElement = null;
+    }
+  }
   remove() {
     const p = this.parentNode;
     if (!p) return;
+    this.blur();
     const i = p.children.indexOf(this);
     if (i >= 0) p.children.splice(i, 1);
     this.parentNode = null;
@@ -64,7 +81,8 @@ export class StubElement {
   addEventListener(type, fn) {
     (this.listeners[type] ||= []).push(fn);
   }
-  focus() {
+  focus(options) {
+    this.focusOptions = options;
     globalThis.document.activeElement = this;
   }
   fire(type, event = {}) {

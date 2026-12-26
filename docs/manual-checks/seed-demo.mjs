@@ -10,15 +10,18 @@
 //
 // Sessions: notes-app (finished, clean), billing-service (finished: file changes and a
 // site), queue-worker (finished, read only), export-cli (still running: no Stop and no
-// SessionEnd after its last turn). Each one's repo is DIR/<name>; DIR must not be a temp
-// folder or the home folder, since the gateway never watches those. It prints one
-// "open: <ui id> <name>" line per session.
+// SessionEnd after its last turn), agents-demo (finished: two subagents run in parallel, one
+// of them starts a nested subagent, a ! command with its output, and a second turn that edits
+// the same file notes-app edited; it shares notes-app's folder, so that file has a history
+// across two sessions). Each one's repo is DIR/<name>, except agents-demo's, which is DIR/
+// notes-app; DIR must not be a temp folder or the home folder, since the gateway never
+// watches those. It prints one "open: <ui id> <name>" line per session.
 //
 // docs.localhost resolves to loopback on most systems (RFC 6761); where it does not, that
 // connection is recorded as failed and the seed goes on.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -75,9 +78,9 @@ let replyN = 0;
 let toolN = 0;
 
 // session returns the helpers for one session: its hooks, its model calls and its repo.
-function session(name) {
+function session(name, folder = name) {
   const sid = randomUUID();
-  const dir = join(args.home, name);
+  const dir = join(args.home, folder);
   const messages = [];
   let ctx = 0;
   const base = (event) => ({ hook_event_name: event, session_id: sid, cwd: dir, transcript_path: "" });
@@ -117,8 +120,81 @@ function session(name) {
   const write = (rel, body) => { const p = join(dir, rel); mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, body); };
   const text = (s) => ({ type: "text", text: s });
 
+  // ---- agents: a thread is one conversation, the main agent's or a subagent's. agent is
+  // { id, type, parent? }; a thread with no agent is the main agent's. ----
+  const thread = (model, agent = null) => ({ model, agent, messages: [], ctx: 0 });
+  const threadUsage = (t) => {
+    const size = 3500 + Math.round(JSON.stringify(t.messages).length / 3);
+    const input = 160 + (t.messages.length % 5) * 30;
+    const write = Math.max(0, size - t.ctx - input);
+    const u = { input_tokens: input, output_tokens: 120 + (t.messages.length % 9) * 40, cache_creation_input_tokens: write, cache_read_input_tokens: t.ctx };
+    t.ctx += input + write;
+    return u;
+  };
+  // ask sends one model call on thread t and appends the reply, as a client does. A subagent's
+  // call carries its agent id header, and a nested one its parent's too.
+  const ask = async (t, content) => {
+    const id = `demo-${++replyN}`;
+    const tools = content.filter((b) => b.type === "tool_use");
+    replies.set(id, { status: 200, body: {
+      id: `msg_${id}`, type: "message", role: "assistant", model: t.model, content, stop_sequence: null,
+      stop_reason: tools.length ? "tool_use" : "end_turn", usage: threadUsage(t),
+    } });
+    const headers = { "content-type": "application/json", "user-agent": "claude-cli/2.0.0 (demo)", "x-claude-code-session-id": sid,
+      "x-api-key": "demo-not-a-real-key", "anthropic-version": "2023-06-01" };
+    if (t.agent) {
+      headers["x-claude-code-agent-id"] = t.agent.id;
+      if (t.agent.parent) headers["x-claude-code-parent-agent-id"] = t.agent.parent;
+    }
+    const res = await fetch(`${args.gateway}/anthropic/v1/messages`, {
+      method: "POST", headers,
+      body: JSON.stringify({ model: t.model, max_tokens: 1024, metadata: { user_id: id }, messages: t.messages }),
+    });
+    await res.arrayBuffer();
+    if (res.status !== 200) throw new Error(`model call: HTTP ${res.status}; is the gateway forwarding to the stub on ${args["stub-port"]}?`);
+    t.messages.push({ role: "assistant", content });
+  };
+  // hookFor posts a hook fired on thread t: a subagent's hooks carry its id and type.
+  const hookFor = (t, body) => hook(t.agent ? { ...body, agent_id: t.agent.id, agent_type: t.agent.type } : body);
+  // toolCall makes one tool call on thread t: the model asks, the hooks fire around the effect,
+  // and the result goes back into the thread. duration_ms is the tool's run time, as sent.
+  const toolCall = async (t, step) => {
+    const tu = { id: `toolu_demo_${++toolN}`, name: step.tool, input: step.input };
+    await ask(t, [...(step.say ? [text(step.say)] : []), { type: "tool_use", id: tu.id, name: tu.name, input: tu.input }]);
+    await hookFor(t, { ...base("PreToolUse"), tool_use_id: tu.id, tool_name: tu.name, tool_input: tu.input });
+    if (step.write) for (const [rel, body] of step.write) write(rel, body);
+    const ms = step.ms ?? 400;
+    await sleep(ms);
+    await hookFor(t, { ...base("PostToolUse"), tool_use_id: tu.id, tool_name: tu.name, tool_input: tu.input,
+      tool_response: step.response ?? {}, duration_ms: ms });
+    t.messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: tu.id, content: step.result ?? "ok" }] });
+    await pause();
+    return tu;
+  };
+  // prompt is a typed prompt on thread t: it starts a turn, so it has a UserPromptSubmit hook.
+  const prompt = async (t, s) => {
+    await hook({ ...base("UserPromptSubmit"), prompt: s });
+    t.messages.push({ role: "user", content: [text(s)] });
+    await pause();
+  };
+  // notice puts a subagent's finish notice into thread t, as the harness reports it back.
+  const notice = (t, taskId, toolUseId, summary) => t.messages.push({ role: "user", content: [text(
+    `<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n<task-id>${taskId}</task-id>\n` +
+    `<tool-use-id>${toolUseId}</tool-use-id>\n<status>completed</status>\n<summary>${summary}</summary>\n</task-notification>\n</system-reminder>`)] });
+  // bang puts a ! command and its output into thread t's next user message. A ! command fires
+  // no hook, so none is posted here.
+  const bang = (t, cmd, out) => t.messages.push({ role: "user", content: [text(
+    `<bash-input>${cmd}</bash-input>\n<bash-stdout>${out}</bash-stdout>\n<bash-stderr></bash-stderr>`)] });
+  const agentId = () => randomBytes(8).toString("hex");
+
   return {
-    sid, dir,
+    sid, dir, thread, ask, toolCall, prompt, notice, bang, agentId,
+    stop: () => hook({ ...base("Stop"), stop_hook_active: false }),
+    // start is a session that starts in a folder that already holds a repo: no files change.
+    async start() {
+      await hook({ ...base("SessionStart"), source: "startup" });
+      await pause();
+    },
     async init(files) {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
@@ -232,7 +308,98 @@ const stories = {
       { tool: "Read", input: { file_path: p("README.md")(s) }, result: "# export-cli …" },
     ], null, { end: false });
   },
+
+  // Two subagents run at once; one starts a nested subagent; a ! command; then a second turn
+  // that changes Settings.tsx, which notes-app changed too. Subagents use Haiku, the main
+  // agent Sonnet, so the cost card has two rows.
+  async "agents-demo"(s) {
+    if (existsSync(join(s.dir, ".git"))) {
+      await s.start(); // notes-app's folder, as it is: this session only adds its own changes
+    } else {
+      await s.init({
+        "src/settings/Settings.tsx": "export function Settings() { … }\n",
+        "src/theme.ts": "export function useTheme() { … }\n",
+        "test/settings.test.tsx": "test('toggles dark mode', () => {});\n",
+      });
+    }
+    const haiku = "claude-haiku-5-5";
+    const settings = p("src/settings/Settings.tsx")(s);
+    const main = s.thread(args.model);
+    const idA = s.agentId();
+    const idB = s.agentId();
+
+    await s.prompt(main, "Check the settings page and count the tests, both at once.");
+    const spawnA = await s.toolCall(main, { tool: "Agent", input: { description: "Review the settings page",
+      prompt: "Read the settings page and list anything that looks wrong.", subagent_type: "general-purpose" },
+      say: "I'll start two agents: one for the settings page, one for the tests.", ms: 300,
+      result: `Async agent launched.\nagentId: ${idA}` });
+    const spawnB = await s.toolCall(main, { tool: "Agent", input: { description: "Count the tests",
+      prompt: "Count the test cases in the test folder.", subagent_type: "Explore" }, ms: 300,
+      result: `Async agent launched.\nagentId: ${idB}` });
+
+    // Subagent A reads the page and starts a nested agent for the theme hook; B counts tests.
+    // They run at the same time.
+    const agentA = s.thread(haiku, { id: idA, type: "general-purpose" });
+    agentA.messages.push({ role: "user", content: [{ type: "text", text: "Read the settings page and list anything that looks wrong." }] });
+    const runA = async () => {
+      await s.toolCall(agentA, { tool: "Read", input: { file_path: settings }, say: "I'll read the settings page.", ms: 150,
+        result: "export function Settings() { … }" });
+      await s.toolCall(agentA, { tool: "Grep", input: { pattern: "theme", path: s.dir }, ms: 250,
+        result: "src/theme.ts\nsrc/settings/Settings.tsx" });
+      const idC = s.agentId();
+      const spawnC = await s.toolCall(agentA, { tool: "Agent", input: { description: "Check the theme hook",
+        prompt: "Read src/theme.ts and say how the choice is saved.", subagent_type: "Explore" },
+        say: "The theme lives in its own hook. I'll have another agent check it.", ms: 300,
+        result: `Async agent launched.\nagentId: ${idC}` });
+      const agentC = s.thread(haiku, { id: idC, type: "Explore", parent: idA });
+      agentC.messages.push({ role: "user", content: [{ type: "text", text: "Read src/theme.ts and say how the choice is saved." }] });
+      await s.toolCall(agentC, { tool: "Read", input: { file_path: p("src/theme.ts")(s) }, ms: 150,
+        result: "export function useTheme() { … }" });
+      await s.ask(agentC, [{ type: "text", text: "The choice is saved in localStorage under theme. It is read once, when the page starts, so the first paint can use the light colours." }]);
+      s.notice(agentA, idC, spawnC.id, 'Agent "Check the theme hook" completed');
+      await s.ask(agentA, [{ type: "text", text: "The theme is read after the first render, so the toggle can flash light for a moment." }]);
+    };
+    const agentB = s.thread(haiku, { id: idB, type: "Explore" });
+    agentB.messages.push({ role: "user", content: [{ type: "text", text: "Count the test cases in the test folder." }] });
+    const runB = async () => {
+      await s.toolCall(agentB, { tool: "Grep", input: { pattern: "it\\(|test\\(", path: p("test")(s) }, say: "I'll search the test folder.", ms: 250,
+        result: "test/settings.test.tsx:4\ntest/theme.test.ts:3\ntest/app.test.ts:7" });
+      await s.ask(agentB, [{ type: "text", text: "There are 14 tests in 3 files: settings, theme and app. All are plain unit tests." }]);
+    };
+
+    const a = runA();
+    const b = runB();
+    await s.ask(main, [{ type: "text", text: "Both agents are running. I'll read their reports when they finish." }]);
+    await a;
+    s.notice(main, idA, spawnA.id, 'Agent "Review the settings page" completed');
+    await s.ask(main, [{ type: "text", text: "Read the report from Review the settings page: the theme is read after the first render." }]);
+    await b;
+    s.notice(main, idB, spawnB.id, 'Agent "Count the tests" completed');
+    await s.ask(main, [{ type: "text", text: "The settings page has one issue: the saved theme is read after the first render, so the toggle can flash light. Fix it by reading localStorage in the first render. There are 14 tests in 3 files." }]);
+    await s.stop();
+    await pause();
+
+    // A ! command: its output goes into the next user message, with the reply to it.
+    s.bang(main, "git status --short", " M src/settings/Settings.tsx\n M src/theme.ts");
+    await s.ask(main, [{ type: "text", text: "Two files are not committed yet: the settings page and src/theme.ts." }]);
+
+    // The second turn changes the same file notes-app changed.
+    await s.prompt(main, "Add a reset option under the dark mode toggle.");
+    await s.toolCall(main, { tool: "Edit", input: { file_path: settings, old_string: "Dark mode</label>",
+      new_string: "Dark mode</label>\n      <button type=\"button\">Reset</button>" },
+      say: "I'll add a Reset button under the toggle.", ms: 500, response: { type: "update" },
+      write: [["src/settings/Settings.tsx", 'import { useTheme } from "../theme";\n\nexport function Settings() {\n  const [theme, toggle] = useTheme();\n  return (\n    <form className="settings" data-theme={theme}>\n      <label><input type="checkbox" checked={theme === "dark"} onChange={toggle} /> Dark mode</label>\n      <button type="button">Reset</button>\n    </form>\n  );\n}\n']] });
+    await s.toolCall(main, { tool: "Bash", input: { command: "npm test", description: "Run the tests" }, ms: 1200, result: "Tests  14 passed (14)" });
+    await s.ask(main, [{ type: "text", text: "Added a Reset button under the dark mode toggle. All 14 tests pass." }]);
+    await s.stop();
+    await s.title("Check settings with two agents");
+    await s.end();
+  },
 };
+
+// Some sessions share a folder: agents-demo changes notes-app's files, so its file has a history
+// across two sessions.
+const folders = { "agents-demo": "notes-app" };
 
 const names = args.sessions.split(",").filter(Boolean);
 for (const n of names) if (!stories[n]) throw new Error(`unknown session ${n}; known: ${Object.keys(stories).join(", ")}`);
@@ -240,7 +407,7 @@ await new Promise((r) => stub.listen(Number(args["stub-port"]), "127.0.0.1", r))
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 try {
   for (const n of names) {
-    const s = session(n);
+    const s = session(n, folders[n] ?? n);
     await stories[n](s);
     console.log(`open: ${Buffer.from(JSON.stringify(["local", "claude-code", s.sid])).toString("base64url")} ${n}`);
   }

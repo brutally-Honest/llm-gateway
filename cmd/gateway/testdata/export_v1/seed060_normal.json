@@ -1,0 +1,684 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiczA2MC1ub3JtYWwiXQ",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Refactor the greeting module.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T09:10:00Z",
+      "to": "2026-07-06T09:30:02Z",
+      "folder": "/work",
+      "folder_full": "/work",
+      "account": {
+        "label": "unknown",
+        "orgs": []
+      },
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "client": "claude-code",
+      "key": "s060-normal",
+      "turns": 3,
+      "calls": 3,
+      "time": {
+        "clock_ms": 1202000,
+        "model_ms": 6000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "between_ms": 1196000
+      },
+      "files": {
+        "changed": 3,
+        "added": 8,
+        "removed": 3,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": null
+      },
+      "needs_look": [
+        {
+          "kind": "unmatched",
+          "tone": "info",
+          "glyph": "?",
+          "title": "Edit normal/src/greet.go ran with no captured call asking for it",
+          "sub": "turn 1 · ? unmatched",
+          "go": "Open",
+          "target": {
+            "kind": "tool",
+            "id": "n-t1",
+            "turn": 1
+          }
+        },
+        {
+          "kind": "unmatched",
+          "tone": "info",
+          "glyph": "?",
+          "title": "Write normal/docs/notes.md ran with no captured call asking for it",
+          "sub": "turn 2 · ? unmatched",
+          "go": "Open",
+          "target": {
+            "kind": "tool",
+            "id": "n-t2",
+            "turn": 2
+          }
+        }
+      ],
+      "more_look": 0,
+      "look_kinds": [
+        {
+          "kind": "unmatched",
+          "count": 2,
+          "words": "2 unmatched tool calls"
+        }
+      ],
+      "tokens": {
+        "input": 3600,
+        "output": 720,
+        "cache_write": null,
+        "cache_read": null,
+        "incomplete": true,
+        "cost": {
+          "usd": "0.0144",
+          "source": "Anthropic",
+          "priced": 3,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 0,
+          "at_least": 3,
+          "partial": true
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "8113c4db5cef59b9",
+        "prompt": "Refactor the greeting module.",
+        "title": "Refactor the greeting module.",
+        "at": "2026-07-06T09:10:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "tools": 1,
+          "changed": 1,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "s060-normal-01",
+            "at": "2026-07-06T09:10:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "hook_tools": [
+          {
+            "id": "n-t1",
+            "name": "Edit",
+            "state": {
+              "glyph": "?",
+              "word": "unmatched"
+            },
+            "chip": "unmatched",
+            "kind": "file",
+            "summary": "normal/src/greet.go",
+            "full_path": "/work/normal/src/greet.go",
+            "added": 0,
+            "removed": 0,
+            "dur_ms": 60000,
+            "short": "Edit normal/src/greet.go",
+            "turn": 1
+          }
+        ],
+        "loose": [
+          {
+            "id": 1,
+            "kind": "change",
+            "at": "2026-07-06T09:16:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "normal/src/greet.go",
+            "full_path": "/work/normal/src/greet.go",
+            "change": "modified",
+            "size": 146,
+            "added": 5,
+            "removed": 1,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Edit",
+            "turn": 1,
+            "where": "turn 1"
+          }
+        ],
+        "answer": "I will start with greet.go.",
+        "answer_call": 1,
+        "figure": "boxes"
+      },
+      {
+        "n": 2,
+        "hash": "00eff20d18b1e650",
+        "prompt": "Handle an empty name too.",
+        "title": "Handle an empty name too.",
+        "at": "2026-07-06T09:20:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "tools": 1,
+          "changed": 2,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 2,
+            "exchange_id": "s060-normal-02",
+            "at": "2026-07-06T09:20:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "hook_tools": [
+          {
+            "id": "n-t2",
+            "name": "Write",
+            "state": {
+              "glyph": "?",
+              "word": "unmatched"
+            },
+            "chip": "unmatched",
+            "kind": "file",
+            "summary": "normal/docs/notes.md",
+            "full_path": "/work/normal/docs/notes.md",
+            "added": 0,
+            "removed": -1,
+            "dur_ms": 60000,
+            "short": "Write normal/docs/notes.md",
+            "turn": 2
+          }
+        ],
+        "loose": [
+          {
+            "id": 2,
+            "kind": "change",
+            "at": "2026-07-06T09:26:00Z",
+            "what": {
+              "glyph": "+",
+              "word": "created"
+            },
+            "path": "normal/docs/notes.md",
+            "full_path": "/work/normal/docs/notes.md",
+            "change": "created",
+            "size": 49,
+            "added": 3,
+            "removed": 0,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Write",
+            "turn": 2,
+            "where": "turn 2"
+          },
+          {
+            "id": 3,
+            "kind": "change",
+            "at": "2026-07-06T09:27:00Z",
+            "what": {
+              "glyph": "−",
+              "word": "deleted"
+            },
+            "path": "normal/old.txt",
+            "full_path": "/work/normal/old.txt",
+            "change": "deleted",
+            "added": 0,
+            "removed": 2,
+            "has_diff": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 2,
+            "where": "turn 2"
+          }
+        ],
+        "answer": "Done. Hello now uses world for an empty name.",
+        "answer_call": 2,
+        "figure": "boxes"
+      },
+      {
+        "n": 3,
+        "hash": "076e2a893b56978e",
+        "prompt": "Write a short note about it.",
+        "title": "Write a short note about it.",
+        "at": "2026-07-06T09:30:00Z",
+        "models": [
+          "claude-sonnet-5"
+        ],
+        "clock_ms": 2000,
+        "model_ms": 2000,
+        "tool_ms": 0,
+        "wait_ms": 0,
+        "counts": {
+          "calls": 1,
+          "changed": 0,
+          "read": 0,
+          "searched": 0,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 3,
+            "exchange_id": "s060-normal-03",
+            "at": "2026-07-06T09:30:00Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "Added docs/notes.md.",
+        "answer_call": 3,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [
+        {
+          "path": "normal/src/greet.go",
+          "full_path": "/work/normal/src/greet.go",
+          "added": 5,
+          "removed": 1,
+          "lines": true,
+          "last": {
+            "id": 1,
+            "kind": "change",
+            "at": "2026-07-06T09:16:00Z",
+            "what": {
+              "glyph": "~",
+              "word": "modified"
+            },
+            "path": "normal/src/greet.go",
+            "full_path": "/work/normal/src/greet.go",
+            "change": "modified",
+            "size": 146,
+            "added": 5,
+            "removed": 1,
+            "has_diff": true,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Edit",
+            "turn": 1,
+            "where": "turn 1"
+          },
+          "changes": [
+            {
+              "id": 1,
+              "kind": "change",
+              "at": "2026-07-06T09:16:00Z",
+              "what": {
+                "glyph": "~",
+                "word": "modified"
+              },
+              "path": "normal/src/greet.go",
+              "full_path": "/work/normal/src/greet.go",
+              "change": "modified",
+              "size": 146,
+              "added": 5,
+              "removed": 1,
+              "has_diff": true,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "during": "Edit",
+              "turn": 1,
+              "where": "turn 1"
+            }
+          ],
+          "reads": []
+        },
+        {
+          "path": "normal/docs/notes.md",
+          "full_path": "/work/normal/docs/notes.md",
+          "added": 3,
+          "removed": 0,
+          "lines": true,
+          "last": {
+            "id": 2,
+            "kind": "change",
+            "at": "2026-07-06T09:26:00Z",
+            "what": {
+              "glyph": "+",
+              "word": "created"
+            },
+            "path": "normal/docs/notes.md",
+            "full_path": "/work/normal/docs/notes.md",
+            "change": "created",
+            "size": 49,
+            "added": 3,
+            "removed": 0,
+            "has_copy": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "during": "Write",
+            "turn": 2,
+            "where": "turn 2"
+          },
+          "changes": [
+            {
+              "id": 2,
+              "kind": "change",
+              "at": "2026-07-06T09:26:00Z",
+              "what": {
+                "glyph": "+",
+                "word": "created"
+              },
+              "path": "normal/docs/notes.md",
+              "full_path": "/work/normal/docs/notes.md",
+              "change": "created",
+              "size": 49,
+              "added": 3,
+              "removed": 0,
+              "has_copy": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "during": "Write",
+              "turn": 2,
+              "where": "turn 2"
+            }
+          ],
+          "reads": []
+        },
+        {
+          "path": "normal/old.txt",
+          "full_path": "/work/normal/old.txt",
+          "added": 0,
+          "removed": 2,
+          "lines": true,
+          "last": {
+            "id": 3,
+            "kind": "change",
+            "at": "2026-07-06T09:27:00Z",
+            "what": {
+              "glyph": "−",
+              "word": "deleted"
+            },
+            "path": "normal/old.txt",
+            "full_path": "/work/normal/old.txt",
+            "change": "deleted",
+            "added": 0,
+            "removed": 2,
+            "has_diff": true,
+            "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+            "turn": 2,
+            "where": "turn 2"
+          },
+          "changes": [
+            {
+              "id": 3,
+              "kind": "change",
+              "at": "2026-07-06T09:27:00Z",
+              "what": {
+                "glyph": "−",
+                "word": "deleted"
+              },
+              "path": "normal/old.txt",
+              "full_path": "/work/normal/old.txt",
+              "change": "deleted",
+              "added": 0,
+              "removed": 2,
+              "has_diff": true,
+              "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+              "turn": 2,
+              "where": "turn 2"
+            }
+          ],
+          "reads": []
+        }
+      ],
+      "read": [],
+      "searches": [],
+      "by_turn": [
+        {
+          "label": "Turn 1",
+          "turn": 1,
+          "files": [
+            {
+              "path": "normal/src/greet.go",
+              "full_path": "/work/normal/src/greet.go",
+              "added": 5,
+              "removed": 1,
+              "lines": true,
+              "last": {
+                "id": 1,
+                "kind": "change",
+                "at": "2026-07-06T09:16:00Z",
+                "what": {
+                  "glyph": "~",
+                  "word": "modified"
+                },
+                "path": "normal/src/greet.go",
+                "full_path": "/work/normal/src/greet.go",
+                "change": "modified",
+                "size": 146,
+                "added": 5,
+                "removed": 1,
+                "has_diff": true,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Edit",
+                "turn": 1,
+                "where": "turn 1"
+              },
+              "changes": [
+                {
+                  "id": 1,
+                  "kind": "change",
+                  "at": "2026-07-06T09:16:00Z",
+                  "what": {
+                    "glyph": "~",
+                    "word": "modified"
+                  },
+                  "path": "normal/src/greet.go",
+                  "full_path": "/work/normal/src/greet.go",
+                  "change": "modified",
+                  "size": 146,
+                  "added": 5,
+                  "removed": 1,
+                  "has_diff": true,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "Edit",
+                  "turn": 1,
+                  "where": "turn 1"
+                }
+              ],
+              "reads": []
+            }
+          ]
+        },
+        {
+          "label": "Turn 2",
+          "turn": 2,
+          "files": [
+            {
+              "path": "normal/docs/notes.md",
+              "full_path": "/work/normal/docs/notes.md",
+              "added": 3,
+              "removed": 0,
+              "lines": true,
+              "last": {
+                "id": 2,
+                "kind": "change",
+                "at": "2026-07-06T09:26:00Z",
+                "what": {
+                  "glyph": "+",
+                  "word": "created"
+                },
+                "path": "normal/docs/notes.md",
+                "full_path": "/work/normal/docs/notes.md",
+                "change": "created",
+                "size": 49,
+                "added": 3,
+                "removed": 0,
+                "has_copy": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "during": "Write",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 2,
+                  "kind": "change",
+                  "at": "2026-07-06T09:26:00Z",
+                  "what": {
+                    "glyph": "+",
+                    "word": "created"
+                  },
+                  "path": "normal/docs/notes.md",
+                  "full_path": "/work/normal/docs/notes.md",
+                  "change": "created",
+                  "size": 49,
+                  "added": 3,
+                  "removed": 0,
+                  "has_copy": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "during": "Write",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            },
+            {
+              "path": "normal/old.txt",
+              "full_path": "/work/normal/old.txt",
+              "added": 0,
+              "removed": 2,
+              "lines": true,
+              "last": {
+                "id": 3,
+                "kind": "change",
+                "at": "2026-07-06T09:27:00Z",
+                "what": {
+                  "glyph": "−",
+                  "word": "deleted"
+                },
+                "path": "normal/old.txt",
+                "full_path": "/work/normal/old.txt",
+                "change": "deleted",
+                "added": 0,
+                "removed": 2,
+                "has_diff": true,
+                "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                "turn": 2,
+                "where": "turn 2"
+              },
+              "changes": [
+                {
+                  "id": 3,
+                  "kind": "change",
+                  "at": "2026-07-06T09:27:00Z",
+                  "what": {
+                    "glyph": "−",
+                    "word": "deleted"
+                  },
+                  "path": "normal/old.txt",
+                  "full_path": "/work/normal/old.txt",
+                  "change": "deleted",
+                  "added": 0,
+                  "removed": 2,
+                  "has_diff": true,
+                  "why": "This effect has no label: it was stored before labels existed, or the client is unknown.",
+                  "turn": 2,
+                  "where": "turn 2"
+                }
+              ],
+              "reads": []
+            }
+          ]
+        }
+      ],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": null,
+      "first": null,
+      "growth": null,
+      "peak": 0,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "s060-normal-01",
+          "turn": 1,
+          "ctx": null,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 2,
+          "exchange_id": "s060-normal-02",
+          "turn": 2,
+          "ctx": null,
+          "delta": null,
+          "why": "added #1's reply, your next prompt"
+        },
+        {
+          "n": 3,
+          "exchange_id": "s060-normal-03",
+          "turn": 3,
+          "ctx": null,
+          "delta": null,
+          "why": "added #2's reply, your next prompt"
+        }
+      ],
+      "subs": [],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": null
+}

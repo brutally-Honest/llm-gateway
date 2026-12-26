@@ -1,0 +1,267 @@
+{
+  "format": "llm-gateway.session-export",
+  "version": 1,
+  "warning": "This file holds prompts, replies and tool output as sent, secrets included. Nothing is redacted (ADR 0005). Share it only with people who may see them.",
+  "incomplete": false,
+  "session_id": "WyJsb2NhbCIsImNsYXVkZS1jb2RlIiwiZngtb2xkIl0",
+  "session": {
+    "version": "",
+    "overview": {
+      "title": "Find the retry code.",
+      "title_source": "prompt",
+      "status": {
+        "glyph": "■",
+        "word": "ended"
+      },
+      "from": "2026-07-06T10:00:00Z",
+      "to": "2026-07-06T10:00:13Z",
+      "folder": "~/app",
+      "folder_full": "/home/demo/app",
+      "account": {
+        "label": "~/.claude",
+        "folder": "~/.claude",
+        "folder_full": "/home/demo/.claude",
+        "orgs": []
+      },
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "client": "claude-code",
+      "key": "fx-old",
+      "turns": 1,
+      "calls": 4,
+      "time": {
+        "clock_ms": 13000,
+        "model_ms": 8000,
+        "tool_ms": 400,
+        "wait_ms": 3600,
+        "between_ms": 1000
+      },
+      "files": {
+        "changed": 0,
+        "added": 0,
+        "removed": 0,
+        "read": 0
+      },
+      "commands": {
+        "count": 0
+      },
+      "sites": {
+        "count": 0,
+        "connections": 0
+      },
+      "context": {
+        "last": 4644
+      },
+      "needs_look": null,
+      "more_look": 0,
+      "look_kinds": [],
+      "tokens": {
+        "input": 410,
+        "output": 830,
+        "cache_write": 2000,
+        "cache_read": 16100,
+        "incomplete": false,
+        "cost": {
+          "usd": "0.023595",
+          "source": "Anthropic",
+          "priced": 4,
+          "no_price": 0,
+          "no_price_models": [],
+          "no_usage": 0,
+          "errored": 0,
+          "estimated": 4,
+          "at_least": 0,
+          "partial": false
+        }
+      }
+    },
+    "side_calls": [],
+    "secrets": [],
+    "secret_attempts": [],
+    "turns": [
+      {
+        "n": 1,
+        "hash": "e59a574ad260c3e2",
+        "prompt": "Find the retry code.",
+        "title": "Find the retry code.",
+        "at": "2026-07-06T10:00:00Z",
+        "models": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "clock_ms": 12000,
+        "model_ms": 8000,
+        "tool_ms": 400,
+        "wait_ms": 3600,
+        "counts": {
+          "calls": 4,
+          "tools": 2,
+          "changed": 0,
+          "read": 0,
+          "searched": 1,
+          "sites": 0,
+          "failed": 0
+        },
+        "steps": [
+          {
+            "n": 1,
+            "exchange_id": "fx-old-01",
+            "at": "2026-07-06T10:00:01Z",
+            "dur_ms": 2000,
+            "did": "wrote",
+            "tools": [
+              {
+                "id": "toolu_fx-old_t1",
+                "name": "Agent",
+                "state": {
+                  "glyph": "✓",
+                  "word": "ok"
+                },
+                "chip": "ok",
+                "kind": "agent",
+                "summary": "Explore · Find retry code",
+                "added": -1,
+                "removed": -1,
+                "dur_ms": 7000,
+                "call_n": 1,
+                "short": "#1 Agent Explore · Find",
+                "turn": 1,
+                "sub": {
+                  "label": "Explore",
+                  "calls": 2,
+                  "steps": [
+                    {
+                      "n": 2,
+                      "exchange_id": "fx-old-02",
+                      "at": "2026-07-06T10:00:04Z",
+                      "dur_ms": 2000,
+                      "did": "wrote",
+                      "agent": "Explore",
+                      "tools": [
+                        {
+                          "id": "toolu_fx-old_t2",
+                          "name": "Grep",
+                          "state": {
+                            "glyph": "✓",
+                            "word": "ok"
+                          },
+                          "chip": "ok",
+                          "kind": "search",
+                          "summary": "“retry”",
+                          "added": -1,
+                          "removed": -1,
+                          "dur_ms": 400,
+                          "call_n": 2,
+                          "short": "#2 Grep (agent) “retry”",
+                          "turn": 1
+                        }
+                      ]
+                    },
+                    {
+                      "n": 3,
+                      "exchange_id": "fx-old-03",
+                      "at": "2026-07-06T10:00:07Z",
+                      "dur_ms": 2000,
+                      "did": "reported back to the main agent",
+                      "agent": "Explore"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "n": 4,
+            "exchange_id": "fx-old-04",
+            "at": "2026-07-06T10:00:10Z",
+            "dur_ms": 2000,
+            "did": "wrote the answer"
+          }
+        ],
+        "answer": "The retry loop is in api.go.",
+        "answer_call": 4,
+        "figure": "boxes"
+      }
+    ],
+    "between": [],
+    "files": {
+      "changed": [],
+      "read": [],
+      "searches": [
+        {
+          "tool_id": "toolu_fx-old_t2",
+          "name": "Grep",
+          "summary": "“retry”",
+          "where": "turn 1"
+        }
+      ],
+      "by_turn": [],
+      "coverage": "Changes seen at the client's hook checkpoints, plus the files its own read and search tools looked at. Commands such as cat or ls read files too, but only the read tools are recorded as reads."
+    },
+    "commands": {
+      "items": [],
+      "coverage": "Every shell command the client's hooks or model calls show, in the order it ran.",
+      "empty": "No shell commands were seen in this session."
+    },
+    "sites": {
+      "items": [],
+      "coverage": "Connections through the gateway's proxy only: HTTPS shows host, bytes and timing, never content. MCP servers show only if they use the proxy.",
+      "empty": "No connections through the gateway's proxy were seen in this session."
+    },
+    "context": {
+      "now": 4644,
+      "first": 4611,
+      "growth": 33,
+      "peak": 4644,
+      "main": [
+        {
+          "n": 1,
+          "exchange_id": "fx-old-01",
+          "turn": 1,
+          "ctx": 4611,
+          "delta": null,
+          "why": "first call: system prompt, tool definitions and your prompt"
+        },
+        {
+          "n": 4,
+          "exchange_id": "fx-old-04",
+          "turn": 1,
+          "ctx": 4644,
+          "delta": 33,
+          "why": "added #1's reply, 1 tool result (Agent)"
+        }
+      ],
+      "subs": [
+        {
+          "label": "Sub-agent Explore",
+          "rows": [
+            {
+              "n": 2,
+              "exchange_id": "fx-old-02",
+              "turn": 1,
+              "ctx": 4622,
+              "delta": null,
+              "why": "first call of the sub-agent: its instructions and task"
+            },
+            {
+              "n": 3,
+              "exchange_id": "fx-old-03",
+              "turn": 1,
+              "ctx": 4633,
+              "delta": 11,
+              "why": "added #2's reply, 1 tool result (Grep)"
+            }
+          ]
+        }
+      ],
+      "coverage": "Each model call's context: input + cache write + cache read tokens. Side calls are separate requests and are left out."
+    }
+  },
+  "diffs": {
+    "items": [],
+    "limit_bytes": 4194304,
+    "limit_hit": false
+  }
+}
