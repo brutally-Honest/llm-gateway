@@ -52,6 +52,37 @@ func TestCostBook_Sonnet5(t *testing.T) {
 	}
 }
 
+// TestCostBook_Opus56AndSonnet56 holds both models to their published prices from their
+// release day, with no long-context tier and no price before it, and prices a call of each.
+func TestCostBook_Opus56AndSonnet56(t *testing.T) {
+	b := Adapter{}.CostBook()
+	cost.Register(Name, b)
+	from := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	n := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		model string
+		want  cost.Prices
+		usd   string // 1,000 input, 100 output and 10,000 cache read tokens
+	}{
+		{"claude-opus-5-6", cost.Prices{Input: 4_000_000, Output: 20_000_000, CacheRead: 200_000, CacheWrite5m: 5_000_000, CacheWrite1h: 8_000_000}, "0.008"},
+		{"claude-sonnet-5-6", cost.Prices{Input: 2_000_000, Output: 10_000_000, CacheRead: 100_000, CacheWrite5m: 2_500_000, CacheWrite1h: 4_000_000}, "0.004"},
+	} {
+		for _, prompt := range []int64{0, 600_000} {
+			if p, ok := b.Table.Find(tc.model, from, prompt); !ok || p != tc.want {
+				t.Errorf("%s on 2026-12-21 at %d prompt = %+v (found %v), want %+v", tc.model, prompt, p, ok, tc.want)
+			}
+		}
+		if _, ok := b.Table.Find(tc.model, from.Add(-time.Nanosecond), 0); ok {
+			t.Errorf("%s priced before its release day", tc.model)
+		}
+		c := cost.Price(cost.Usage{Protocol: Name, Model: tc.model, At: from.Add(9 * time.Hour),
+			Input: n(1000), Output: n(100), CacheWrite: n(0), CacheRead: n(10_000)})
+		if c.Status != cost.StatusPriced || c.Estimated || cost.USD(c.Amount) != tc.usd {
+			t.Errorf("%s: cost = %+v (%s), want priced exact %s", tc.model, c, cost.USD(c.Amount), tc.usd)
+		}
+	}
+}
+
 // TestCostBook_RealUsageDetail prices a redacted copy of a real usage event (2 input,
 // 317 output, 199 1h writes, 226,054 reads) from the store.
 func TestCostBook_RealUsageDetail(t *testing.T) {
