@@ -109,11 +109,12 @@ function asNode(n) {
 }
 
 // a page left on screen by a test may have a wait of 30 s before its next read, which must not
-// keep the run open
+// keep the run open. A short wait does: it may be the test's own, and Node 22 ends a test that
+// waits on nothing else
 const setTimer = globalThis.setTimeout;
-globalThis.setTimeout = (...args) => {
-  const timer = setTimer(...args);
-  timer.unref();
+globalThis.setTimeout = (fn, ms, ...args) => {
+  const timer = setTimer(fn, ms, ...args);
+  if (ms >= 1000) timer.unref();
   return timer;
 };
 
