@@ -74,8 +74,8 @@ it has no command.
 `harness` and, for harness groups, `client`. `GET /api/effects/unassigned?host=H&port=P`
 returns one group's connections, paged with `after` and `limit`; `port` is 0 to 65535.
 `?kind=file` returns only the file effects. A bad mix of these parameters gets 400. Without
-`host`, `port` or `kind` it returns every connection and file that is tied to no session. The
-groups answer is kept until another effect is stored or a cleanup runs.
+`host`, `port` or `kind` it lists the connections and files that are tied to no session. All three
+are paged with `after` and `limit` (500 by default, at most 5000). The groups answer is kept until another effect is stored or a cleanup runs.
 
 ### Cleanup
 
