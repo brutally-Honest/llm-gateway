@@ -239,7 +239,7 @@ test("every dialog in the page gets its ways out from modal.js", () => {
     if (f === "modal.js") continue;
     assert.doesNotMatch(src, /call-scrim|"cancel"/, `${f} wires its own way out`);
   }
-  assert.equal(dialogs, 4, "the shared frame, details, call and export");
+  assert.equal(dialogs, 1, "the shared frame: every dialog is built on it");
   assert.doesNotMatch(readFileSync(new URL("index.html", web), "utf8"), /<dialog/);
   // each opens a dialog in the list above
   assert.equal(Object.keys(DIALOGS).length, 7);
