@@ -72,14 +72,15 @@ finds `gateway`. If `gateway: command not found` appears, add
 ## Open the UI
 
 Open <http://127.0.0.1:7199> in a browser on the same computer. It lists your sessions, and
-each session shows its turns, tool calls, tokens and cost. Details: [ui.md](ui.md).
+each session shows its turns, tool calls, tokens and cost. Before the first one, the page shows
+what to do next. **Help** in the top bar explains the words and marks. Details: [ui.md](ui.md).
 
 ## Check that it works
 
 1. Run `gateway doctor`. It checks the install and the running gateway, and marks each
    check pass, warn or fail with a fix for anything that is not a pass.
 2. Use `claude` for a short chat.
-3. Reload the UI. A new session should be there.
+3. Look at the UI. The new session appears by itself.
 
 ## What is not recorded
 
