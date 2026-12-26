@@ -1149,66 +1149,54 @@ dialog.export-dialog a.btn { text-decoration: none;
 /* ==== end: dialogs ==== */
 
 /* ==== page: files ==== */
-/* ==== spec 070, lane 1: the Files page and "All history" ==== */
 .files-view { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .files-view[hidden] { display: none; }
-.files-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); }
-.files-title h1 { margin: 0; min-width: 0; font-size: var(--fs-xl); font-weight: 600; color: var(--hi); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-search { align-self: flex-start; width: 24rem; max-width: 100%; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s1) var(--s2); }
-.files-back { align-self: flex-start; font-size: var(--fs-sm); }
-.files-folder { margin: calc(-1 * var(--s2)) 0 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a box of fixed height that scrolls inside, so loading, empty, error and rows are one size */
-.files-box { height: calc(100vh - 260px); min-height: 320px; overflow: auto; scrollbar-gutter: stable; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.files-box[aria-busy="true"] > ul { opacity: .55; transition: opacity .15s linear .4s; }
-.files-box > .loading { padding: var(--s3) var(--s4); }
-.files-note { display: flex; align-items: center; gap: var(--s3); margin: 0; padding: var(--s5) var(--s4); }
-.files-note > .error { padding: 0; }
-/* the messages give way, the buttons keep their places */
-.files-foot { display: flex; align-items: center; gap: var(--s3); height: 32px; font-size: var(--fs-sm); }
-.files-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-status:empty { flex-grow: 0; }
-.files-slot { flex: none; display: flex; justify-content: flex-end; width: 7rem; }
-.files-rows { list-style: none; margin: 0; padding: 0; }
-.files-rows > li { border-bottom: 1px solid var(--line); }
-.files-row { display: grid; grid-template-columns: minmax(0, 1fr) 6rem 10rem 5rem 9rem; gap: var(--s3); align-items: center; height: 40px; padding: 0 var(--s3); font-size: var(--fs-sm); color: var(--text); text-decoration: none; }
-.files-row:hover { background: var(--panel); }
-.files-row:focus-visible, .files-toggle:focus-visible { outline: 2px solid var(--key); outline-offset: -2px; }
-.files-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-name b { color: var(--hi); font-weight: 600; }
-.files-n, .files-when { font-variant-numeric: tabular-nums; color: var(--muted); }
-.files-kind { color: var(--muted); }
-/* one change: its button and who made it on one line of a fixed height */
-.files-line { display: flex; align-items: center; gap: var(--s3); height: 40px; padding: 0 var(--s3); font-size: var(--fs-sm); }
-.files-toggle { flex: none; display: grid; grid-template-columns: 1rem 9rem 5rem 5rem; gap: var(--s2); align-items: center; text-align: left; border-color: transparent; background: transparent; padding: var(--s1) var(--s1); }
-.files-toggle .chev { color: var(--muted); font-size: var(--fs-xs); }
-.files-toggle[aria-expanded="true"] .chev { display: inline-block; transform: rotate(90deg); }
-.files-who { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
-/* the words and the link each take what they need; short of room, each gets at least half */
-.files-who:has(a) { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); }
-.files-who > * { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.files-who > a:focus-visible { outline-offset: -2px; }
-.files-body { padding: var(--s1) var(--s3) var(--s3) var(--s6); }
-.files-body[hidden] { display: none; }
+.files-lead { margin: calc(-1 * var(--s2)) 0 0; }
+.files-search { align-self: flex-start; width: 16rem; }
+.files-folder { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-page .title-row > .title-trail, .files-page .title-row > h1 { flex: none; max-width: 100%; }
+/* the list's box keeps one height and scrolls inside, so loading, empty, failed and rows are
+   one size; one file's history is as high as its rows */
+.files-box { height: calc(100vh - 250px); min-height: 320px; overflow: auto; scrollbar-gutter: stable; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.files-box.fit { height: auto; min-height: 0; scrollbar-gutter: auto; }
+.files-box[aria-busy="true"] tbody { opacity: .55; transition: opacity .15s linear .4s; }
+.files-box > .t { border: 0; border-radius: 0; overflow: visible; }
+.files-box > .t > tbody:last-child > tr:last-child > * { border-bottom: 1px solid var(--line); }
+.files-box.fit > .t > tbody:last-child > tr:last-child > * { border-bottom: 0; }
+.files-box .t thead th { position: sticky; top: 0; z-index: 1; }
+.files-table { min-width: 46rem; }
+.files-table .c-n { width: 6rem; }
+.files-table .c-kind { width: 7.5rem; }
+.files-table .c-when { width: 8rem; }
+.files-link { display: flex; align-items: center; min-height: 24px; text-decoration: none; }
+.files-link .path { flex: 1; align-items: baseline; }
+.files-link .path .name { font-size: var(--fs-md); font-weight: 600; }
+.files-link:hover .name { text-decoration: underline; }
+.files-wait > td { height: var(--row); }
+/* one file's history */
+.history-table { min-width: 52rem; }
+.history-table .c-at { width: 7rem; }
+.history-table .c-turn { width: 4.5rem; }
+.history-table .c-who { width: 14%; }
+.history-table .c-tool { width: 17%; }
+.history-table .c-lines { width: 8rem; }
+.history-table .c-diff { width: 4.5rem; }
+.files-lines > span + span { margin-left: var(--s1); }
+.files-toggle { justify-content: flex-end; min-width: 3rem; }
+.history-table > tbody > tr.files-detail > td { height: auto; padding: var(--s2) var(--s3) var(--s3); white-space: normal; background: var(--card); }
+.files-body { display: flex; flex-direction: column; gap: var(--s2); }
+.files-body p { margin: 0; }
+.files-facts { font-size: var(--fs-xs); }
 /* one height for the loader and the diff: what arrives scrolls inside and pushes nothing */
-.files-body.sized { display: flex; flex-direction: column; gap: var(--s1); height: 20rem; }
-.files-body.sized > .diff, .files-body.sized > pre.content { flex: 0 1 auto; min-height: 0; max-height: none; overflow: auto; }
-.files-body.sized > p { margin: 0; }
-.files-body > .muted-note { margin: var(--s1) 0; }
-@media (max-width: 959px) {
-  .files-row { grid-template-columns: minmax(0, 1fr) 6rem 9rem; }
-  .files-sessions, .files-row > .files-kind { display: none; }
-  .files-line { flex-direction: column; align-items: stretch; gap: 0; height: 62px; padding: var(--s1) var(--s2); }
-  .files-toggle { grid-template-columns: 1rem 9rem 5rem 1fr; }
-  .files-who { flex: none; padding-left: var(--s6); }
-  .files-body { padding-left: var(--s3); }
-}
-/* very narrow: the name and folder get a line of their own */
+.files-load.sized { display: flex; flex-direction: column; gap: var(--s1); height: 18rem; }
+.files-load.sized > .diff, .files-load.sized > pre.content { flex: 1 1 0; min-height: 0; max-height: none; overflow: auto; }
+.files-notes { display: flex; align-items: center; gap: var(--s3); min-height: var(--ctl-sm); }
+.files-status:empty { display: none; }
+.files-pager.off { visibility: hidden; }
+/* narrow: the table scrolls sideways in its box, and an open diff stays within what shows */
 @media (max-width: 639px) {
-  .files-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px var(--s2); height: 52px; align-content: center; }
-  .files-row > .files-name { grid-column: 1 / -1; }
-  .files-toggle { grid-template-columns: 1rem 8.5rem 4.5rem 1fr; }
+  .files-body { position: sticky; left: var(--s3); width: calc(100vw - var(--s6) * 2 - var(--s2)); }
 }
-/* ==== end of lane 1 ==== */
 /* ==== end: files ==== */
 
 /* ==== page: settings ==== */
