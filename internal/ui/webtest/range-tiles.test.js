@@ -82,7 +82,8 @@ test("theStripShowsGreyBarsWhileTheFirstRangeLoads", () => {
   const today = todayEl(page);
   assert.equal(today.attrs["aria-busy"], "true");
   assert.equal(facts(page).length, 7, "the facts keep their places");
-  for (const f of facts(page)) assert.equal(withClass(f, "skel").length, 1, "a grey bar, no number");
+  for (const f of facts(page).slice(0, 6)) assert.equal(withClass(f, "skel").length, 1, "a grey bar, no number");
+  assert.equal(withClass(facts(page)[6], "sl-chart")[0].children.length, 0, "the chart's place, empty");
   assert.ok(!/\d/.test(textOf(today)), "no figures at all");
   // the answer replaces the bars
   page.update({ today: totals({ sessions: 9, calls: 40 }), todayLoading: false });

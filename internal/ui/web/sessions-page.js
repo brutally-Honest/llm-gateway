@@ -415,7 +415,8 @@ export function totalsFacts(t, range) {
     fact("changed", x.changed, x.changed === "1" ? "file changed" : "files changed"),
     fact("input", tokens(x.input), "tokens in", `Tokens in: ${exactOf(x.input)}`),
     fact("output", tokens(x.output), "tokens out", `Tokens out: ${exactOf(x.output)}`),
-    { key: "chart", value: chartNode(sparkCounts(t, "calls"), by), label: `model calls by ${by}`, loading, cls: "end hide-m" },
+    // the chart's place is empty until its numbers are here: a grey bar of another width would move
+    { key: "chart", value: chartNode(sparkCounts(t, "calls"), by), label: `model calls by ${by}`, cls: "end hide-m" },
   ];
 }
 

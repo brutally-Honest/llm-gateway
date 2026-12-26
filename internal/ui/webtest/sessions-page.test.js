@@ -776,7 +776,7 @@ test("theTotalsLoadAsBarsAndSayWhenTheyFailed", () => {
   let retried = 0;
   const p = livePage([session()], { onRetryTotals: () => retried++ });
   p.page.update({ today: null, todayLoading: true });
-  assert.equal(withClass(withClass(p.page.el, "strip")[0], "skel").length, 7);
+  assert.equal(withClass(withClass(p.page.el, "strip")[0], "skel").length, 6, "every number; the chart's place is empty");
   assert.doesNotMatch(textOf(withClass(p.page.el, "strip")[0]), /0/);
   const box = withClass(p.page.el, "sl-totals-failed")[0];
   assert.equal(box.hidden, true);

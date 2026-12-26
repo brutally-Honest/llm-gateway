@@ -178,7 +178,10 @@ export function createStorage(deps) {
   const usage = el("div");
   const totalLine = el("p", "set-total");
   const total = el("b", "", "");
-  totalLine.append(total, el("span", "muted", "used on disk"));
+  // the words come with the number, so its width moves nothing
+  const used = el("span", "muted", "used on disk");
+  used.hidden = true;
+  totalLine.append(total, used);
   const parts = table({ label: "What the disk space holds", cls: "set-usage", columns: [{ text: "What", sr: true }, { text: "Size", sr: true, cls: "r" }] });
   const sizeRows = [0, 1, 2].map(() => {
     const tr = el("tr");
@@ -345,6 +348,7 @@ export function createStorage(deps) {
     }
     known = true;
     total.textContent = bytes(u.total);
+    used.hidden = false;
     for (const [i, r] of storageRows(u).entries()) {
       sizeRows[i].name.textContent = r.label;
       sizeRows[i].size.textContent = r.value;
