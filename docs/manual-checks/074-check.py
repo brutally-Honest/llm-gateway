@@ -29,8 +29,7 @@ LIST_LONGEST = 120  # seconds to wait for the sessions that are still being read
 LINUX_THINGS = """Look at 4 things:
 1. Sessions: click "Needs a look", then "All". The rows change at once and nothing turns grey.
 2. Settings: type 1, press Preview. The answer opens at once, and the button does not flicker.
-3. Sessions: open "Check settings with two agents", then Subagents. "Check the theme hook" stands
-   after "Review the settings page", on the same left edge, and says "Started by" with its name.
+3. Open "Check settings with two agents", then Subagents: "Check the theme hook" says who started it.
 4. Sessions: Cost by model and Tools are above the list and equally high. Scroll inside Tools."""
 
 MAC_THINGS = """Look at 6 things:

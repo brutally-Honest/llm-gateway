@@ -20,7 +20,7 @@ There is no login. Anyone who can use this machine's ports can read what you see
 
 - The logo takes you to Sessions.
 - **Sessions**, **Files**, **Help** and **Settings** are the four pages.
-- On the right, **Live** means the page updates by itself. **Reconnecting** means it lost the
+- On the right, **Live** means the page is connected to the gateway. **Reconnecting** means it lost the
   gateway and keeps trying. While old data is being deleted, you see how far that is.
 - A red banner under the bar says that something was not recorded. See
   [When something fails](#when-something-fails).
@@ -46,6 +46,9 @@ If you ran your agent while the gateway was down, a line beside the title says s
 "2 runs not captured: the gateway was down".
 
 ### Tools and cost cards
+
+Your agent reports each tool it runs to the gateway. These reports are called
+[hooks](clients/claude-code-hooks.md), and the word shows up in a few places on the pages.
 
 Two tables show the same range. In a wide window they stand side by side. In a narrow one they
 are under the list. Each shows four rows and scrolls inside.
@@ -78,7 +81,7 @@ One row per session, the most recently active first.
 | Column | What it shows |
 |---|---|
 | (box) | Picks the session for export. |
-| **Session** | The title (your first real prompt), the folder and the model. The account too, if you have several. The first model named is the main agent's. |
+| **Session** | The title (the one your agent gave the session, else your first real prompt), the folder and the model. The account too, if you have several. The first model named is the main agent's. |
 | **Needs a look** | "✗ failed", "! secrets" and "! to check" counts, or "No model calls". |
 | **What it did** | Prompts, `!` commands and subagents, then files changed, commands and sites. |
 | **Cost** | API-equivalent cost, with tokens in and out below. |
@@ -149,15 +152,16 @@ What goes on it: [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded)
 
 ### Turns
 
-A turn is a prompt, a `!` command you ran or a finished background task, and everything done
+A turn is a prompt, a `!` command you ran or a message from another session, and everything done
 about it. The list on the left and the story show the newest turn first. Click a turn in the
-list, or press `j` and `k`.
+list, or press `j` and `k`. A very narrow window has no list, only the story.
 
-A subagent's report or message is not a turn. It is a step in the turn that was open when it
-arrived. A message from another session has its own row.
+A turn's title is its prompt. A subagent's report, the result of a background command and text
+that the agent added by itself are not turns. They are lines in the turn that was open when they
+arrived.
 
-A turn's title is its prompt. A title that starts with "(system)" is text that the agent added
-by itself, such as a tool being loaded or the conversation being shortened.
+A file that changed between two turns has a card of its own in the story, "Seen between turns 7
+and 8". Most likely you changed it yourself.
 
 ### The story
 
@@ -167,11 +171,15 @@ the tool calls it asked for.
 - Press **Show all steps**, or one of the counts, such as "2 tool calls".
 - Each tool call has a mark: `✓ ok`, `✗ failed`, `… pending`, `⊘ not run`, `? unmatched` or
   `– no hooks`. See [Match states](clients/claude-code-hooks.md#4-match-states).
-- **Diff** or **View** opens a file change.
+- A short turn also draws its calls and tools as boxes, in order. Click a box to open it.
+- **Diff** or **View** opens a file change. The mark beside a change or a connection says how it was
+  tied to a tool: "named" (the tool's input names it), "only one running", "several running" (it may
+  be any of them) or "outside any tool call".
 - A subagent that a call started is one line with its name, model, calls, time and cost. Click
   the name to see its work.
 - **Formatted** and **Raw** switch how prompts and answers are shown.
-- What you typed is shown whole. Reminders the agent added before it fold into
+- What you typed is shown whole. When the stored call does not hold it, it comes from the agent's
+  own report, and the page says so. Reminders the agent added before it fold into
   "+N reminders". When the page leaves text out, it says so.
 
 ### `!` commands
@@ -184,9 +192,10 @@ with your next prompt says "before this prompt".
 ### Tabs
 
 - **Story**: the turns.
-- **Files**: files **Changed**, **Read** and **Searched**. Changed can be **By file** or **By
-  turn**. **Details** shows the diffs, and **All history** opens that file on the
-  [Files page](#files-page).
+- **Files**: files **Changed**, **Read** and **Searched**. When the changes come from more
+  than one turn, Changed can be **By file** or **By turn**. **Details** shows the diffs, and
+  **All history** opens that file on the [Files page](#files-page).
+  A long list shows its first rows and **Show all N**, here and in the other tabs.
 - **Commands**: **You ran** lists your `!` commands. **The agent ran** lists its own.
 - **Sites**: hosts that were contacted.
 - **Tools**: calls, failures and run times for each tool, and the same for each agent. Run times
@@ -200,14 +209,16 @@ with your next prompt says "before this prompt".
 When a session has subagents, a switch above the turns offers **Main agent** and
 **Subagents N**. A subagent is a helper that an agent started for one task.
 
-The list shows each subagent, followed by the ones it started. "Started by <name>" links to the
-one that started it. Each has a card with:
+The list shows each subagent, followed by the ones it started. Click one to open its card. A
+subagent with no description is named by its type, or "Subagent" and the first four characters of
+its id. A card has:
 
 - its name, state (running, done, failed or stopped), type and models;
-- "Started in turn N", or "Started by <name>";
+- "Started in turn N", or "Started by <name>", with a link there;
 - totals: calls, tool calls, failures, run time, model time, tool time and cost;
 - bars that show when it ran, on the session's clock;
 - its runs. Run 1 is its task. A new run starts each time it is messaged or resumed.
+  The time between two runs does not count as run time.
 
 A **guessed** mark means its calls did not name their agent, and the gateway worked it out from
 what they sent.
@@ -222,7 +233,8 @@ A call that never reached the provider counts as a call, and as a failed one.
 Click a call number, such as `#3`, to see what the model saw and what it answered. The panel
 opens on the right. **Previous** and **Next**, or the up and down arrows, move between calls.
 Esc closes it. The address changes, so you can keep the link. Where text is cut short, a link
-opens the call's own page, with its headers and stored bodies.
+opens the stored request or response itself. **Everything about this call**, at the end, opens the
+call's own page, with its headers and stored bodies.
 
 ### Session export
 
@@ -240,7 +252,8 @@ redacted.** Read [what is redacted](capture.md#3-what-is-redacted-and-what-isnt)
 it. **Download** saves the file.
 
 If a stored text is missing or cannot be read, that block shows `[content unavailable]`. The
-rest of the page works.
+rest of the page works. The causes and the fix are in
+[install.md](install.md#troubleshooting).
 
 ## Files page
 
@@ -261,8 +274,10 @@ Click a file. You see one line per change, with its time, session, turn, who mad
 and the lines added and removed. **Show** opens the diff. "No copy of this version is kept, so
 there is no diff" means the gateway did not store that version's content.
 
-Who made a change fills in after the rows. When no tool call can be named, it says what is
-known, such as "only one running", "several running" or "outside any tool call".
+Who made a change fills in after the rows. "Only one running" beside a tool means that no other
+tool ran then, but its input does not name the file. When no tool can be named, it says so, such as
+"several running" or "outside any tool call". A change that two sessions recorded in one folder
+shows once, credited to the session whose tool made it.
 
 This page does not update live. It reads again when you come back to its tab, and after old data
 is deleted.
@@ -293,14 +308,15 @@ To delete old data, under **Clean up**:
 
 1. Type a number of days in **Delete data older than … days**.
 2. Press **Preview**. A dialog says what would go: sessions, calls and about how much space
-   comes back. If nothing is that old, it says so.
+   comes back. If nothing is that old, it says so. An earlier cleanup that stopped before its
+   end is named, and **Delete** finishes it.
 3. Press **Delete** to do it, or **Cancel**. **Cancel** has the focus, so Enter deletes nothing.
 
 This cannot be undone. A session goes whole or not at all, by its last activity. Newer sessions
 stay. You cannot delete one session by itself.
 
 The cleanup runs in the background and can take several minutes on a large store. You can close
-the page. The top bar and Settings show how far it is, on every page and tab, and so does a
+the page. The top bar and Settings show how far it is, on every page and tab, also for a
 scheduled cleanup. When it ends, open pages read their data again.
 
 To clean up on a schedule, set `capture.keep_days` in the config file. More:
