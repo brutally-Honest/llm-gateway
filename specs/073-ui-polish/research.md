@@ -46,6 +46,12 @@
 - **D40** (2026-12-26) — At 390 px "Reconnecting" and "Cleaning up …" hang from the top bar as a small tag — they do not fit beside four names, and a second line in the bar would push the page down each time the connection drops
 - **D41** (2026-12-26) — An error in a page's handling of a live event is no longer swallowed with malformed events; it reaches the console — a broken focus hand-over had stopped live stories silently, on main too
 - **D42** (2026-12-26) — "No sessions match the search …" keeps its sentence, unlike Files' title and line — it names the filter, the search and the account together (spec 046 U8)
+- **D43** (2026-12-26) — Every token count is short with the whole number on hover, in the Context tab and one call's details too; only the cost table of a call keeps whole counts — there tokens × price is meant to be checked
+- **D44** (2026-12-26) — A session that is over, missing or not read holds the plain stream, as every other page does (D14) — else the top bar keeps the last page's "Live" with no connection behind it
+- **D45** (2026-12-26) — Sessions of no known account do not count as a second account, on the list as on the session page — AC16: with one account there is nothing to tell apart
+- **D46** (2026-12-26) — "◷ running" is green — it means live (AC14); amber is kept for what needs a look, and main's amber predates that rule
+- **D47** (2026-12-26) — From 640 to about 850 px the seven tabs take two rows beside the turn list — the design names no other place for them, and before they ran under the Formatted / Raw switch or past the window
+- **D48** (2026-12-26) — `formats.test.js` reads the server's source for sentences with a replaced word — the first review found three that the example data does not show
 
 ## Notes
 - **Main, before any change** (49f72e3, 500 seeded sessions, headless Chrome, median of 10
@@ -64,3 +70,6 @@
   changed no number. The check multiplies the answer's numbers by 1,237 instead.
 - **`display: inline-flex` and "…".** `text-overflow` does nothing for the text of a flex box; a
   link in a table that can be cut needs `display: block`.
+- **Review, round 1** (2026-12-26, an independent reviewer on 1809ae3): 3 must-fix, 7 should-fix
+  and 7 small findings, all fixed. The three were a stale "Live" on ended sessions, one account
+  plus "unknown" shown as two, and a blank mark in a running turn's head.
