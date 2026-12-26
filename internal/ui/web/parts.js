@@ -21,6 +21,18 @@ export function crumbs(parts) {
   return nav;
 }
 
+// homes are the headings that can take the focus: a page's h1 and a dialog's title. homeOf is the
+// nearest one over a node.
+const homes = new WeakSet();
+function homeOf(node) {
+  const find = (n) => (homes.has(n) ? n : Array.from(n.children || []).reduce((got, c) => got || find(c), null));
+  for (let p = node.parentNode; p; p = p.parentNode) {
+    const h = find(p);
+    if (h) return h;
+  }
+  return null;
+}
+
 // titleRow is a page's first row: the links back, the h1, and what stands at its right (the
 // range switch, Export). It returns { el, h1, setTrail }.
 export function titleRow({ title = "", trail = [], right = null } = {}) {
@@ -28,6 +40,7 @@ export function titleRow({ title = "", trail = [], right = null } = {}) {
   const back = el("span", "title-trail");
   const h1 = el("h1", "", title);
   h1.tabIndex = -1; // takes the focus when the control that had it is gone
+  homes.add(h1);
   const setTrail = (parts) => {
     const c = crumbs(parts);
     back.replaceChildren(...(c ? [c] : []));
@@ -461,7 +474,16 @@ export function loadingBox(title, bars = 3) {
 export function failedBox(what, err, retry) {
   const code = el("code", "", "gateway doctor");
   const text = err && err.status ? [`${err.message}.`.replace(/\.\.$/, ".")] : ["The gateway did not answer. Is it running? ", code, " tells you."];
-  return stateBox({ title: `Could not load ${what}`, text, failed: true, action: retry ? { text: "Try again", onClick: retry } : null });
+  const box = stateBox({ title: `Could not load ${what}`, text, failed: true, action: retry ? { text: "Try again", onClick: again } : null });
+  // the box goes when the answer is here, and the button with it, so the focus goes to the
+  // heading over it, unless the page puts it somewhere better
+  function again() {
+    const home = homeOf(box);
+    retry();
+    const at = document.activeElement;
+    if (home && (!at || at === document.body || box.contains(at))) home.focus({ preventScroll: true });
+  }
+  return box;
 }
 
 // dialogFrame is the one frame of every dialog: a title with ✕ at the top right, a body that
@@ -476,6 +498,7 @@ export function dialogFrame({ id, title = "", narrow = false, cls = "", close, c
   const h = el("h2", "", title);
   h.id = id;
   h.tabIndex = -1;
+  homes.add(h);
   const sub = el("span", "subt");
   sub.hidden = true;
   tx.append(h, sub);
