@@ -2,8 +2,8 @@
 
 An observability-first LLM gateway in Go, between any LLM client and any provider,
 capturing prompts, responses, tool calls, tokens and cost. **Not a harness** — it never
-runs agents, executes tools or edits files. **Not tied to one vendor** — Claude Code is
-only the first client.
+runs agents, executes tools or edits files. **Not tied to one vendor** — Claude Code
+with Anthropic is only the first pair, and the only one supported today.
 
 Two files, two jobs. `PLAN.md` is the plan: intent, agnosticism, design rules (§5),
 phases, stack rationale and open questions. This file is how work is done here:

@@ -1,8 +1,8 @@
 # Getting started
 
-LLM Gateway is a small program that runs on your computer. Claude Code talks to it, it
-passes everything on to the model unchanged, and it keeps a copy so you can see what Claude
-Code did and what it would cost.
+LLM Gateway is a small program that runs on your computer, between a coding agent and its
+model provider. It passes everything on unchanged, and it keeps a copy so you can see what the
+agent did and what it would cost. Claude Code with Anthropic is supported today.
 
 ## What you need
 
