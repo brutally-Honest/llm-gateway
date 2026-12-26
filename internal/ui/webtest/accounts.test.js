@@ -25,15 +25,23 @@ function listPage(handlers = {}) {
   return { page, select, options };
 }
 
-// AC6: the select is labelled, always there, and offers "All accounts" plus the answer's labels.
-test("theAccountSelectIsLabelledAndAlwaysShown", () => {
+// AC6, 073 AC16: the select is named, offers "All accounts" plus the answer's labels, and is
+// seen only when there is more than one to pick; unseen, it keeps its place.
+test("theAccountSelectIsNamedAndShownOnlyWithMoreThanOneAccount", () => {
   const p = listPage();
-  const label = withClass(p.page.el, "sp-account")[0];
-  assert.equal(label.tagName, "label", "the select sits inside its label");
-  assert.match(textOf(label), /Account/);
-  assert.equal(byTag(label, "select")[0], p.select());
+  const box = withClass(p.page.el, "sl-account")[0];
+  const unseen = () => box.classList.contains("off");
+  assert.equal(byTag(box, "select")[0], p.select());
+  assert.equal(p.select().attrs["aria-label"], "Account");
   assert.deepEqual(p.options(), [["", "All accounts"]]);
-  p.page.update({ items: [], accounts: ["personal", "work", "unknown"] });
+  assert.equal(unseen(), true);
+  p.page.update({ items: [row()], accounts: ["work"] });
+  assert.equal(unseen(), true, "one account: nothing to pick");
+  assert.equal(withClass(p.page.el, "splace")[0].textContent ?? "", "");
+  assert.doesNotMatch(textOf(withClass(p.page.el, "splace")[0]), /account/, "and no row names it");
+  p.page.update({ accounts: ["personal", "work", "unknown"] });
+  assert.equal(unseen(), false);
+  assert.match(textOf(withClass(p.page.el, "splace")[0]), /account work/, "rows name theirs once there are two");
   assert.deepEqual(p.options().map((o) => o[0]), ["", "personal", "work", "unknown"]);
   assert.equal(p.select().value, "");
 });
@@ -109,9 +117,9 @@ test("theAccountSelectHasItsOwnArrow", () => {
 // AC5: a row names the account after the folder; the organisation is in the hover only.
 test("aRowShowsTheAccountAfterTheFolder", () => {
   const p = listPage();
-  p.page.update({ items: [row()] });
+  p.page.update({ items: [row()], accounts: ["personal", "work"] });
   const place = withClass(p.page.el, "splace")[0];
-  assert.equal(place.textContent, "~/shop-api · account work · m1");
+  assert.equal(place.children.map((c) => c.textContent).join(""), "~/shop-api · account work · m1");
   assert.equal(place.title, "~/shop-api · account work · m1\n/home/u/shop-api\norg 3fa2c1", "the whole line, then the full folder and the org");
   assert.doesNotMatch(textOf(p.page.el), /org 3fa2c1/);
   assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "account ~/.agent");
@@ -188,12 +196,12 @@ test("aLiveUpdateKeepsTheFactsAndAsksTheAccountsOnce", async () => {
   assert.equal(asked.length, 1);
 });
 
-// AC11: the tiles that may have bars keep their place, so the list below stays where it is.
-test("theTilesWithBarsAreMarkedWhileTheyLoadAndWithoutBars", () => {
+// AC11: the chart keeps its place while there is none, so the list below stays where it is.
+test("theChartKeepsItsPlaceWhileItLoadsAndWithoutBars", () => {
   const p = listPage();
-  const marked = () => withClass(withClass(p.page.el, "today")[0], "bars").length;
-  p.page.update({ todayLoading: true });
-  assert.equal(marked(), 2);
+  const chart = () => withClass(p.page.el, "fact").filter((f) => f.className.includes("end")).length;
+  p.page.update({ today: null, todayLoading: true });
+  assert.equal(chart(), 1);
   p.page.update({ todayLoading: false, today: { sessions: 0 } });
-  assert.equal(marked(), 2);
+  assert.equal(chart(), 1);
 });

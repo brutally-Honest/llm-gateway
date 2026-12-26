@@ -1,27 +1,31 @@
-// The tool stats card of the Sessions page (spec 070), and the card both of the range's cards
-// are built from. A card has one height in every state, so nothing moves when its numbers come.
+// The tool table of the Sessions page (spec 070), and the part both of the range's tables are
+// built from. A part keeps one height while it loads, fails or gets another range's numbers, so
+// nothing moves; only "Show all", a click, makes it longer.
 import { getJSON as apiGet } from "./api.js";
-import { button, dur, el, plural } from "./fmt.js";
+import { dur, el, num, plural } from "./fmt.js";
+import { TOOL_ROWS, failedBox, loadingBox, showAll, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
 
-// createRangeCard builds a card that reads /api/<path>?since= for a range. draw(data) gives the
-// nodes of its body; note(data) the line under them, "" for none. load(range) reads it again:
-// the numbers on screen stay, under the words of their own range, until the new ones are here.
-// Another range is read at once and the old read's answer is dropped; more calls for the range
-// being read end in one more read.
-export function createRangeCard({ cls, title, path, draw, note, getJSON = apiGet }) {
+// createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
+// heading, words(data, range) the quiet words beside it, draw(data) the nodes of its body and
+// note(data) the line under them, "" for none. load(range) reads it again: the numbers on
+// screen stay, under the words of their own range, until the new ones are here. Another range
+// is read at once and the old read's answer is dropped; more calls for the range being read
+// end in one more read.
+export function createRangeCard({ cls, title, path, draw, note, words = (_, range) => RANGE_WORDS[range] ?? "", getJSON = apiGet }) {
   const box = el("section", `sp-card ${cls}`);
   box.setAttribute("aria-label", title);
   const head = el("div", "sp-card-head");
-  const words = el("span", "sp-card-range");
-  head.append(el("h2", "", title), words);
+  const quiet = el("span", "sp-card-range");
+  head.append(el("h2", "", title), quiet);
   const body = el("div", "sp-card-body");
-  // it scrolls inside, so the keyboard must be able to reach it
+  // it can scroll, so the keyboard must be able to reach it
   body.tabIndex = 0;
   body.setAttribute("role", "region");
   body.setAttribute("aria-label", `${title} table`);
   const foot = el("p", "sp-card-note");
-  body.append(el("p", "muted", "Loading…"));
+  const what = title.toLowerCase();
+  body.append(loadingBox(`Loading ${what}…`));
   box.append(head, body, foot);
 
   let want = ""; // the range last asked for
@@ -30,37 +34,38 @@ export function createRangeCard({ cls, title, path, draw, note, getJSON = apiGet
   let reading = ""; // the range of the read whose answer is awaited, "" when none
   let turn = 0; // that read's number; an older one's answer is dropped
   let again = false;
-  let error = null; // { text, retry } while the body shows a failed read
+  let failedWith = null; // the words of the failed read the body shows
 
   function show(range, data) {
     const key = `${range} ${JSON.stringify(data)}`;
     if (key === shown) return;
     shown = key;
     shownRange = range;
-    words.textContent = RANGE_WORDS[range] ?? "";
-    // the Retry button goes with the error: its focus stays in the card
-    if (error && document.activeElement === error.retry) body.focus({ preventScroll: true });
-    error = null;
+    failedWith = null;
+    quiet.textContent = words(data, range);
+    // what held the focus is replaced: the focus stays in the part
+    if (body.contains(document.activeElement) && document.activeElement !== body) body.focus({ preventScroll: true });
     body.replaceChildren(...draw(data));
     const text = note(data);
     foot.textContent = text;
     foot.title = text;
   }
 
-  // fail keeps the numbers of this range; without them it says what happened and offers a
-  // retry, whose button stays in place while it is tried and if it fails again
+  // fail keeps the numbers of this range; without them it says what happened and offers to
+  // try again. The box stays in place while that is tried and if it fails the same way.
   function fail(range, err) {
     if (shownRange === range) return;
     shown = "";
     shownRange = "";
-    words.textContent = RANGE_WORDS[range] ?? "";
+    quiet.textContent = RANGE_WORDS[range] ?? "";
     foot.textContent = "";
     foot.title = "";
-    if (!error) {
-      error = { text: el("p", "error"), retry: button("btn sm", "Retry", () => load(want)) };
-      body.replaceChildren(error.text, error.retry);
-    }
-    error.text.textContent = err.message;
+    if (failedWith === err.message) return;
+    const fresh = failedBox(`the ${what}`, err, () => load(want));
+    // a box already there takes the new words and keeps its button, and the focus on it
+    if (failedWith !== null) body.children[0].children[1].replaceChildren(...fresh.children[1].children);
+    else body.replaceChildren(fresh);
+    failedWith = err.message;
   }
 
   async function read(range) {
@@ -92,44 +97,45 @@ export function createRangeCard({ cls, title, path, draw, note, getJSON = apiGet
   return { el: box, load };
 }
 
-// cardTable builds a table from headers [text, class] and rows of cells [text, class, title].
-export function cardTable(columns, rows) {
-  const table = el("table");
-  const head = el("tr");
-  for (const [text, cls] of columns) {
-    const th = el("th", cls, text);
-    th.scope = "col";
-    head.append(th);
-  }
-  const thead = el("thead");
-  thead.append(head);
-  const tbody = el("tbody");
-  for (const cells of rows) {
+// cardTable builds a table from columns [text, class, title], rows of cells [text, class,
+// title] and, when given, one closing row of totals.
+export function cardTable(label, columns, rows, total = null) {
+  const t = table({ label, columns: columns.map(([text, cls]) => ({ text, cls })), cls: "card-t" });
+  columns.forEach(([, , title], i) => {
+    if (title) t.head.children[0].children[i].title = title;
+  });
+  const row = (cells) => {
     const tr = el("tr");
     for (const [text, cls, title] of cells) {
       const td = el("td", cls, text);
       if (title) td.title = title;
       tr.append(td);
     }
-    tbody.append(tr);
+    return tr;
+  };
+  const nodes = rows.map(row);
+  t.body.append(...nodes);
+  if (total) {
+    const foot = el("tfoot");
+    foot.append(row(total));
+    t.el.append(foot);
   }
-  table.append(thead, tbody);
-  return table;
+  return { el: t.el, body: t.body, rows: nodes };
 }
 
 // time is a tool's time cell; "≈" marks one that includes times measured between hooks.
 function time(ms, stat) {
-  if (ms === null || ms === undefined) return ["—", "num", "not known"];
-  if (!stat.approx) return [dur(ms), "num"];
-  return [`≈ ${dur(ms)}`, "num", `${stat.approx} of ${plural(stat.timed, "timed call")} measured between the hooks, waits for approval included`];
+  if (ms === null || ms === undefined) return ["—", "r", "not known"];
+  if (!stat.approx) return [dur(ms), "r"];
+  return [`≈ ${dur(ms)}`, "r", `${num(stat.approx)} of ${plural(stat.timed, "timed call")} measured between the hooks, waits for approval included`];
 }
 
-// toolRows are the cells of the tool table, in the server's order.
+// toolRows are the cells of the tool table, in the server's order. No failure is a quiet 0.
 export function toolRows(items) {
   return (items || []).map((s) => [
     [s.name, "name", s.name],
-    [String(s.calls), "num"],
-    [String(s.failed), s.failed ? "num bad" : "num"],
+    [num(s.calls), "r"],
+    s.failed ? [`✗ ${num(s.failed)}`, "r bad"] : ["0", "r muted"],
     time(s.median_ms, s),
     time(s.longest_ms, s),
     time(s.total_ms, s),
@@ -137,23 +143,32 @@ export function toolRows(items) {
 }
 
 // the column classes carry the set widths: a value that grows moves no column
-export const TOOL_COLUMNS = [["Tool", "name"], ["Calls", "num w-calls"], ["Failed", "num w-failed"], ["Typical", "num w-time"], ["Longest", "num w-time"], ["Total", "num w-time"]];
+export const TOOL_COLUMNS = [["Tool", "name"], ["Calls", "r w-calls"], ["Failed", "r w-failed"], ["Typical", "r w-time"], ["Longest", "r w-time"], ["Total", "r w-time"]];
 
 // noHooksText says how many sessions of the range had no hooks, "" when all had.
 export function noHooksText(data) {
   const n = data.sessions_without_hooks || 0;
   if (!n) return "";
-  return `${n} of ${plural(data.sessions, "session")} had no hooks, so ${n === 1 ? "its" : "their"} tool calls are not counted.`;
+  return `${num(n)} of ${plural(data.sessions, "session")} had no hooks, so ${n === 1 ? "its" : "their"} tool calls are not counted.`;
 }
 
-// createToolsCard builds the card; load(range) reads it for "today", "7d" or "30d".
+// createToolsCard builds the part; load(range) reads it for "today", "7d" or "30d". It shows
+// the first tools, and all of them on a click, which a later read keeps.
 export function createToolsCard(getJSON) {
+  let all = false;
+  const open = { has: () => all, add: () => (all = true) };
   return createRangeCard({
     cls: "sp-tools",
     title: "Tools",
     path: "tools",
     getJSON,
-    draw: (data) => ((data.items || []).length ? [cardTable(TOOL_COLUMNS, toolRows(data.items))] : [el("p", "muted", "No tool calls seen by hooks in this range.")]),
+    words: (data, range) => `${RANGE_WORDS[range] ?? ""}${(data.items || []).some((s) => s.approx) ? ", run times are approximate" : ""}`,
+    draw: (data) => {
+      if (!(data.items || []).length) return [stateBox({ title: "No tool calls seen by hooks in this range." })];
+      const t = cardTable("Tools", TOOL_COLUMNS, toolRows(data.items));
+      const more = showAll(t.rows, (nodes) => t.body.replaceChildren(...nodes), { first: TOOL_ROWS, what: "tools", open });
+      return more ? [t.el, more] : [t.el];
+    },
     note: noHooksText,
   });
 }

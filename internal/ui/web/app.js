@@ -51,7 +51,7 @@ const shell = mountShell({
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", unassigned: 0, unassignedGroups: null, showHarness: false });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungrouped: [], ungroupedNext: null, ungroupedError: "", ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -216,7 +216,7 @@ async function loadPage(n, keep = false) {
   } catch (e) {
     if (stale()) return;
     pageLoading = false;
-    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message });
+    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
   }
   root.removeAttribute("data-boot"); // the first paint waited for this (boot.js)
 }
@@ -516,10 +516,13 @@ async function loadToday() {
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
-    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false });
-  } catch {
-    // totals stay as they were (the picked range's, or none); the list itself still works
-    if (store.get().range === range && store.get().todayLoading) store.set({ today: null, todayLoading: false });
+    if (store.get().range === range) store.set({ today: { ...today, uncaptured, range }, todayLoading: false, todayError: "" });
+  } catch (e) {
+    // totals of the picked range stay as they were; with none to keep the strip says so. The
+    // list itself still works
+    const s = store.get();
+    if (s.range !== range || (s.today && !s.todayLoading)) return;
+    store.set({ today: null, todayLoading: false, todayError: e.message || "not read" });
   }
 }
 
@@ -529,7 +532,18 @@ async function loadToday() {
 function pickTodayRange(r) {
   const range = pickRange(storage, r);
   if (range === store.get().range) return;
-  store.set({ range, todayLoading: true });
+  store.set({ range, todayLoading: true, todayError: "" });
+  readTotals();
+}
+
+// retryTotals is the strip's "Try again".
+function retryTotals() {
+  store.set({ todayError: "", todayLoading: true });
+  readTotals();
+}
+
+// readTotals reads the totals at once, past the spacing window.
+function readTotals() {
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
@@ -927,6 +941,7 @@ async function showUngrouped() {
 function cancelTyping() {
   if (queryTimer) clearTimeout(queryTimer);
   queryTimer = null;
+  if (page) page.cancelSearch();
 }
 
 function showSessions() {
@@ -955,7 +970,7 @@ function showSessions() {
     // typing settles, then the current history entry is replaced (Back steps through filter
     // changes, not keystrokes); Esc and a cleared box do not wait
     onRange: pickTodayRange,
-    onToggleHarness: setShowHarness,
+    onRetryTotals: retryTotals,
     onQuery: (text, now) => {
       cancelTyping();
       const go = () => {
@@ -989,6 +1004,7 @@ function showSessions() {
       items: s.sessions,
       next_after: s.sessionsNext,
       error: s.sessionsError,
+      errorStatus: s.sessionsErrorStatus,
       loaded: Boolean(s.sessionsLoaded),
       switching: s.sessionsSwitching,
       kind: s.sessionsKind,
@@ -1004,10 +1020,10 @@ function showSessions() {
       today: s.today,
       range: s.range,
       todayLoading: s.todayLoading,
+      todayError: s.todayError,
       ungrouped: s.ungroupedHead,
       unassigned: s.unassigned,
       unassignedGroups: s.unassignedGroups,
-      showHarness: s.showHarness,
     });
   };
   view = store.subscribe(draw);

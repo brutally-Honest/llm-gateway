@@ -1,10 +1,9 @@
 import { FILTERS } from "./filters.js";
-import { bytes, dur, exact, plural, timeNode, tokens, when } from "./fmt.js";
-import { LABEL, explain, totalCost } from "./cost.js";
+import { button, bytes, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
+import { LABEL_LONG, totalCost } from "./cost.js";
 import { shownTitle, termHelp } from "./terms.js";
-import { crumbs } from "./parts.js";
+import { chip, crumbs, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
-import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 import { createToolsCard } from "./tools-card.js";
@@ -100,27 +99,6 @@ export function counter(c) {
   return c && typeof c.value === "number" ? String(c.value) : DASH;
 }
 
-// statusOf names a session's status with a glyph, so colour is never the only signal; the
-// glyphs are the session page's (016).
-// An ordinary ended session is "ended" and the list shows no glyph for it (027 C7b); only an
-// active, failed or hooks-only one does.
-export function statusOf(s) {
-  if (s.active) return { key: "active", glyph: "●", text: "active" };
-  if (s.hooks_only) return { key: "hooks-only", glyph: "◇", text: "no model calls" };
-  // a pending row cannot say failed or ended yet: a quiet placeholder, not the empty "ended" cell (spec 043 D3)
-  if (s.pending) return { key: "pending", glyph: "○", text: PENDING_TITLE.toLowerCase() };
-  if (toolCounts(s.tool_states).failed > 0 || (s.main_errors || 0) > 0) return { key: "failed", glyph: "✗", text: "failed" };
-  return { key: "ended", glyph: "", text: "ended" };
-}
-
-// lookText lists what needs a look and of what kinds, in the server's words (spec 017 AC2),
-// without a count prefix (027 C7b); "" when nothing does.
-export function lookText(l) {
-  const n = (l || {}).needs_look || 0;
-  if (!n) return "";
-  return ((l || {}).look_kinds || []).map((k) => k.words).join(", ");
-}
-
 // toolCounts is a session's tool calls (captured or hook-seen, every state) and the failed
 // ones, from the server's per-state counts.
 function toolCounts(states) {
@@ -129,8 +107,9 @@ function toolCounts(states) {
   return { total, failed: (states || {}).failed || 0 };
 }
 
-// rowCells is everything a list row shows, as plain words (spec 017 AC1). A hooks-only
-// session has no model calls to count (E5).
+// rowCells is everything a list row shows, as plain words (spec 017 AC1): two short lines of
+// what it did, its cost over its tokens, and in the hovers what has no line of its own. A
+// session with no model calls has none to count (E5).
 export function rowCells(s) {
   const u = s.usage || {};
   const l = s.list || {};
@@ -140,49 +119,49 @@ export function rowCells(s) {
   // a pending row has no has_hooks: hooks only is decided from hooks_only alone (spec 043 D15)
   const pending = Boolean(s.pending);
   const hooksOnly = Boolean(s.hooks_only) || (!pending && !s.has_calls && Boolean(s.has_hooks));
-  // zero-valued parts are left out (027 C7b); a cell with nothing left shows "—"
+  // zero-valued parts are left out (027 C7b)
   const nonZero = (n, one, many) => (n ? plural(n, one, many) : "");
-  const mainCalls = l.main_calls ?? s.model_calls ?? 0;
-  const calls = [nonZero(mainCalls, "call"), l.side_calls ? `${l.side_calls} side` : ""].filter(Boolean).join(" · ");
-  const prompts = nonZero(l.prompts ?? 0, "prompt");
-  const toolText = nonZero(tools.total, "tool call");
-  // "!" commands and subagents (spec 070), each counted apart from the prompts and calls
-  const commands = nonZero(l.user_commands ?? 0, "! command");
-  const subagents = nonZero(l.subagents ?? 0, "subagent");
-  const changes = [nonZero(e.changed ?? 0, "file changed", "files changed"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")].filter(Boolean).join(" · ");
-  const work = [prompts, commands, hooksOnly ? "no model calls captured" : calls, toolText, subagents].filter(Boolean).join(" · ");
+  const join = (parts) => parts.filter(Boolean).join(" · ");
+  const work = join([nonZero(l.prompts ?? 0, "prompt"), nonZero(l.user_commands ?? 0, "! command"), nonZero(l.subagents ?? 0, "subagent")]);
+  const changes = join([nonZero(e.changed ?? 0, "file"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")]);
+  const toolLine = tools.total ? `${plural(tools.total, "tool call")}${tools.failed ? `, ${num(tools.failed)} failed` : ""}` : "";
+  const calls = hooksOnly
+    ? [termHelp("no-model-calls"), toolLine]
+    : [nonZero(l.main_calls ?? s.model_calls ?? 0, "model call"), toolLine, nonZero(l.side_calls ?? 0, "side call")];
   // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
   // folder alone would not say that it is the account
   const acct = (!pending && l.account) || {};
+  const cost = hooksOnly ? { text: DASH, title: "" } : totalCost(u.cost);
+  // the exact counts; a count no call reported is "—", never 0 (AC1)
+  const exactCount = (c) => (c && typeof c.value === "number" ? num(c.value) : "not reported");
+  const usageTitle = hooksOnly
+    ? ""
+    : [`Tokens in: ${exactCount(u.input)}`, `Tokens out: ${exactCount(u.output)}`, `Cache write: ${exactCount(u.cache_write)}`, `Cache read: ${exactCount(u.cache_read)}`, cost.title]
+        .filter(Boolean)
+        .join("\n");
   return {
-    account: acct.label ? `account ${acct.label}` : "",
-    orgs: (acct.orgs || []).join(", "),
-    hooksOnly,
-    pending,
-    work: work || (tools.failed ? "" : DASH),
     id: s.id,
-    start: s.first_at,
-    last: s.last_at || s.first_at,
-    title: pending ? PENDING_TITLE : shownTitle(s.title) || NO_TITLE,
     key: s.session_key || "",
+    title: pending ? PENDING_TITLE : shownTitle(s.title) || NO_TITLE,
+    pending,
+    hooksOnly,
+    active: Boolean(s.active),
     folder: l.folder || "",
     folderFull: l.folder_full || l.folder || "",
-    model: models.length ? models[0] + (models.length > 1 ? ` +${models.length - 1}` : "") : "",
-    status: statusOf(s),
-    prompts,
-    commands,
-    subagents,
-    calls: hooksOnly ? "no model calls captured" : calls,
-    tools: toolText,
-    failed: tools.failed,
-    changes: changes || DASH,
+    model: models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] || "",
+    models: models.join(", "),
+    account: acct.label ? `account ${acct.label}` : "",
+    orgs: (acct.orgs || []).join(", "),
+    looks: pending ? [] : l.look_kinds || [],
+    work: work || DASH,
+    changes: changes || "no changes",
+    workTitle: calls.filter(Boolean).join("\n"),
+    cost: cost.text,
+    usage: hooksOnly ? "" : `${tokens(counter(u.input))} in · ${tokens(counter(u.output))} out`,
+    usageTitle,
     time: dur(l.clock_ms ?? null),
-    input: hooksOnly ? DASH : counter(u.input),
-    output: hooksOnly ? DASH : counter(u.output),
-    cacheWrite: hooksOnly ? DASH : counter(u.cache_write),
-    cacheRead: hooksOnly ? DASH : counter(u.cache_read),
-    cost: hooksOnly ? { text: DASH, title: "" } : totalCost(u.cost),
-    look: lookText(l),
+    start: s.first_at,
+    last: s.last_at || s.first_at,
   };
 }
 
@@ -201,22 +180,22 @@ export function unassignedRow(e) {
   };
 }
 
-// todayCells is the totals line from /api/today, since local midnight (spec 017 AC3); 0
-// for every count when nothing ran (E1).
+// todayCells is the totals of /api/today, since local midnight (spec 017 AC3); 0 for a count
+// of nothing (E1), "—" for one that is not known.
 export function todayCells(t) {
   const x = t || {};
+  const count = (v) => (v === null || v === undefined ? DASH : num(v));
   return {
-    sessions: x.sessions ?? 0,
-    calls: x.calls ?? 0,
-    changed: x.changed ?? 0,
-    sites: x.sites ?? 0,
+    sessions: count(x.sessions),
+    calls: count(x.calls),
+    changed: count(x.changed),
     input: counter(x.input),
     output: counter(x.output),
     cost: totalCost(x.cost),
   };
 }
 
-// uncapturedText is the line under the tiles for runs that missed the gateway in the range
+// uncapturedText is the line beside the heading for runs that missed the gateway in the range
 // (spec 051 AC21), whose place is always kept (spec 066 AC10), or "" when there is nothing to say: no answer, a count the gateway does
 // not know (an install from before 051, E14), or zero runs.
 export function uncapturedText(u) {
@@ -268,12 +247,19 @@ export function emptyHealthLine(health, ungroupedCount = 0) {
   return `${up} · ${cap}${seen}`;
 }
 
-// ungroupedText is the link text under the table; "" when none exist. A first page that
-// has more behind it reads "N+".
-export function ungroupedText(items, next) {
-  const n = items.length;
-  if (n === 0) return "";
-  return `${n}${next ? "+" : ""} model ${n === 1 && !next ? "call" : "calls"} not tied to a session`;
+// untiedParts is what is not tied to a session, as the links of the list's last line: the
+// model calls (N+ while more pages exist) and the proxy's connections, the agent's own
+// traffic among them said apart, as the linked page hides it. [] when there is nothing.
+export function untiedParts(ungrouped, connections = 0, own = 0) {
+  const u = ungrouped || {};
+  const n = (u.items || []).length;
+  const parts = [];
+  if (n) parts.push({ href: "#/ungrouped", text: `${num(n)}${u.next_after ? "+" : ""} model ${n === 1 && !u.next_after ? "call" : "calls"}` });
+  if (connections) {
+    const mine = own ? ` (${num(own)} of them the agent's own traffic)` : "";
+    parts.push({ href: "#/effects/unassigned", text: plural(connections, "connection"), after: mine });
+  }
+  return parts;
 }
 
 // moveSelection returns the new selected index; none selected starts at the first row.
@@ -310,55 +296,70 @@ export function pageCount(total) {
   return Math.max(1, Math.ceil((total || 0) / PAGE_SIZE));
 }
 
-function td(tr, text, cls) {
-  const c = document.createElement("td");
-  if (cls) c.className = cls;
-  if (text !== null) c.textContent = text;
-  tr.append(c);
-  return c;
-}
+// the list's columns (073): the select box, then what design.md section 4 names. "hide-m" goes
+// below 960px, where the session page still has its facts.
+const COLUMNS = [
+  { text: "Select sessions", cls: "sel", sr: true },
+  { text: "Session", cls: "title" },
+  { text: "Needs a look", cls: "look" },
+  { text: "What it did", cls: "did hide-m" },
+  { text: "Cost", cls: "cost r" },
+  { text: "Time", cls: "dur r hide-m" },
+  { text: "Last active", cls: "last r" },
+];
 
-function span(cls, text) {
-  const e = document.createElement("span");
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
+// GHOST_ROWS is how many grey rows stand in the list's box while it loads.
+const GHOST_ROWS = 10;
 
 // rowNode builds a session's row once; fillRow writes its values. A live update refills the
 // same row, so the title link it holds, and the focus on it, stay in the page (F1).
 function rowNode(id) {
-  const tr = document.createElement("tr");
+  const tr = el("tr");
   tr.dataset.id = id;
-  const parts = { tr, cells: [], a: document.createElement("a"), place: span("splace"), look: span("slook"), key: {} };
-  parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
-  parts.a.className = "stitle";
+  const td = (cls) => {
+    const c = el("td", cls);
+    tr.append(c);
+    return c;
+  };
+  const parts = { tr, key: {} };
   // the select box sits in its own cell, never inside the title link, so clicking it
   // cannot open the session (spec 060)
-  parts.selCell = td(tr, null, "sel");
-  parts.pick = document.createElement("input");
+  parts.selCell = td("sel");
+  parts.pick = el("input", "rowpick");
   parts.pick.type = "checkbox";
-  parts.pick.className = "rowpick";
   parts.selCell.append(parts.pick);
-  for (const cls of COLUMNS.map((c) => c[1])) parts.cells.push(td(tr, null, cls));
-  parts.cells[2].append(parts.a, parts.place, parts.look);
-  // each count an unbreakable part, " · " between them as text, so the cell wraps only at
-  // the dots, as Work and Changes do (setSegments); the cost is a line of its own
-  parts.tokens = [span("tok seg"), span("tok seg"), span("tok seg"), span("tok seg")];
-  parts.seps = [span("", " · "), span("", " · "), span("", " · ")];
-  parts.cost = span("cost");
-  // the bar under the figures: input, output, cache write and cache read side by side, each as
-  // wide as its own count; the numbers are already in text, so the bar is hidden from screen readers
-  parts.bar = span("tokbar");
-  parts.bar.setAttribute("aria-hidden", "true");
-  parts.barSegs = ["in", "out", "cw", "cache"].map((k) => span(`tokseg tokseg-${k}`));
-  parts.bar.append(...parts.barSegs);
-  parts.cells[6].append(parts.tokens[0], parts.seps[0], parts.tokens[1], parts.seps[1], parts.tokens[2], parts.seps[2], parts.tokens[3], parts.cost, parts.bar);
-  // Work: prompts, calls and tool calls as segments, then the failed tools standing out
-  parts.work = span("");
-  parts.failedSep = span("");
-  parts.failed = span("bad seg");
-  parts.cells[3].append(parts.work, parts.failedSep, parts.failed);
+  parts.titleCell = td("title");
+  parts.a = el("a", "stitle l1");
+  parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
+  // The title is the row's one link for the keyboard, and its ::after covers the row. A cell
+  // with a hover of its own is a second link above that cover, so both click and hover work.
+  const cover = (cls) => {
+    const link = el("a", cls ? `cover ${cls}` : "cover");
+    link.href = parts.a.href;
+    link.tabIndex = -1;
+    return link;
+  };
+  parts.place = cover("splace l2");
+  parts.where = el("span", "swhere");
+  parts.model = el("span", "smodel");
+  parts.place.append(parts.where, parts.model);
+  parts.titleCell.append(parts.a, parts.place);
+  parts.lookCell = cover();
+  td("look").append(parts.lookCell);
+  parts.did = cover();
+  parts.work = el("span", "swork");
+  parts.changes = el("span", "schanges l2");
+  parts.did.append(parts.work, parts.changes);
+  td("did hide-m").append(parts.did);
+  parts.costLink = cover();
+  parts.cost = el("span", "scost l1");
+  parts.usage = el("span", "susage l2");
+  parts.costLink.append(parts.cost, parts.usage);
+  td("cost r").append(parts.costLink);
+  parts.dur = cover();
+  td("dur r hide-m").append(parts.dur);
+  parts.last = cover();
+  td("last r").append(parts.last);
   return parts;
 }
 
@@ -373,47 +374,9 @@ function setText(e, text) {
   if (e.textContent !== text) e.textContent = text;
 }
 
-// setSegments writes "a · b · c" with each part in a span that does not break, so a cell
-// that wraps does so at the dots (research D49); like setText it leaves an unchanged cell.
-function setSegments(e, text) {
-  if (e.textContent === text) return;
-  const nodes = [];
-  (text ? text.split(" · ") : []).forEach((part, i) => {
-    if (i) nodes.push(" · ");
-    const sp = document.createElement("span");
-    sp.className = "seg";
-    sp.textContent = part;
-    nodes.push(sp);
-  });
-  e.replaceChildren(...nodes);
-}
-
 // setTitle writes the hover text only when it changed; "" shows none.
 function setTitle(e, text) {
   if (e.title !== (text || "")) e.title = text || "";
-}
-
-// setToken writes "3.7k in": the compact counter, its label, and the exact value on hover.
-function setToken(e, text, label) {
-  setText(e, `${tokens(text)} ${label}`);
-  setTitle(e, text === DASH ? `${label}: not reported` : `${label}: ${text}`);
-}
-
-// setTokenBar hands each of the server's raw counts to its segment's flex-grow, so the
-// browser sizes the segments; a count that is missing or zero gets no segment, and a row
-// with none (a hooks-only session) shows no bar.
-export function setTokenBar(parts, counts) {
-  let any = false;
-  parts.barSegs.forEach((seg, i) => {
-    const n = counts[i];
-    const has = typeof n === "number" && Number.isFinite(n) && n > 0;
-    // each write only on a change: an attribute write dirties layout (spec 042 AC3)
-    if (seg.hidden !== !has) seg.hidden = !has;
-    const grow = has ? String(n) : "";
-    if (seg.style.flexGrow !== grow) seg.style.flexGrow = grow;
-    any = any || has;
-  });
-  if (parts.bar.hidden !== !any) parts.bar.hidden = !any;
 }
 
 // setHidden writes the hidden flag only when it changed (spec 042 AC3).
@@ -421,34 +384,40 @@ function setHidden(e, hidden) {
   if (e.hidden !== hidden) e.hidden = hidden;
 }
 
-// emptyHeavy clears every heavy cell of a pending row (spec 043 AC6): the stylesheet draws a
-// placeholder bar of fixed size in each (tr.pending), so the cells hold no text. Each write is
-// on a change only, so a row that stays pending is not touched again.
-function emptyHeavy(parts) {
-  const { cells } = parts;
-  setSegments(parts.work, "");
-  setText(parts.failedSep, "");
-  setText(parts.failed, "");
-  setSegments(cells[4], "");
-  setText(cells[5], "");
-  for (const t of parts.tokens) {
-    setText(t, "");
-    setTitle(t, "");
-    setHidden(t, true);
-  }
-  for (const e of [...parts.seps, parts.cost]) setHidden(e, true);
-  setText(parts.cost, "");
-  setTitle(parts.cost, "");
-  setTokenBar(parts, []);
+// lookNodes is the Needs a look cell: the chips, and "No model calls" for a session that only
+// the hooks reported.
+function lookNodes(c) {
+  const out = [];
+  if (c.pending) return out;
+  if (c.hooksOnly) out.push(chip("", "No model calls", { title: termHelp("no-model-calls") }));
+  const chips = lookChips(c.looks);
+  if (chips) out.push(chips);
+  return out;
 }
 
-function fillRow(parts, s, selected) {
-  // the same session object and the same selection: nothing to write (spec 042 AC3)
-  if (parts.lastS === s && parts.lastSel === selected) return;
+// drawLast writes the last column: when the session was last active, or "Active" while it is,
+// with the time on its hover.
+function drawLast(cell, c) {
+  const times = `Last active ${exact(c.last)}\nStarted ${exact(c.start)}`;
+  if (c.active) {
+    cell.replaceChildren(chip("ok", "Active", { glyph: "●", title: `${termHelp("active")}\n${times}` }));
+    return;
+  }
+  const t = timeNode(c.last);
+  t.title = times;
+  cell.replaceChildren(t);
+}
+
+// fillRow writes a row's values; accounts says whether more than one account is known, the
+// only case where a row names its account (073 AC16).
+function fillRow(parts, s, selected, accounts) {
+  // the same session object, selection and account rule: nothing to write (spec 042 AC3)
+  if (parts.lastS === s && parts.lastSel === selected && parts.lastAccounts === accounts) return;
   parts.lastS = s;
   parts.lastSel = selected;
+  parts.lastAccounts = accounts;
   const c = rowCells(s);
-  const { tr, cells, a, place, look, key } = parts;
+  const { tr, a, key } = parts;
   // the controls are named by the session's title, else its key, else its id; plain text
   const who = s.title || s.session_key || s.id;
   setAttr(parts.pick, "aria-label", `Select session ${who}`);
@@ -467,304 +436,196 @@ function fillRow(parts, s, selected) {
   }
   const cls = [selected ? "selected" : "", c.pending ? "pending" : ""].filter(Boolean).join(" ");
   if (tr.className !== cls) tr.className = cls;
-  // the time column shows the last activity (the list's sort key); the start is its hover text
-  const stamp = `${c.last}|${c.start}`;
+  const stamp = `${c.last}|${c.start}|${c.active}`;
   if (key.time !== stamp) {
     key.time = stamp;
-    const t = timeNode(c.last);
-    t.title = `Last active ${exact(c.last)}\nStarted ${exact(c.start)}`;
-    cells[1].replaceChildren(t);
+    drawLast(parts.last, c);
   }
   setText(a, c.title);
   // both lines are cut where the column is narrow, so their hover text starts with all of the
   // line (spec 068); a pending row's title is a placeholder and is not repeated
   setTitle(a, [c.pending ? "" : c.title, c.key ? `session key ${c.key}` : ""].filter(Boolean).join("\n"));
-  const where = [c.folder, c.account, c.model].filter(Boolean).join(" · ");
-  setText(place, where);
-  setTitle(place, [where, c.folderFull === c.folder ? "" : c.folderFull, c.orgs].filter(Boolean).join("\n"));
-  setText(look, c.look);
-  setTitle(look, c.look);
-  if (key.status !== c.status.key) {
-    key.status = c.status.key;
-    // the glyph alone; the word is its hover and its accessible name (027, research D2)
-    const icon = span(`sicon sicon-${c.status.key}`, c.status.glyph);
-    icon.setAttribute("role", "img");
-    icon.setAttribute("aria-label", c.status.text);
-    icon.title = c.status.key === "hooks-only" ? termHelp("no-model-calls") : c.status.text;
-    // an ordinary ended session shows no glyph (027 C7b); the cell and its column stay
-    if (c.status.glyph) cells[0].replaceChildren(icon);
-    else cells[0].replaceChildren();
+  const where = [c.folder, accounts ? c.account : ""].filter(Boolean).join(" · ");
+  setText(parts.where, where);
+  setText(parts.model, c.model ? `${where ? " · " : ""}${c.model}` : "");
+  setTitle(parts.place, [[where, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
+  const looks = `${c.pending}|${c.hooksOnly}|${JSON.stringify(c.looks)}`;
+  if (key.looks !== looks) {
+    key.looks = looks;
+    parts.lookCell.replaceChildren(...lookNodes(c));
   }
-  if (c.pending) {
-    emptyHeavy(parts);
-    return;
-  }
-  setSegments(parts.work, c.work);
-  setText(parts.failedSep, c.failed && c.work ? " · " : "");
-  setText(parts.failed, c.failed ? `${c.failed} failed` : "");
-  setSegments(cells[4], c.changes);
-  setText(cells[5], c.time);
-  setHidden(parts.tokens[0], false); // a pending row hid it
-  if (c.hooksOnly) {
-    // no model calls, so no counts to show: one dash for the whole cell (027 C7b)
-    setText(parts.tokens[0], DASH);
-    setTitle(parts.tokens[0], "");
-  } else {
-    setToken(parts.tokens[0], c.input, "in");
-    setToken(parts.tokens[1], c.output, "out");
-    setToken(parts.tokens[2], c.cacheWrite, "cache write");
-    setToken(parts.tokens[3], c.cacheRead, "cache read");
-  }
-  for (const e of [parts.tokens[1], parts.tokens[2], parts.tokens[3], ...parts.seps]) setHidden(e, c.hooksOnly);
-  // an unknown cost says nothing once its label is gone, so it is left out (027 C7b)
-  setHidden(parts.cost, c.hooksOnly || c.cost.text === DASH);
-  const u = s.usage || {};
-  setTokenBar(parts, c.hooksOnly ? [] : [u.input, u.output, u.cache_write, u.cache_read].map((x) => x && x.value));
-  // the Tokens header already says the figure is API-equivalent, so the row does not repeat it
-  setText(parts.cost, c.cost.text);
-  setTitle(parts.cost, c.cost.title);
+  // a pending row holds no text in its heavy cells
+  const text = (v) => (c.pending ? "" : v);
+  setText(parts.work, text(c.work));
+  setText(parts.changes, text(c.changes));
+  setTitle(parts.did, text(c.workTitle));
+  setText(parts.cost, text(c.cost));
+  setText(parts.usage, text(c.usage));
+  setTitle(parts.costLink, text(c.usageTitle));
+  setText(parts.dur, text(c.time));
 }
 
-// COLUMNS are the list's headers and each column's class; every count carries its own label
-// in words (spec 017 AC1).
-const COLUMNS_BASE = [
-  ["", "status", "Status: ● active, ✗ failed, ◇ no model calls; an ordinary ended session shows none"], ["Last active", "time", "The list is sorted by last activity, newest first; hover a time for the session's start"], ["Session", "title"], ["Work", "work"],
-  ["Changes", "changes"], ["Time", "dur"], ["Tokens", "tokens", `Second line: ${explain("")}`],
-];
-
-// The table has a select column before the data columns (spec 060); it is empty-labelled,
-// so its header cell is named by its title. Exporting is done from the selection bar.
-const COLUMNS = [...COLUMNS_BASE];
-const HEAD_COLUMNS = [["", "sel", "Select sessions"], ...COLUMNS_BASE];
-
-// unassignedShown is how many unassigned groups the list's section lists; the rest are
-// on the unassigned connections page.
-export const UNASSIGNED_SHOWN = 10;
-
-// unassignedSection lists the unassigned connections grouped by host and port (spec 060):
-// host, connections, bytes each way and last seen. The client's own (harness) groups are
-// left out unless showHarness; a line always says how many are hidden and a button shows
-// them. count is the sessions list's own count, used until the groups arrive. null when
-// there are none.
-function unassignedSection(count, data, showHarness, onToggle, root) {
-  const total = data ? data.connections : count;
-  if (!total) return null;
-  const box = document.createElement("section");
-  box.className = "sp-unassigned";
-  const h = document.createElement("h2");
-  h.textContent = `Connections not tied to a session (${total})`;
-  h.title = termHelp("not-tied");
-  const p = note("muted", "Connections through the gateway's proxy that no session could be linked to.");
-  box.append(h, p);
-  const visible = visibleGroups(data, showHarness);
-  const shown = visible.slice(0, UNASSIGNED_SHOWN);
-  if (shown.length) {
-    const showLabel = shown.some((g) => g.harness);
-    const { table, body } = tableWithHead([
-      ["Host", "host"], ...(showLabel ? [["Label", "label"]] : []), ["Connections", "count"], ["Bytes", "bytes"], ["Last seen", "time"],
-    ]);
-    for (const g of shown) {
-      const tr = document.createElement("tr");
-      td(tr, groupHost(g), "host");
-      if (showLabel) td(tr, groupLabel(g), "label");
-      td(tr, String(g.count), "count");
-      td(tr, groupBytes(g), "bytes");
-      const t = timeNode(g.last);
-      td(tr, null, "time").append(t);
-      body.append(tr);
-    }
-    const list = document.createElement("div");
-    list.className = "sp-list";
-    list.append(table);
-    box.append(list);
-  }
-  const hidden = hiddenNote(data, showHarness, onToggle, root);
-  if (hidden) box.append(hidden);
-  if (!data || visible.length > shown.length || (data.harness || 0) > 0) {
-    const a = document.createElement("a");
-    a.className = "quiet";
-    a.href = "#/effects/unassigned";
-    a.textContent = `All ${total} connections →`;
-    const more = document.createElement("p");
-    more.append(a);
-    box.append(more);
-  }
-  return box;
-}
-
-// loader is what the list shows until its first page arrives: a line saying so and a few
-// placeholder rows the size of real ones.
+// loader is what the list's box holds until a page arrives: grey rows the size of real ones,
+// with what is coming said for screen readers.
 function loader() {
-  const box = document.createElement("div");
-  box.className = "sp-loading";
+  const box = el("div", "sl-loading");
   box.setAttribute("role", "status");
-  const p = document.createElement("p");
-  p.className = "muted";
-  p.textContent = "Loading sessions…";
-  box.append(p);
-  for (let i = 0; i < 6; i++) {
-    const r = document.createElement("div");
-    r.className = "skel";
-    r.setAttribute("aria-hidden", "true");
-    box.append(r);
+  box.append(el("p", "sr-only", "Loading sessions…"), el("div", "sl-ghost-head"));
+  for (let i = 0; i < GHOST_ROWS; i++) {
+    const row = el("div", "sl-ghost");
+    for (let k = 0; k < 2; k++) {
+      const bar = el("div", "skel");
+      bar.setAttribute("aria-hidden", "true");
+      row.append(bar);
+    }
+    box.append(row);
   }
   return box;
+}
+
+// chartNode is the strip's one small chart, one bar per hour or per day.
+function chartNode(spec, by) {
+  const box = el("span", "sl-chart");
+  const bars = sparkline(spec);
+  if (bars) {
+    box.append(bars);
+    box.title = `Model calls by ${by}, at most ${num(spec.peak)}`;
+  }
+  return box;
+}
+
+const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
+
+// totalsFacts is the strip's items for the totals t of a range, or grey bars while there are
+// none. A count that is not known reads "—".
+export function totalsFacts(t, range) {
+  const loading = !t;
+  const x = todayCells(t);
+  const exactOf = (v) => (v === DASH ? "not reported" : num(Number(v)));
+  const by = t && t.daily ? "day" : "hour";
+  const since = RANGE_TITLES[range];
+  const fact = (key, value, label, title = "") => ({ key, value, label, title: loading ? "" : [title, since].filter(Boolean).join("\n"), loading });
+  return [
+    { ...fact("cost", x.cost.text, `${LABEL_LONG} cost`, x.cost.title), cls: "first" },
+    fact("sessions", x.sessions, x.sessions === "1" ? "session" : "sessions"),
+    fact("calls", x.calls, x.calls === "1" ? "model call" : "model calls", "side calls included"),
+    fact("changed", x.changed, x.changed === "1" ? "file changed" : "files changed"),
+    fact("input", tokens(x.input), "tokens in", `Tokens in: ${exactOf(x.input)}`),
+    fact("output", tokens(x.output), "tokens out", `Tokens out: ${exactOf(x.output)}`),
+    { key: "chart", value: chartNode(sparkCounts(t, "calls"), by), label: `model calls by ${by}`, loading, cls: "end hide-m" },
+  ];
 }
 
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
-// totals and the notes without touching the filter input, so typing keeps its focus.
-// state = { items, next_after, error, loaded, switching, kind, q, account, accounts, total, scanned, checking, stalled, page, today,
-// ungrouped: { items, next_after }, unassigned, unassignedGroups, showHarness }; page is the page shown (or
-// being loaded). Until the
-// page has loaded the box shows a loader. The rows are shown as given: the server filtered them.
-// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRetry() }.
+// totals and the notes without touching the search box, so typing keeps its focus.
+// state = { items, next_after, error, errorStatus, loaded, switching, kind, q, account,
+// accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
+// todayError, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
+// page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
+// are shown as given: the server filtered them.
+// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
+// onRetry(), onRetryTotals(), readHealth(), getJSON }.
 export function createSessionsPage(handlers) {
-  const el = document.createElement("section");
-  el.className = "sessions-page";
-  const head = document.createElement("div");
-  head.className = "sp-head";
-  const h1 = document.createElement("h1");
-  // the tiles below are the day's totals; say so once, here, as muted text (027 C7b)
-  const rangeWord = span("sp-when", "today");
-  rangeWord.title = "since local midnight";
-  h1.append("Sessions", " ", rangeWord);
-  // the range picker (spec 051): Today, 7 days, 30 days; the app owns the pick, stores it and
-  // sends it back in update() as state.range
-  const rangePicker = document.createElement("span");
-  rangePicker.className = "range-group";
-  rangePicker.setAttribute("role", "group");
-  rangePicker.setAttribute("aria-label", "Totals range");
-  const rangeBtns = new Map();
-  for (const r of RANGES) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "seg";
-    b.textContent = RANGE_BUTTONS[r];
-    b.addEventListener("click", () => handlers.onRange && handlers.onRange(r));
-    rangeBtns.set(r, b);
-    rangePicker.append(b);
-  }
-  const title = document.createElement("div");
-  title.className = "sp-title";
-  title.append(h1, rangePicker);
-  const today = document.createElement("p");
-  today.className = "today";
-  // the line under the tiles for runs that missed the gateway; empty, it keeps its place
-  const missed = document.createElement("p");
-  missed.className = "uncaptured";
-  head.append(title, today, missed);
-  const bar = document.createElement("div");
-  bar.className = "filter-bar";
-  const input = document.createElement("input");
-  input.type = "search";
-  input.placeholder = "Filter sessions";
-  input.setAttribute("aria-label", "Filter sessions");
-  const picker = document.createElement("span");
-  picker.className = "seg-group";
-  picker.setAttribute("role", "group");
-  picker.setAttribute("aria-label", "Show");
-  const kinds = new Map();
-  for (const k of FILTERS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "seg";
-    b.textContent = FILTER_LABELS[k];
-    if (k === "hooks") b.title = termHelp("no-model-calls");
+  const root = el("section", "sessions-page");
+
+  // the heading, the runs that missed the gateway beside it, and the range switch (spec 051);
+  // the app owns the pick, stores it and sends it back in update() as state.range
+  const range = segment({
+    label: "Totals range",
+    options: RANGES.map((r) => ({ value: r, text: RANGE_BUTTONS[r], title: RANGE_TITLES[r] })),
+    value: "today",
+    onPick: (r) => handlers.onRange && handlers.onRange(r),
+  });
+  const title = titleRow({ title: "Sessions", right: range.el });
+  // empty, it keeps its place, so nothing moves when it arrives (spec 066 AC10)
+  const missed = el("p", "sl-missed");
+  title.el.insertBefore(missed, title.el.children[title.el.children.length - 1]);
+
+  // the totals: the strip, and over it, in the same place, what happened when they failed
+  const totals = strip("Totals");
+  const totalsFailed = el("div", "sl-totals-failed");
+  totalsFailed.hidden = true;
+  const totalsBox = el("div", "sl-totals");
+  totalsBox.append(totals.el, totalsFailed);
+
+  const bar = el("div", "sl-filters");
+  // The server searches: the page only reports the text, once typing settles; Enter, the box's
+  // × and Esc report at once.
+  const search = searchBox({ label: "Search sessions", cls: "sl-search", onSearch: (q) => handlers.onQuery && handlers.onQuery(q, true) });
+  const input = search.el;
+  const kinds = segment({
+    label: "Show",
+    options: FILTERS.map((k) => ({ value: k, text: FILTER_LABELS[k], title: k === "hooks" ? termHelp("no-model-calls") : "" })),
+    value: "all",
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
-    b.addEventListener("click", () => handlers.onKind && handlers.onKind(k));
-    kinds.set(k, b);
-    picker.append(b);
-  }
-  // The account filter (spec 064) is always shown, and the stylesheet fixes its width, so
-  // nothing moves when its options arrive.
-  const accountBox = document.createElement("label");
-  accountBox.className = "sp-account pick";
-  const accountSel = document.createElement("select");
-  accountSel.addEventListener("change", () => handlers.onAccount && handlers.onAccount(accountSel.value));
-  accountBox.append(span("", "Account"), accountSel);
-  bar.append(input, picker, accountBox);
-  const list = document.createElement("div");
-  list.className = "sp-list";
-  // the pager sits right under the fixed-height box, so a page change never moves it
-  const pager = document.createElement("nav");
-  pager.className = "sp-pager";
-  pager.setAttribute("aria-label", "Pages");
-  pager.hidden = true;
-  // built once and only updated, so the pager never changes shape and a button keeps its focus
-  const pagerBtn = (label, step) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn sm";
-    b.textContent = label;
-    b.addEventListener("click", () => handlers.onPage && handlers.onPage((state.page || 1) + step));
-    return b;
-  };
-  const prevBtn = pagerBtn("‹ Previous", -1);
-  const nextBtn = pagerBtn("Next ›", 1);
-  const pageLabel = span("pg-label", "");
-  pageLabel.setAttribute("aria-live", "polite");
-  pager.append(prevBtn, pageLabel, nextBtn);
-  const foot = document.createElement("div");
-  foot.className = "sp-foot";
-  const unassigned = document.createElement("div");
-  // The list's status line sits under the pager, below the fixed-height box, so it never moves
-  // the rows. It is one polite live region, built once: how many rows a filter is still
-  // checking (spec 043 AC6), or that the follow-up gave up, with a Retry (E1).
-  const status = document.createElement("div");
-  status.className = "sp-status";
+    onPick: (k) => {
+      kinds.set(kind);
+      search.cancel();
+      if (handlers.onKind) handlers.onKind(k);
+    },
+  });
+  // The account filter (spec 064) is there only when there is more than one to pick (AC16). It
+  // stands last on the left and keeps its place while unseen, so nothing moves when it comes.
+  const accounts = dropdown({
+    label: "Account",
+    onPick: (v) => {
+      search.cancel();
+      if (handlers.onAccount) handlers.onAccount(v);
+    },
+  });
+  accounts.el.classList.add("sl-account");
+  accounts.el.classList.add("off");
+  bar.append(input, kinds.el, accounts.el);
+
+  const list = el("div", "sp-list");
+  list.tabIndex = -1;
+
+  const foot = el("div", "sl-foot");
+  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d) });
+  pages.el.hidden = true;
+  // The list's status line sits beside the pager, below the fixed-height box, so it never
+  // moves the rows: how many rows a filter is still checking (spec 043 AC6), or that the
+  // follow-up gave up, with a Retry (E1). One polite live region, built once.
+  const status = el("div", "sp-status");
   status.setAttribute("aria-live", "polite");
-  const checkingMsg = span("muted");
-  const stalledMsg = span("muted", "Details are not available yet");
-  const stalledRetry = document.createElement("button");
-  stalledRetry.type = "button";
-  stalledRetry.className = "btn sm";
-  stalledRetry.textContent = "Retry";
-  stalledRetry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
+  const checkingMsg = el("span", "muted");
+  const stalledMsg = el("span", "muted", "Details are not available yet");
+  const stalledRetry = button("btn sm", "Try again", () => handlers.onRetry && handlers.onRetry());
   for (const e of [checkingMsg, stalledMsg, stalledRetry]) e.hidden = true;
   status.append(checkingMsg, stalledMsg, stalledRetry);
-  // the tool and cost cards of the range (spec 070), under the rows they load after. The
-  // status line's height is fixed and a hidden pager keeps its place, so neither moves them;
-  // they are not seen until the rows are here
-  const cards = [createToolsCard(handlers.getJSON), createCostsCard(handlers.getJSON)];
-  const cardBox = document.createElement("div");
-  cardBox.className = "sp-cards off";
+  foot.append(pages.el, status);
+
+  // the cost and tool tables of the range (spec 070), under the rows they load after; they are
+  // not seen until the rows are here
+  const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
+  const cardBox = el("div", "sp-cards off");
   cardBox.append(...cards.map((c) => c.el));
-  el.append(head, bar, list, pager, status, cardBox, foot, unassigned);
+  const untied = el("p", "sl-untied");
+  root.append(title.el, totalsBox, bar, list, foot, cardBox, untied);
 
   let kind = "all";
   let lastPage = 1;
-  let state = { items: [], next_after: null, error: "", loaded: true, page: 1, today: null, ungrouped: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null, showHarness: false };
+  let state = { items: [], next_after: null, error: "", loaded: true, page: 1, today: null, ungrouped: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null };
 
-  // drawPager updates the pager: Previous, a "Page N of M" label ("Page N" when filtered: only
-  // each page's next_after says more follow) and Next. The same three nodes are kept, so the
-  // pager never changes shape and a button keeps its focus. A list of one page shows no pager.
-  // A button that has just become disabled cannot keep focus: the other arrow takes it, else
-  // the list box (a pager with no enabled button leaves nowhere else to go).
-  list.tabIndex = -1;
   // narrowed says whether a filter or the search is on
   const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
 
-  // drawAccounts rebuilds the options only when the answer's labels changed, so an open list
-  // is left alone. A picked label the answer does not have (yet) stays as an option.
-  let builtAccounts = "";
+  // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
+  // as an option.
+  const manyAccounts = () => (state.accounts || []).length > 1;
   function drawAccounts() {
     const value = state.account || "";
     const names = [...(state.accounts || [])];
     if (value && !names.includes(value)) names.push(value);
-    const key = JSON.stringify(names);
-    if (key !== builtAccounts) {
-      builtAccounts = key;
-      const options = [["", "All accounts"], ...names.map((n) => [n, n])].map(([v, text]) => {
-        const o = document.createElement("option");
-        o.value = v;
-        o.textContent = text;
-        return o;
-      });
-      accountSel.replaceChildren(...options);
-    }
-    if (accountSel.value !== value) accountSel.value = value;
+    accounts.set([{ value: "", text: "All accounts" }, ...names.map((n) => ({ value: n, text: n }))], value);
+    const off = !manyAccounts() && !value;
+    if (off) accounts.el.classList.add("off");
+    else accounts.el.classList.remove("off");
   }
 
+  // drawPager draws the pager: "Page N of M" ("Page N" when filtered: only each page's
+  // next_after says more follow) and the count. A button that has just become disabled cannot
+  // keep focus: the other arrow takes it, else the list box.
   function drawPager() {
     const filtering = narrowed();
     const page = state.page || 1;
@@ -778,72 +639,62 @@ export function createSessionsPage(handlers) {
     const more = filtering
       ? Boolean(state.next_after) && !state.error
       : (Boolean(state.error) && unknownTotal) || (!unknownTotal && page < last);
-    const single = page <= 1 && !more;
-    // an error keeps the pager, so a failed page is never a dead end (spec 042 AC2, spec 030 AC12)
-    const show = !single || Boolean(state.error);
-    pager.hidden = !show;
+    // an error keeps the pager, so a failed page is never a dead end (spec 042 AC2, spec 030
+    // AC12); a list with nothing in it has none, but keeps its place
+    const show = Boolean(state.error) || page > 1 || state.total > 0 || Boolean(state.next_after) || (state.items || []).length > 0;
+    pages.el.hidden = !show;
     if (!show) return;
     const was = document.activeElement;
-    const text = filtering || unknownTotal ? `Page ${page}` : `Page ${page} of ${last}`;
-    if (pageLabel.textContent !== text) pageLabel.textContent = text;
-    prevBtn.disabled = page <= 1;
-    nextBtn.disabled = !more;
-    if (was !== prevBtn && was !== nextBtn) return;
-    if (!was.disabled) return;
-    const other = was === prevBtn ? nextBtn : prevBtn;
+    pages.set({
+      page,
+      pages: filtering || unknownTotal ? null : last,
+      more,
+      count: !filtering && state.total > 0 ? plural(state.total, "session") : "",
+    });
+    if ((was !== pages.prev && was !== pages.next) || !was.disabled) return;
+    const other = was === pages.prev ? pages.next : pages.prev;
     (other.disabled ? list : other).focus({ preventScroll: true });
   }
   let selected = "";
   let shown = [];
-  let retryBtn = null; // the Retry button now in the box, if any
-  // The server searches: the page only reports the text (the app waits for typing to settle).
-  // Esc clears the box and reports at once, in every browser; Chrome clears a search box on
-  // Esc by itself and fires `search`, not `input`, so that is handled too (F4).
-  const report = (now) => handlers.onQuery && handlers.onQuery(input.value, now);
-  input.addEventListener("input", () => report(false));
-  input.addEventListener("search", () => report(true));
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || input.value === "") return;
-    input.value = "";
-    report(true);
-  });
+  let retryBtn = null; // the Try again button now in the box, if any
   // The table and one row per session id are kept across redraws (F1): a live update
   // refills the rows in place and moves only rows whose place changed. When a move takes
   // the focused link out of the page for a moment, focus is put back on it.
-  const { table, body } = tableWithHead(HEAD_COLUMNS);
+  const grid = table({ label: "Sessions", columns: COLUMNS, two: true, cls: "sl-table" });
   const rows = new Map();
   // Selection for export (spec 060): session ids in memory only. It survives paging,
   // filtering and live updates; an id that is no longer listed stays until Clear.
   const picked = new Set();
-  const headPick = document.createElement("input");
+  const headPick = el("input", "rowpick");
   headPick.type = "checkbox";
   headPick.setAttribute("aria-label", "Select all sessions on this page");
-  headPick.className = "rowpick";
-  table.children[0].children[0].children[0].append(headPick);
+  grid.head.children[0].children[0].append(headPick);
   const exporter = createExportDialog();
-  el.append(exporter.el);
-  const selBar = document.createElement("div");
-  selBar.className = "sel-bar";
+  root.append(exporter.el);
+  // The hint and the selection bar share one place at the end of the filter row, so ticking a
+  // row never moves the list: the one that is not wanted is invisible, and the bar's buttons
+  // are also disabled; the count has a reserved width and the "at most" message always holds
+  // its text, made visible only past the cap (the stylesheet's .sel-msg.on).
+  const hint = el("span", "sl-hint muted", "Tick sessions to export them");
+  const selBar = el("div", "sel-bar off");
   selBar.setAttribute("role", "group");
   selBar.setAttribute("aria-label", "Selected sessions");
-  // The bar always holds its place, so ticking a row never moves the list: at 0 it is
-  // invisible (.sel-bar.off, visibility: hidden, so its buttons can be neither clicked nor
-  // tabbed to) and its buttons are also disabled; the count has a reserved width and the
-  // "at most" message always holds its text and its place, made visible only past the cap
-  // (the stylesheet's .sel-msg.on).
-  const selCount = span("sel-count");
+  const selCount = el("span", "sel-count");
   selCount.setAttribute("aria-live", "polite");
-  const selMsg = span("sel-msg muted", `Select at most ${EXPORT_MAX} to export`);
-  const selExport = document.createElement("button");
-  selExport.type = "button";
-  selExport.className = "btn sm primary";
-  selExport.textContent = "Export selected";
-  const selClear = document.createElement("button");
-  selClear.type = "button";
-  selClear.className = "btn sm";
-  selClear.textContent = "Clear";
+  const selMsg = el("span", "sel-msg muted", `Select at most ${EXPORT_MAX} to export`);
+  const selExport = button("btn sm primary", "Export selected", () => {
+    if (picked.size === 0 || picked.size > EXPORT_MAX) return;
+    exporter.open(selExport, exportIds());
+  });
+  const selClear = button("btn sm", "Clear", () => {
+    picked.clear();
+    drawSelection();
+  });
   selBar.append(selCount, selMsg, selExport, selClear);
-  bar.append(selBar);
+  const actions = el("div", "sl-export");
+  actions.append(hint, selBar);
+  bar.append(actions);
   // the ids to export: those on this page in list order, then the rest as they were picked
   function exportIds() {
     const onPage = shown.map((s) => s.id).filter((id) => picked.has(id));
@@ -859,6 +710,8 @@ export function createSessionsPage(handlers) {
     setText(selCount, `${n} selected`);
     const barCls = n === 0 ? "sel-bar off" : "sel-bar";
     if (selBar.className !== barCls) selBar.className = barCls;
+    const hintCls = n === 0 ? "sl-hint muted" : "sl-hint muted off";
+    if (hint.className !== hintCls) hint.className = hintCls;
     const over = n > EXPORT_MAX;
     const msgCls = over ? "sel-msg muted on" : "sel-msg muted";
     if (selMsg.className !== msgCls) selMsg.className = msgCls;
@@ -878,21 +731,14 @@ export function createSessionsPage(handlers) {
     }
     drawSelection();
   });
-  selExport.addEventListener("click", () => {
-    if (picked.size === 0 || picked.size > EXPORT_MAX) return;
-    exporter.open(selExport, exportIds());
-  });
-  selClear.addEventListener("click", () => {
-    picked.clear();
-    drawSelection();
-  });
   drawSelection();
 
   function drawRows() {
-    if (list.children.length !== 1 || list.children[0] !== table) list.replaceChildren(table);
+    if (list.children.length !== 1 || list.children[0] !== grid.el) list.replaceChildren(grid.el);
     const focused = document.activeElement;
     const want = [];
     const keep = new Set();
+    const many = manyAccounts();
     for (const s of shown) {
       let parts = rows.get(s.id);
       if (!parts) {
@@ -905,7 +751,7 @@ export function createSessionsPage(handlers) {
           drawSelection();
         });
       }
-      fillRow(parts, s, s.id === selected);
+      fillRow(parts, s, s.id === selected, many);
       want.push(parts.tr);
       keep.add(s.id);
     }
@@ -913,36 +759,24 @@ export function createSessionsPage(handlers) {
     drawSelection();
     // move only the rows that are out of place, so an unchanged row is never re-inserted and
     // a live update does not force a full table layout (spec 042 AC3)
-    let moved = false;
-    want.forEach((tr, i) => {
-      if (body.children[i] === tr) return;
-      body.insertBefore(tr, body.children[i] || null);
-      moved = true;
-    });
-    while (body.children.length > want.length) {
-      body.children[body.children.length - 1].remove();
-      moved = true;
-    }
-    if (moved) {
-      const back = [...rows.values()].find((p) => p.a === focused);
-      if (back && document.activeElement !== focused) focused.focus({ preventScroll: true });
-    }
+    const moved = want.some((tr, i) => grid.body.children[i] !== tr) || grid.body.children.length !== want.length;
+    if (!moved) return;
+    reconcile(grid.body, want);
+    const back = [...rows.values()].find((p) => p.a === focused);
+    if (back && document.activeElement !== focused) focused.focus({ preventScroll: true });
   }
 
-  // What the tiles, the footer, the unassigned section and the error box were last built from:
-  // the tiles are rebuilt when their totals changed (compared by value); the footer, the
-  // unassigned section and the error box when their input changed (by reference), so a live
-  // session event does not replace nodes it does not change (spec 042 AC3).
-  const NONE = Symbol("none");
-  let builtToday = NONE;
-  let builtUngrouped = NONE;
-  let builtUnassigned = NONE;
-  let builtUnassignedGroups = NONE;
-  let builtShowHarness = NONE;
+  // What the totals, the last line and the error box were last built from: the totals are
+  // rebuilt when they changed (compared by value), the line when its words did and the error
+  // box when the error did, so a live session event does not replace nodes it does not change
+  // (spec 042 AC3).
+  let builtToday = "";
+  let builtUntied = "";
   let builtError = null;
   let errorBox = null;
-  // The no-match box names the filter and the search, with a Clear (spec 046 U8). It is built
-  // when its text changes and otherwise left in place, so a Clear with focus survives a redraw.
+  // The no-match box names the filter and the search, with one next step (spec 046 U8). It is
+  // built when its text changes and otherwise left in place, so a button with focus survives a
+  // redraw.
   let builtEmpty = "";
   let emptyBox = null;
   function drawNoMatch() {
@@ -953,20 +787,21 @@ export function createSessionsPage(handlers) {
     const text = `No sessions match ${parts.join(" and ")}.`;
     if (text !== builtEmpty) {
       builtEmpty = text;
-      const box = document.createElement("div");
-      box.className = "sp-empty";
-      const clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "btn sm";
-      clear.textContent = "Clear";
-      clear.addEventListener("click", () => {
-        input.value = "";
-        accountSel.value = "";
-        if (handlers.onKind) handlers.onKind("all");
-        input.focus({ preventScroll: true }); // the redraw removes this button; keep focus in the list
+      const onlySearch = kind === "all" && !state.account;
+      emptyBox = stateBox({
+        title: text,
+        action: {
+          text: onlySearch ? "Clear the search" : "Show all sessions",
+          onClick: () => {
+            search.cancel();
+            input.value = "";
+            accounts.select.value = "";
+            if (handlers.onKind) handlers.onKind("all");
+            input.focus({ preventScroll: true }); // the redraw removes this button; keep focus in the list
+          },
+        },
       });
-      box.append(note("empty", text), clear);
-      emptyBox = box;
+      emptyBox.className += " sp-empty";
     }
     if (list.children.length !== 1 || list.children[0] !== emptyBox) list.replaceChildren(emptyBox);
   }
@@ -1021,64 +856,55 @@ export function createSessionsPage(handlers) {
     if (list.children.length !== 1 || list.children[0] !== guideBox) list.replaceChildren(guideBox);
   }
   const ungroupedCount = () => (state.ungrouped && state.ungrouped.items ? state.ungrouped.items.length : 0);
-  const pressed = new Map(); // the aria-pressed value last written to each kind button
 
-  const rangePressed = new Map(); // the aria-pressed value last written to each range button
-  const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
-
-  function drawToday() {
-    const range = RANGES.includes(state.range) ? state.range : "today";
-    for (const [r, b] of rangeBtns) {
-      const on = String(r === range);
-      if (rangePressed.get(r) === on) continue;
-      rangePressed.set(r, on);
-      b.setAttribute("aria-pressed", on);
+  // drawTotals writes the strip. While a range loads, the switch says what was picked and the
+  // numbers stay, with the chart's words of their own range, until the answer is here (spec 066
+  // AC9, spec 051). With no numbers to keep it holds grey bars; a failed read is said over
+  // the strip, in its place, with a way to try again.
+  let failedText = null;
+  function drawTotals() {
+    const picked = RANGES.includes(state.range) ? state.range : "today";
+    range.set(picked);
+    totalsBox.setAttribute("aria-busy", String(Boolean(state.todayLoading)));
+    const t = state.today || null;
+    const error = t ? "" : state.todayError || "";
+    if (error !== failedText) {
+      const had = totalsFailed.contains(document.activeElement);
+      failedText = error;
+      totalsFailed.hidden = !error;
+      totalsBox.className = error ? "sl-totals failed" : "sl-totals";
+      if (error) totalsFailed.replaceChildren(failedBox("the totals", null, () => handlers.onRetryTotals && handlers.onRetryTotals()));
+      else totalsFailed.replaceChildren();
+      if (had) range.option(picked).focus({ preventScroll: true });
     }
-    // While a range loads, the button says what was picked and the rest stays as it is: the
-    // numbers and the words that name their range (spec 066 AC9), so figures never sit under
-    // another range's label (spec 051). They change together when the answer is here. With
-    // nothing to keep (a page opened on a stored range) the tiles show "…".
-    const busy = Boolean(state.todayLoading);
-    today.setAttribute("aria-busy", String(busy));
-    const loading = busy && !state.today;
-    const of = busy && state.today && RANGES.includes(state.today.range) ? state.today.range : range;
-    setText(rangeWord, RANGE_WORDS[of]);
-    setTitle(rangeWord, RANGE_TITLES[of]);
+    const of = t && RANGES.includes(t.range) ? t.range : picked;
     // compared by value: a refetch returns a new object with equal totals (spec 042)
-    const key = loading ? "loading" : JSON.stringify(state.today ?? null);
+    const key = `${of} ${JSON.stringify(t)}`;
     if (key === builtToday) return;
     builtToday = key;
-    const t = todayCells(loading ? null : state.today);
-    today.replaceChildren();
-    // a tile that may have bars (spark given, null for none now) keeps their place, so the list
-    // below does not move when they arrive (spec 064 AC11)
-    const stat = (value, label, exact, spark) => {
-      const sp = document.createElement("span");
-      sp.className = ["stat", spark !== undefined && "bars", loading && "loading"].filter(Boolean).join(" ");
-      if (loading) {
-        value = "…";
-        exact = undefined;
-        spark = null;
-      }
-      const b = document.createElement("b");
-      b.textContent = value;
-      if (exact !== undefined && exact !== value) sp.title = exact === DASH ? "not reported" : exact;
-      sp.append(b, ` ${label}`);
-      // The tile stacks bottom-up (column-reverse), so the first child sits lowest.
-      const bars = sparkline(spark);
-      if (bars) sp.prepend(bars);
-      today.append(sp);
-    };
-    stat(String(t.sessions), t.sessions === 1 ? "session" : "sessions", undefined, sparkCounts(state.today, "sessions"));
-    stat(String(t.calls), t.calls === 1 ? "model call" : "model calls", "side calls included", sparkCounts(state.today, "calls"));
-    stat(String(t.changed), t.changed === 1 ? "file changed" : "files changed");
-    stat(String(t.sites), t.sites === 1 ? "site" : "sites");
-    stat(tokens(t.input), "input", t.input);
-    stat(tokens(t.output), "output", t.output);
-    stat(t.cost.text, `${LABEL} cost`, t.cost.title);
-    const runs = loading ? "" : uncapturedText(state.today && state.today.uncaptured);
+    totals.el.setAttribute("aria-label", `Totals, ${RANGE_WORDS[of]}`);
+    totals.set(totalsFacts(t, of));
+    const runs = uncapturedText(t && t.uncaptured);
     setText(missed, runs);
-    setTitle(missed, runs && "Runs of your LLM client while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
+    setTitle(missed, runs && "Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
+  }
+
+  // drawUntied writes the last line: what is not tied to a session, each part a link to it.
+  function drawUntied() {
+    const own = state.unassignedGroups ? state.unassignedGroups.harness || 0 : 0;
+    const parts = untiedParts(state.ungrouped, state.unassigned, own);
+    const key = JSON.stringify(parts);
+    if (key === builtUntied) return;
+    builtUntied = key;
+    const nodes = [];
+    parts.forEach((p, i) => {
+      const a = el("a", "", p.text);
+      a.href = p.href;
+      nodes.push(i ? " and " : "Not tied to a session: ", a);
+      if (p.after) nodes.push(p.after);
+    });
+    untied.title = nodes.length ? termHelp("not-tied") : "";
+    untied.replaceChildren(...nodes);
   }
 
   // drawStatus writes the status line; each part only when it changed (spec 042 AC3)
@@ -1088,7 +914,7 @@ export function createSessionsPage(handlers) {
     const n = filtering && shownList ? state.checking || 0 : 0;
     // a requested page the walk has not reached keeps the URL (spec 043 AC6, D13): say so, so the pager's page and the URL's are not a silent mismatch
     const want = n && state.want && state.want !== state.page ? state.want : 0;
-    setText(checkingMsg, n ? `${n} ${n === 1 ? "session" : "sessions"} still being checked${want ? ` — page ${want} shows once they are` : ""}` : "");
+    setText(checkingMsg, n ? `${plural(n, "session")} still being checked${want ? ` — page ${want} shows once they are` : ""}` : "");
     setHidden(checkingMsg, !n);
     const stalled = Boolean(state.stalled) && shownList;
     setHidden(stalledMsg, !stalled);
@@ -1105,49 +931,35 @@ export function createSessionsPage(handlers) {
       if (!switching) list.scrollTop = 0; // other rows start at the top of the box
     }
     if (switching) {
-      drawToday();
+      drawTotals();
       return; // the rows, the pager and the notes change together, with the answer (AC11)
     }
     drawStatus();
-    for (const [k, b] of kinds) {
-      const on = String(k === kind);
-      if (pressed.get(k) === on) continue;
-      pressed.set(k, on);
-      b.setAttribute("aria-pressed", on);
-    }
-    drawToday();
+    kinds.set(kind);
+    drawTotals();
     // a page change starts at the top of the box
     if ((state.page || 1) !== lastPage) {
       lastPage = state.page || 1;
       list.scrollTop = 0;
     }
     drawPager();
-    // a Retry that is replaced (the reload shows the skeleton) cannot keep focus: the box takes it
+    // a Try again that is replaced (the reload shows grey rows) cannot keep focus: the box takes it
     const retryHadFocus = Boolean(retryBtn) && document.activeElement === retryBtn;
     if (!state.error && retryHadFocus) list.focus({ preventScroll: true });
+    drawUntied();
     if (state.error) {
       shown = [];
       selected = "";
-      // the error and a Retry sit in the box; the pager stays usable (spec 042 AC2). The box
+      // the error and its retry sit in the box; the pager stays usable (spec 042 AC2). The box
       // is built when the error is new or changed, else left in place (spec 042 AC3).
       if (builtError !== state.error || list.children[0] !== errorBox) {
-        const box = document.createElement("div");
-        box.className = "sp-error";
-        const retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "btn sm";
-        retry.textContent = "Retry";
-        retry.addEventListener("click", () => handlers.onRetry && handlers.onRetry());
-        box.append(note("error", state.error), retry);
-        list.replaceChildren(box);
+        errorBox = failedBox("the sessions", { status: state.errorStatus, message: state.error }, () => handlers.onRetry && handlers.onRetry());
+        errorBox.className += " sp-error";
+        list.replaceChildren(errorBox);
         guideBox = null; // the guide reads health again when it is shown again
-        // as before, an error shows no ungrouped link; it is built again when the list returns
-        foot.replaceChildren();
-        builtUngrouped = NONE;
         builtError = state.error;
-        errorBox = box;
-        retryBtn = retry;
-        if (retryHadFocus) retry.focus({ preventScroll: true });
+        retryBtn = errorBox.children[errorBox.children.length - 1];
+        if (retryHadFocus) retryBtn.focus({ preventScroll: true });
       }
       return;
     }
@@ -1156,11 +968,8 @@ export function createSessionsPage(handlers) {
     if (!state.loaded) {
       shown = [];
       selected = "";
-      // the loader replaces the list on each call, so the footer clears with it, as before
       list.replaceChildren(loader());
       guideBox = null;
-      foot.replaceChildren();
-      builtUngrouped = NONE;
       return;
     }
     // the server has filtered and searched: every row held is a row shown
@@ -1169,35 +978,13 @@ export function createSessionsPage(handlers) {
     if (shown.length === 0) {
       selected = "";
       if (!(state.total > 0)) drawGuide();
-      else if (state.next_after) list.replaceChildren(note("muted", `No matches in the newest ${plural(state.scanned || 0, "session")} yet`));
+      else if (state.next_after) list.replaceChildren(stateBox({ title: `No matches in the newest ${plural(state.scanned || 0, "session")} yet` }));
       else if (narrowed()) drawNoMatch();
       else drawGuide();
       if (list.children[0] !== guideBox) guideBox = null;
     } else {
       guideBox = null;
       drawRows();
-    }
-    if (state.ungrouped !== builtUngrouped) {
-      builtUngrouped = state.ungrouped;
-      foot.replaceChildren();
-      const ug = ungroupedText(state.ungrouped.items, state.ungrouped.next_after);
-      if (ug) {
-        const a = document.createElement("a");
-        a.className = "quiet";
-        a.href = "#/ungrouped";
-        a.textContent = `${ug} →`;
-        const p = document.createElement("p");
-        p.append(a);
-        foot.append(p);
-      }
-    }
-    if (state.unassigned !== builtUnassigned || state.unassignedGroups !== builtUnassignedGroups || Boolean(state.showHarness) !== builtShowHarness) {
-      builtUnassigned = state.unassigned;
-      builtUnassignedGroups = state.unassignedGroups;
-      builtShowHarness = Boolean(state.showHarness);
-      const ua = unassignedSection(state.unassigned, state.unassignedGroups, builtShowHarness, (on) => handlers.onToggleHarness && handlers.onToggleHarness(on), unassigned);
-      if (ua) unassigned.replaceChildren(ua);
-      else unassigned.replaceChildren();
     }
   }
 
@@ -1241,13 +1028,13 @@ export function createSessionsPage(handlers) {
     cardTimer = setTimeout(() => {
       cardTimer = null;
       // a hidden tab reads nothing (it is read again when seen), nor does a page left behind
-      if (!document.hidden && el.isConnected !== false) readCards();
+      if (!document.hidden && root.isConnected !== false) readCards();
     }, wait);
   }
 
   redraw();
   return {
-    el,
+    el: root,
     update(next) {
       state = { ...state, ...next };
       if (next.kind !== undefined) kind = next.kind;
@@ -1262,10 +1049,14 @@ export function createSessionsPage(handlers) {
     // setQuery puts text in the search box (the URL changed: Back, a link); typing is never
     // overwritten, since update() leaves the box alone.
     setQuery(q) {
-      if (input.value.trim() !== q) input.value = q;
+      if (input.value.trim() === q) return;
+      search.cancel();
+      input.value = q;
     },
     query: () => input.value.trim(),
-    account: () => accountSel.value,
+    account: () => accounts.select.value,
+    // cancelSearch drops a search still settling: the page is left, or another pick wins.
+    cancelSearch: () => search.cancel(),
     // position is the key bar's session n/total, or null when nothing is selected.
     position() {
       const i = shown.findIndex((s) => s.id === selected);
@@ -1275,7 +1066,7 @@ export function createSessionsPage(handlers) {
       const i = moveSelection(shown.findIndex((s) => s.id === selected), delta, shown.length);
       selected = i < 0 ? "" : shown[i].id;
       redraw();
-      const row = el.querySelector("tr.selected");
+      const row = root.querySelector("tr.selected");
       if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
       return this.position();
     },
