@@ -51,12 +51,11 @@ test("sessionsPageLabelsCarryTheirHelp", () => {
   });
   const page = createSessionsPage({});
   page.update({ items: [sessionRow()], total: 1, unassigned: 2, unassignedItems: [] });
-  const icon = withClass(page.el, "sicon")[0];
-  assert.equal(icon.title, termHelp("no-model-calls"));
+  const none = withClass(page.el, "chip").find((c) => textOf(c).trim() === "No model calls");
+  assert.equal(none.title, termHelp("no-model-calls"));
   const filter = all(page.el).find((e) => e.tagName === "button" && e.textContent === "No model calls");
   assert.equal(filter.title, termHelp("no-model-calls"));
-  const h = all(page.el).find((e) => e.tagName === "h2" && /^Connections not tied to a session/.test(e.textContent));
-  assert.equal(h.title, termHelp("not-tied"));
+  assert.equal(withClass(page.el, "sl-untied")[0].title, termHelp("not-tied"));
 });
 
 test("sessionPageTurnLabelAndHooksFoldCarryTheirHelp", () => {

@@ -51,9 +51,9 @@ function splitLayers(value) {
   return layers;
 }
 
-// spec 042 AC1: the sessions header paints above the rows, which are positioned for their stretched link.
+// spec 042 AC1: the sessions header paints above the rows.
 test("sessionsHeaderStacksAboveRows", () => {
-  const r = rule(".sp-list th");
+  const r = rule(".sl-table thead th");
   assert.equal(r.position, "sticky");
   assert.ok(/^\d+$/.test(r["z-index"] ?? "") && parseInt(r["z-index"], 10) >= 1, `z-index is ${r["z-index"]}`);
 });
@@ -62,7 +62,7 @@ test("sessionsHeaderStacksAboveRows", () => {
 test("sessionsHeaderIsOpaqueInEveryStyleAndTheme", () => {
   for (const style of STYLES) {
     for (const theme of THEMES) {
-      const value = rule(".sp-list th").background;
+      const value = rule(".t thead th").background;
       const bottom = splitLayers(value).at(-1);
       const m = bottom.match(/^var\(--([a-z0-9-]+)\)$/);
       assert.ok(m, `${style} ${theme}: the bottom background layer "${bottom}" is not a var(--token)`);
@@ -76,5 +76,5 @@ test("sessionsHeaderIsOpaqueInEveryStyleAndTheme", () => {
 
 // spec 042 AC1: the line under the header is a box-shadow, because a collapsed border does not travel with a sticky cell.
 test("sessionsHeaderHasALineUnderIt", () => {
-  assert.match(rule(".sp-list th")["box-shadow"], /var\(--border\)/);
+  assert.match(rule(".sl-table thead th")["box-shadow"], /var\(--border\)/);
 });

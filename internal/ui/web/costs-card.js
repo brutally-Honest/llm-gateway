@@ -1,26 +1,28 @@
-// The cost by model card of the Sessions page (spec 070). The server prices every call;
+// The cost by model table of the Sessions page (spec 070). The server prices every call;
 // this only words the amounts, through cost.js.
-import { LABEL, totalCost } from "./cost.js";
-import { el, plural } from "./fmt.js";
+import { LABEL_LONG, totalCost } from "./cost.js";
+import { num, plural } from "./fmt.js";
+import { stateBox } from "./parts.js";
+import { RANGE_WORDS } from "./range.js";
 import { cardTable, createRangeCard } from "./tools-card.js";
 
-const COLUMNS = [["Model", "name"], ["Calls", "num w-calls"], ["Main agent", "num w-cost"], ["Subagents", "num w-cost"], ["Total", "num w-cost"]];
+// HEADERS_ONLY says what the split cannot tell: it reads each call's agent id, nothing more.
+export const HEADERS_ONLY = "Subagent calls captured without an agent id count as main agent.";
+
+const COLUMNS = [["Model", "name"], ["Calls", "r w-calls"], ["Main agent", "r w-cost"], ["Subagents", "r w-cost", HEADERS_ONLY], ["Total", "r w-cost"]];
 
 // costCell is one amount; its hover names the calls behind it and what was left out.
-function costCell(cell) {
+function costCell(cell, cls = "r") {
   const c = totalCost(cell.cost);
-  return [c.text, "num", `${plural(cell.calls, "call")}\n${c.title}`];
+  return [c.text, cls, `${plural(cell.calls, "call")}\n${c.title}`];
 }
 
-const row = (name, split) => [[name, "name", name], [String(split.total.calls), "num"], costCell(split.main), costCell(split.subagents), costCell(split.total)];
+const row = (name, split) => [[name, "name", name], [num(split.total.calls), "r"], costCell(split.main), costCell(split.subagents), costCell(split.total, "r strong")];
 
 // costRows are the cells of the table: the models in the server's order, then all of them.
 export function costRows(data) {
   return [...(data.items || []).map((m) => row(m.model, m)), row("All models", data.total)];
 }
-
-// HEADERS_ONLY says what the split cannot tell: it reads each call's agent id, nothing more.
-export const HEADERS_ONLY = "Subagent calls captured without an agent id count as main agent.";
 
 // noPriceText names the models left out of the amounts for want of a price, "" when none.
 export function noPriceText(data) {
@@ -28,14 +30,19 @@ export function noPriceText(data) {
   return models.length ? `No price for ${models.join(", ")}: not in the amounts.` : "";
 }
 
-// createCostsCard builds the card; load(range) reads it for "today", "7d" or "30d".
+// createCostsCard builds the part; load(range) reads it for "today", "7d" or "30d".
 export function createCostsCard(getJSON) {
   return createRangeCard({
     cls: "sp-costs",
-    title: `Cost by model (${LABEL})`,
+    title: "Cost by model",
     path: "costs",
     getJSON,
-    draw: (data) => ((data.items || []).length ? [cardTable(COLUMNS, costRows(data))] : [el("p", "muted", "No model calls in this range.")]),
-    note: (data) => [noPriceText(data), (data.items || []).length ? HEADERS_ONLY : ""].filter(Boolean).join(" "),
+    words: (_, range) => `${RANGE_WORDS[range] ?? ""}, ${LABEL_LONG}`,
+    draw: (data) => {
+      if (!(data.items || []).length) return [stateBox({ title: "No model calls in this range." })];
+      const rows = costRows(data);
+      return [cardTable("Cost by model", COLUMNS, rows.slice(0, -1), rows[rows.length - 1]).el];
+    },
+    note: noPriceText,
   });
 }

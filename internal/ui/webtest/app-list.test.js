@@ -45,7 +45,7 @@ class FakeEventSource {
 // holds the answer back), or null for 404
 const sessionReqs = [];
 let serve = () => ({ items: [], next_after: null, total: 0, scanned: 0 });
-const other = { "/api/today": {}, "/api/ungrouped": { items: [], next_after: null } };
+const other = { "/api/today": { sessions: 0, calls: 0, changed: 0 }, "/api/ungrouped": { items: [], next_after: null } };
 const replies = {};
 const todayReqs = []; // every /api/today request
 const todayAt = []; // the virtual time of each, ms since the test's start
@@ -130,8 +130,9 @@ const page = () => withClass(byId("app"), "sessions-page")[0];
 const ids = () => byTag(byId("app"), "tr").filter((r) => r.dataset && r.dataset.id).map((r) => r.dataset.id);
 const text = () => textOf(byId("app"));
 const input = () => byTag(page(), "input")[0];
-const kindBtn = (label) => byTag(withClass(page(), "seg-group")[0], "button").find((b) => b.textContent === label);
-const pagerEl = () => withClass(byId("app"), "sp-pager")[0];
+const group = (name) => withClass(page(), "seg-group").find((g) => g.attrs["aria-label"] === name);
+const kindBtn = (label) => byTag(group("Show"), "button").find((b) => b.textContent === label);
+const pagerEl = () => withClass(byId("app"), "pager")[0];
 const PREV = "‹ Previous";
 const NEXT = "Next ›";
 const pagerBtn = (label) => byTag(pagerEl(), "button").find((b) => b.textContent === label);
@@ -395,7 +396,7 @@ test("unfilteredNextAndPreviousSendOffsetsAndTheLabelFollows", async (t) => {
 const timeout504 = { __status: 504, message: "the store did not answer in time" };
 const failingPageTwo = (p) => (p.get("offset") === "50" && failPageTwo ? timeout504 : { items: rows(Number(p.get("offset") || 0), 50), next_after: "x", total: 100, scanned: 50 });
 let failPageTwo = true;
-const retryBtn = () => byTag(box(), "button").find((b) => b.textContent === "Retry");
+const retryBtn = () => byTag(box(), "button").find((b) => b.textContent === "Try again");
 async function toFailedPageTwo(t) {
   failPageTwo = true;
   await fresh(t, "#/", failingPageTwo);
@@ -420,7 +421,7 @@ test("aNetworkFailOnPageTwoSaysTheGatewayIsNotAnsweringAndShowsRetry", async (t)
   await fresh(t, "#/", networkPageTwo);
   pagerBtn(NEXT).fire("click");
   await settle();
-  assert.match(textOf(box()), /The gateway is not answering\./, "the unreachable text is inside the box");
+  assert.match(textOf(box()).replace(/\s+/g, " "), /The gateway did not answer\. Is it running\? gateway doctor tells you\./, "the unreachable text is inside the box");
   assert.doesNotMatch(textOf(box()), /Failed to fetch/, "the browser's text is not shown");
   assert.ok(retryBtn(), "Retry is inside the box");
   failPageTwo = false;
@@ -1053,16 +1054,13 @@ test("aPageAnswerArrivingAfterLeavingTheListIsDropped", async (t) => {
 // the label has a fixed width, so Previous and Next never move between pages or modes
 test("thePagerLabelHasAFixedMinWidthAndTabularNumbers", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
-  const m = css.match(/(^|\n)\.sp-pager \.pg-label\s*\{([^}]*)\}/);
-  assert.ok(m, "a rule for the pager label");
-  const d = Object.fromEntries(m[2].split(";").filter((x) => x.includes(":")).map((x) => [x.slice(0, x.indexOf(":")).trim(), x.slice(x.indexOf(":") + 1).trim()]));
-  const ch = Number.parseFloat(d["min-width"]);
-  assert.match(d["min-width"], /^\d+(\.\d+)?ch$/);
-  assert.ok(ch >= "Page 999 of 999".length, "wide enough for Page 999 of 999");
-  assert.equal(d["font-variant-numeric"], "tabular-nums");
-  assert.equal(d["text-align"], "center");
-  assert.match(css, /\.sp-pager \{[^}]*flex-wrap: nowrap/, "the row does not wrap");
-  assert.doesNotMatch(css, /\.pgap|\.sp-pager \.btn\[aria-current/, "no numbered-pager rules");
+  const mine = css.match(/\n\.sl-foot > \.pager \.pg-label\s*\{[^}]*min-width: ([\d.]+)ch/);
+  assert.ok(mine, "a rule for the list's pager label");
+  assert.ok(Number(mine[1]) >= "Page 999 of 999".length, "wide enough for Page 999 of 999");
+  const shared = css.match(/\n\.pager \.pg-label\s*\{([^}]*)\}/)[1];
+  assert.match(shared, /font-variant-numeric: tabular-nums/);
+  assert.match(shared, /text-align: center/);
+  assert.doesNotMatch(css.match(/\n\.pager\s*\{([^}]*)\}/)[1], /flex-wrap: wrap/, "the row does not wrap");
 });
 
 // the box's height is set by the stylesheet and does not depend on what it holds
@@ -1074,12 +1072,12 @@ test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
   // a second filter row), so the measured number is one per width, never one per content
   assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
-  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "344"], ["1279", "468"]], "measured at each step");
+  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "280"], ["639", "440"]], "measured at each step");
   assert.equal((css.match(/--around:/g) || []).length, 2, "and set nowhere else");
   assert.equal(d["min-height"], "360px");
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
-  assert.match(css, /\.sp-pager \{[^}]*display: flex/, "the pager has its own row below the box");
+  assert.match(css, /\n\.sl-foot \{[^}]*display: flex/, "the pager has its own row below the box");
   assert.doesNotMatch(m[2], /(?<!min-)height:\s*auto/);
 });
 
@@ -1318,8 +1316,8 @@ test("thePageLoadFetchAndAnEventNeverOverlapAndTheNewestAnswerWins", async (t) =
   await settle();
   assert.equal(todayMaxInFlight, 1, "still never two in flight");
   assert.equal(todayReqs.length, 2, "the event is covered by a fetch that starts after the page load fetch ends");
-  assert.match(textOf(withClass(page(), "today")[0]), /\b7\b/, "the newest answer is shown");
-  assert.doesNotMatch(textOf(withClass(page(), "today")[0]), /\b3\b/);
+  assert.match(textOf(withClass(page(), "strip")[0]), /\b7\b/, "the newest answer is shown");
+  assert.doesNotMatch(textOf(withClass(page(), "strip")[0]), /\b3\b/);
 });
 
 // ---- spec 043 AC5, AC6, D6, D13, D15, E1, E4, E6: the follow-up fetch of the page on screen ----
@@ -1386,7 +1384,7 @@ test("followUpGivesUpAfterTwoMinutesAndRetryReloads", async (t) => {
   assert.ok(stalledNote(), "the note shows");
   assert.ok(spent >= 120000 && spent <= 130000, `after about two minutes, not ${spent}`);
   assert.equal(statusBox().attrs["aria-live"], "polite");
-  const retry = byTag(statusBox(), "button").find((b) => b.textContent === "Retry");
+  const retry = byTag(statusBox(), "button").find((b) => b.textContent === "Try again");
   assert.equal(retry.hidden, false);
   const count = sessionReqs.length;
   t.mock.timers.tick(60000);
@@ -1411,7 +1409,7 @@ test("theStalledNoteGoesWhenAStreamEventFillsTheLastPendingRowAfterTheGiveUp", a
   await settle();
   assert.equal(isPending("a"), false, "the event filled the row in");
   assert.equal(stalledNote(), false, "nothing is outstanding: no note");
-  const retry = byTag(statusBox(), "button").find((b) => b.textContent === "Retry");
+  const retry = byTag(statusBox(), "button").find((b) => b.textContent === "Try again");
   assert.equal(retry.hidden, true, "and no Retry");
   await go("#/ungrouped");
 });
@@ -1685,7 +1683,7 @@ test("filteredPageTwoKeepsItsUrlWhileRowsAreBeingCheckedAndFollowUpWalksFromPage
   await fresh(t, "#/?kind=look&page=2", serveFiltered);
   assert.deepEqual(entries.filter((e) => e[0] === "replace"), [], "the URL's page is not corrected while rows are being checked");
   assert.deepEqual(ids(), ["a"], "the last page found so far is shown");
-  assert.equal(pagerEl().hidden, true, "a single page has no pager");
+  assert.deepEqual(byTag(pagerEl(), "button").map((b) => b.disabled), [true, true], "a single page has nowhere to go");
   assert.match(text(), /2 sessions still being checked/);
   phase = 2;
   sessionReqs.length = 0;
@@ -1739,8 +1737,8 @@ test("filteredWalkThatEndsEarlyCorrectsTheUrlOnceNothingIsBeingChecked", async (
 });
 
 // ---- spec 051 (#22): the range picker asks /api/today for its range ----
-const rangeBtn = (label) => byTag(withClass(page(), "range-group")[0], "button").find((b) => b.textContent === label);
-const todayText = () => textOf(withClass(page(), "today")[0]).replace(/\s+/g, " ");
+const rangeBtn = (label) => byTag(group("Totals range"), "button").find((b) => b.textContent === label);
+const todayText = () => textOf(withClass(page(), "strip")[0]).replace(/\s+/g, " ");
 
 // spec 066 AC9: a picked range leaves the numbers, their label and the rows on screen until its
 // answer is here; then the tiles, the label and the line change at once.
@@ -1750,11 +1748,11 @@ test("pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArr
   });
   await fresh(t, "#/", () => ({ items: [sess("a", "alpha", stamp(2)), sess("b", "beta", stamp(1))], next_after: null, total: 2, scanned: 2 }));
   todayReqs.length = 0;
-  const label = () => textOf(byTag(page(), "h1")[0]).replace(/\s+/g, " ").trim();
-  const before = { text: todayText(), label: label(), rows: ids(), tiles: withClass(page(), "stat") };
+  const label = () => withClass(page(), "strip")[0].attrs["aria-label"];
+  const before = { text: todayText(), label: label(), rows: ids(), tiles: withClass(page(), "fact") };
   assert.match(before.text, /\d/, "there are numbers to keep");
   assert.deepEqual(before.rows, ["a", "b"]);
-  assert.equal(before.label, "Sessions today");
+  assert.equal(before.label, "Totals, today");
   const gate = deferred();
   todayServe = (n) => (n === 1 ? gate.promise : { sessions: 1, calls: 2 });
   rangeBtn("7 days").fire("click");
@@ -1766,11 +1764,11 @@ test("pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArr
   assert.equal(q.get("since"), midnight.toISOString(), "6 days ago, local midnight");
   assert.equal(q.get("bucket"), "day");
   assert.equal(rangeBtn("7 days").attrs["aria-pressed"], "true");
-  const today = withClass(page(), "today")[0];
+  const today = withClass(page(), "sl-totals")[0];
   assert.equal(today.attrs["aria-busy"], "true", "loading while the range is fetched");
   assert.equal(todayText(), before.text, "the old numbers stay");
   assert.equal(label(), before.label, "under the label of their own range");
-  assert.deepEqual(withClass(page(), "stat"), before.tiles, "nothing is rebuilt");
+  assert.deepEqual(withClass(page(), "fact"), before.tiles, "nothing is rebuilt");
   assert.deepEqual(ids(), before.rows, "the rows stay");
   // the list left and opened again meanwhile still names the range its numbers are for
   await go("#/ungrouped");
@@ -1779,9 +1777,9 @@ test("pickingARangeAsksForItsSinceAndDailyBucketsAndKeepsTheOldNumbersUntilItArr
   assert.equal(todayText(), before.text);
   gate.resolve({ sessions: 1, calls: 2 }); // the answer the picker waits for
   await settle();
-  assert.equal(withClass(page(), "today")[0].attrs["aria-busy"], "false");
+  assert.equal(withClass(page(), "sl-totals")[0].attrs["aria-busy"], "false");
   assert.match(todayText(), /1 session 2 model calls/);
-  assert.equal(label(), "Sessions last 7 days", "numbers and label change together");
+  assert.equal(label(), "Totals, last 7 days", "numbers and label change together");
   // Today again: no bucket, today's midnight
   todayServe = null;
   rangeBtn("Today").fire("click");

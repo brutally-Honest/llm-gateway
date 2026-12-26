@@ -236,11 +236,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 pre { --fade-bg: var(--bg); --pad-b: var(--s2); }
 .md pre { --fade-bg: var(--sel); --pad-b: var(--s1); }
 .reminder-list pre { --fade-bg: var(--panel); }
-.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box { --fade-bg: var(--card); --pad-b: 0px; }
-pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after {
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-costs > .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-costs > .sp-card-body::after {
   content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; height: var(--s6); margin-top: calc(-1 * var(--s6)); opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after { opacity: 1; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-costs > .sp-card-body.fades::after { opacity: 1; }
 /* a box with no height of its own never scrolls: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
 /* a diff: added and removed lines by glyph and colour */
@@ -343,180 +343,202 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 /* ==== end: top bar ==== */
 
 /* ==== page: sessions list and first run ==== */
-/* ---- the sessions list (visual cleanup, 2026-11-13) ---- */
-.sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); }
-.sp-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; color: var(--hi); letter-spacing: -.01em; }
-.sp-head .today, .sp-head .stats { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--fs-sm); color: var(--muted); }
-.sp-head .today .stat b, .sp-head .stats .stat b { color: var(--hi); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* the day's totals as stat tiles (027 C6a): a row of small cards, the label above and the big
-   number below; the markup is the number first, so the tile reverses it. Same order, same
-   numbers as the inline line they replace. */
-.sessions-page .sp-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--s2); }
-/* The seven cards always fill the width evenly (spec 066 AC11): seven in a row, four and three
-   in a narrower window, and in a very narrow one two in a row with the cost across. The
-   steps are fixed, not auto-fit: with auto-fit the full-width line below held columns open that
-   had no card. From 1280px a card has room for "≥ $12,345.67". */
-.sessions-page .sp-head .today { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--s2); align-items: stretch; }
-@media (max-width: 1279px) {
-.sessions-page .sp-head .today { grid-template-columns: repeat(12, 1fr); }
-.sessions-page .today .stat { grid-column: span 3; }
-.sessions-page .today .stat:nth-child(n+5) { grid-column: span 4; }
-}
+/* The page: its title row, the strip, the filters, the list's box, the pager, the range's two
+   tables and one line for what is tied to no session. Nothing here changes height as it loads. */
+/* the runs that missed the gateway (spec 066 AC10): beside the heading, where its coming and
+   going move nothing; in a narrow window it has a line of its own, kept when empty */
+.sl-missed { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--warn); }
 @media (max-width: 639px) {
-.sessions-page .sp-head .today { grid-template-columns: repeat(2, 1fr); }
-.sessions-page .today .stat:nth-child(n) { grid-column: span 1; }
-.sessions-page .today .stat:last-child { grid-column: 1 / -1; }
+.sl-missed { order: 3; flex-basis: 100%; min-height: 18px; }
 }
-/* the space above and below the filter row is the same: the page's 14px and these 10px */
-.sessions-page > .filter-bar { margin: var(--s3) 0; }
-/* the range's words: as wide as the longest of them, so the picker beside them stays on its
-   line, or on its own line in a narrow window, whatever range is shown (spec 066 AC9) */
-.sp-head h1 .sp-when { display: inline-block; min-width: 10ch; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: var(--s1); }
-/* the title row: the heading and the range picker for the tiles (spec 051) */
-.sp-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); }
-.sp-head .today .stat.loading b { color: var(--muted); }
+/* the totals: the strip, and over it, in its place, what happened when they could not be read */
+.sl-totals { position: relative; }
+.sl-totals.failed > .strip { visibility: hidden; }
+.sl-totals-failed { position: absolute; inset: 0; overflow: hidden; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sl-totals-failed .state { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); height: 100%; padding: 0 var(--s4); }
+.sl-totals-failed .state p { min-width: 0; }
 /* the picked range's numbers are slow to come: the ones on screen fade, as the rows do */
-.sessions-page .sp-head .today[aria-busy="true"] { opacity: .55; transition: opacity .15s linear .4s; }
-/* the runs that missed the gateway (051 #24): one line in the space between the tiles and the
-   filter row. Its margins take back its height and the head's 10px, so that space is 24px with
-   it and without it, and nothing moves when it comes or goes (spec 066 AC10, AC12) */
-.sp-head .uncaptured { height: 24px; margin: calc(-1 * var(--s2)) 0 calc(-1 * var(--s5)); font-size: var(--fs-xs); line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--warn, var(--muted)); }
-.today .stat { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius-lg); background-color: var(--card); font-size: var(--fs-xs); color: var(--muted); }
-/* the place of the bars while there are none (spec 064 AC11) */
-.today .stat.bars:not(:has(.spark))::before { content: ""; height: 18px; margin-top: var(--s1); }
-/* sparkline under a tile's number: one thin bar per hour, height = --v / --peak of the row's
-   height (both the server's numbers); a zero hour keeps a 1px stub. */
-.today .spark { display: flex; align-items: flex-end; gap: 1px; height: 18px; margin-top: var(--s1); }
-.today .spark i { flex: 1 1 0; min-width: 1px; max-width: 6px; height: calc(var(--v) / var(--peak) * 100%); min-height: 1px; border-radius: 1px 1px 0 0; background: var(--link); }
-/* a value never breaks: "≥ $157.33" is one word to a reader. A card grows before it would */
-.sp-head .today .stat b { font-size: var(--fs-xl); line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; }
-/* the bar under a row's token figures: input, output, cache write and cache read, each segment
-   as wide as its own count (flex-grow is set from the count, in sessions-page.js) */
-.tokbar { display: flex; gap: 1px; height: 4px; width: 100%; min-width: 7rem; max-width: 12rem; margin-top: var(--s1); border-radius: var(--radius); overflow: hidden; background: var(--sel); }
-.tokseg { display: block; flex: 0 1 0; min-width: 0; }
-.tokseg-in { background: var(--bar); }
-.tokseg-out { background: var(--muted); }
-.tokseg-cw { background: var(--hi); }
-.tokseg-cache { background: var(--border); }
-.sessions-page .filter-bar { align-items: center; gap: var(--s2); padding: 0; }
-/* in a narrower window the row is two: the filter fills the first beside the kinds, and the
-   selection bar has its place at the end of the second */
-/* the account filter (spec 064): a fixed width, so its options arriving move nothing; as high
-   as the filter box, so a row that ends with it has the same space below it */
-/* our own arrow, as macOS draws the native one against the edge: two borders of a box turned by
-   45 degrees, its tip 12px from the edge. A click goes through it to the list, and forced colors
-   recolour a border but would drop a background */
+.sl-totals[aria-busy="true"] > .strip { opacity: .55; transition: opacity .15s linear .4s; }
+/* set widths, so a number that arrives moves no other fact */
+@media (min-width: 640px) {
+.sl-totals .strip .fact { min-width: 7.5rem; }
+.sl-totals .strip .fact.first { min-width: 9.5rem; }
+}
+.sl-chart { display: flex; justify-content: flex-end; align-items: flex-end; width: 196px; height: 22px; }
+.spark { display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px; width: 196px; height: 22px; border-bottom: 1px solid var(--border); }
+.spark i { flex: 0 1 6px; min-width: 1px; height: calc(var(--v) / var(--peak) * 100%); min-height: 2px; background: var(--bar); }
+.strip .fact.end { padding-right: var(--s5); }
+.strip .fact.end > b { line-height: 22px; }
+@media (max-width: 959px) {
+.strip .fact.hide-m { display: none; }
+}
+/* one row: the search, the kinds, the account, and at its end the export hint or bar */
+.sl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.sl-search { width: 260px; }
+.sl-account.off { visibility: hidden; }
+.sl-export { display: grid; align-items: center; justify-items: end; margin-left: auto; min-height: var(--ctl); }
+.sl-export > * { grid-area: 1 / 1; }
+.sl-hint { font-size: var(--fs-xs); white-space: nowrap; }
+.sl-hint.off { visibility: hidden; }
+.sel-bar { position: relative; display: flex; align-items: center; gap: var(--s2); height: var(--ctl); color: var(--hi); }
+/* the count has a reserved width, and the message, hidden until the cap is passed, hangs
+   under the bar: nothing changes size between 0, 1, 20 and 21 selected */
+.sel-bar .sel-count { display: inline-block; min-width: 7.5em; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sel-bar .sel-msg { position: absolute; top: 100%; right: 0; z-index: 3; margin: 0; padding: 0 var(--s2); font-size: var(--fs-xs); line-height: 20px; white-space: nowrap; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); visibility: hidden; }
+.sel-bar .sel-msg.on { visibility: visible; }
+/* nothing selected: the whole bar is invisible but keeps its place; a hidden element can be
+   neither clicked nor focused, and the message stays hidden even if it were marked on */
+.sel-bar.off, .sel-bar.off .sel-msg.on { visibility: hidden; }
+/* a window too narrow for the bar beside the filters: it stands at the window's bottom edge
+   while something is selected, under the header and every dialog, with room below the page's
+   end so that it covers nothing that cannot be scrolled clear of it */
+@media (max-width: 959px) {
+.sl-hint { display: none; }
+.sl-export { min-height: 0; margin: 0; }
+.sessions-page .sel-bar { position: fixed; z-index: 10; left: var(--s4); right: var(--s4); bottom: var(--s3); height: auto; padding: var(--s2); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.sessions-page .sel-bar .sel-count { flex: 1; text-align: left; }
+.sessions-page .sel-bar .sel-msg { top: auto; bottom: 100%; left: 0; right: auto; margin-bottom: var(--s1); }
+.sessions-page:has(.sel-bar:not(.off)) { padding-bottom: var(--s6); }
+}
+/* the card, the box of the sessions list and of the tables of the pages that still use card() */
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
 /* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
    height less what sits above and below it, so the pager is in view without scrolling the
-   page; short windows keep 360px. The 344px is measured (066) at 1,440x900: box top 287px +
-   14px gap + 27px pager + 16px below the pager; a second row of cards is 79px more and a
-   second filter row 45px. The height does not depend on the rows, a loading skeleton, an empty
-   state or the page, so the pager never moves. */
+   page; short windows keep 360px. 280px is the bar, the title row, the strip, the filters,
+   the pager and the space between them. The height does not depend on the rows, the grey rows,
+   an empty state or the page, so the pager never moves (066). */
 .sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: 360px; overflow: auto; }
-.sessions-page { --around: 344px; }
-@media (max-width: 1279px) {
-.sessions-page { --around: 468px; }
+.sessions-page { --around: 280px; }
+@media (max-width: 639px) {
+.sessions-page { --around: 440px; }
 }
 /* another account's rows stay until the picked one's are here; they fade only when that is slow */
 .sessions-page > .sp-list[aria-busy="true"] > table { opacity: .55; transition: opacity .15s linear .4s; }
-/* the label is as wide as "Page 999 of 999" (15 characters, 17ch with room for letters wider
-   than a digit) in every state, so Previous and Next never move between pages or modes */
-.sp-list > .empty, .sp-list > .error { margin: 0; padding: var(--s5) var(--s4); }
-/* a failed page: the error text and its Retry on one row (spec 042 AC2) */
-.sp-list > .sp-error { display: flex; align-items: center; gap: var(--s3); padding: var(--s5) var(--s4); }
-.sp-list > .sp-error > .error { margin: 0; padding: 0; }
-/* a filter or search that matches nothing: the note and a Clear on one row (spec 046 U8) */
-.sp-list > .sp-empty { display: flex; align-items: center; gap: var(--s3); padding: var(--s5) var(--s4); }
-.sp-list > .sp-empty > .empty { margin: 0; padding: 0; }
-/* the guided empty page: the note, three steps, a live line and the doctor pointer (spec 051) */
+/* The columns' widths come from the header cells alone (.t is table-layout: fixed), so no
+   row's content, and no placeholder turning into facts, can move a column (spec 043 AC6).
+   Session takes what the others leave. Each width holds its header in either style. */
+.sessions-page .sl-table { border: 0; border-radius: 0; overflow: visible; }
+.sl-table th.sel { width: 44px; }
+.sl-table th.look { width: 200px; }
+.sl-table th.did { width: 252px; }
+.sl-table th.cost { width: 140px; }
+.sl-table th.dur { width: 88px; }
+.sl-table th.last { width: 120px; }
+@media (max-width: 1279px) {
+.sl-table th.look { width: 190px; }
+.sl-table th.did { width: 170px; }
+.sl-table th.cost { width: 128px; }
+.sl-table th.dur { width: 76px; }
+.sl-table th.last { width: 112px; }
+}
+@media (max-width: 959px) {
+.sl-table .hide-m { display: none; }
+.sl-table { min-width: 40rem; }
+}
+/* the header stays while the rows scroll under it (spec 042 AC1) */
+.sl-table thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--border); border-bottom: 0; }
+.sl-table tbody tr { position: relative; scroll-margin-top: 32px; }
+.sl-table tbody tr.selected > td { background: var(--sel); }
+.sl-table tbody tr:has(a.stitle:focus-visible) { outline: 2px solid var(--key); outline-offset: -2px; }
+.sl-table a.stitle { text-decoration: none; }
+.sl-table a.stitle::after { content: ""; position: absolute; inset: 0; }
+.sl-table a.cover, .sl-table input.rowpick { position: relative; z-index: 1; }
+.sl-table a.cover { display: block; color: inherit; text-decoration: none; }
+.sl-table a.stitle:focus-visible { outline: none; }
+.sl-table a.splace { display: flex; white-space: nowrap; }
+.swhere { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.smodel { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.sl-table td.look { white-space: normal; }
+.sl-table td.look .chips { display: contents; }
+.sl-table td.look .chip { margin: 2px var(--s1) 2px 0; }
+.swork { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sl-table td.cost .scost { font-variant-numeric: tabular-nums; }
+.sl-table td.dur { font-variant-numeric: tabular-nums; }
+.sl-table td.sel { text-align: center; }
+.sl-table th.sel { text-align: center; }
+/* A row whose facts are not built yet (spec 043 AC6): the cheap cells are real, and each heavy
+   cell holds one quiet bar. The bars are drawn here, not in the DOM, so a row going from
+   pending to filled writes only its cells' text. The row has one height and the columns are
+   fixed, so nothing moves. No animation. */
+.sl-table tr.pending a.stitle { width: min(16rem, 70%); color: transparent; background: var(--sel); border-radius: var(--radius); user-select: none; }
+.sl-table tr.pending .smodel::after, .sl-table tr.pending td.look::before, .sl-table tr.pending td.did::before, .sl-table tr.pending td.dur::before, .sl-table tr.pending td.cost::before { content: ""; display: inline-block; width: 6rem; max-width: 100%; height: .8em; background: var(--sel); border-radius: var(--radius); }
+.sl-table tr.pending .splace { min-height: 1lh; }
+.sl-table tr.pending .smodel::after { margin-left: var(--s2); }
+.sl-table tr.pending td.dur::before { width: 3rem; }
+.sl-table tr.pending td.look::before { width: 4rem; }
+/* grey rows while a page loads, the size of the real ones */
+.sl-ghost-head { height: 32px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.sl-ghost { display: flex; flex-direction: column; justify-content: center; gap: var(--s2); height: var(--row-two); padding: 0 var(--s3); border-bottom: 1px solid var(--line); }
+.sl-ghost .skel { width: 40%; height: 12px; }
+.sl-ghost .skel:last-child { width: 24%; height: 10px; }
+/* under the box: the pager, whose place is kept with nothing to page, and the status line */
+.sl-foot { display: flex; align-items: center; gap: var(--s4); height: var(--ctl); }
+.sl-foot > .pager[hidden] { display: flex !important; visibility: hidden; }
+.sl-foot > .pager .pg-label { min-width: 17ch; }
+.sl-foot > .pager .pg-count { margin-left: 0; min-width: 12ch; white-space: nowrap; }
+.sessions-page .sp-status { display: flex; align-items: center; gap: var(--s3); min-width: 0; white-space: nowrap; font-size: var(--fs-sm); }
+.sessions-page .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 639px) {
+.sl-foot { gap: var(--s2); }
+.sl-foot > .pager { gap: var(--s2); }
+.sl-foot > .pager .pg-label { min-width: 13ch; }
+.sl-foot > .pager .pg-count { min-width: 0; }
+/* one line, so a narrow column keeps the folder and cuts the model */
+.sl-table a.splace { display: block; overflow: hidden; text-overflow: ellipsis; }
+}
+/* the range's two tables, side by side under the list, one above the other when narrow. Each
+   keeps one height while it loads, fails or changes range; the tool table's "Show all" makes it
+   longer, which only moves the line below. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--s5); margin-top: var(--s3); }
+.sp-cards.off { visibility: hidden; }
+@media (max-width: 1279px) {
+.sp-cards { grid-template-columns: minmax(0, 1fr); }
+}
+.sp-card { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.sp-card-head { display: flex; align-items: baseline; gap: var(--s3); height: 24px; white-space: nowrap; overflow: hidden; }
+.sp-card-range { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+/* a header, five rows and "Show all": the cost table scrolls inside past that */
+.sp-card-body { min-height: 244px; overflow-x: auto; }
+.sp-costs > .sp-card-body { height: 244px; overflow: auto; }
+.sp-card-body > .state { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); min-height: 214px; }
+.card-t { min-width: 34rem; }
+.sp-card-body > .show-all { margin-top: var(--s2); }
+.card-t th.w-calls { width: 4rem; }
+.card-t th.w-failed { width: 4.5rem; }
+.card-t th.w-time { width: 5.5rem; }
+.card-t th.w-cost { width: 6.25rem; }
+.card-t td.bad { color: var(--bad); font-weight: 600; }
+.card-t td.muted { color: var(--muted); }
+.sp-card-note { height: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
+/* what is tied to no session: one quiet line at the end */
+.sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
+/* the guided empty page */
 .sp-list > .sp-guide { padding: var(--s5) var(--s4); }
 .sp-guide > p { margin: var(--s2) 0; padding: 0; }
 .sp-guide > ol { margin: var(--s2) 0; padding-left: var(--s5); }
-.sp-list table { min-width: 72rem; }
-/* the header paints above the rows (positioned for their stretched link) on an opaque
-   background; its line is a box-shadow, since a collapsed border does not travel with a sticky cell (spec 042 AC1). */
-.sp-list th { position: sticky; top: 0; z-index: 2; background: var(--card); box-shadow: inset 0 -1px 0 var(--border); text-transform: uppercase; letter-spacing: .04em; font-size: var(--fs-xs); padding: var(--s2) var(--s3); border-bottom: 0; white-space: nowrap; }
-.sp-list td { padding: var(--s2) var(--s3); vertical-align: middle; font-size: var(--fs-sm); }
-.sp-list tbody tr:last-child td { border-bottom: 0; }
-.sp-list tbody tr:hover td { background: var(--panel); }
-.sp-list tr.selected td { background: var(--sel); }
-.sp-list td.time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.sp-list th.title, .sp-list td.title { width: 100%; max-width: 0; min-width: 20rem; }
-.sp-list .stitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hi); font-weight: 500; text-decoration: none; }
-/* the whole row opens the session (027 C6a): the title is still the row's one real link
-   (keyboard, screen readers, open in a new tab), and its ::after stretches over the row */
-.sp-list tbody tr:has(a.stitle) { position: relative; }
-.sp-list a.stitle::after { content: ""; position: absolute; inset: 0; }
-.sp-list tbody tr:has(a.stitle):hover td { background: var(--panel); }
-.sp-list a.stitle:focus-visible { outline: none; }
-.sp-list tbody tr:has(a.stitle:focus-visible) { outline: 2px solid var(--key); outline-offset: -2px; }
-.sp-list td.src { color: var(--muted); white-space: nowrap; font-size: var(--fs-xs); }
-/* status as a glyph alone, in a narrow first column; the word is its hover and its
-   accessible name (027 research D2); the glyph's shape, not its colour, tells them apart */
-.sp-list td.status { white-space: nowrap; }
-.sessions-page > .sp-list th.status, .sessions-page > .sp-list td.status { padding-right: 0; text-align: center; }
-/* The sessions table lays its columns out from the header alone (table-layout: fixed), so no
-   row's content, and no placeholder turning into facts, can move a column (spec 043 AC6, research
-   D17). Session takes what the others leave. The widths are those the automatic layout gave the
-   filled list on main (border-box, padding included): below 1,600 px Work, Changes and Tokens
-   are 175 px; from 1,600 px they widen. Last active holds "Yesterday 10:48 PM" and Time
-   "23h 59m" on one line. A fixed column does not grow with its text, so at every width the text
-   wraps inside it (below, spec 068). Only this table: the unassigned connections table below it
-   keeps its own columns. */
-.sessions-page > .sp-list table { table-layout: fixed; }
-/* the fixed layout sets the widths: the automatic layout's Session rules (every other .sp-list table keeps them) are off here */
-.sessions-page > .sp-list th.title, .sessions-page > .sp-list td.title { width: auto; max-width: none; min-width: 0; }
-.sessions-page > .sp-list th.status { width: 23px; }
-.sessions-page > .sp-list th.time { width: 146px; }
-.sessions-page > .sp-list th.work, .sessions-page > .sp-list th.changes, .sessions-page > .sp-list th.tokens { width: 175px; }
-.sessions-page > .sp-list th.dur { width: 78px; }
-.sicon { display: inline-block; font-size: var(--fs-sm); line-height: 1; color: var(--muted); }
-.sicon-active { color: var(--live); }
-.sicon-hooks-only { color: var(--link); }
-.sicon-failed { color: var(--bad); }
-/* a row's counts each carry their label in words (017 AC1); the title cell adds the folder
-   and model, and what needs a look */
-.sp-list .splace { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); margin-top: 2px; }
-.sp-list .splace:empty, .sp-list .slook:empty { display: none; }
-.sp-list .slook { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--warn); font-size: var(--fs-xs); font-weight: 600; margin-top: 2px; }
-.sp-list td.work, .sp-list td.tools, .sp-list td.changes, .sp-list td.dur, .sp-list td.tokens { white-space: nowrap; color: var(--text); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-/* no text leaves its column at any width (spec 068): Work, Changes and Tokens wrap at the dots,
-   a long date or duration wraps between its words. A part (.seg) moves to the next line whole;
-   one that is wider than the column by itself wraps inside it. */
-.sessions-page > .sp-list td.time, .sessions-page > .sp-list td.work, .sessions-page > .sp-list td.changes, .sessions-page > .sp-list td.dur, .sessions-page > .sp-list td.tokens { white-space: normal; overflow-wrap: anywhere; }
-.sessions-page > .sp-list td.time { text-wrap: balance; }
-.sp-list td .seg { display: inline-block; max-width: 100%; }
-.sp-list td .seg:empty { display: none; } /* an empty one would still take a line */
-/* 1599px must stay one below .sessions-page, .page { max-width: 1600px } */
-@media (max-width: 1279px) {
-.sp-list td.work, .sp-list td.changes, .sp-list td.tokens { white-space: normal; min-width: 12.5rem; }
-.sessions-page > .sp-list td.work, .sessions-page > .sp-list td.changes, .sessions-page > .sp-list td.tokens { min-width: 0; }
-}
-.sp-list td.tokens { white-space: normal; }
-.sp-list td.work .bad { color: var(--bad); font-weight: 600; }
-.sp-list td.tokens .cost { display: block; white-space: nowrap; color: var(--muted); }
-/* A row whose facts are not built yet (spec 043 AC6): the cheap cells are real, and each heavy
-   cell holds one quiet bar, one line tall (lh), the shortest a filled cell can be. So a row
-   only grows when its facts arrive (spec 046 U4) and never shrinks. The bars are drawn here,
-   not in the DOM, so a row going from pending to filled writes only its cells' text. Nothing
-   may move when the facts arrive: the columns are fixed (above), so the bars cannot change a
-   width; the title link keeps its line (its text is transparent, so its height is the real
-   one), and the place line is always one line, since a filled one always names the account
-   (spec 064), even for a row with no folder yet. No animation. */
-.sp-list tr.pending a.stitle { color: transparent; width: min(16rem, 70%); background: var(--sel); border-radius: var(--radius); user-select: none; }
-.sp-list tr.pending .splace { display: block; min-height: 1lh; }
-.sp-list tr.pending .splace::after { content: ""; display: inline-block; width: 6rem; height: .8em; margin-left: var(--s2); vertical-align: middle; background: var(--sel); border-radius: var(--radius); }
-.sp-list tr.pending td.work::before, .sp-list tr.pending td.changes::before, .sp-list tr.pending td.dur::before, .sp-list tr.pending td.tokens::before { content: ""; display: block; max-width: 100%; height: 1em; background: var(--sel); border-radius: var(--radius); }
-.sp-list tr.pending td.work::before { width: 9rem; margin-bottom: var(--s1); }
-.sp-list tr.pending td.changes::before { width: 7rem; margin-bottom: var(--s1); }
-.sp-list tr.pending td.dur::before { width: 3rem; }
-.sp-list tr.pending td.tokens::before { width: 10rem; margin-bottom: var(--s1); }
-.sicon-pending { opacity: .45; }
-/* the list's status line: rows a filter is still checking, or the follow-up giving up */
-.sp-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); font-size: var(--fs-sm); }
-.sp-status > .muted { margin: 0; }
+
+/* ---- the pages that still use pageHead, card and tableWithHead (sessions-page.js) ---- */
+.sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); }
+.sp-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; color: var(--hi); letter-spacing: -.01em; }
+.sp-head .stats { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--fs-sm); color: var(--muted); }
+.sp-head .stats .stat b { color: var(--hi); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-list > .empty, .sp-list > .error { margin: 0; padding: var(--s5) var(--s4); }
 .page .sp-list table { min-width: 0; }
+.page .sp-list th { font-size: var(--fs-xs); padding: var(--s2) var(--s3); white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; }
+.page .sp-list td { padding: var(--s2) var(--s3); vertical-align: middle; font-size: var(--fs-sm); }
+.page .sp-list tbody tr:last-child td { border-bottom: 0; }
+.page .sp-list tbody tr:hover td { background: var(--panel); }
+.page .sp-list td.time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.page .sp-list th.title, .page .sp-list td.title { width: 100%; max-width: 0; min-width: 20rem; }
+.page .sp-list .stitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hi); font-weight: 500; text-decoration: none; }
+.page .sp-list tbody tr:has(a.stitle) { position: relative; }
+.page .sp-list a.stitle::after { content: ""; position: absolute; inset: 0; }
+.page .sp-list a.stitle:focus-visible { outline: none; }
+.page .sp-list tbody tr:has(a.stitle:focus-visible) { outline: 2px solid var(--key); outline-offset: -2px; }
+.page .sp-list td.src { color: var(--muted); white-space: nowrap; font-size: var(--fs-xs); }
+.page .sp-list td.status { white-space: nowrap; }
+.page .sp-list td.tokens, .page .sp-list td.dur { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.page .sp-list td.tokens { white-space: normal; min-width: 12.5rem; }
 .page > .muted { margin: 0; font-size: var(--fs-sm); }
 .page-sub { margin: var(--s1) 0 0; font-size: var(--fs-md); font-weight: 600; color: var(--hi); }
 .page .sp-list .effects-files { list-style: none; margin: 0; padding: var(--s2) var(--s3); display: flex; flex-direction: column; gap: var(--s1); font-size: var(--fs-sm); }
@@ -528,77 +550,6 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .exchange-page td.hvalue { font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .unassigned-page td.request { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .unassigned-page td.bytes, .unassigned-page td.dur { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sp-unassigned { display: flex; flex-direction: column; gap: var(--s2); }
-.sp-unassigned h2 { margin: var(--s1) 0 0; font-size: var(--fs-md); font-weight: 600; color: var(--hi); }
-.sp-unassigned > p { margin: 0; }
-.sp-unassigned .sp-list table { min-width: 0; }
-.sp-unassigned td { white-space: nowrap; }
-.sp-unassigned td.host { width: 100%; }
-/* spec 060: export from the sessions list */
-.sessions-page > .sp-list th.sel { width: 34px; }
-.sp-list th.sel, .sp-list td.sel { padding-right: 0; text-align: center; }
-/* the row's whole-row link covers it (a.stitle::after, z-index auto); the checkbox sits above
-   that cover with z-index 1, and so under the sticky header (th, z-index 2) when scrolled */
-.sp-list td.sel .rowpick, .sp-list th.sel .rowpick { position: relative; z-index: 1; }
-.rowpick { margin: 0; width: 16px; height: 16px; vertical-align: middle; accent-color: var(--key);
-  cursor: pointer; }
-.rowpick:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
-.sel-bar { position: relative; display: flex; align-items: center; gap: var(--s1) var(--s2); margin-left: auto; padding: var(--s1) var(--s2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--sel); color: var(--hi); font-size: var(--fs-sm); }
-/* always shown; nothing in it changes size between 0, 1, 20 and 21 selected: the count has a
-   reserved width, and the message, hidden until the cap is passed, stands in the space under
-   the bar, so the bar has room on the filter row and no row of its own */
-.sel-bar .sel-count { display: inline-block; min-width: 7.5em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sel-bar .sel-msg { position: absolute; top: 100%; right: 0; margin: 0; font-size: var(--fs-xs); line-height: 24px; white-space: nowrap; visibility: hidden; }
-.sel-bar .sel-msg.on { visibility: visible; }
-/* nothing selected: the whole bar is invisible but keeps its place; a hidden element can be
-   neither clicked nor focused, and the message stays hidden even if it were marked on */
-.sel-bar.off, .sel-bar.off .sel-msg.on { visibility: hidden; }
-.sel-bar button[disabled] { opacity: .55;
-  cursor: not-allowed; }
-/* a window too narrow for the bar beside the account: it stands at the window's bottom edge
-   while something is selected, under the header and every dialog, with room below the page's
-   end so that it covers nothing that cannot be scrolled clear of it */
-@media (max-width: 959px) {
-  .sessions-page .sel-bar { position: fixed; z-index: 10; left: 16px; right: 16px; bottom: 12px; margin: 0; background: linear-gradient(var(--sel), var(--sel)), var(--card); box-shadow: var(--shadow); }
-  .sel-bar .sel-count { flex: 1; }
-  .sel-bar .sel-msg { top: auto; bottom: 100%; left: 0; right: auto; padding: 0 var(--s2); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: var(--s1); }
-  .sessions-page:has(.sel-bar:not(.off)) { padding-bottom: var(--s6); }
-}
-
-/* ==== spec 070, lane 2: the tool and cost cards ==== */
-/* two cards side by side under the sessions table, one above the other in a narrow window.
-   Their height is fixed and their tables scroll inside, so loading, an empty range, an error
-   and a live update move nothing. */
-.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-.sp-cards.off { visibility: hidden; }
-/* nothing above the cards changes height: the list's status line has one height with and
-   without its words, and a pager that has nothing to page keeps its place */
-.sessions-page > .sp-status { height: 26px; flex-wrap: nowrap; white-space: nowrap; }
-.sessions-page > .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sessions-page > .sp-pager[hidden] { display: flex !important; visibility: hidden; }
-@media (max-width: 959px) {
-.sp-cards { grid-template-columns: minmax(0, 1fr); }
-}
-.sp-card { display: flex; flex-direction: column; height: 300px; min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.sp-card-head { display: flex; align-items: baseline; gap: var(--s2); padding: var(--s2) var(--s3) var(--s1); white-space: nowrap; overflow: hidden; }
-.sp-card-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--hi); }
-.sp-card-range { font-size: var(--fs-xs); color: var(--muted); }
-.sp-card-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--s1); font-size: var(--fs-sm); }
-.sp-card-body:focus-visible { outline: 2px solid var(--key); outline-offset: -2px; }
-.sp-card-body > p { margin: var(--s2); }
-.sp-card-body > .btn { margin: 0 var(--s2); }
-/* set column widths, the name column taking the rest: a value that grows moves no column */
-.sp-card-body table { table-layout: fixed; min-width: 30rem; }
-.sp-card-body th, .sp-card-body td { padding: var(--s1) var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-card-body th.w-calls { width: 3.5rem; }
-.sp-card-body th.w-failed { width: 4rem; }
-.sp-card-body th.w-time { width: 5.5rem; }
-.sp-card-body th.w-cost { width: 6.5rem; }
-.sp-card-body th { position: sticky; top: 0; background: var(--card); }
-.sp-card-body .num { text-align: right; font-variant-numeric: tabular-nums; }
-.sp-card-body td.bad { color: var(--bad); font-weight: 600; }
-.sp-card-note { height: 28px; margin: 0; padding: 0 var(--s3); font-size: var(--fs-xs); line-height: 28px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* ==== end of lane 2 ==== */
 /* ==== end: sessions list and first run ==== */
 
 /* ==== page: session ==== */
