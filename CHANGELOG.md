@@ -112,6 +112,8 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - The cards on the sessions page always fill the width evenly and never break a value onto two
   lines. With the "runs not captured" line they used to leave a gap on the right. The space above
   and below the filter row is now the same at every width.
+- On macOS the arrow of the account list on the sessions page touched the list's right edge. The
+  page now draws its own arrow, 12 pixels from the edge.
 - In the Stark style, the dot of a running session in the sessions list is green, as in Lean. It
   was plain ink, so it did not look live.
 - Every dialog closes on a click outside it, on Esc and on an ×. The details of a tool call, a
