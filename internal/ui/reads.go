@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ func (d Deps) Sessions(ctx context.Context, q SessionsQuery) (SessionsList, erro
 	items, _, err := d.summarizeRowsNoWait(ctx, c, ids, rows, now, d.newListRank())
 	if err != nil {
 		return SessionsList{}, err
+	}
+	for i := range items { // this output lists the models by name
+		slices.SortFunc(items[i].Models, timeline.CompareModels)
 	}
 	out.Items = append(out.Items, items...)
 	return out, nil

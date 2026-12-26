@@ -3,6 +3,7 @@ package timeline
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
@@ -210,20 +211,21 @@ func Summarize(calls []CallUsage) Summary {
 	for m, g := range byModel {
 		s.Models = append(s.Models, NamedGroup{Model: m, Group: *g})
 	}
-	slices.SortFunc(s.Models, func(a, b NamedGroup) int {
-		switch {
-		case a.Model == b.Model:
-			return 0
-		case a.Model == UnknownModel:
-			return 1
-		case b.Model == UnknownModel:
-			return -1
-		case a.Model < b.Model:
-			return -1
-		}
-		return 1
-	})
+	slices.SortFunc(s.Models, func(a, b NamedGroup) int { return CompareModels(a.Model, b.Model) })
 	return s
+}
+
+// CompareModels orders models by name, UnknownModel last.
+func CompareModels(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == UnknownModel:
+		return 1
+	case b == UnknownModel:
+		return -1
+	}
+	return strings.Compare(a, b)
 }
 
 // CallOf is the usage record of an exchange from its events; nil when the exchange

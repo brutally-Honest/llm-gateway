@@ -159,7 +159,10 @@ type Overview struct {
 	// hold back while the last turn runs (051 D39). The sessions list's memo is built that
 	// way and takes them off while the session is active. Not sent to the page.
 	HeldLook []LookKind `json:"-"`
-	Tokens   TokenLine  `json:"tokens"`
+	// ModelsByOwner is every known model of the session, side calls' included: the main agent's
+	// most used first, then the others by use. For the sessions list; not sent to the page.
+	ModelsByOwner []string  `json:"-"`
+	Tokens        TokenLine `json:"tokens"`
 	// Empty is the empty-state line of a session with no turns; "" otherwise.
 	Empty string `json:"empty,omitempty"`
 }
