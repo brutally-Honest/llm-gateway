@@ -214,6 +214,13 @@ const COLUMNS = [
 // GHOST_ROWS is how many grey rows stand in the list's box while it loads.
 const GHOST_ROWS = 10;
 
+// pickBox is a checkbox with room around it: the whole 24 px square ticks it.
+function pickBox(input) {
+  const box = el("label", "check");
+  box.append(input);
+  return box;
+}
+
 // rowNode builds a session's row once; fillRow writes its values. A live update refills the
 // same row, so the title link it holds, and the focus on it, stay in the page (F1).
 function rowNode(id) {
@@ -230,7 +237,7 @@ function rowNode(id) {
   parts.selCell = td("sel");
   parts.pick = el("input", "rowpick");
   parts.pick.type = "checkbox";
-  parts.selCell.append(parts.pick);
+  parts.selCell.append(pickBox(parts.pick));
   parts.titleCell = td("title");
   parts.a = el("a", "stitle l1");
   parts.a.href = `#/sessions/${encodeURIComponent(id)}`;
@@ -660,7 +667,7 @@ export function createSessionsPage(handlers) {
   const headPick = el("input", "rowpick");
   headPick.type = "checkbox";
   headPick.setAttribute("aria-label", "Select all sessions on this page");
-  grid.head.children[0].children[0].append(headPick);
+  grid.head.children[0].children[0].append(pickBox(headPick));
   const exporter = createExportDialog();
   root.append(exporter.el);
   // The hint and the selection bar share one place at the end of the filter row, so ticking a

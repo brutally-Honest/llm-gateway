@@ -1066,6 +1066,7 @@ function showSettings() {
   });
 }
 
+let opened = false; // a page was shown before this one
 function route() {
   const forced = forceReload;
   forceReload = false;
@@ -1086,6 +1087,7 @@ function route() {
     return;
   }
   if (filesSync && next.name === "files" && !forced) {
+    shell.setRoute(next);
     filesSync.apply(next);
     return;
   }
@@ -1138,6 +1140,10 @@ function route() {
     app.replaceChildren(createUnknownPage().el);
     keepStream();
   }
+  // the link that was followed may have gone with its page: the next Tab starts in the new one
+  const at = document.activeElement;
+  if (opened && !forced && (!at || at === document.body)) app.focus({ preventScroll: true });
+  opened = true;
 }
 
 // Shortcuts act per level (keys.js); the input guard and Esc-to-leave live in handleKey.
