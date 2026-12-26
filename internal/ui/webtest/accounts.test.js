@@ -79,6 +79,32 @@ test("noMatchNamesTheAccountAndClearResetsIt", () => {
   assert.equal(held, "", "the account is empty when the app reads it");
 });
 
+// 072: the list's arrow is the page's own, as macOS draws the native one against the edge. A click
+// on it reaches the select, a long name ends before it, and forced colors keep it (a border, not
+// a background).
+test("theAccountSelectHasItsOwnArrow", () => {
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (sel) => {
+    const [, body] = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, s, b]) => [s.trim(), b]).find(([s]) => s === sel);
+    return Object.fromEntries(body.split(";").filter((d) => d.includes(":")).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
+  };
+  const select = rule(".sp-account select");
+  assert.equal(select.appearance, "none");
+  assert.deepEqual([select.width, select["min-height"]], ["11rem", "36px"], "the size of the native one, so nothing moves");
+  const [, right, , left] = select.padding.split(" ").map((v) => parseFloat(v));
+  assert.equal(left, 12);
+  const arrow = rule(".sp-account::after");
+  assert.equal(arrow["pointer-events"], "none");
+  assert.match(arrow.border, /^solid var\(--muted\)$/);
+  assert.equal(arrow.background, undefined);
+  const side = parseFloat(arrow.width);
+  const tip = parseFloat(arrow.right) + side / 2 - side / Math.SQRT2; // a turned square is wider than its side
+  assert.ok(Math.abs(tip - 12) < 0.1, `the arrow ends ${tip}px from the edge`);
+  assert.ok(right > tip + side * Math.SQRT2, "the text ends before the arrow");
+  assert.equal(rule(".sp-account").position, "relative", "the arrow is placed in the label, which ends with the select");
+  assert.match(rule(".sp-account select:focus-visible").outline, /2px solid/);
+});
+
 // AC5: a row names the account after the folder; the organisation is in the hover only.
 test("aRowShowsTheAccountAfterTheFolder", () => {
   const p = listPage();
