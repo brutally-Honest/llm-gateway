@@ -124,10 +124,10 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   first.onerror();
   assert.equal(liveText(), "Reconnecting");
   held();
-  assert.equal(streams.length, 1);
+  const made = streams.length;
   t.mock.timers.tick(1000);
-  assert.equal(streams.length, 2);
-  streams[1].onopen();
+  assert.equal(streams.length, made + 1);
+  streams.at(-1).onopen();
   assert.equal(liveText(), "Live");
   held();
 });
@@ -238,6 +238,28 @@ test("aSessionThatIsNotRunningStillSaysWhetherTheGatewayIsThere", async () => {
   assert.match(textOf(byId("app")), /Read now/);
   assert.equal(open().length, 1);
   assert.match(open()[0].url, /\/api\/sessions\/unread\/stream/);
+});
+
+// "Ended" is five quiet minutes, so an open page can see its session go on: it then updates live.
+// While the session is still being read there is a stream too, so "Live" is never only a word.
+test("aSessionThatGoesOnIsFollowedAgain", async () => {
+  const open = () => streams.filter((s) => s.readyState !== FakeEventSource.CLOSED);
+  const show = async (n) => {
+    for (const fn of listeners.hashchange) fn();
+    for (let i = 0; i < n; i++) await settle();
+  };
+  replies["/api/sessions/pause/view"] = viewOf("Paused", false);
+  location.hash = "#/sessions/pause";
+  await show(0);
+  assert.deepEqual(open().map((s) => s.url), ["/api/stream"], "while it loads");
+  for (let i = 0; i < 4; i++) await settle();
+  open()[0].emit("session", { id: "other", active: true });
+  open()[0].emit("session", { id: "pause", active: false });
+  assert.deepEqual(open().map((s) => s.url), ["/api/stream"], "another session, or this one still over");
+  open()[0].emit("session", { id: "pause", active: true });
+  assert.deepEqual(open().map((s) => s.url), ["/api/sessions/pause/stream?view=1"]);
+  open()[0].emit("view", viewOf("Going on", true));
+  assert.match(textOf(byId("app")), /Going on/);
 });
 
 test("aServerErrorShowsItsMessageAndNoTurnsSkeleton", async () => {
