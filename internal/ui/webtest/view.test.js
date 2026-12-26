@@ -740,7 +740,36 @@ test("aTurnIsOneCardFromPromptToAnswer", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   const card = css.match(/\.turn\.chapter \{([^}]*)\}/)[1];
   for (const d of ["border: 1px solid var(--border)", "background: var(--card)", "overflow: hidden"]) assert.ok(card.includes(d), d);
-  assert.match(css, /\.chapter \.tx \{[^}]*border: 0;[^}]*box-shadow: none;/, "the prompt and answer are parts, not cards of their own");
+  // the prompt and answer are parts, not cards of their own: a line under each part, no box
+  assert.match(css, /\.chapter \.tb > \* \{[^}]*border-bottom: 1px solid var\(--line\);/);
+  assert.doesNotMatch(css.match(/\.chapter \.tx \{([^}]*)\}/)[1], /border|background|shadow/);
+});
+
+// 073: a model call that ended in an error is a failure of its turn, as in "Needs a look": the
+// card's header and Steps count it, the turn list marks it and the list of failures shows it
+test("aFailedModelCallIsCountedOnItsTurn", () => {
+  const v = fixture();
+  v.turns[1].steps[0] = { ...v.turns[1].steps[0], errored: true, status: "500 Internal Server Error" };
+  const { page } = mount(v);
+  const card = byId(page.el, "turn-2");
+  const head = withClass(card, "head-failed")[0];
+  assert.equal(head.textContent, "✗ 1 failed");
+  const list = () => withClass(byId(card, "cp-2-failed"), "frow").map((r) => textOf(r).replace(/\s+/g, " ").trim());
+  head.fire("click");
+  assert.deepEqual(list(), ["#6 ✗ 500 Internal Server Error after 1.0s"]);
+  const row = withClass(page.el, "toc-item").find((b) => /prompt 2/.test(textOf(b)));
+  assert.equal(withClass(row, "bad")[0].attrs["aria-label"], "1 failed");
+});
+
+// 073: in the small figure a call that started a subagent is named as one, by the subagent's name
+test("theFigureNamesASubagentByItsOwnName", () => {
+  const v = fixture();
+  v.turns[1].figure = "boxes";
+  v.turns[1].steps[0].tools = [tool({ id: "t9", name: "Task", summary: "general · write the doc", spawned: { id: "a1", name: "write the doc", model: "m2", calls: 2, run_ms: 900 } })];
+  const box = withClass(byId(mount(v).page.el, "turn-2"), "ftool")[0];
+  assert.equal(textOf(box).replace(/\s+/g, " ").trim(), "✓ Subagent write the doc");
+  assert.equal(box.attrs["aria-label"], "ok Subagent write the doc");
+  assert.match(box.title, /Task/, "the tool's own name is on hover");
 });
 
 // 027 C5: Changed files switch between by file and by turn; by turn is the server's groups,

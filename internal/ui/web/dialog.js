@@ -1,6 +1,6 @@
 import { button, bytes, dur, el, markText, plural, skeleton, when } from "./fmt.js";
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
-import { chip, dialogFrame, failedBox, openModal } from "./parts.js";
+import { chip, dialogFrame, factRow, failedBox, openModal } from "./parts.js";
 import { labelBadge } from "./story.js";
 import { chipTitle, termHelp, worded } from "./terms.js";
 import { copyButton } from "./tool-card.js";
@@ -43,20 +43,9 @@ export function findTool(view, id) {
 const where = (e) => e.where || (e.turn ? `turn ${e.turn}` : "");
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 
-// fact is one label and its value; facts is the list of them.
-function fact(l, v) {
-  if (v === undefined || v === null || v === "") return null;
-  const d = el("div");
-  const dd = el("dd");
-  dd.append(typeof v === "object" ? v : String(v));
-  d.append(el("dt", "", l), dd);
-  return d;
-}
-const facts = (...list) => {
-  const box = el("dl", "facts");
-  box.append(...list.filter(Boolean));
-  return box;
-};
+// fact is one fact for factRow; one with no value is left out.
+const fact = (name, value) => (value === undefined || value === null || value === "" ? null : [name, value]);
+const facts = (...list) => factRow(list);
 function section(title, sub, ...body) {
   const s = el("section", "ms");
   const h = el("h3", "", title);
@@ -65,6 +54,8 @@ function section(title, sub, ...body) {
     span.append(...(Array.isArray(sub) ? sub : [sub]));
     h.append(span);
   }
+  // a text's Copy button stands in the heading, over the text
+  for (const b of body) if (b && b.copy) h.append(b.copy);
   s.append(h, ...body.filter(Boolean));
   return s;
 }
@@ -76,8 +67,8 @@ const lines = (a, d) => {
 // block shows shown (default text) in its <pre>; Copy always copies text.
 function block(text, cls = "", shown = text) {
   const box = el("div", cls);
-  const pre = el("pre", "", shown);
-  box.append(copyButton(() => text), pre);
+  box.append(el("pre", "", shown));
+  box.copy = copyButton(() => text);
   return box;
 }
 function rawLink(exchangeId, text = "cut short — open the whole call") {

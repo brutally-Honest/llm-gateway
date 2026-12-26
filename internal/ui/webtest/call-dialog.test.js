@@ -250,11 +250,11 @@ test("closeAlwaysLandsOnTheSessionUrl", async () => {
 });
 
 test("contextAndCountWords", () => {
-  assert.equal(changeText({ first: true }), "first call of its thread");
+  assert.equal(changeText({ first: true }), "first call of its conversation");
   assert.equal(changeText({ delta: 60, prev_n: 1 }), "+60 since #1");
   assert.equal(changeText({ delta: null }), "—");
   assert.equal(sawText({ carried: 2, new: 1 }), "2 carried over · 1 new");
-  assert.equal(sawText({ first: true, carried: 0, new: 3 }), "First call of its thread · 3 new");
+  assert.equal(sawText({ first: true, carried: 0, new: 3 }), "First call of its conversation · 3 new");
   assert.equal(sawText({ carried: null, new: null }), "Messages: —");
 });
 
@@ -283,10 +283,10 @@ test("callDialogShowsFactsAndContext", async () => {
   for (const re of [/^ ?Context 160 ?\+60 since #1/, /Input 120/, /Cache write 30/, /Cache read 10/, /Output 5/, /added #1's reply/]) assert.match(c, re);
   const bar = withClass(ctx, "ctx-bar")[0];
   assert.deepEqual(bar.children.map((i) => [i.className, i.style.flexGrow]), [["in", "120"], ["cr", "10"], ["cw", "30"]], "each part grows by its count");
-  assert.doesNotMatch(t, /first call of its thread/i, "a later call does not start its thread");
+  assert.doesNotMatch(t, /first call of its conversation/i, "a later call does not start its thread");
   const first = await openOne(detail("a"));
-  assert.match(first.text(), /first call of its thread/);
-  assert.match(first.text(), /First call of its thread · 1 new/);
+  assert.match(first.text(), /first call of its conversation/);
+  assert.match(first.text(), /First call of its conversation · 1 new/);
 });
 
 // AC8 (carries messagesMarkedCarriedOrNew): what the call saw, marked carried or new with

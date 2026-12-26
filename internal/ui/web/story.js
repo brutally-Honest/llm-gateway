@@ -237,7 +237,7 @@ export function stepNode(s, ctx) {
   if (s.thinking) say.append(callLink(ctx, s.exchange_id, "Read the thinking", "linkish"));
   if (n) body.append(toolList(tools, ctx));
   if (several.length) {
-    const g = el("p", "grp", `◌ Not pinned to one tool call: ${(s.several_names || []).join(" and ")} ran together`);
+    const g = el("p", "grp", `◌ Not tied to one tool call: ${(s.several_names || []).join(" and ")} ran together`);
     g.id = `several-${s.exchange_id}`;
     body.append(g, effectList(several, ctx));
   }
@@ -389,6 +389,13 @@ function callTag(ctx, s, fallback) {
   return el("span", "cn muted", fallback);
 }
 
+// failedCount is how many of a turn's calls went wrong: its failed tool calls, as the server
+// counts them, and the model calls that ended in an error.
+export function failedCount(t) {
+  const tools = (t.counts || {}).failed || 0;
+  return tools + walkTurn(t).calls.filter((s) => s.errored).length;
+}
+
 const frows = (items, empty) => {
   const ul = el("ul", "frows");
   ul.append(...items);
@@ -478,6 +485,12 @@ function stepsPanel(t, ctx) {
   return [ol];
 }
 
+// failedPanel lists what went wrong in a turn: the model calls first, then the tool calls.
+function failedPanel(t, ctx) {
+  const { calls, tools } = walkTurn(t);
+  return frows([...calls.filter((s) => s.errored).map((s) => callRow(s, ctx)), ...tools.filter((x) => x.l.chip === "failed").map((x) => toolRow(x, ctx))], "Nothing failed.");
+}
+
 // CHIPS are the lists a turn's steps can be narrowed to: what each count says and what its
 // panel lists. "all" is the whole stepper.
 const CHIPS = [
@@ -488,7 +501,7 @@ const CHIPS = [
   { id: "read", text: (c) => c.read && `${c.read} read`, panel: (t, ctx) => frows(walkTurn(t).effects.filter((x) => x.e.kind === "read").map((x) => effectRow(x, ctx)), "No reads.") },
   { id: "searched", text: (c) => c.searched && plural(c.searched, "search", "searches"), panel: (t, ctx) => frows(walkTurn(t).tools.filter((x) => x.l.kind === "search").map((x) => toolRow(x, ctx)), "No searches.") },
   { id: "sites", text: (c) => c.sites && plural(c.sites, "site"), panel: (t, ctx) => frows(walkTurn(t).effects.filter((x) => x.e.kind === "net").map((x) => effectRow(x, ctx)), "No connections.") },
-  { id: "failed", bad: true, text: (c) => c.failed && `✗ ${c.failed} failed`, panel: (t, ctx) => frows(walkTurn(t).tools.filter((x) => x.l.chip === "failed").map((x) => toolRow(x, ctx)), "Nothing failed.") },
+  { id: "failed", bad: true, text: (c) => c.failed && `✗ ${c.failed} failed`, panel: failedPanel },
 ];
 
 // figureNode draws a short turn's work (027 C4b): one column per model call, its "#n" and
@@ -514,9 +527,12 @@ function figureNode(t, ctx) {
       // the state is its glyph alone; its word leads the box's name and tooltip
       const si = el("span", `si ${l.chip || ""}`.trim(), markText(l.state, true));
       si.setAttribute("aria-hidden", "true");
-      b.append(si, el("span", "fn", l.name));
-      if (l.summary) b.append(el("code", "", l.summary));
-      b.setAttribute("aria-label", [l.state && l.state.word, l.name, l.summary].filter(Boolean).join(" "));
+      // a call that started a subagent is named as one, by the subagent's own name
+      const name = l.spawned ? "Subagent" : l.name;
+      const about = l.spawned ? l.spawned.name : l.summary;
+      b.append(si, el("span", "fn", name));
+      if (about) b.append(el(l.spawned ? "span" : "code", "about", about));
+      b.setAttribute("aria-label", [l.state && l.state.word, name, about].filter(Boolean).join(" "));
       b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `subagent ${l.sub.label} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
@@ -530,7 +546,7 @@ function figureNode(t, ctx) {
 // across live redraws (AC14–AC16, E10). The "all" panel is built at once, since "Show in turn"
 // finds rows in it; the others when first opened.
 function chipsNode(t, ctx) {
-  const counts = t.counts || {};
+  const counts = { ...t.counts, failed: failedCount(t) };
   const shown = CHIPS.filter((c) => c.id !== "all" && c.text(counts));
   if (!shown.length && !(t.steps || []).length && !(t.hook_tools || []).length) return null;
   const box = el("div", "turn-chips");
@@ -720,10 +736,10 @@ function turnHead(t, ctx, st) {
   h.id = `h-${t.n}`;
   h.tabIndex = -1; // "Started in turn N" puts the focus here
   head.append(h, timeNode(t.at, "at"));
-  const failed = (t.counts || {}).failed;
+  const failed = failedCount(t);
   if (failed) {
     const b = button("chip bad head-failed", `✗ ${failed} failed`, () => st.showFailed && st.showFailed());
-    b.title = "Show the failed tool calls";
+    b.title = "Show what failed";
     head.append(b);
   }
   if (t.background) head.append(el("span", "chip bg", "background task"));
@@ -757,7 +773,9 @@ export function betweenNode(b, ctx) {
   const box = el("section", "btwentry");
   box.id = `between-${b.after}`;
   box.setAttribute("aria-label", worded(b.title) || "Between turns");
-  box.append(el("h2", "", worded(b.title)), timeNode(b.at, "at"), el("p", "", worded(b.text)));
+  const head = el("div", "bh");
+  head.append(el("h2", "", worded(b.title)), timeNode(b.at, "at"));
+  box.append(head, el("p", "", worded(b.text)));
   if ((b.effects || []).length) box.append(effectList(b.effects, ctx));
   return box;
 }

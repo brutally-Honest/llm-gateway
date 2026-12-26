@@ -229,7 +229,7 @@ export function createFilesPage(route, ctx = {}) {
     }
     const wider = askedRange !== "30d";
     return stateBox({
-      title: "No file changes in this range.",
+      title: "No file changes in this range",
       text: "A file shows here once it changes while your agent is working.",
       action: wider
         ? {
@@ -590,7 +590,7 @@ export function createFilesPage(route, ctx = {}) {
       shown = false;
       pages.show(false);
       for (const m of [made, toggles, waiting, tell]) m.clear();
-      inHist(stateBox({ title: "No stored change of this file.", text: "It may have been deleted by a cleanup.", action: { text: "All files", href: up } }));
+      inHist(stateBox({ title: "No stored change of this file", text: "It may have been deleted by a cleanup.", action: { text: "All files", href: up } }));
     }
 
     const read = (n) => ctx.getJSON("files/history", { path, after: after[n - 1], limit: PAGE_ROWS });
