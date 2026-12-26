@@ -129,6 +129,7 @@ const stamp = (n) => `2026-01-01T00:${String(n).padStart(2, "0")}:00Z`;
 const page = () => withClass(byId("app"), "sessions-page")[0];
 const ids = () => byTag(byId("app"), "tr").filter((r) => r.dataset && r.dataset.id).map((r) => r.dataset.id);
 const text = () => textOf(byId("app"));
+const firstRunShown = () => !withClass(byId("app"), "sl-first")[0].hidden;
 const input = () => byTag(page(), "input")[0];
 const group = (name) => withClass(page(), "seg-group").find((g) => g.attrs["aria-label"] === name);
 const kindBtn = (label) => byTag(group("Show"), "button").find((b) => b.textContent === label);
@@ -689,7 +690,7 @@ test("aPageBeyondTheLastIsCorrectedToTheLastPageAndTheUrl", async (t) => {
   sessionReqs.length = 0;
   entries.length = 0;
   await go("#/?page=4");
-  assert.match(text(), /No sessions captured yet\./);
+  assert.ok(firstRunShown());
   assert.equal(pagerEl().hidden, true);
   assert.deepEqual(entries.at(-1), ["replace", "#/"]);
 });
@@ -752,12 +753,12 @@ test("aKindOrSearchChangeGoesBackToPageOne", async (t) => {
 
 test("emptyStatesFollowTheServersAnswer", async (t) => {
   await fresh(t, "#/", () => ({ items: [], next_after: null, total: 0, scanned: 0 }));
-  assert.match(text(), /No sessions captured yet\./);
+  assert.ok(firstRunShown());
   // a filter that nothing matches, every row tested
   serve = () => ({ items: [], next_after: null, total: 12, scanned: 12 });
   await go("#/?kind=look");
   assert.match(text(), /No sessions match the filter "Needs a look"\./);
-  assert.doesNotMatch(text(), /No sessions captured yet/);
+  assert.equal(firstRunShown(), false);
   // a short page with more to test: say so, keep Next to go on, sum what was scanned
   serve = (p) => (p.get("after") ? { items: [], next_after: "t2", total: 2000, scanned: 500 } : { items: [], next_after: "t1", total: 2000, scanned: 500 });
   await go("#/?q=rare");
@@ -1975,4 +1976,22 @@ test("theFirstAnswerOrAnotherPageEndsTheHeldFirstPaint", async (t) => {
   root.setAttribute("data-boot", "list");
   await go("#/?account=personal");
   assert.equal(root.attrs["data-boot"], undefined, "an error is shown too");
+});
+
+// 073 AC26: the first run turns into the list when the first session arrives over the stream,
+// with no reload.
+test("theFirstSessionOverTheStreamTurnsTheFirstRunIntoTheList", async (t) => {
+  const none = () => ({ items: [], next_after: null, total: 0, scanned: 0 });
+  await fresh(t, "#/", none);
+  assert.ok(firstRunShown());
+  const page = byId("app").children[0];
+  const streamsBefore = streams.length;
+  serve = () => ({ items: [sess("a", "alpha", stamp(5))], next_after: null, total: 1, scanned: 1 });
+  streams.at(-1).emit("session", sess("a", "alpha", stamp(5)));
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(firstRunShown(), false);
+  assert.deepEqual(ids(), ["a"]);
+  assert.equal(byId("app").children[0], page, "the same page, not a new one");
+  assert.equal(streams.length, streamsBefore, "the stream is not restarted");
 });

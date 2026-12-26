@@ -230,21 +230,17 @@ export function sparkline(spec) {
   return el;
 }
 
-// emptyHealthLine is the live line of the empty page (spec 051 AC2, AC4): what /api/health said,
-// and whether calls were seen that belong to no session. health is the parsed answer, null while
-// it is being read, or false when it could not be read. It never throws.
-export function emptyHealthLine(health, ungroupedCount = 0) {
-  const seen = ungroupedCount > 0 ? " · calls were seen, but none belongs to a session yet" : "";
-  if (health === null || health === undefined) return "Checking the gateway…";
-  if (health === false || typeof health !== "object") return `The health check could not be read.${seen}`;
-  let up = "Gateway up";
-  const at = new Date(health.since);
-  if (typeof health.since === "string" && !Number.isNaN(at.getTime())) {
-    up += ` since ${when(health.since)}`;
-  }
+// recordingState is the first run's recording card (073 AC26): what /api/health said. health is
+// the parsed answer, null while it is being read, or false when it could not be read. It never
+// throws.
+export function recordingState(health) {
+  if (health === null || health === undefined) return { tone: "", glyph: "", text: "Checking the gateway…", up: "" };
+  if (health === false || typeof health !== "object") return { tone: "bad", glyph: "✗", text: "The health check could not be read", up: "" };
+  const since = when(health.since);
+  const up = since === DASH ? "Gateway up" : `Gateway up since ${since}`;
+  if (health.status !== "degraded") return { tone: "ok", glyph: "✓", text: "Recording", up };
   const lost = Number.isFinite(health.lost) ? health.lost : 0;
-  const cap = health.status === "degraded" ? `capture degraded: ${lost} lost since start` : "capture ok";
-  return `${up} · ${cap}${seen}`;
+  return { tone: "warn", glyph: "!", text: `Capture degraded: ${num(lost)} lost since start`, up };
 }
 
 // untiedParts is what is not tied to a session, as the links of the list's last line: the
@@ -516,6 +512,22 @@ export function totalsFacts(t, range) {
   ];
 }
 
+// commandLine is a command in a box with a button that copies it and says how that went.
+function commandLine(command) {
+  const box = el("div", "sl-command");
+  const copy = button("btn sm", "Copy", async () => {
+    try {
+      await globalThis.navigator.clipboard.writeText(command);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Copy failed";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1500);
+  });
+  box.append(el("code", "", command), copy);
+  return box;
+}
+
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
 // totals and the notes without touching the search box, so typing keeps its focus.
 // state = { items, next_after, error, errorStatus, loaded, switching, kind, q, account,
@@ -601,7 +613,78 @@ export function createSessionsPage(handlers) {
   const cardBox = el("div", "sp-cards off");
   cardBox.append(...cards.map((c) => c.el));
   const untied = el("p", "sl-untied");
-  root.append(title.el, totalsBox, bar, list, foot, cardBox, untied);
+  // firstRun is the page of a store with no session yet (073 AC26): three steps and whether the
+  // gateway records. show(on, missed) puts it on screen or takes it off; missed is the line for
+  // runs that were not captured.
+  function firstRun() {
+    const box = el("div", "sl-first");
+    box.hidden = true;
+    const steps = el("ol", "sl-steps");
+    for (const [head, text, command] of [
+      ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
+      ["Start your coding agent and ask it something", "", ""],
+      ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
+    ]) {
+      const step = el("li");
+      step.append(el("h2", "", head));
+      if (text) step.append(el("p", "", text));
+      if (command) step.append(commandLine(command));
+      steps.append(step);
+    }
+    const card = el("div", "sl-recording");
+    const mark = el("span", "sl-state");
+    mark.setAttribute("aria-live", "polite");
+    const up = el("span", "sl-up");
+    const where = el("span", "sl-where", "Stored only on this computer. ");
+    const what = el("a", "", "What gets recorded");
+    what.href = "#/help";
+    where.append(what);
+    card.append(mark, up, where);
+    const runs = el("p", "sl-first-missed");
+    box.append(
+      el("h1", "", "Waiting for your first session"),
+      el("p", "sl-lead", "The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself."),
+      steps,
+      card,
+      runs,
+    );
+
+    let shownNow = false;
+    let read = 0; // the health read that may still answer
+    let said = "";
+    const draw = (health) => {
+      const r = recordingState(health);
+      const key = JSON.stringify(r);
+      if (key === said) return;
+      said = key;
+      mark.replaceChildren(chip(r.tone, r.text, { glyph: r.glyph }));
+      setText(up, r.up);
+    };
+    function show(on, missed) {
+      setText(runs, missed);
+      setHidden(runs, !missed);
+      if (on === shownNow) return;
+      shownNow = on;
+      box.hidden = !on;
+      const mine = ++read;
+      if (!on) return;
+      draw(null);
+      let p;
+      try {
+        p = Promise.resolve(handlers.readHealth ? handlers.readHealth() : false);
+      } catch {
+        p = Promise.resolve(false);
+      }
+      // an answer for a page that is gone (rows arrived) is dropped
+      const answer = (v) => mine === read && draw(v && typeof v === "object" ? v : false);
+      p.then(answer, () => answer(false));
+    }
+    return { el: box, show };
+  }
+  // the first run takes the place of everything but the line for what has no session
+  const first = firstRun();
+  root.append(title.el, totalsBox, bar, list, foot, cardBox, first.el, untied);
+  let fed = false; // update() has given the page its state
 
   let kind = "all";
   let lastPage = 1;
@@ -805,56 +888,6 @@ export function createSessionsPage(handlers) {
     }
     if (list.children.length !== 1 || list.children[0] !== emptyBox) list.replaceChildren(emptyBox);
   }
-  // The guided empty page (spec 051 AC2): three steps, a live health line, a doctor pointer.
-  // Built once per time the store is empty; the line is rewritten on each draw.
-  let guideBox = null;
-  let guideLine = null;
-  let guideHealth = null;
-  function drawGuide() {
-    if (!guideBox) {
-      const box = document.createElement("div");
-      box.className = "sp-guide";
-      const h = note("empty", "No sessions captured yet.");
-      const steps = document.createElement("ol");
-      const install = document.createElement("code");
-      install.textContent = "gateway install";
-      for (const parts of [["Open a new terminal."], ["Run your LLM client (after ", install, " points it here)."], ["Reload this page."]]) {
-        const li = document.createElement("li");
-        li.append(...parts);
-        steps.append(li);
-      }
-      guideLine = note("muted sp-guide-line", "");
-      guideLine.setAttribute("aria-live", "polite");
-      const doctor = document.createElement("p");
-      doctor.className = "muted";
-      const code = document.createElement("code");
-      code.textContent = "gateway doctor";
-      doctor.append("Still empty? Run ", code, " in a terminal.");
-      box.append(h, steps, guideLine, doctor);
-      guideBox = box;
-      guideHealth = null;
-      if (handlers.readHealth) {
-        let p;
-        try {
-          p = Promise.resolve(handlers.readHealth());
-        } catch {
-          p = Promise.reject(new Error("health"));
-        }
-        const mine = box;
-        // an answer for a box that is gone (rows arrived, or the list reloaded) is dropped
-        const answer = (v) => {
-          if (guideBox !== mine) return;
-          guideHealth = v && typeof v === "object" ? v : false;
-          setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
-        };
-        p.then(answer, () => answer(false));
-      } else {
-        guideHealth = false;
-      }
-    }
-    setText(guideLine, emptyHealthLine(guideHealth, ungroupedCount()));
-    if (list.children.length !== 1 || list.children[0] !== guideBox) list.replaceChildren(guideBox);
-  }
   const ungroupedCount = () => (state.ungrouped && state.ungrouped.items ? state.ungrouped.items.length : 0);
 
   // drawTotals writes the strip. While a range loads, the switch says what was picked and the
@@ -923,6 +956,14 @@ export function createSessionsPage(handlers) {
 
   let switching = false; // another account was picked and its rows are not here yet
 
+  // drawFirstRun shows the first run while no session was ever recorded and no filter is on, and
+  // only once the list is known. Health is read each time it comes to be shown.
+  function drawFirstRun() {
+    const on = fed && state.loaded && !state.error && state.items.length === 0 && !(state.total > 0) && !narrowed();
+    root.className = on ? "sessions-page first" : "sessions-page";
+    first.show(on, uncapturedText(state.today && state.today.uncaptured));
+  }
+
   function redraw() {
     drawAccounts();
     if (Boolean(state.switching) !== switching) {
@@ -934,6 +975,7 @@ export function createSessionsPage(handlers) {
       drawTotals();
       return; // the rows, the pager and the notes change together, with the answer (AC11)
     }
+    drawFirstRun();
     drawStatus();
     kinds.set(kind);
     drawTotals();
@@ -956,7 +998,6 @@ export function createSessionsPage(handlers) {
         errorBox = failedBox("the sessions", { status: state.errorStatus, message: state.error }, () => handlers.onRetry && handlers.onRetry());
         errorBox.className += " sp-error";
         list.replaceChildren(errorBox);
-        guideBox = null; // the guide reads health again when it is shown again
         builtError = state.error;
         retryBtn = errorBox.children[errorBox.children.length - 1];
         if (retryHadFocus) retryBtn.focus({ preventScroll: true });
@@ -969,7 +1010,6 @@ export function createSessionsPage(handlers) {
       shown = [];
       selected = "";
       list.replaceChildren(loader());
-      guideBox = null;
       return;
     }
     // the server has filtered and searched: every row held is a row shown
@@ -977,13 +1017,10 @@ export function createSessionsPage(handlers) {
     if (!shown.some((s) => s.id === selected)) selected = "";
     if (shown.length === 0) {
       selected = "";
-      if (!(state.total > 0)) drawGuide();
-      else if (state.next_after) list.replaceChildren(stateBox({ title: `No matches in the newest ${plural(state.scanned || 0, "session")} yet` }));
+      if (state.total > 0 && state.next_after) list.replaceChildren(stateBox({ title: `No matches in the newest ${plural(state.scanned || 0, "session")} yet` }));
       else if (narrowed()) drawNoMatch();
-      else drawGuide();
-      if (list.children[0] !== guideBox) guideBox = null;
+      else list.replaceChildren(); // the first run stands in the page's place
     } else {
-      guideBox = null;
       drawRows();
     }
   }
@@ -1037,6 +1074,7 @@ export function createSessionsPage(handlers) {
     el: root,
     update(next) {
       state = { ...state, ...next };
+      fed = true;
       if (next.kind !== undefined) kind = next.kind;
       redraw();
       drawSelection();

@@ -191,17 +191,20 @@ test("kindButtonsAskTheAppAndShowEveryRowGiven", () => {
   p.page.cancelSearch();
 });
 
+// the first run is in the page at all times, seen only when it is on
+const firstRunShown = (el) => !withClass(el, "sl-first")[0].hidden;
+
 // spec 029 C: an empty store, no match and a short page with more behind it say different things.
 test("emptyStatesSayWhatIsTrue", () => {
   const text = (p) => textOf(p.page.el);
   const p = livePage([]);
   p.page.update({ loaded: true, items: [], total: 0, next_after: null });
-  assert.match(text(p), /No sessions captured yet\./);
+  assert.ok(firstRunShown(p.page.el));
   // a filter or search on, nothing left to test: no match
   p.page.update({ kind: "active", q: "", total: 7, scanned: 7, next_after: null });
   assert.equal(text(p).split("No sessions match").length - 1, 1, "said once");
   assert.match(text(p), /No sessions match the filter "Active"\./);
-  assert.doesNotMatch(text(p), /No sessions captured yet/);
+  assert.equal(firstRunShown(p.page.el), false);
   p.page.update({ kind: "all", q: "zzz" });
   assert.match(text(p), /No sessions match the search "zzz"\./);
   assert.doesNotMatch(text(p), /filtering .* loaded/, "the old note is gone");
@@ -260,7 +263,7 @@ test("unfilteredPagerIsPreviousLabelNextAndEndsDisabled", () => {
   assert.deepEqual(pagerButtons(p).map((b) => b.disabled), [true, true]);
   p.page.update({ total: 0, items: [] });
   assert.equal(nav.hidden, true);
-  assert.match(textOf(p.page.el), /No sessions captured yet\./);
+  assert.ok(firstRunShown(p.page.el));
 });
 
 test("filteredPagerSaysPageNAndNextFollowsNextAfter", () => {
@@ -561,19 +564,19 @@ test("listShowsALoaderUntilItsFirstPage", () => {
   page.update({ loaded: false });
   const text = () => all(page.el).map((e) => e.textContent).join(" ");
   assert.match(text(), /Loading sessions…/);
-  assert.doesNotMatch(text(), /No sessions captured yet/, "an empty list is not claimed before it loads");
+  assert.equal(firstRunShown(page.el), false, "an empty list is not claimed before it loads");
   page.update({ loaded: true, items: [] });
-  assert.match(text(), /No sessions captured yet/);
+  assert.ok(firstRunShown(page.el));
   assert.doesNotMatch(text(), /Loading sessions/);
 });
 
-// spec 017 E1: an empty store shows the list's empty note, zeros on the Today line and no
-// unassigned section.
-test("emptyStoreShowsEmptyNote", () => {
+// spec 017 E1, 073 AC26: an empty store shows the first run and, with nothing to say of
+// calls that have no session, no line for them.
+test("emptyStoreShowsTheFirstRun", () => {
   installDom();
   const page = createSessionsPage({ onMore() {} });
   page.update({ loaded: true, items: [], today: { sessions: 0, calls: 0, changed: 0, sites: 0, input: counter(null), output: counter(null) }, unassigned: 0 });
-  assert.match(textOf(page.el), /No sessions captured yet\./);
+  assert.ok(firstRunShown(page.el));
   assert.match(textOf(withClass(page.el, "strip")[0]).replace(/\s+/g, " "), /0 sessions +0 model calls +0 files changed/);
   assert.equal(textOf(withClass(page.el, "sl-untied")[0]).trim(), "");
 });
@@ -850,7 +853,7 @@ test("aMatchlessFilterAndSearchNamesBoth", () => {
 test("anUnfilteredEmptyStoreHasNoClear", () => {
   const p = livePage([]);
   p.page.update({ loaded: true, kind: "all", q: "", items: [], total: 0, next_after: null });
-  assert.match(textOf(p.page.el), /No sessions captured yet\./);
+  assert.ok(firstRunShown(p.page.el));
   assert.equal(noMatchOf(p), undefined, "no no-match box");
   assert.equal(withClass(p.page.el, "sp-list")[0].children.some((c) => withClass(c, "sp-empty").length > 0), false, "no no-match box in the list");
   assert.equal(byTag(withClass(p.page.el, "sp-list")[0], "button").some((b) => b.textContent === "Clear the search"), false);
