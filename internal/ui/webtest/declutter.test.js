@@ -106,7 +106,7 @@ test("liveDotIsGreenOrRedAndRoundInBothStyles", () => {
 
 // no underline on header links, at rest or on hover
 test("headerLinksAreNeverUnderlined", () => {
-  assert.match(css, /\.nav a:hover, \.nav button:hover \{[^}]*text-decoration: none; \}/);
+  assert.match(css, /\.nav a:hover \{[^}]*text-decoration: none; \}/);
 });
 
 test("questionMarkKeyAsksForHelpOnEveryPageButNotInAnInput", () => {

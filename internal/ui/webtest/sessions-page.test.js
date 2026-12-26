@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSessionsPage, moveSelection, pageCount, rowCells, todayCells, untiedParts, unassignedRow } from "../web/sessions-page.js";
+import { createSessionsPage, moveSelection, pageCount, rowCells, todayCells, untiedParts } from "../web/sessions-page.js";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 import { upsertSession } from "../web/entries.js";
 import { exact, tokens, when } from "../web/fmt.js";
-import { handleKey, keyBar } from "../web/keys.js";
+import { handleKey } from "../web/keys.js";
 
 // dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
 const dataCells = (tr) => byTag(tr, "td").filter((c) => c.className !== "sel");
@@ -136,10 +136,6 @@ test("totalsThatAreNotKnownNeverReadZero", () => {
   assert.deepEqual([t.sessions, t.calls, t.changed, t.input, t.output], ["—", "—", "—", "—", "—"]);
   const z = todayCells({ sessions: 0, calls: 0, changed: 0 });
   assert.deepEqual([z.sessions, z.calls, z.changed], ["0", "0", "0"]);
-  const kb = keyBar({ name: "sessions" }, null);
-  assert.equal(kb.level, "SESSIONS");
-  assert.equal(kb.position, "");
-  assert.ok(kb.shortcuts.length > 0);
 });
 
 const facts = (p) => withClass(withClass(p.page.el, "strip")[0], "fact");
@@ -421,7 +417,12 @@ test("arrowsSelectEnterOpens", () => {
   assert.equal(moveSelection(1, 1, 3), 2);
   assert.equal(moveSelection(2, 1, 3), 2);
   assert.equal(moveSelection(0, 1, 0), -1);
-  assert.equal(keyBar(route, { index: 2, total: 3 }).position, "session 2/3");
+  // the page says which of its rows is selected
+  const { page } = livePage(["s1", "s2", "s3"].map((id) => session({ id })));
+  page.el.querySelector = () => null; // nothing to scroll to here
+  assert.equal(page.position(), null);
+  page.select(1);
+  assert.deepEqual(page.select(1), { index: 2, total: 3 });
 });
 
 // A live update must not rebuild the rows: a focused session link would leave the page and
@@ -585,15 +586,8 @@ const line = (p) => withClass(p.page.el, "sl-untied")[0];
 const lineText = (p) => all(line(p)).map((e) => e.textContent).join("").trim();
 
 // spec 017 AC2, 060, 073 AC21: what is tied to no session is one line at the end, each part a
-// link to its page; unassignedRow still shapes one connection for that page.
+// link to its page.
 test("oneLineSaysWhatIsNotTiedToASession", () => {
-  const plain = { id: 7, kind: "net_conn", client: "unknown", host: "example.com", port: 8443, bytes_up: 120, bytes_down: 4096, at: "2026-01-01T00:00:07Z" };
-  const harness = { ...plain, id: 8, host: "harness.example", port: 443, attribution: { label: "harness", client: "client-a" } };
-  const r = unassignedRow(plain);
-  assert.deepEqual([r.label, r.client, r.host, r.bytes], ["not tied to a session", "unknown", "example.com:8443", "↑ 120 B · ↓ 4.0 KB"]);
-  const h = unassignedRow(harness);
-  assert.deepEqual([h.label, h.client, h.host], ["harness", "client-a", "harness.example"]);
-
   const p = livePage([session()]);
   p.page.update({ ungrouped: { items: [{}], next_after: null }, unassigned: 1 });
   assert.equal(lineText(p), "Not tied to a session: 1 model call and 1 connection");

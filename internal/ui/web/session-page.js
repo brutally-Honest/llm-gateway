@@ -113,7 +113,7 @@ export function createSessionPage(ctx = {}) {
   content.hidden = true;
   const quiet = el("p", "qline");
   const nums = strip("Session totals");
-  const lookList = el("ul", "look");
+  const lookList = el("ul", "look-list");
   lookList.id = "look-list";
   lookList.setAttribute("aria-label", "Needs a look");
   lookList.hidden = true;

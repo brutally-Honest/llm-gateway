@@ -6,7 +6,7 @@ import { addUnique, upsertSession } from "./entries.js";
 import { mergeRow, mergeRows } from "./merge.js";
 import { createStore } from "./store.js";
 import { createSessionPage } from "./session-page.js";
-import { createSessionsPage, note, pageCount, PAGE_SIZE } from "./sessions-page.js";
+import { createSessionsPage, pageCount, PAGE_SIZE } from "./sessions-page.js";
 import { initStyle, initTheme } from "./theme.js";
 import { initRange, pickRange, rangeQuery } from "./range.js";
 import { buildRoute, capQuery, parseRoute } from "./route.js";

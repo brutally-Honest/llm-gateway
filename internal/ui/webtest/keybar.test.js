@@ -1,21 +1,37 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleKey, isTextInput, keyBar } from "../web/keys.js";
+import { handleKey, isTextInput } from "../web/keys.js";
+import { HELP } from "../web/terms.js";
 
-const keys = (bar) => bar.shortcuts.map((s) => `${s.key} ${s.label}`);
 const sessions = { name: "sessions" };
 const turns = { name: "session", id: "s", call: null };
 const call = { name: "session", id: "s", call: "x" };
 
-test("levelsShowOnlyWorkingShortcuts", () => {
-  let b = keyBar(sessions, { index: 1, total: 3 });
-  assert.equal(b.level, "SESSIONS");
-  assert.equal(b.position, "session 1/3");
-  assert.deepEqual(keys(b), ["↑/↓ select", "Enter open", "/ filter"]);
-  // the session page and its call drawer have no key bar (spec 016 AC13, Q4)
-  for (const route of [turns, call]) {
-    b = keyBar(route, { index: 2, total: 3 });
-    assert.deepEqual(b, { level: "", position: "", shortcuts: [] });
+// 073: the shortcuts are listed on the Help page, not in a bar: every key it lists does something
+// where it says, and every key that does something is listed
+test("theHelpPageListsEveryWorkingShortcutAndNoOther", () => {
+  const files = { name: "files", path: "" };
+  const works = {
+    "/": [[sessions, "/", "filter"], [files, "/", "filter"]],
+    "↑ ↓ then Enter": [[sessions, "ArrowUp", "select"], [sessions, "ArrowDown", "select"], [sessions, "Enter", "open"]],
+    "j k": [[turns, "j", "turn"], [turns, "k", "turn"]],
+    "↑ ↓": [[call, "ArrowUp", "call"], [call, "ArrowDown", "call"]],
+    Esc: [[call, "Escape", "close"]],
+    Backspace: ["ungrouped", "exchange", "unassigned", "files", "settings", "help"].map((name) => [{ name, path: "" }, "Backspace", "toSessions"]),
+    "?": [sessions, turns, call, files, { name: "help" }].map((r) => [r, "?", "help"]),
+  };
+  assert.deepEqual(HELP.find((s) => s.id === "keyboard").keys.map(([k]) => k), Object.keys(works));
+  const listed = new Set();
+  for (const uses of Object.values(works)) {
+    for (const [route, key, type] of uses) {
+      assert.equal((handleKey(route, { key }) || {}).type, type, `${route.name} ${key}`);
+      listed.add(`${route.name}${route.call ? "+call" : ""} ${key}`);
+    }
+  }
+  for (const route of [sessions, turns, call, files, { name: "settings" }]) {
+    for (const key of ["/", "?", "Enter", "Escape", "Backspace", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " ", ..."abcdefghijklmnopqrstuvwxyz"]) {
+      if (handleKey(route, { key })) assert.ok(listed.has(`${route.name}${route.call ? "+call" : ""} ${key}`) || key === "?", `${route.name} ${key} is not on the Help page`);
+    }
   }
 });
 
@@ -32,12 +48,8 @@ test("shortcutsIgnoredInInputAndEscLeaves", () => {
   assert.equal(isTextInput({ tagName: "BUTTON" }), false);
 });
 
-test("ungroupedAndExchangeShowSessionsLevel", () => {
+test("ungroupedAndExchangeGoBackToSessionsWithBackspace", () => {
   for (const route of [{ name: "ungrouped" }, { name: "exchange", id: "e" }]) {
-    const b = keyBar(route, { index: 1, total: 2 });
-    assert.equal(b.level, "SESSIONS");
-    assert.equal(b.position, "");
-    assert.deepEqual(keys(b), ["Backspace Sessions"]);
     assert.deepEqual(handleKey(route, { key: "Backspace" }), { type: "toSessions" });
     assert.equal(handleKey(route, { key: "j" }), null);
   }

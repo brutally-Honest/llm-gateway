@@ -1,9 +1,8 @@
 import { FILTERS } from "./filters.js";
-import { button, bytes, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
+import { button, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { shownTitle, termHelp } from "./terms.js";
-import { chip, crumbs, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
-import { breadcrumb } from "./route.js";
+import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
 import { createToolsCard } from "./tools-card.js";
@@ -14,83 +13,6 @@ export const NO_TITLE = "no prompt captured";
 // is drawn over it, so it is what a screen reader reads (spec 043 AC6).
 export const PENDING_TITLE = "Details loading";
 const DASH = "—";
-
-// ---- shared small builders (also used by the ungrouped and exchange views) ----
-
-export function loadMore(data, onMore) {
-  if (!data.next_after) return null;
-  const b = document.createElement("button");
-  b.textContent = "Load more";
-  b.addEventListener("click", () => onMore());
-  return b;
-}
-
-// tableWithHead builds a table whose header cells carry the same class as their
-// column's values, so right-aligned numbers sit under right-aligned headers.
-export function tableWithHead(columns) {
-  const table = document.createElement("table");
-  const thead = document.createElement("thead");
-  const head = document.createElement("tr");
-  for (const [label, cls, title] of columns) {
-    const th = document.createElement("th");
-    th.scope = "col";
-    if (cls) th.className = cls;
-    if (title) th.title = title;
-    th.textContent = label;
-    // a column with no visible header (the status icons) is still named for screen readers
-    if (!label && title) th.setAttribute("aria-label", title);
-    head.append(th);
-  }
-  thead.append(head);
-  const body = document.createElement("tbody");
-  table.append(thead, body);
-  return { table, body };
-}
-
-export function note(cls, text) {
-  const p = document.createElement("p");
-  p.className = cls;
-  p.textContent = text;
-  return p;
-}
-
-// pageHead is a page's top, as the sessions list has it (016's theme): its title and its
-// labelled counts beside it. stats is a list of [count, word] pairs; null counts are left out.
-export function pageHead(title, stats = []) {
-  const head = document.createElement("div");
-  head.className = "sp-head";
-  const h = document.createElement("h1");
-  h.textContent = title;
-  const line = document.createElement("p");
-  line.className = "stats";
-  for (const [count, word] of stats) {
-    if (count === null || count === undefined) continue;
-    const st = document.createElement("span");
-    st.className = "stat";
-    const b = document.createElement("b");
-    b.textContent = String(count);
-    st.append(b, ` ${word}`);
-    line.append(st);
-  }
-  const back = crumbs(breadcrumb({ name: "ungrouped" }));
-  head.append(back, h, line);
-  return head;
-}
-
-// card is a bordered list card, as the sessions list's table sits in.
-export function card(...nodes) {
-  const box = document.createElement("div");
-  box.className = "sp-list";
-  box.append(...nodes);
-  return box;
-}
-
-// pageBox is a page in the sessions list's column.
-export function pageBox(cls) {
-  const box = document.createElement("section");
-  box.className = `page ${cls}`.trim();
-  return box;
-}
 
 // ---- pure row model ----
 
@@ -162,21 +84,6 @@ export function rowCells(s) {
     time: dur(l.clock_ms ?? null),
     start: s.first_at,
     last: s.last_at || s.first_at,
-  };
-}
-
-// unassignedRow is one unassigned connection as the list's section shows it (spec 017
-// AC2): its label, the client (the harness label names one), host, bytes each way and time.
-export function unassignedRow(e) {
-  const a = e.attribution || null;
-  const port = e.port && e.port !== 443 ? `:${e.port}` : "";
-  return {
-    id: e.id,
-    label: a ? a.label : "not tied to a session",
-    client: (a && a.client) || e.client || DASH,
-    host: `${e.host || DASH}${port}`,
-    bytes: `↑ ${bytes(e.bytes_up ?? null)} · ↓ ${bytes(e.bytes_down ?? null)}`,
-    at: e.at,
   };
 }
 
@@ -1095,7 +1002,7 @@ export function createSessionsPage(handlers) {
     account: () => accounts.select.value,
     // cancelSearch drops a search still settling: the page is left, or another pick wins.
     cancelSearch: () => search.cancel(),
-    // position is the key bar's session n/total, or null when nothing is selected.
+    // position is the selected session's place among those shown, or null when nothing is selected.
     position() {
       const i = shown.findIndex((s) => s.id === selected);
       return i < 0 ? null : { index: i + 1, total: shown.length };

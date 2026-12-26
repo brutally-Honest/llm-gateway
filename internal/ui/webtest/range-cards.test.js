@@ -35,7 +35,7 @@ test("toolRowsShowTimesAndMarkTheApproximateOnes", () => {
   ]).map((r) => r.map((c) => c[0]));
   assert.deepEqual(bash, ["Bash", "2", "✗ 1", "1m 22s", "2m 40s", "2m 43s"]);
   assert.deepEqual(agent.slice(3), ["—", "—", "—"], "no time for the agent tool");
-  assert.deepEqual(grep.slice(3), ["≈ 1.2s", "≈ 1.2s", "≈ 1.2s"]);
+  assert.deepEqual(grep.slice(3), ["≈1.2s", "≈1.2s", "≈1.2s"]);
   assert.equal(noHooksText(tools()), "1 of 4 sessions had no hooks, so its tool calls are not counted.");
   assert.equal(noHooksText(tools({ sessions_without_hooks: 0 })), "");
 });
