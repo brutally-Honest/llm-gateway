@@ -610,7 +610,8 @@ export function createSessionsPage(handlers) {
 
   // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
   // as an option.
-  const manyAccounts = () => (state.accounts || []).length > 1;
+  // sessions of no known account do not make a second one, as on the session page
+  const manyAccounts = () => (state.accounts || []).filter((n) => n && n !== "unknown").length > 1;
   function drawAccounts() {
     const value = state.account || "";
     const names = [...(state.accounts || [])];

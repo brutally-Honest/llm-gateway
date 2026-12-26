@@ -52,6 +52,7 @@ export class StubElement {
       }
     }
     this.children = [];
+    this.ownText = ""; // the text goes with the children, as in a browser
     this.adopt(nodes);
     this.children = [...nodes];
   }

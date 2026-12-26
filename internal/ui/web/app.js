@@ -624,6 +624,7 @@ function stopStream() {
 // keepStream is the stream of a page that has nothing of its own to update: the page still goes
 // when its data is deleted, and the top bar's live state is true on it too.
 function keepStream(onReturn = () => {}) {
+  stopStream();
   closeStream = openStream((name) => name === "pruned" && reloadAll(), (st) => shell.setLive(...liveText(st)), "stream", onReturn);
 }
 
@@ -763,12 +764,20 @@ async function showSession(id) {
     }
   };
   const view = await read();
-  if (!view || mine !== seq) return;
+  if (mine !== seq) return;
+  if (!view) {
+    keepStream(); // not found, or not read: the top bar still says whether the gateway is there
+    return;
+  }
   page.setStatus("");
   page.setView(view);
   shell.setRoute(parseRoute(location.hash));
   followCall();
-  if (view.overview.status.word !== "active") return;
+  if (view.overview.status.word !== "active") {
+    keepStream(); // an ended session changes only by a cleanup
+    return;
+  }
+  stopStream();
   closeStream = openStream(
     (name, data) => {
       if (mine !== seq) return;

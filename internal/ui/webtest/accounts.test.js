@@ -39,6 +39,10 @@ test("theAccountSelectIsNamedAndShownOnlyWithMoreThanOneAccount", () => {
   assert.equal(unseen(), true, "one account: nothing to pick");
   assert.equal(withClass(p.page.el, "splace")[0].textContent ?? "", "");
   assert.doesNotMatch(textOf(withClass(p.page.el, "splace")[0]), /account/, "and no row names it");
+  // sessions of no known account do not make a second one: there is still nothing to tell apart
+  p.page.update({ accounts: ["unknown", "work"] });
+  assert.equal(unseen(), true, "one account and sessions without one");
+  assert.doesNotMatch(textOf(withClass(p.page.el, "splace")[0]), /account/);
   p.page.update({ accounts: ["personal", "work", "unknown"] });
   assert.equal(unseen(), false);
   assert.match(textOf(withClass(p.page.el, "splace")[0]), /account work/, "rows name theirs once there are two");
