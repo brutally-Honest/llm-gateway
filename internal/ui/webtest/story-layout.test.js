@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { installDom, withClass } from "./dom-stub.js";
+import { createSessionPage } from "../web/session-page.js";
 
 const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
 
@@ -65,4 +66,33 @@ test("markdownCodeBlockInsideTheTurnBodyHasNoCapOfItsOwn", () => {
   assert.equal(pre["overflow-y"], "visible");
   // long lines still scroll sideways inside the block rather than overflow the card
   assert.equal(pre["overflow-x"], "auto");
+});
+
+// 074: the turn list is lower on the other tabs than beside the story, so the turn that was picked is
+// scrolled back into it; only the list moves.
+test("thePickedTurnStaysInViewOnTheOtherTabs", () => {
+  installDom();
+  document.getElementById = () => null;
+  globalThis.innerHeight = 860;
+  const page = createSessionPage({});
+  page.setView({ overview: { title: "t" }, turns: Array.from({ length: 30 }, (_, i) => ({ n: i + 1, title: `turn ${i + 1}`, steps: [] })) });
+  const box = withClass(withClass(page.el, "toc")[0], "scroll")[0];
+  const at = (top, bottom) => () => ({ top, bottom, height: bottom - top });
+  box.scrollTop = 0;
+  box.getBoundingClientRect = at(212, 836);
+  const row = page.entries()[page.current()].button;
+  row.getBoundingClientRect = at(900, 936);
+  page.side.select("files");
+  assert.equal(box.scrollTop, 100, "up from below the list's end");
+  row.getBoundingClientRect = at(180, 216);
+  page.side.select("commands");
+  assert.equal(box.scrollTop, 68, "down from above its start");
+  row.getBoundingClientRect = at(300, 336);
+  page.side.select("sites");
+  assert.equal(box.scrollTop, 68, "in view: nothing moves");
+  box.getBoundingClientRect = at(212, 1008); // a long tab: the list ends below the window
+  row.getBoundingClientRect = at(900, 936);
+  page.side.select("context");
+  assert.equal(box.scrollTop, 144, "the window's lower edge counts too");
+  delete globalThis.innerHeight;
 });

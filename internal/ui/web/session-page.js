@@ -230,6 +230,7 @@ export function createSessionPage(ctx = {}) {
     noteOpener: ctx.noteOpener,
     showTurn: (n) => showTurn(n),
     place: (id) => goTo(id),
+    onSelect: () => showCurrent(),
     tools,
     end: modes.el,
     lead: { id: "story", label: "Story", count: () => null, el: story },
@@ -344,6 +345,17 @@ export function createSessionPage(ctx = {}) {
     current = i;
     if (pin) pinned = true;
     entries.forEach((e, j) => e.button.setAttribute("aria-current", String(j === current)));
+  }
+
+  // showCurrent scrolls the turn list, and nothing else, until the current entry is in it: the
+  // list has less room on the other tabs than beside the story.
+  function showCurrent() {
+    const b = (entries[current] || {}).button;
+    if (!b || typeof b.getBoundingClientRect !== "function") return;
+    const [row, box] = [b.getBoundingClientRect(), tocScroll.getBoundingClientRect()];
+    const end = Math.min(box.bottom, globalThis.innerHeight || box.bottom); // a long tab's list can end below the window
+    if (row.top < box.top) tocScroll.scrollTop -= box.top - row.top;
+    else if (row.bottom > end) tocScroll.scrollTop += row.bottom - end;
   }
 
   function select(i) {
