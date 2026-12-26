@@ -34,6 +34,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 // no SQL text or path reaches the page.
 func writeStoreErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errReading):
+		writeErr(w, http.StatusGatewayTimeout, "still_reading", "the gateway is still reading these calls; ask again")
 	case errors.Is(err, context.DeadlineExceeded):
 		writeErr(w, http.StatusGatewayTimeout, "timeout", "the store did not answer in time")
 	case errors.Is(err, context.Canceled):

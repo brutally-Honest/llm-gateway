@@ -116,7 +116,7 @@ Object.assign(globalThis, {
       }
     } else if (holds[path]) await holds[path];
     const body = replies[path] === undefined ? other[path] : replies[path];
-    if (body && body.__status) return { ok: false, status: body.__status, statusText: "nope", json: async () => ({ error: { message: body.message } }) };
+    if (body && body.__status) return { ok: false, status: body.__status, statusText: "nope", json: async () => ({ error: { code: body.code, message: body.message } }) };
     return { ok: Boolean(body), status: body ? 200 : 404, statusText: "not stubbed", json: async () => body };
   },
 });
@@ -1994,4 +1994,59 @@ test("theFirstSessionOverTheStreamTurnsTheFirstRunIntoTheList", async (t) => {
   assert.deepEqual(ids(), ["a"]);
   assert.equal(byId("app").children[0], page, "the same page, not a new one");
   assert.equal(streams.length, streamsBefore, "the stream is not restarted");
+});
+
+// 074: on a big store the first totals of a long range take longer than one request may. The
+// strip waits as it does for any answer and asks again by itself; only a read that failed is
+// an error, and no number is shown before the right ones.
+test("totalsStillBeingReadAreAskedForAgainUntilTheyAreThere", async (t) => {
+  t.after(() => {
+    delete replies["/api/today"];
+    document.hidden = false;
+  });
+  todayServe = null;
+  const strip = () => withClass(page(), "sl-totals")[0];
+  const press = (label) => byTag(page(), "button").find((b) => textOf(b).trim() === label).fire("click");
+  // a range whose read failed has no numbers to keep
+  replies["/api/today"] = { __status: 500, code: "store_error", message: "the store could not be read" };
+  await fresh(t);
+  press("7 days");
+  await settle();
+  assert.match(textOf(page()), /the store could not be read/, "a failed read is an error");
+  replies["/api/today"] = { __status: 504, code: "still_reading", message: "the gateway is still reading these calls" };
+  const before = todayReqs.length;
+  const asks = () => todayReqs.length - before;
+  press("Try again");
+  await settle();
+  assert.equal(asks(), 1);
+  const waiting = () => {
+    assert.equal(strip().attrs["aria-busy"], "true");
+    assert.doesNotMatch(textOf(strip()), /[0-9]|still reading|Try again/, "grey bars: no number and no error");
+  };
+  waiting();
+  t.mock.timers.tick(500);
+  await settle();
+  assert.equal(asks(), 2, "asked again");
+  waiting();
+  // nobody sees the page: it waits until somebody does
+  document.hidden = true;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(asks(), 2, "a hidden tab asks nothing");
+  document.hidden = false;
+  replies["/api/today"] = { sessions: 7, calls: 41, changed: 3 };
+  for (const fn of docListeners.visibilitychange) fn();
+  await settle();
+  assert.equal(strip().attrs["aria-busy"], "false");
+  assert.match(textOf(strip()), /41/);
+  // a page that was left asks no more
+  replies["/api/today"] = { __status: 504, code: "still_reading", message: "x" };
+  await go("#/ungrouped");
+  await go("#/");
+  assert.match(textOf(strip()), /41/, "numbers that are there stay");
+  await go("#/ungrouped");
+  const left = todayReqs.length;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(todayReqs.length, left);
 });

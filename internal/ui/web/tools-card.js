@@ -1,7 +1,7 @@
 // The tool table of the Sessions page (spec 070), and the part both of the range's tables are
 // built from. A part keeps one height while it loads, fails or gets another range's numbers, so
 // nothing moves; only "Show all", a click, makes it longer.
-import { getJSON as apiGet } from "./api.js";
+import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
 import { TOOL_ROWS, failedBox, keepFocus, loadingBox, showAll, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
@@ -78,6 +78,13 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
       failed = err;
     }
     if (mine !== turn) return;
+    if (stillReading(failed)) {
+      // the box waits as it is; a page left behind asks no more
+      askAgain(() => {
+        if (mine === turn && box.isConnected !== false) read(range);
+      });
+      return;
+    }
     reading = "";
     if (failed) fail(range, failed);
     else show(range, data);
