@@ -44,7 +44,7 @@ const FADED = [
 // dialog's own body, which scroll like a page.
 const NOT_IN_A_CARD = [".toc", "dialog.details", ".mb", ".scroll", ".toc .scroll"];
 // Boxes that drop the cap again, so they never scroll on their own and have no band.
-const UNCAPPED = [".chapter .tx-b .md pre", ".chapter .tx-b pre.raw", ".change-body pre.content", ".call-reply:not(.is-capped) .tx-b pre", ".change-body .diff"];
+const UNCAPPED = [".chapter .tx-b .md pre", ".chapter .tx-b pre.raw", ".call-reply:not(.is-capped) .tx-b pre"];
 
 test("everyVerticalScrollBoxIsKnown", () => {
   const scrolls = (d) => /auto|scroll|hidden/.test(d.overflow ?? d["overflow-y"] ?? "");

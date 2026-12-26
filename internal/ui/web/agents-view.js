@@ -1,12 +1,12 @@
 import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
 import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
-import { termHelp } from "./terms.js";
+import { termHelp, worded } from "./terms.js";
 
 // DEEPEST is the last level a nested agent is indented to; deeper ones say their depth.
 export const DEEPEST = 4;
 
-// The agents of a session (spec 070): the Main agent | Agents switch and the subagents'
+// The agents of a session (spec 070): the Main agent | Subagents switch and the subagents'
 // groups with their runs. Every figure comes from the server's view. A bar's place and
 // length go to the stylesheet as numbers (--at, --len, --all), which does the rest.
 
@@ -16,18 +16,18 @@ export const GUESSED = "These calls did not name their agent: the gateway took t
 // agentSwitch is the switch above the turns list; pick("main" | "agents") is the user's
 // choice. set(n, mode) shows it for n subagents and hides it for none.
 export function agentSwitch(pick) {
-  const box = el("div", "seg-group agent-switch");
+  const box = el("div", "seg-group sm agent-switch");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Whose work to show");
   const main = button("seg", "Main agent", () => pick("main"));
-  const agents = button("seg", "Agents", () => pick("agents"));
+  const agents = button("seg", "Subagents", () => pick("agents"));
   box.append(main, agents);
   box.hidden = true;
   return {
     el: box,
     set(n, mode) {
       box.hidden = !n;
-      const text = `Agents ${n}`;
+      const text = `Subagents ${n}`;
       if (agents.textContent !== text) agents.textContent = text;
       main.setAttribute("aria-pressed", String(mode === "main"));
       agents.setAttribute("aria-pressed", String(mode === "agents"));
@@ -155,11 +155,11 @@ function createGroup(ctx, id) {
   function update(a) {
     latest = a;
     node.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
-    setText(name, a.name);
+    setText(name, worded(a.name));
     const bits = [];
     const state = a.state || { glyph: "", word: "" };
     bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", `agent-state${state.word === "failed" ? " bad" : ""}`, markText(state))));
-    const what = [a.type, (a.models || []).join(", ")].filter(Boolean).join(" · ");
+    const what = [worded(a.type), (a.models || []).join(", ")].filter(Boolean).join(" · ");
     if (what) bits.push(keep(cache, "what", what, () => el("span", "muted", what)));
     if (a.depth) bits.push(keep(cache, "depth", String(a.depth), () => el("span", "muted", `nested ${a.depth} deep`)));
     if (a.turn) {
@@ -218,7 +218,7 @@ function createGroup(ctx, id) {
         return ol;
       }));
     }
-    if (!want.length) want.push(keep(cache, "none", "", () => el("p", "muted agent-none", "Only side calls, such as progress labels. The overview counts them.")));
+    if (!want.length) want.push(keep(cache, "none", "", () => el("p", "muted agent-none", "Only side calls, such as progress labels. The Context tab lists them.")));
     reconcile(body, want);
   }
   return { node, body, toggle, update };

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { all, installDom, textOf, withClass } from "./dom-stub.js";
 
-// Spec 070 on the session page: the Main agent | Agents switch, the subagents' groups, `!`
+// Spec 070 on the session page: the Main agent | Subagents switch, the subagents' groups, `!`
 // commands and the Tools tab. The view is samples/view-additions.json: made-up data.
 
 installDom();
@@ -44,6 +44,8 @@ function mount(v = view(), extra = {}) {
 }
 const byId = (page, id) => all(page.el).find((e) => e.id === id);
 const headSwitch = (page) => withClass(withClass(page.el, "colhead")[0], "agent-switch")[0];
+const fact = (page, cls) => withClass(withClass(page.el, "strip").at(-1), cls)[0];
+const said = (node) => textOf(node).replace(/\s+/g, " ").trim();
 const press = (box, i) => box.children[i].fire("click");
 const story = (page) => withClass(page.el, "story")[0];
 const rail = (page) => withClass(page.el, "toc-item");
@@ -54,19 +56,20 @@ test("aSessionWithNoSubagentsHasNoSwitch", () => {
   assert.equal(headSwitch(page).hidden, true);
   assert.equal(withClass(page.el, "colhead")[0].className, "colhead", "the head keeps its title");
   assert.equal(withClass(page.el, "agents").length, 0);
-  assert.equal(withClass(page.el, "split").length, 0);
+  assert.equal(fact(page, "subagents"), undefined, "no subagents, no fact");
 });
 
 test("theCountReadsTruePromptsAndCommands", () => {
   const page = mount();
-  assert.equal(withClass(withClass(page.el, "colhead")[0], "sub")[0].textContent, "3 prompts · 2 ! commands");
+  assert.equal(said(fact(page, "prompts")), "3 prompts · 2 ! commands");
+  assert.equal(withClass(withClass(page.el, "colhead")[0], "sub")[0].textContent, "newest first");
 });
 
 test("theSwitchChangesTheListAndTheStory", () => {
   const page = mount();
   const sw = headSwitch(page);
   assert.equal(sw.hidden, false);
-  assert.equal(sw.children[1].textContent, "Agents 3");
+  assert.equal(sw.children[1].textContent, "Subagents 3");
   assert.equal(rail(page).length, 5);
   press(sw, 1);
   assert.equal(story(page).className, "story on-agents");
@@ -153,16 +156,20 @@ test("aLiveUpdateKeepsTheSideTheFoldsAndTheFocus", () => {
   assert.equal(globalThis.document.activeElement, link, "a step that did not change keeps the focus");
 });
 
-test("theFirstSubagentKeepsTheSideAndTheTiles", () => {
+test("theFirstSubagentKeepsTheSideAndTheFacts", () => {
   const page = mount(plain());
-  const kpis = withClass(page.el, "kpis")[0];
-  const before = [...kpis.children];
+  const time = fact(page, "time");
+  const context = fact(page, "context");
   page.setView(view());
   assert.equal(story(page).className, "story", "the page stays on the main agent");
   assert.equal(headSwitch(page).hidden, false);
-  assert.deepEqual(kpis.children.slice(0, 2), before, "the tiles are the same nodes");
-  const tile = withClass(kpis, "split")[0];
-  assert.match(textOf(tile), /3 subagents .*main 1m 35s · \$0\.22 .*agents 5m 55s · \$0\.04/s);
+  assert.equal(fact(page, "time"), time, "the facts are the same nodes");
+  assert.equal(fact(page, "context"), context);
+  const sub = fact(page, "subagents");
+  assert.equal(said(sub), "3 subagents · $0.04");
+  assert.match(sub.title, /^main agent: 1m 35s · .*\$0\.22\nsubagents: 5m 55s · .*\$0\.04/);
+  sub.fire("click");
+  assert.equal(story(page).className, "story on-agents", "the fact opens the Subagents view");
 });
 
 // a cost below a cent has no "≥", so the hover alone says that some calls have no price
@@ -174,14 +181,15 @@ test("aSmallPartialCostSaysWhyInItsHover", () => {
   assert.ok(spawned.length, "the sample has an Agent call");
   for (const l of spawned) l.spawned.cost = cost;
   const page = mount(v);
-  const line = withClass(withClass(page.el, "split")[0], "one")[1];
+  const sub = fact(page, "subagents");
+  assert.match(said(sub), / · < \$0\.01$/);
+  assert.match(sub.title, /2 calls left out: no price for m9/);
   const facts = withClass(page.el, "spawned");
   assert.ok(facts.length, "the Story has the Agent call's line");
-  for (const node of [line, ...facts]) {
+  for (const node of facts) {
     assert.match(node.textContent, / · < \$0\.01$/);
     assert.match(node.title, /2 calls left out: no price for m9/);
   }
-  assert.match(line.title, /^agents .* calls?\n/, "the calls stay in the tile's hover");
 });
 
 test("mergeViewKeepsUnchangedAgents", () => {
@@ -200,7 +208,7 @@ test("aCommandRowHasItsOwnMarkAndSaysWhatIsNotReported", () => {
   assert.match(text, /! git status --short .*M api\.go/);
   assert.match(text, /Exit code: not reported · Time: not reported · It reached the agent together with what you typed next/);
   assert.equal(withClass(turn, "answer").length, 0, "no answer");
-  assert.match(textOf(byId(page, "turn-5")), /The reply/);
+  assert.match(textOf(byId(page, "turn-5")), /Answer .*One file\./s);
   const item = rail(page).find((b) => b.className.includes("command") && textOf(b).includes("git status"));
   assert.equal(withClass(item, "cmd-sign")[0].attrs["aria-label"], "Your ! command");
   assert.match(textOf(item), /before this prompt/);
@@ -238,10 +246,11 @@ test("theCommandsTabListsWhatYouRan", () => {
   const page = mount();
   const panel = byId(page, "tp-commands");
   const text = textOf(panel).replace(/\s+/g, " ");
-  assert.match(text, /You ran · 2 .*git status --short .*not reported .*turn 3 · M api\.go/);
-  const row = withClass(panel, "row").find((r) => textOf(r).includes("git status"));
+  assert.match(text, /You ran · 2 .*git status --short .*not reported .*turn 3/);
+  const row = all(panel).find((r) => r.tagName === "tr" && textOf(r).includes("git status"));
+  assert.match(all(row).map((n) => n.title || "").join("\n"), /M api\.go/, "its output is in the hover");
   page.side.select("commands");
-  row.fire("click");
+  all(row).find((n) => n.tagName === "button").fire("click");
   assert.equal(page.side.selected(), "story");
 });
 
@@ -280,14 +289,14 @@ test("theToolsTabSaysWhenThereAreNoHooksOrNoAnswer", async () => {
   let fail = true;
   const page = mount(view(), {
     loadTools: async () => {
-      if (fail) throw new Error("boom");
+      if (fail) throw Object.assign(new Error("boom"), { status: 500 });
       return { ...sample("session-tools.json"), has_hooks: false };
     },
   });
   page.side.select("tools");
   await settle();
   const panel = byId(page, "tp-tools");
-  assert.match(textOf(panel), /Could not load the tool figures: boom/);
+  assert.match(textOf(panel), /Could not load the tool figures .*boom/);
   fail = false;
   withClass(panel, "btn")[0].fire("click");
   await settle();
@@ -295,16 +304,12 @@ test("theToolsTabSaysWhenThereAreNoHooksOrNoAnswer", async () => {
   assert.equal(withClass(panel, "tools-status")[0].children.length, 0);
 });
 
-test("theSwitchAndTheTileKeepTheirPlace", () => {
+test("theSwitchKeepsItsPlace", () => {
   const parts = (n) => n.children.map((c) => c.className || c.tagName);
   const without = mount(plain());
   const head = withClass(without.el, "colhead")[0];
-  assert.deepEqual(parts(head), ["h2", "seg-group agent-switch", "sub"], "the switch's place is there with no subagents");
-  const page = mount();
-  assert.deepEqual(parts(withClass(page.el, "colhead")[0]), parts(head));
-  const [time, , split] = withClass(page.el, "kpis")[0].children;
-  assert.equal(split.children.length, time.children.length, "as many parts as the Time tile, so as many gaps");
-  assert.deepEqual(parts(split.children[2]), ["one", "one"]);
+  assert.deepEqual(parts(head), ["sr-only", "seg-group sm agent-switch", "sub"], "the switch's place is there with no subagents");
+  assert.deepEqual(parts(withClass(mount().el, "colhead")[0]), parts(head));
 });
 
 const openGroup = (page, id) => withClass(byId(page, `agent-${id}`), "fold")[0].fire("click");
@@ -381,7 +386,7 @@ test("theListKeepsTheFocusOnAnEntryItDrawsAgain", () => {
   assert.notEqual(rail(page)[2], entry);
   assert.equal(focused(), rail(page)[2]);
   assert.deepEqual(rail(page)[2].focusOptions, { preventScroll: true });
-  assert.equal(all(withClass(page.el, "colhead")[0]).find((n) => n.tagName === "h2").textContent, "Agents");
+  assert.equal(all(withClass(page.el, "colhead")[0]).find((n) => n.tagName === "h2").textContent, "Subagents");
 });
 
 test("openingAnAgentOrItsTurnMovesTheFocusThere", () => {
@@ -403,7 +408,8 @@ test("whatIsNotKnownIsSaidSo", () => {
   const page = mount(v);
   assert.equal(withClass(withClass(byId(page, "turn-1"), "reads")[0], "agent-link").length, 0, "no agent, no link");
   assert.match(textOf(byId(page, "turn-3")), /2\.0 KB of this command are not shown/);
-  assert.match(textOf(withClass(page.el, "side")[0]), /· Check the docs/);
+  page.side.select("context");
+  assert.match(textOf(byId(page, "tp-context")), /title.*· Check the docs/s, "a side call names its agent");
   press(headSwitch(page), 1);
   const group = byId(page, "agent-a1f0c2d3");
   assert.match(textOf(group), /cost unknown/);
