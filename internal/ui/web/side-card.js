@@ -1,5 +1,5 @@
 import { button, bytes, dur, el, num, plural, signed, timeNode, tokens, when } from "./fmt.js";
-import { cell, chip, pathNode, segment, showAll, table } from "./parts.js";
+import { cell, chip, factRow, pathNode, segment, showAll, table } from "./parts.js";
 import { chipTitle, worded } from "./terms.js";
 
 // The session's tabs (spec 016 AC9, AC10): Files, Commands, Sites and Context, beside the
@@ -216,7 +216,7 @@ function commandsPanel(c, ctx) {
   const rows = items.map((it) => {
     const b = openBtn(ctx, `tool:${it.tool_id}`, undefined, "linkish one-line");
     b.append(it.summary ? el("code", "", it.summary) : "(no command text)");
-    const hover = [it.summary, it.did, it.hooks_only ? "reported only by the hooks" : ""].filter(Boolean).join("\n");
+    const hover = [it.summary, worded(it.did), it.hooks_only ? "reported only by the hooks" : ""].filter(Boolean).join("\n");
     const state = chip(it.chip === "failed" ? "bad" : it.chip === "ok" ? "ok" : "", it.state.word, { glyph: it.state.glyph, title: chipTitle(it) });
     const time = it.dur_ms === undefined || it.dur_ms === null ? "—" : `${it.approx ? "≈" : ""}${dur(it.dur_ms)}`;
     return row(cell(b, "c-main", hover), cell(state, "c-state", ""), cell(it.turn ? turnLink(ctx, it.turn, `cmd:${it.tool_id}`) : "—", "c-turn", ""), cell(time, "c-num r"));
@@ -320,19 +320,6 @@ function chart(c, pick) {
   return box;
 }
 
-// facts is a list of labelled values.
-function factList(cls, pairs) {
-  const dl = el("dl", `facts ${cls}`);
-  for (const [l, v, hover] of pairs) {
-    const d = el("div");
-    const dd = el("dd", "", v);
-    if (hover) dd.title = hover;
-    d.append(el("dt", "", l), dd);
-    dl.append(d);
-  }
-  return dl;
-}
-
 // sideName is a side call's link, with the subagent that made it.
 function sideName(ctx, s) {
   const box = el("span");
@@ -343,7 +330,7 @@ function sideName(ctx, s) {
 
 function contextPanel(c, ctx) {
   const out = [el("p", "lead", c.coverage)];
-  out.push(factList("ctx-facts", [["Now", num(c.now)], ["First call", num(c.first)], ["Grew by", signed(c.growth)]]));
+  out.push(factRow([["Now", num(c.now)], ["First call", num(c.first)], ["Grew by", signed(c.growth)]], "ctx-facts"));
   if ((c.main || []).length) {
     const list = ctxTable(c.main, ctx, "The main agent’s calls");
     const pick = (turn) => {
@@ -374,8 +361,8 @@ function contextPanel(c, ctx) {
   }
   const tk = c.tokens;
   if (tk) {
-    const pair = (l, v) => [l, tokens(v), v === null || v === undefined ? "" : `${num(v)} tokens`];
-    out.push(head("Tokens"), factList("token-facts", [pair("Tokens in", tk.input), pair("Tokens out", tk.output), pair("Cache write", tk.cache_write), pair("Cache read", tk.cache_read)]));
+    const pair = (l, v) => [l, tokens(v), { title: v === null || v === undefined ? "" : `${num(v)} tokens` }];
+    out.push(head("Tokens"), factRow([pair("Tokens in", tk.input), pair("Tokens out", tk.output), pair("Cache write", tk.cache_write), pair("Cache read", tk.cache_read)], "token-facts"));
     if (tk.incomplete) out.push(note("Some calls did not report their tokens."));
   }
   return out;

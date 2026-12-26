@@ -8,7 +8,7 @@ import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
 import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
 import { createToolsTab } from "./tools-tab.js";
-import { betweenNode, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
+import { betweenNode, failedCount, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
 
 // The session page (spec 016, laid out as chapters in 027 C4, redrawn in 073): the title with
 // Export, one quiet line, a strip of the session's numbers whose "Needs a look" opens its list
@@ -406,7 +406,8 @@ export function createSessionPage(ctx = {}) {
         m.setAttribute("aria-label", word);
         meta.append(m);
       };
-      if (c.failed) mark("bad", "✗", `${c.failed} failed`);
+      const failed = failedCount(t);
+      if (failed) mark("bad", "✗", `${failed} failed`);
       if (t.end) mark(t.end.word === "ended by error" ? "bad" : "warn", t.end.glyph, t.end.word);
       const unknown = command && !(t.steps || []).length;
       const sentWith = promptSentWith(t, view.turns);

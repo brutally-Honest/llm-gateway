@@ -229,7 +229,7 @@ const base = { id: "x", method: "POST", path: "/v1/m", protocol: "p", client: "c
 const facts = (x) => {
   const pg = createExchangePage();
   pg.render({ exchange: { ...base, ...x } });
-  const dl = withClass(pg.el, "facts")[0];
+  const dl = withClass(pg.el, "fact-list")[0];
   const values = byTag(dl, "dd").map((d) => textOf(d).replace(/\s+/g, " ").trim());
   return { pg, facts: Object.fromEntries(byTag(dl, "dt").map((d, i) => [d.textContent, values[i]])) };
 };

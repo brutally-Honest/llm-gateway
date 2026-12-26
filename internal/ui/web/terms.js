@@ -22,7 +22,7 @@ const WORDS = {
 const MARKS = {
   active: { label: "Active", glyph: "●", tone: "ok", text: "The session did something in the last 5 minutes." },
   failed: { label: "failed", glyph: "✗", tone: "bad", text: "A model call or a tool call failed." },
-  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look, such as a file that changed with no tool running, a change that could not be linked to one tool call, or a turn with no model calls. A secret is named by itself." },
+  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look, such as a file that changed with no tool running, a change that can't be tied to one tool call, or a turn with no model calls. A secret is named by itself." },
   "no-model-calls": { label: "No model calls", glyph: "", tone: "", text: "Only the hooks reported it. The gateway saw no request to the model." },
   unmatched: { label: "unmatched", glyph: "?", tone: "", text: "A hook reported a tool call, but the gateway has no request that asked for it." },
   "no-hooks": { label: "no hooks", glyph: "–", tone: "", text: "The session sent no hook reports. The tool may still have run." },
@@ -56,7 +56,7 @@ export const LOOK = {
   failed_tool: { chip: "bad", one: "tool call failed", many: "tool calls failed" },
   failed_call: { chip: "bad", one: "model call failed", many: "model calls failed" },
   outside_change: { chip: "warn", one: "file changed with no tool running", many: "files changed with no tool running" },
-  unpinned: { chip: "warn", one: "group of changes that could not be linked to one tool call", many: "groups of changes that could not be linked to one tool call" },
+  unpinned: { chip: "warn", one: "group of changes that can't be tied to one tool call", many: "groups of changes that can't be tied to one tool call" },
   hooks_only_turn: { chip: "warn", one: "turn with no model calls", many: "turns with no model calls" },
   unmatched: { chip: "warn", one: "tool call that no recorded model call asked for", many: "tool calls that no recorded model call asked for" },
 };
@@ -82,9 +82,20 @@ export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
 // hooks reported "Hooks only · <folder>".
 export const shownTitle = (title) => String(title || "").replace(/^Hooks only(?= ·|$)/, "No model calls");
 
-// worded puts a fixed sentence or label of the server's in the page's words. It is for the
-// server's own text, never for what the user or a model wrote.
-export const worded = (text) => String(text || "").replace(/\bsub-agent/g, "subagent").replace(/\bSub-agent/g, "Subagent").replace(/\bmain thread\b/g, "main agent").replace(/\bMain thread\b/g, "Main agent").replace(/\bno model calls captured\b/, "no model calls").replace(/\bbe pinned to one tool call\b/, "be tied to one tool call");
+// SERVER_WORDS are the server's own phrases that the page says in other words. Each is matched whole
+// and in its own place, so a name or a path with the same letters in it ("docs/sub-agent.md") stays.
+const SERVER_WORDS = [
+  [/^sub-agent(?= |$)/, () => "subagent"],
+  [/^Sub-agent(?= |$)/, () => "Subagent"],
+  [/^first call of the sub-agent: /, () => "first call of the subagent: "],
+  [/(?<=^| )(Turn \d+ has no model calls) captured(?=\.|$)/g, (_, said) => said],
+  [/not part of a thread's context$/, () => "not part of the agent's context"],
+  [/ can't be pinned to one tool call$/, () => " can't be tied to one tool call"],
+  [/(?<=^| · )(\d+ effects?) not pinned to one call$/, (_, effects) => `${effects} not tied to one call`],
+];
+
+// worded puts a fixed sentence or label of the server's in the page's words.
+export const worded = (text) => SERVER_WORDS.reduce((s, [from, to]) => s.replace(from, to), String(text || ""));
 
 // clientName is a client's id as people write a name: "some-client" is "Some Client".
 export const clientName = (id) => String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");

@@ -97,3 +97,15 @@ test("theHelpPageNamesOnlyTermsThatExistAndLeavesNoneOfItsWordsOut", () => {
   for (const k of keys) assert.ok(T.TERMS[k], k);
   assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "What is not here", "Keyboard", "Commands"]);
 });
+
+// the server's fixed phrases are said in the page's words; the same letters in a name, a path or an
+// error message are the user's and stay as they are
+test("onlyTheServersOwnPhrasesAreReworded", async () => {
+  const { worded } = await import("../web/terms.js");
+  for (const [from, to] of [
+    ["sub-agent", "subagent"], ["sub-agent a1b2", "subagent a1b2"], ["first call of the sub-agent: its instructions and task", "first call of the subagent: its instructions and task"],
+    ["Turn 4 has no model calls captured", "Turn 4 has no model calls"], ["Turn 4 has no model calls captured. Turn 6 has no model calls captured.", "Turn 4 has no model calls. Turn 6 has no model calls."],
+    ["1 file changed · 2 effects not pinned to one call", "1 file changed · 2 effects not tied to one call"], ["2 files can't be pinned to one tool call", "2 files can't be tied to one tool call"],
+  ]) assert.equal(worded(from), to);
+  for (const own of ["Edit failed on docs/sub-agent.md", "sub-agent-reviewer", "Main thread", "the test says: no model calls captured here"]) assert.equal(worded(own), own);
+});

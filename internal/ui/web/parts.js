@@ -348,7 +348,7 @@ export function strip(label) {
 // [name, value, title]; the value is text or a node, "—" when it is not known. An empty item is
 // left out.
 export function factList(items) {
-  const dl = el("dl", "facts");
+  const dl = el("dl", "fact-list");
   for (const i of items) {
     if (!i) continue;
     const [name, value, title] = i;
@@ -357,6 +357,25 @@ export function factList(items) {
     else dd.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
     if (title) dd.title = title;
     dl.append(el("dt", "", name), dd);
+  }
+  return dl;
+}
+
+// factRow is a few facts side by side, each its name over its value. An item is [name, value,
+// { title, tone, cls }]: title is its hover, tone colours the value, cls is the item's class. An
+// unknown value is "—"; an empty item is left out.
+export function factRow(items, cls = "") {
+  const dl = el("dl", `facts ${cls}`.trim());
+  for (const i of items) {
+    if (!i) continue;
+    const [name, value, o = {}] = i;
+    const box = el("div", o.cls);
+    const dd = el("dd", o.tone);
+    if (value && typeof value === "object") dd.append(value);
+    else dd.textContent = value === undefined || value === null || value === "" ? "—" : String(value);
+    if (o.title) box.title = o.title;
+    box.append(el("dt", "", name), dd);
+    dl.append(box);
   }
   return dl;
 }
