@@ -52,6 +52,12 @@
 - **D46** (2026-12-26) — "◷ running" is green — it means live (AC14); amber is kept for what needs a look, and main's amber predates that rule
 - **D47** (2026-12-26) — From 640 to about 850 px the seven tabs take two rows beside the turn list — the design names no other place for them, and before they ran under the Formatted / Raw switch or past the window
 - **D48** (2026-12-26) — `formats.test.js` reads the server's source for sentences with a replaced word — the first review found three that the example data does not show
+- **D49** (2026-12-26) — Correction to D47: from 640 to about 660 px the tabs take three rows, and on a phone too — a jump therefore stops below the row's measured height, not below a fixed one
+- **D50** (2026-12-26) — The Tools and Context tabs show the first ten subagents, then "Show all N subagents" — with 30 of them the Context tab was over 3,000 px tall, and every other list in a page works this way
+- **D51** (2026-12-26) — A subagent's name is never reworded, which narrows D29: only the server's own word for one is — a person who names a subagent "Sub-agent docs" must find that name
+- **D52** (2026-12-26) — A page whose session is over goes live again when the plain stream says the session is running — "ended" is only five quiet minutes, and the page said "Live" while it stood still
+- **D53** (2026-12-26) — After "Try again" the focus goes to the heading over the box: a page's h1 or a dialog's title — the button goes with its box, and the heading is what the answer belongs to
+- **D54** (2026-12-26) — State boxes have their title at 13 px and "Clear search" as in the design's picture; D42 stays, so the no-match title keeps its longer sentence
 
 ## Notes
 - **Main, before any change** (49f72e3, 500 seeded sessions, headless Chrome, median of 10
@@ -73,3 +79,11 @@
 - **Review, round 1** (2026-12-26, an independent reviewer on 1809ae3): 3 must-fix, 7 should-fix
   and 7 small findings, all fixed. The three were a stale "Live" on ended sessions, one account
   plus "unknown" shown as two, and a blank mark in a running turn's head.
+- **Review, round 2** (2026-12-26, the same reviewer on bd8e9d7): the fixes of round 1 hold but for
+  one label under the Sites tab. It found 3 new should-fix findings and 7 small ones: a jump that
+  hid its heading behind a tab row of two lines, an ended session that went on without the page,
+  and "Try again" losing the focus in five places. All are fixed. There is no third round.
+- **Many subagents.** The demo session has three, so a session with 30 was made from it, with long
+  names and six levels. The story shows in 0.13 to 0.21 s and the Subagents side draws in 11 to
+  30 ms. Two faults came out: names cut at the edge of their card, and a Context tab 326 px wider
+  than a phone. Nesting deeper than four levels is drawn at the fourth, with the depth in words.
