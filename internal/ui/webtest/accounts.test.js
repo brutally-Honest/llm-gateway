@@ -123,63 +123,69 @@ test("aPendingRowShowsNoAccount", () => {
 });
 
 const words = (e) => textOf(e).trim().replace(/\s+/g, " ");
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
-// The session page's line of facts.
-function facts(acct) {
+// The session page's quiet line of facts. known is what the gateway answers for the accounts it
+// knows; the account is a fact only when there is more than one (073 AC16).
+async function facts(acct, known = ["work", "personal", "unknown"]) {
   installDom();
   globalThis.document.getElementById = () => null;
-  const page = createSessionPage({});
-  page.setView({ overview: { title: "T", client: "cc", folder: "~/shop-api", account: acct }, turns: [] });
-  return { page, meta: () => withClass(page.el, "meta")[0].children };
+  const asked = [];
+  const page = createSessionPage({ loadAccounts: async () => (asked.push(1), known) });
+  const view = (title) => ({ overview: { title, client: "cc", key: "k1", folder: "~/shop-api", folder_full: "/home/u/shop-api", account: acct }, turns: [] });
+  page.setView(view("T"));
+  await tick();
+  return { page, view, asked, meta: () => withClass(page.el, "qline")[0].children };
 }
 
-test("theSessionPageNamesTheAccountAndItsFolder", () => {
-  const { meta } = facts(account({ orgs: ["org 3fa2c1", "org 0b9d11"] }));
-  assert.deepEqual(meta().map(words), ["Folder ~/shop-api", "Account work · ~/.agent-work", "Org 3fa2c1", "Org 0b9d11", "Client cc"]);
-  assert.equal(meta()[1].title, "/home/u/.agent-work");
+test("theSessionPageNamesTheAccountAndItsFolder", async () => {
+  const { meta } = await facts(account({ orgs: ["org 3fa2c1", "org 0b9d11"] }));
+  assert.deepEqual(meta().map(words), ["~/shop-api", "Cc", "work"], "the account comes last, so it moves nothing");
+  const [folder, client, acct] = meta();
+  assert.equal(folder.title, "/home/u/shop-api");
+  assert.match(client.title, /session k1\norg 3fa2c1, org 0b9d11/);
+  assert.match(acct.title, /\/home\/u\/\.agent-work\norg 3fa2c1, org 0b9d11/);
 });
 
-test("anUnnamedAccountIsItsFolderAndAnUnknownOneSaysSo", () => {
-  const plain = facts(account({ label: "~/.agent", name: undefined, folder: "~/.agent", orgs: [] }));
-  assert.equal(words(plain.meta()[1]), "Account ~/.agent");
-  assert.equal(words(facts(unknown).meta()[1]), "Account unknown");
-});
-
-// AC12: every fact is an item of its own, and its label is the quiet part.
-test("everyFactOfTheHeaderIsAnItemWithAQuietLabel", () => {
-  const { meta } = facts(account());
-  assert.ok(meta().every((c) => c.className === "fact"));
-  const [folder, acct] = meta();
-  assert.deepEqual(withClass(folder, "l").map((l) => l.textContent), ["Folder ", ""]);
-  assert.deepEqual(withClass(acct, "l").map((l) => l.textContent), ["Account ", " · ~/.agent-work"]);
+test("theAccountIsSaidOnlyWhenThereAreSeveral", async () => {
+  const one = await facts(account(), ["work", "unknown"]);
+  assert.deepEqual(one.meta().map(words), ["~/shop-api", "Cc"]);
+  const none = await facts(unknown);
+  assert.deepEqual(none.meta().map(words), ["~/shop-api", "Cc"]);
+  assert.equal(none.asked.length, 0, "an unknown account asks nothing");
+  const plain = await facts(account({ label: "~/.agent", name: undefined, folder: "~/.agent", orgs: [] }));
+  assert.equal(words(plain.meta()[2]), "~/.agent");
 });
 
 // They are facts, not actions: they share no class with the buttons, and nothing in their style
 // says "click me". The buttons keep their border and hover.
-test("theFactsDoNotLookLikeButtons", () => {
+test("theFactsDoNotLookLikeButtons", async () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), body }));
-  const fact = rules.filter((r) => /\.fact\b/.test(r.sel) && !r.sel.includes(".strip")); // the strip's facts are another part
+  const fact = rules.filter((r) => /\.qline\b/.test(r.sel));
   assert.ok(fact.length > 0);
   for (const r of fact) {
     assert.doesNotMatch(r.sel, /:hover|:active|:focus/, r.sel);
     const props = r.body.split(";").map((d) => d.split(":")[0].trim()).filter(Boolean);
-    assert.deepEqual(props.filter((p) => !["min-width", "color", "font-size", "overflow-wrap"].includes(p)), [], `${r.sel} sets only how text looks`);
+    const layout = ["display", "flex-wrap", "align-items", "gap", "min-height", "min-width", "max-width", "overflow", "text-overflow", "white-space"];
+    assert.deepEqual(props.filter((p) => ![...layout, "color", "font-size"].includes(p)), [], `${r.sel} sets only how text sits`);
     assert.doesNotMatch(r.body, /(?<!-)color: (?!var\(--)/, `${r.sel} takes its colour from the theme`);
   }
   const btn = rules.filter((r) => r.sel === ".btn").map((r) => r.body).join("");
   assert.match(btn, /border: 1px solid var\(--border\)/);
   assert.ok(rules.some((r) => r.sel === ".btn:hover"));
-  const { meta } = facts(account());
+  const { meta } = await facts(account());
   assert.ok(meta().every((c) => !/^(button|a)$/i.test(c.tagName) && !c.attrs.role));
 });
 
-test("aLiveUpdateKeepsTheAccountSpans", () => {
-  const { page, meta } = facts(account());
-  const [, acct, org] = meta();
-  page.setView({ overview: { title: "T2", client: "cc", folder: "~/shop-api", account: account() }, turns: [] });
-  assert.equal(meta()[1], acct);
-  assert.equal(meta()[2], org);
+test("aLiveUpdateKeepsTheFactsAndAsksTheAccountsOnce", async () => {
+  const { page, view, asked, meta } = await facts(account());
+  const before = [...meta()];
+  page.setView(view("T2"));
+  await tick();
+  assert.deepEqual(meta(), before);
+  meta().forEach((n, i) => assert.equal(n, before[i]));
+  assert.equal(asked.length, 1);
 });
 
 // AC11: the tiles that may have bars keep their place, so the list below stays where it is.

@@ -41,7 +41,7 @@ test("liveUpdateKeepsAnOpenChipPanelOpenAndUpdated", () => {
   page.setView(viewWith([first], "h1"));
 
   const t1 = byId(page.el, "turn-1");
-  const chip = (turn) => withClass(turn, "chip").find((b) => b.dataset.chip === "failed");
+  const chip = (turn) => withClass(turn, "count").find((b) => b.dataset.chip === "failed");
   const rows = (turn) => withClass(byId(turn, "cp-1-failed"), "frow").map((r) => textOf(r).replace(/\s+/g, " ").trim());
   assert.equal(chip(t1).textContent, "✗ 1 failed");
 

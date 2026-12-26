@@ -190,8 +190,9 @@ test("aSessionDeletedWhileItsTabWasHiddenSaysNotFound", async () => {
   delete replies["/api/sessions/old/view"];
   streams.at(-1).emit("snapshot_error", failed);
   for (let i = 0; i < 4; i++) await settle();
-  assert.match(textOf(byId("app")), /Session not found\./);
-  assert.doesNotMatch(textOf(byId("app")), /Old one/);
+  assert.match(textOf(byId("app")), /This session is not here/);
+  assert.doesNotMatch(textOf(withClass(byId("app"), "sp-failed")[0]), /Old one/);
+  assert.equal(withClass(byId("app"), "sp-body")[0].hidden, true, "the old session is out of sight");
 });
 
 test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
@@ -203,8 +204,9 @@ test("aMissingSessionSaysNotFoundWithALinkBackAndNoSpinner", async () => {
   await settle();
   await settle();
   const app = byId("app");
-  assert.match(textOf(app), /Session not found\./);
-  const link = all(app).find((e) => e.tagName === "a" && textOf(e).trim() === "Back to the sessions list");
+  assert.match(textOf(app), /This session is not here/);
+  assert.match(textOf(app), /A cleanup may have deleted it, or the address is wrong\./);
+  const link = all(app).find((e) => e.tagName === "a" && textOf(e).trim() === "All sessions");
   assert.ok(link, "a link back to the list");
   assert.equal(link.href, "#/");
   assert.equal(withClass(app, "loading").length, 0, "no skeleton remains");
@@ -224,8 +226,9 @@ test("aServerErrorShowsItsMessageAndNoTurnsSkeleton", async () => {
   assert.match(textOf(app), /store broke/);
   assert.equal(withClass(app, "loading").length, 0, "no skeleton remains");
   assert.doesNotMatch(textOf(app), /Loading turns/);
-  assert.match(textOf(app), /Turns not loaded\./);
-  assert.doesNotMatch(textOf(app), /No turns\./);
+  assert.match(textOf(app), /Could not load this session/);
+  assert.ok(all(app).some((e) => e.tagName === "button" && textOf(e) === "Try again"), "it can be read again");
+  assert.equal(withClass(app, "sp-body")[0].hidden, true, "no tabs and no turn list beside it");
   assert.equal(asked.filter((u) => u === path).length, 1, "a 500 is not retried");
 });
 

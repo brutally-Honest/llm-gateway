@@ -4,6 +4,7 @@ import { closable } from "./modal.js";
 import { labelBadge } from "./story.js";
 import { chipTitle, termHelp } from "./terms.js";
 import { copyButton } from "./tool-card.js";
+import { allHistoryLink } from "./all-history.js";
 
 // The one details dialog (spec 016 AC11): a file, a tool call (a command is one) or a site,
 // in one shape — kicker, title, labelled facts, why in words, the diff, content, output or
@@ -219,6 +220,8 @@ export function createDialog(ctx = {}) {
       }
       out.push(section("Reads", "", ul));
     }
+    const history = changes.length ? allHistoryLink(full) : null;
+    if (history) out.push(history);
     const first = changes[0] || reads[0];
     return {
       kick: changes.length ? "File changed" : "File read", title: path, code: true, subt: full, body: out,

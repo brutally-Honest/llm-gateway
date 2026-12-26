@@ -59,7 +59,7 @@ test("sessionPageIsOneScrollWithContentsInView", () => {
   const story = rule(".story");
   assert.equal(story.overflow, undefined, "the story does not scroll inside a box");
   assert.equal(story["max-height"], undefined);
-  assert.equal(rule(".sesstabs > .tabs").position, "sticky");
+  assert.equal(rule(".sesstabs > .tabs-row").position, "sticky");
   assert.ok(!/\.story::after/.test(css), "no empty space under the last turn");
 });
 
@@ -208,14 +208,14 @@ test("noTextLeavesAFixedColumnAtAnyWidth", () => {
   assert.equal(rule(".sp-list td .seg:empty").display, "none");
 });
 
-// spec 068: on a phone the turn's times have a line of their own; beside the turn's number they
-// were cut off by the card's edge.
+// spec 068: a turn's times are never cut off by the card's edge on a phone: the header wraps,
+// so the duration takes a line of its own when there is no room beside the number.
 test("aTurnsTimesAreNotCutOffOnAPhone", () => {
-  assert.equal(rule(".th .dur span")["white-space"], undefined, "the times wrap");
+  assert.equal(rule(".th")["flex-wrap"], "wrap");
+  assert.equal(rule(".th .dur")["white-space"], undefined);
   const phone = media("max-width: 639px");
-  assert.match(phone, /\n  \.th \{ grid-template-columns: minmax\(0, 1fr\); \}/);
-  assert.match(phone, /\n  \.th \.dur \{ grid-column: 1; grid-row: auto;/);
-  assert.match(phone, /\n  \.sesstabs > \.tabs \{ flex-wrap: wrap; \}/, "the tabs never widen the page");
+  assert.match(phone, /\n  \.sesstabs > \.tabs-row \{ flex-wrap: wrap; \}/, "the tabs never widen the page");
+  assert.match(phone, /\n  \.tabs-row > \.tabs \{ flex-wrap: wrap;/);
 });
 
 // spec 046 U2 (research D13): Tokens holds four figures, so it wraps at the dots at every
@@ -234,7 +234,7 @@ test("scrollbarsNeverShiftTheLayout", () => {
   assert.equal(rule("html")["scrollbar-gutter"], "stable both-edges", "the page, with a matching strip on the left");
   assert.equal(rule(".scroll")["scrollbar-gutter"], "stable", "the turn list");
   assert.equal(rule(".mb")["scrollbar-gutter"], "stable", "a dialog's body");
-  assert.equal(rule(".cols")["grid-template-columns"], "20rem minmax(0, 1fr)", "the turn list is 20rem wide");
+  assert.equal(rule(".cols")["grid-template-columns"], "18.75rem minmax(0, 1fr)", "the turn list is 300px wide");
 });
 
 // spec 027 C6a: a click outside an open dialog lands on its scrim, a fixed child that must
@@ -289,14 +289,11 @@ test("wholeSessionRowOpensTheSession", () => {
   assert.equal(cover.content, '""');
 });
 
-// the turn list pins exactly where it starts: its sticky offset under the header equals the
-// page's top padding, so it does not slide a few pixels when scrolling begins (027 C7a)
+// the turn list and the tab row beside it pin on the same line, under the header, so neither
+// slides past the other when scrolling begins (027 C7a, 073)
 test("turnListPinsWhereItStarts", () => {
-  const pad = (decl) => decl.trim().split(/\s+/)[0];
-  assert.equal(rule(".toc").top, `calc(var(--head-h) + ${pad(rule(".cols").padding)})`);
-  const mid = media("max-width: 959px");
-  const midPad = mid.match(/\.cols \{[^}]*padding: ([^;]+);/)[1];
-  assert.ok(mid.includes(`.toc { top: calc(var(--head-h) + ${pad(midPad)});`), midPad);
+  assert.equal(rule(".toc").top, "var(--head-h)");
+  assert.equal(rule(".sesstabs > .tabs-row").top, "var(--head-h)");
 });
 
 // spec 043 review P2: the ungrouped exchanges table (an automatic-layout .sp-list) keeps main's

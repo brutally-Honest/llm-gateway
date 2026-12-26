@@ -134,61 +134,66 @@ const mount = (v) => {
   return page;
 };
 
-test("summaryBadgeShowsOnlyWhileActive", () => {
-  assert.equal(withClass(mount(view()).el, "status-pill").length, 0, "ended: no badge");
-  const live = withClass(mount(view({}, { status: { glyph: "●", word: "active" } })).el, "status-pill");
-  assert.equal(live.length, 1);
-  assert.match(live[0].textContent, /active/);
+test("activeMarkShowsOnlyWhileActive", () => {
+  const marks = (v) => textOf(withClass(mount(v).el, "title-marks")[0]);
+  assert.equal(marks(view()), "", "ended: no mark");
+  assert.match(marks(view({}, { status: { glyph: "●", word: "active" } })), /Active/);
 });
 
-test("summaryMetaNamesModelsOnlyWhenThereAreSeveral", () => {
-  const meta = (v) => textOf(withClass(mount(v).el, "meta")[0]);
-  const one = meta(view());
-  assert.doesNotMatch(one, /m1/);
+test("theQuietLineNamesOneModelAndCountsTheRest", () => {
+  const line = (v) => withClass(mount(v).el, "qline")[0];
+  const one = textOf(line(view()));
+  assert.match(one, /m1/);
   assert.match(one, /proj/, "the path stays");
-  assert.match(one, /c/, "the client stays");
-  assert.match(meta(view({}, { models: ["m1", "m2"] })), /m1, m2/);
+  assert.match(one, /C/, "the client stays");
+  const two = line(view({}, { models: ["m1", "m2"] }));
+  assert.match(textOf(two), /m1 and 1 more/);
+  assert.equal(withClass(two, "f-models")[0].title, "m1\nm2", "the hover names them all");
 });
 
-test("contextCardHasNoArrowButStillOpensTheContextTab", () => {
+test("theContextFactHasNoArrowButStillOpensTheContextTab", () => {
   const page = mount(view());
-  const kpi = byTag(page.el, "button").find((b) => b.className.includes("kpi") && /Context/.test(textOf(b)));
-  assert.ok(kpi, "the Context card is still a button");
-  assert.doesNotMatch(textOf(kpi), /→/);
+  const fact = byTag(withClass(page.el, "strip")[0], "button").find((b) => /tokens of context/.test(textOf(b)));
+  assert.ok(fact, "the context fact is a button");
+  assert.doesNotMatch(textOf(fact), /→/);
+  fact.fire("click");
+  assert.equal(page.side.selected(), "context");
 });
 
-test("summaryFootHidesAnUnknownCostAndShowsSideCallsAsPlainText", () => {
+test("anUnknownCostIsADashAndSideCallsAreListedInContext", () => {
   const none = mount(view({ side_calls: [{ n: 1, exchange_id: "q", name: "probe", at: "2026-01-01T00:00:00Z", dur_ms: 5, status: "ok" }] }));
-  assert.equal(withClass(none.el, "cost").length, 0, "no cost, no line");
-  assert.match(textOf(withClass(none.el, "foot")[0]), /1 side call/);
-  assert.doesNotMatch(css, /details\.side summary \{[^}]*(border|padding)/, "not styled as a chip");
-  const bare = mount(view());
-  assert.equal(withClass(bare.el, "foot").length, 0, "nothing at the foot at all");
+  const cost = (p) => textOf(withClass(withClass(p.el, "strip").at(-1), "first")[0]).trim();
+  assert.match(cost(none), /^—/);
+  none.side.select("context");
+  assert.match(textOf(all(none.el).find((e) => e.id === "tp-context")), /Side calls · 1.*probe/s);
   const priced = mount(view({}, { tokens: { cost: { priced: 1, usd: 1.5, source: "table" } } }));
-  assert.match(textOf(withClass(priced.el, "cost")[0]), /cost: \$1\.50|cost: \$/);
+  assert.match(cost(priced), /\$1\.50 API-equivalent cost/);
+  const noCalls = mount(view({}, { calls: 0, tokens: { cost: { priced: 1, usd: 0, source: "table" } } }));
+  assert.match(cost(noCalls), /^—/, "no model calls is not $0.00");
 });
 
-test("turnModelChipsHaveNoModelLabel", () => {
-  const page = mount(view());
+test("aTurnNamesItsModelsOnlyWhenTheyDiffer", () => {
+  assert.equal(withClass(mount(view()).el, "mdls").length, 0);
+  const page = mount(view({}, { models: ["m1", "m2"] }));
   const mdls = withClass(page.el, "mdls")[0];
   assert.deepEqual(withClass(mdls, "mdl").map((m) => m.textContent), ["m1"]);
-  assert.equal(withClass(mdls, "l").length, 0);
   assert.doesNotMatch(textOf(mdls), /Model/);
 });
 
-// item 21 was withdrawn: "All" is not a default view but the chip that opens the turn's whole
-// stepper, so it stays visible whatever is selected.
-test("allChipStaysAsTheWayIntoTheWholeStepper", () => {
+// "Show all steps" is not a default view but the button that opens the turn's whole stepper,
+// so it stays visible whatever is selected.
+test("showAllStepsStaysAsTheWayIntoTheWholeStepper", () => {
   const page = mount(view());
-  const chips = withClass(page.el, "chip");
-  const all_ = chips.find((b) => b.dataset.chip === "all");
-  const calls = chips.find((b) => /model call/.test(b.textContent));
+  const buttons = byTag(page.el, "button").filter((b) => b.dataset.chip);
+  const all_ = buttons.find((b) => b.dataset.chip === "all");
+  const calls = buttons.find((b) => /model call/.test(b.textContent));
   assert.ok(all_ && calls);
-  assert.ok(!all_.hidden, "nothing selected: All opens the whole stepper");
+  assert.equal(all_.textContent, "Show all steps");
   calls.fire("click");
   assert.ok(!all_.hidden);
   all_.fire("click");
-  assert.equal(all_.attrs["aria-expanded"], "true", "All opens it");
+  assert.equal(all_.attrs["aria-expanded"], "true");
+  assert.equal(all_.textContent, "Hide all steps");
 });
 
 // ---- call panel ----

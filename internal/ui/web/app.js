@@ -707,6 +707,8 @@ async function showSession(id) {
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
     loadTool: (tid) => getJSON(`sessions/${enc(id)}/tools/${enc(tid)}`),
     loadTools: () => getJSON(`sessions/${enc(id)}/tools`),
+    // the list already read says how many accounts there are; a page opened on its own asks
+    loadAccounts: async () => (store.get().sessionsLoaded ? store.get().sessionsAccounts : (await getJSON("sessions", { limit: 1 })).accounts),
     loadDiff: (eid) => getJSON(`effects/${enc(eid)}/diff`),
     loadContent: (eid) => getJSON(`effects/${enc(eid)}/content`),
   });
@@ -732,19 +734,22 @@ async function showSession(id) {
     },
   };
 
-  let view;
-  try {
-    view = await retryOn504(() => getJSON(`sessions/${enc(id)}/view`), () => page.setStatus("building session…"));
-  } catch (e) {
-    if (mine === seq) {
+  // read returns the view, or null when it could not be read or the page was left; a failed
+  // read offers to read again
+  const read = async () => {
+    try {
+      return await retryOn504(() => getJSON(`sessions/${enc(id)}/view`), () => page.setStatus("building session…"));
+    } catch (e) {
+      if (mine !== seq) return null;
       if (e.status === 404) {
         shell.setRoute(parseRoute(location.hash));
         page.setMissing();
-      } else page.setStatus(e.message, "error");
+      } else page.setFailed(e, () => showSession(id));
+      return null;
     }
-    return;
-  }
-  if (mine !== seq) return;
+  };
+  const view = await read();
+  if (!view || mine !== seq) return;
   page.setStatus("");
   page.setView(view);
   shell.setRoute(parseRoute(location.hash));

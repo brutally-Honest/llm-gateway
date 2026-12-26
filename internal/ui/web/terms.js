@@ -82,6 +82,10 @@ export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
 // hooks reported "Hooks only · <folder>".
 export const shownTitle = (title) => String(title || "").replace(/^Hooks only(?= ·|$)/, "No model calls");
 
+// worded puts a fixed sentence or label of the server's in the page's words. It is for the
+// server's own text, never for what the user or a model wrote.
+export const worded = (text) => String(text || "").replace(/\bsub-agent/g, "subagent").replace(/\bSub-agent/g, "Subagent").replace(/\bmain thread\b/g, "main agent").replace(/\bMain thread\b/g, "Main agent").replace(/\bno model calls captured\b/, "no model calls").replace(/\bbe pinned to one tool call\b/, "be tied to one tool call");
+
 // clientName is a client's id as people write a name: "some-client" is "Some Client".
 export const clientName = (id) => String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 

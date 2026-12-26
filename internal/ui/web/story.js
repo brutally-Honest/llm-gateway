@@ -1,16 +1,17 @@
-import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, reconcile, timeNode } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
-import { chipTitle, termHelp } from "./terms.js";
+import { chipTitle, termHelp, worded } from "./terms.js";
+import { chip as statusChip } from "./parts.js";
 import { totalCost } from "./cost.js";
 import { userCommandNode } from "./user-command.js";
 
 // The story's turn cards (spec 016 AC4–AC8, 017 AC13–AC18). Every fact comes from the
 // server's view: these functions only lay it out. ctx: { open(target, opener),
-// callHref(exchangeId), noteOpener(node), isOpen(key), setOpen(key, open), openAgent(id) }. A turn shows
-// its prompt, its chips and its final answer; a chip opens its panel (the steps, the
-// files, the sites…), one at a time; isOpen and setOpen keep what was opened across live
-// redraws.
+// callHref(exchangeId), noteOpener(node), isOpen(key), setOpen(key, open), openAgent(id),
+// severalModels() }. A turn reads Prompt, Steps, Answer; a count in Steps opens its panel (the
+// steps, the files, the sites…), one at a time; isOpen and setOpen keep what was opened across
+// live redraws.
 
 const run = (ctx, target, opener) => {
   if (ctx && ctx.open) ctx.open(target, opener);
@@ -132,7 +133,7 @@ export function toolNode(l, ctx) {
   line.append(si);
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
-  if (l.agent) line.append(el("span", "agent", l.agent));
+  if (l.agent) line.append(el("span", "agent", worded(l.agent)));
   // an Agent call whose subagent is known is one line about it; its own steps are in Agents
   if (l.spawned) line.append(...spawnedFacts(ctx, l.spawned));
   else if (l.summary) line.append(el("code", "", l.summary));
@@ -149,8 +150,8 @@ export function toolNode(l, ctx) {
   if (l.sub) {
     const box = el("div", "subagent");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", `Subagent ${l.sub.label}`);
-    const parts = [`Subagent ${l.sub.label}`];
+    box.setAttribute("aria-label", `Subagent ${worded(l.sub.label)}`);
+    const parts = [`Subagent ${worded(l.sub.label)}`];
     if (l.dur_ms !== undefined && l.dur_ms !== null) parts.push(dur(l.dur_ms));
     parts.push(plural(l.sub.calls, "model call"));
     box.append(el("div", "say", parts.join(" · ")));
@@ -318,7 +319,7 @@ export function setTextMode(m) {
 export function textBlock(cls, label, text, extra = [], onMode = null, opts = {}) {
   const box = el("section", `tx ${cls}`);
   const head = el("div", "tx-h");
-  head.append(el("span", "who", label));
+  head.append(el("h3", "who", label));
   const sw = el("div", "mode");
   sw.setAttribute("role", "group");
   sw.setAttribute("aria-label", `${label}: formatted or raw`);
@@ -400,7 +401,7 @@ function callRow(s, ctx) {
   const li = el("li", `frow${s.errored ? " bad" : ""}`);
   li.append(callTag(ctx, s));
   const what = el("span", "fw");
-  if (s.agent) what.append(el("span", "agent", s.agent), " ");
+  if (s.agent) what.append(el("span", "agent", worded(s.agent)), " ");
   if (s.errored) what.append(el("span", "err-word", `✗ ${s.status || "failed"}`), ` after ${dur(s.dur_ms)}`);
   else what.append(`${capital(s.did)} for ${dur(s.dur_ms)}`);
   const n = (s.tools || []).length;
@@ -421,7 +422,7 @@ function toolRow({ l, s }, ctx) {
   line.append(rowSi, " ");
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
-  if (l.agent) line.append(" ", el("span", "agent", l.agent));
+  if (l.agent) line.append(" ", el("span", "agent", worded(l.agent)));
   if (l.spawned) {
     const [link, facts] = spawnedFacts(ctx, l.spawned);
     line.append(" ", link, " ", facts);
@@ -477,9 +478,10 @@ function stepsPanel(t, ctx) {
   return [ol];
 }
 
-// CHIPS are a turn's chips in order: what each says and what its panel lists.
+// CHIPS are the lists a turn's steps can be narrowed to: what each count says and what its
+// panel lists. "all" is the whole stepper.
 const CHIPS = [
-  { id: "all", text: () => "All", panel: stepsPanel },
+  { id: "all", text: () => "Show all steps", open: "Hide all steps", panel: stepsPanel },
   { id: "calls", text: (c) => c.calls && plural(c.calls, "model call"), panel: (t, ctx) => frows(walkTurn(t).calls.map((s) => callRow(s, ctx)), "No model calls.") },
   { id: "tools", text: (c) => c.tools && plural(c.tools, "tool call"), panel: (t, ctx) => frows(walkTurn(t).tools.map((x) => toolRow(x, ctx)), "No tool calls.") },
   { id: "changed", text: (c) => c.changed && `${plural(c.changed, "file")} changed`, panel: (t, ctx) => frows(walkTurn(t).effects.filter((x) => x.e.kind === "change").map((x) => effectRow(x, ctx)), "No file changes.") },
@@ -505,7 +507,7 @@ function figureNode(t, ctx) {
     call.append(el("b", "", `#${s.n}`), el("span", "", bad ? `✗ ${s.status || "failed"}` : dur(s.dur_ms)));
     call.title = `Call #${s.n}: ${s.errored ? s.status || "failed" : `${s.did} for ${dur(s.dur_ms)}`}`;
     col.append(call);
-    if (s.agent) col.append(el("span", "fagent", s.agent));
+    if (s.agent) col.append(el("span", "fagent", worded(s.agent)));
     for (const l of tools) {
       const failed = l.chip === "failed";
       const b = button(`fbox ftool${failed ? " bad" : ""}`, undefined, () => run(ctx, { kind: "tool", id: l.id }, b));
@@ -523,19 +525,19 @@ function figureNode(t, ctx) {
   return ol;
 }
 
-// chipsNode is a turn's chips and their panels: one open at a time, the selected chip
-// marked, the choice kept across live redraws (AC14–AC16, E10). The "All" panel is built
-// at once, since "Show in turn" finds rows in it; the others when first opened.
+// chipsNode is a turn's steps: the counts, each of which opens its list, "Show all steps",
+// the small figure of a short turn and the open panel, one at a time; the choice is kept
+// across live redraws (AC14–AC16, E10). The "all" panel is built at once, since "Show in turn"
+// finds rows in it; the others when first opened.
 function chipsNode(t, ctx) {
   const counts = t.counts || {};
   const shown = CHIPS.filter((c) => c.id !== "all" && c.text(counts));
   if (!shown.length && !(t.steps || []).length && !(t.hook_tools || []).length) return null;
   const box = el("div", "turn-chips");
+  const top = el("div", "steps-head");
   const bar = el("div", "sum");
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", `Turn ${t.n}: what it did`);
-  // a turn's card says what this strip is: the work between its prompt and its answer (027 C9)
-  bar.append(el("span", "l", "How it got there"));
   const holder = el("div", "chip-panels");
   const panels = {};
   const chips = [];
@@ -561,34 +563,43 @@ function chipsNode(t, ctx) {
       b.setAttribute("aria-expanded", String(on));
       if (on) b.classList.add("on");
       else b.classList.remove("on");
+      const c = CHIPS.find((x) => x.id === b.dataset.chip);
+      if (c.open) b.textContent = on ? c.open : c.text(counts);
     }
     if (remember && ctx && ctx.setOpen) for (const c of CHIPS) ctx.setOpen(key(c.id), c.id === id);
   };
-  for (const c of [CHIPS[0], ...shown]) {
-    const b = button(`pill chip${c.bad ? " bad" : ""}`, c.text(counts), () => select(selected === c.id ? null : c.id));
+  const make = (c, cls) => {
+    const b = button(cls, c.text(counts), () => select(selected === c.id ? null : c.id));
     b.dataset.chip = c.id;
     b.setAttribute("aria-controls", `cp-${t.n}-${c.id}`);
     chips.push(b);
-    bar.append(b);
-  }
-  // a row the page shows (Show in turn) sits in the All panel: open it there
+    return b;
+  };
+  for (const c of shown) bar.append(make(c, `linkish count${c.bad ? " bad" : ""}`));
+  const subagents = (t.agents || []).length;
+  if (subagents) bar.append(el("span", "count", plural(subagents, "subagent")));
+  top.append(el("h3", "", "Steps"), bar, make(CHIPS[0], "linkish steps-all"));
+  // a row the page shows (Show in turn) sits in the "all" panel: open it there
   folds.set(panelOf(CHIPS[0]), () => select("all"));
+  // the header's "failed" chip opens the same list
+  if (ctx.state) ctx.state.showFailed = () => select("failed");
   const figure = figureNode(t, ctx);
-  box.append(bar);
+  box.append(top);
   if (figure) box.append(figure);
   box.append(holder);
   select(CHIPS.map((c) => c.id).find((id) => chips.some((b) => b.dataset.chip === id) && ctx && ctx.isOpen && ctx.isOpen(key(id))) || null, false);
   return box;
 }
 
-// turnNode is one turn card (016 AC4, 017 AC13–AC18): the prompt, the chips that open
-// the turn's timeline whole or narrowed to one kind, then the final answer.
+// turnNode is one turn card (016 AC4, 017 AC13–AC18): its header, then Prompt, Steps (the
+// counts that open the turn's timeline, whole or narrowed to one kind) and Answer.
 export function turnNode(t, ctx) {
   const box = el("article", "turn chapter");
   box.id = `turn-${t.n}`;
   box.setAttribute("aria-labelledby", `h-${t.n}`);
-  const st = { head: turnHead(t), body: el("div", "tb"), slots: new Map() };
+  const st = { head: null, body: el("div", "tb"), slots: new Map(), showFailed: null };
   turnStates.set(box, st);
+  st.head = turnHead(t, ctx, st);
   box.append(st.head, st.body);
   reconcile(st.body, bodySlots(st, t, ctx));
   return box;
@@ -628,7 +639,7 @@ function morph(old, fresh) {
 export function updateTurn(box, t, ctx) {
   const st = turnStates.get(box);
   if (!st) return;
-  morph(st.head, turnHead(t));
+  morph(st.head, turnHead(t, ctx, st));
   st.refocus = null;
   reconcile(st.body, bodySlots(st, t, ctx));
   if (st.refocus && typeof st.refocus.focus === "function") st.refocus.focus();
@@ -645,8 +656,7 @@ export function turnClock(box) {
 // turnTitle is the heading in a turn's header.
 export function turnTitle(box) {
   const st = turnStates.get(box);
-  const k = st && st.head.children[0];
-  return (k && k.children[0]) || null;
+  return (st && st.head.children[0]) || null;
 }
 
 // descendants lists every element under n.
@@ -694,44 +704,51 @@ function bodySlots(st, t, ctx) {
       return textBlock("prompt", who, t.prompt || "(no prompt text)", extra, null, { shared: true });
     });
   }
-  // the chips show everything but the header's and the text blocks' own fields
+  // the steps show everything but the header's and the text blocks' own fields
   const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, title, ...rest } = t;
-  slot("chips", JSON.stringify(rest), () => chipsNode(t, ctx));
-  const answered = t.kind === "command" ? "The reply" : "Final answer";
-  if (t.answer) slot("answer", t.answer, () => textBlock("answer", answered, t.answer, [], null, { shared: true }));
+  slot("chips", JSON.stringify(rest), () => chipsNode(t, { ...ctx, state: st }));
+  if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Answer", t.answer, [], null, { shared: true }));
   else st.slots.delete("answer");
   return want;
 }
 
-// turnHead is a turn's header: its number, time and end, its duration split and its models.
-function turnHead(t) {
+// turnHead is a turn's header: its number, time, what stands out about it and its duration,
+// with the split on hover. st is the turn's state: the "failed" chip opens the list in it.
+function turnHead(t, ctx, st) {
   const head = el("header", "th");
-  const k = el("div", "k");
   const h = el("h2", "", t.n ? `Turn ${t.n}` : "Before the first prompt");
   h.id = `h-${t.n}`;
   h.tabIndex = -1; // "Started in turn N" puts the focus here
-  k.append(h, el("span", "", when(t.at)));
-  if (t.background) k.append(el("span", "bg", "background task"));
-  if (t.kind === "command") k.append(el("span", "cmd-mark", "! your command"));
-  if (t.kind === "message") k.append(el("span", "bg", "another session"));
-  if (t.end) k.append(el("span", `end${t.end.word === "ended by error" ? " bad" : ""}`, markText(t.end)));
+  head.append(h, timeNode(t.at, "at"));
+  const failed = (t.counts || {}).failed;
+  if (failed) {
+    const b = button("chip bad head-failed", `✗ ${failed} failed`, () => st.showFailed && st.showFailed());
+    b.title = "Show the failed tool calls";
+    head.append(b);
+  }
+  if (t.background) head.append(el("span", "chip bg", "background task"));
+  if (t.kind === "command") head.append(el("span", "chip cmd-mark", "! your command"));
+  if (t.kind === "message") head.append(el("span", "chip bg", "another session"));
+  if (t.end) head.append(el("span", `chip ${t.end.word === "ended by error" ? "bad" : "warn"} end`, markText(t.end)));
+  if (t.hooks_only) head.append(statusChip("", "No model calls", { title: termHelp("no-model-calls") }));
+  // the models are named here only when they are not the same on every turn
+  const models = t.models || [];
+  if (models.length && (models.length > 1 || (ctx && ctx.severalModels && ctx.severalModels()))) {
+    const mdls = el("span", "mdls");
+    for (const m of models) mdls.append(el("span", "mdl", m));
+    head.append(mdls);
+  }
   const d = el("div", "dur");
   if (t.kind === "command" && !(t.steps || []).length) {
     // a ! command's time is never sent, and no call answered it
     d.append(el("span", "", "time not reported"));
   } else if (t.hooks_only) {
-    // a hooks-only turn says it once, in its model chip ("none captured", 027 C4)
     if (t.background) d.append(el("b", "", "—"), el("span", "", "no model call answered it"));
   } else {
-    d.append(el("b", "", dur(t.clock_ms ?? 0)), el("span", "", `model ${dur(t.model_ms ?? 0)} · tools ${dur(t.tool_ms ?? 0)} · waiting ${dur(t.wait_ms ?? 0)}`));
+    d.append(el("b", "", dur(t.clock_ms ?? 0)));
+    d.title = `model ${dur(t.model_ms ?? 0)} · tools ${dur(t.tool_ms ?? 0)} · waiting ${dur(t.wait_ms ?? 0)}`;
   }
-  head.append(k, d);
-  // the models the turn's calls used, one chip each (spec 027 C4); a turn the hooks alone
-  // saw says none was captured
-  const mdls = el("div", "mdls");
-  if ((t.models || []).length) for (const m of t.models) mdls.append(el("span", "mdl", m));
-  else if (t.hooks_only) mdls.append(el("span", "mdl none", "none captured"));
-  if (mdls.children.length) head.append(mdls);
+  head.append(d);
   return head;
 }
 
@@ -739,8 +756,8 @@ function turnHead(t) {
 export function betweenNode(b, ctx) {
   const box = el("section", "btwentry");
   box.id = `between-${b.after}`;
-  box.setAttribute("aria-label", b.title || "Between turns");
-  box.append(el("h2", "", `${b.title} · ${when(b.at)}`), el("p", "", b.text));
+  box.setAttribute("aria-label", worded(b.title) || "Between turns");
+  box.append(el("h2", "", worded(b.title)), timeNode(b.at, "at"), el("p", "", worded(b.text)));
   if ((b.effects || []).length) box.append(effectList(b.effects, ctx));
   return box;
 }
