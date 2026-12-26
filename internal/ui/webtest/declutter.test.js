@@ -338,7 +338,9 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   assert.equal(word.textContent, "Cleaning up 3 of 33", "its words take the state's place too (073 AC20)");
   m.setLive("Reconnecting", "", "warn");
   assert.equal(word.textContent, "Cleaning up 3 of 33", "and keep it until the cleanup ends");
+  assert.equal(word.attrs["aria-hidden"], "true", "the ring says it in full, so it is not read twice");
   m.showStandIn(false);
+  assert.equal(word.attrs["aria-hidden"], undefined);
   assert.equal(slot.className, "live-slot", "the dot is back");
   assert.equal(word.textContent, "Reconnecting", "with the state of now");
   // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header

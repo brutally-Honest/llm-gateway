@@ -52,6 +52,9 @@ export function mountShell({ head, root, dialogs = [], liveStandIn = null }) {
   const drawLive = () => {
     live.hidden = !busy && !state.text;
     const text = busy || state.text;
+    // the stand-in reads the cleanup's progress out in full, so its short form is not read too
+    if (busy) liveWord.setAttribute("aria-hidden", "true");
+    else liveWord.removeAttribute("aria-hidden");
     if (liveWord.textContent !== text) liveWord.textContent = text;
     live.className = text.length > 4 ? "live wide" : "live"; // a narrow bar hangs a long word below it
     live.title = busy ? "" : state.title;

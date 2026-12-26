@@ -74,6 +74,7 @@ test("aMarkInATurnsHeadChangesItsWordWhateverItWasBuiltFrom", async () => {
   assert.deepEqual(chips(), ["No model calls"]);
   updateTurn(box, turn({ end: { glyph: "◷", word: "running" } }), ctx);
   assert.deepEqual(chips(), ["◷ running"]);
+  assert.match(withClass(box, "chip")[0].className, /\bok\b/, "running is live, so green; amber is for what needs a look");
   updateTurn(box, turn({ hooks_only: true }), ctx);
   assert.deepEqual(chips(), ["No model calls"]);
 });

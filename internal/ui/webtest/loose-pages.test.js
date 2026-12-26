@@ -121,3 +121,32 @@ test("anUnknownAddressSaysSoAndLeadsToTheSessions", () => {
   assert.equal(byTag(el, "h1")[0].textContent, "There is no page at this address");
   assert.equal(nextStep(el)[2].href, "#/");
 });
+
+// 073 AC37: no control of these pages takes the keyboard focus with it when it goes.
+test("theFocusStaysInThePageWhenItsControlGoes", () => {
+  const press = (b) => {
+    b.focus();
+    b.fire("click");
+  };
+  const focused = () => flat(document.activeElement);
+  // the hosts page draws its pages itself, and its pager stays where it is
+  const hosts = createUnassignedPage({ getJSON: async () => ({}), retry() {} });
+  const groups = Array.from({ length: 51 }, (_, i) => ({ host: `h${i}.example`, port: 443, count: 1, harness: false }));
+  hosts.render({ groups: { connections: 51, groups, harness: 0 } });
+  const [prev, next] = byTag(withClass(hosts.el, "pager")[0], "button");
+  press(next);
+  assert.equal(flat(withClass(hosts.el, "pg-label")[0]), "Page 2 of 2");
+  assert.equal(document.activeElement, prev, "Next is off on the last page");
+  press(prev);
+  assert.equal(document.activeElement, next);
+
+  const calls = createUngroupedPage({ go() {}, retry: () => calls.render({ loading: true }) });
+  calls.render({ err: error(500, "store broke") });
+  press(nextStep(calls.el)[2]);
+  assert.equal(focused(), "Calls not tied to a session", "the page's own heading");
+
+  const one = createExchangePage();
+  one.render({ exchange: null, err: error(500, "store broke"), retry: () => one.render({ exchange: null }) });
+  press(nextStep(one.el)[2]);
+  assert.equal(document.activeElement.tagName, "h1");
+});

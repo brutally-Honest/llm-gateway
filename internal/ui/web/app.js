@@ -757,7 +757,10 @@ async function showSession(id) {
       if (e.status === 404) {
         shell.setRoute(parseRoute(location.hash));
         page.setMissing();
-      } else page.setFailed(e, () => showSession(id));
+      } else page.setFailed(e, () => {
+        showSession(id);
+        app.focus({ preventScroll: true }); // the button that was pressed is gone with its page
+      });
       return null;
     }
   };
@@ -922,7 +925,7 @@ async function showUngrouped() {
   const mine = ++seq;
   const starts = [undefined]; // starts[n - 1] is where page n starts
   let state = { page: 1, items: [], more: false, loading: true, busy: false, err: null };
-  const pg = createUngroupedPage({ go: (d) => read(state.page + d), retry: () => read(state.page) });
+  const pg = createUngroupedPage({ go: (d) => read(state.page + d), retry: () => read(1) });
   const draw = (change) => {
     state = { ...state, ...change };
     pg.render(state);
@@ -930,14 +933,17 @@ async function showUngrouped() {
   async function read(n) {
     if (state.busy) return;
     if (state.err) draw({ err: null, loading: true });
-    draw({ busy: true });
+    draw({ busy: true, problem: "" });
     try {
       const p = await getJSON("ungrouped", { after: starts[n - 1] });
       if (mine !== seq) return;
       starts[n] = p.next_after || undefined;
       draw({ page: n, items: p.items || [], more: Boolean(p.next_after), loading: false, busy: false });
     } catch (e) {
-      if (mine === seq) draw({ err: e, loading: false, busy: false });
+      if (mine !== seq) return;
+      // the rows of the page on screen stay, as on the Files page, and Next or Previous tries again
+      if (state.items.length) draw({ busy: false, problem: `Could not load page ${n}: ${e.message}` });
+      else draw({ err: e, loading: false, busy: false });
     }
   }
   app.replaceChildren(pg.el);

@@ -1,6 +1,6 @@
 import { COVERAGE, attributionText, changeGlyph, lastID, outcomeGlyph } from "./effects.js";
-import { bytes, button, dur, el, plural, timeNode } from "./fmt.js";
-import { cell, chip, failedBox, loadingBox, pager, pathNode, showAll, stateBox, table, titleRow } from "./parts.js";
+import { bytes, button, dur, el, plural, reconcile, timeNode } from "./fmt.js";
+import { cell, chip, failedBox, keepFocus, loadingBox, pager, pathNode, showAll, stateBox, table, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { clientName, termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupKey, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
@@ -252,7 +252,7 @@ export function createUnassignedPage({ getJSON, retry }) {
       }
     }
     if (files.length) out.push(el("h2", "", "Files not tied to a session"), ...fileTable(files));
-    box.replaceChildren(...out);
+    reconcile(box, out); // the pager stays, and with it the focus
   }
 
   return {
@@ -264,7 +264,7 @@ export function createUnassignedPage({ getJSON, retry }) {
       }
       last = state;
       head.h1.title = termHelp("not-tied");
-      draw();
+      keepFocus(box, draw, head.h1);
     },
   };
 }

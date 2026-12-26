@@ -363,6 +363,8 @@ export function createStorage(deps) {
     const was = running;
     running = !!st && st.state === "running";
     setIndicator(st);
+    // the header reads a run's progress out, on every page; this section only its result
+    out.setAttribute("aria-live", running ? "off" : "polite");
     sync();
     if (running) {
       // a preview made before the run no longer says what would go: an offer on screen

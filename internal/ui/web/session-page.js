@@ -3,7 +3,7 @@ import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
 import { TERMS, clientName, shownTitle, termHelp, worded } from "./terms.js";
-import { chip, failedBox, lookChips, segment, stateBox, strip, titleRow } from "./parts.js";
+import { chip, failedBox, focusable, lookChips, segment, stateBox, strip, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
 import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
@@ -210,7 +210,7 @@ export function createSessionPage(ctx = {}) {
     loadDiff: ctx.loadDiff,
     loadContent: ctx.loadContent,
     callHref: ctx.callHref,
-    place,
+    place: (id) => goTo(id),
   });
   const tools = createToolsTab({ load: ctx.loadTools });
   // one Formatted / Raw switch for every prompt and answer in the story (027 C4), at the tab
@@ -229,7 +229,7 @@ export function createSessionPage(ctx = {}) {
     callHref: ctx.callHref,
     noteOpener: ctx.noteOpener,
     showTurn: (n) => showTurn(n),
-    place: (id) => place(id),
+    place: (id) => goTo(id),
     tools,
     end: modes.el,
     lead: { id: "story", label: "Story", count: () => null, el: story },
@@ -321,6 +321,16 @@ export function createSessionPage(ctx = {}) {
     // the control that was pressed is on the hidden side
     agentsBox.focus(id);
   }
+  // goTo is place for a control that is gone or hidden once the story shows: the row's own
+  // control takes the focus, else the turn's heading.
+  function goTo(id) {
+    if (!place(id)) return;
+    const row = globalThis.document.getElementById(id);
+    let turn = null;
+    for (let n = row; n && !turn; n = n.parentNode) turn = [...turnEls.values()].find((k) => k.node === n) || null;
+    const to = focusable(row) || (turn && turnTitle(turn.node));
+    if (to) to.focus({ preventScroll: true });
+  }
   function showTurn(n) {
     if (!place(turnId(n))) return;
     const k = turnEls.get(n);
@@ -408,7 +418,7 @@ export function createSessionPage(ctx = {}) {
       };
       const failed = failedCount(t);
       if (failed) mark("bad", "✗", `${failed} failed`);
-      if (t.end) mark(t.end.word === "ended by error" ? "bad" : "warn", t.end.glyph, t.end.word);
+      if (t.end) mark(t.end.word === "ended by error" ? "bad" : "ok", t.end.glyph, t.end.word);
       const unknown = command && !(t.steps || []).length;
       const sentWith = promptSentWith(t, view.turns);
       const turnTime = el("span", "tm", t.hooks_only ? "no model calls" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));

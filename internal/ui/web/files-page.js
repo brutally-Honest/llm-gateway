@@ -61,9 +61,8 @@ function waitRows(n, columns, label) {
 // pagerFoot is a list's pager. It keeps its place while there is nothing to page through, and
 // hands the focus over when the button that has it has no further page to go to.
 function pagerFoot(label, go) {
-  const p = pager({ label, go });
+  const p = pager({ label, go, tells: true });
   p.el.className = "pager files-pager off";
-  p.el.children[3].setAttribute("role", "status");
   let last = { page: 1, pages: 1 };
   return {
     el: p.el,
@@ -73,18 +72,13 @@ function pagerFoot(label, go) {
       p.set({ ...last, busy: true });
     },
     set(state) {
-      const had = document.activeElement;
       last = state;
       p.set(state);
-      if (had === p.next && p.next.disabled && !p.prev.disabled) focusOn(p.prev);
-      else if (had === p.prev && p.prev.disabled && !p.next.disabled) focusOn(p.next);
     },
     show(on) {
       p.el.className = on ? "pager files-pager" : "pager files-pager off";
     },
-    say(text) {
-      p.el.children[3].textContent = text;
-    },
+    say: p.say,
   };
 }
 
@@ -353,7 +347,6 @@ export function createFilesPage(route, ctx = {}) {
     const top = titleRow({ title: path.slice(slash + 1), trail: [{ text: "Files", href: up }] });
     const h1 = top.h1;
     h1.title = path;
-    h1.tabIndex = -1;
     const folder = el("span", "files-folder muted", path.slice(0, slash) || "/");
     folder.title = path;
     top.el.append(folder);

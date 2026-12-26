@@ -508,7 +508,7 @@ export function createSessionsPage(handlers) {
   list.tabIndex = -1;
 
   const foot = el("div", "sl-foot");
-  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d) });
+  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d), rest: () => list });
   pages.el.hidden = true;
   // The list's status line sits beside the pager, below the fixed-height box, so it never
   // moves the rows: how many rows a filter is still checking (spec 043 AC6), or that the
@@ -623,8 +623,8 @@ export function createSessionsPage(handlers) {
   }
 
   // drawPager draws the pager: "Page N of M" ("Page N" when filtered: only each page's
-  // next_after says more follow) and the count. A button that has just become disabled cannot
-  // keep focus: the other arrow takes it, else the list box.
+  // next_after says more follow) and the count. The
+  // list box takes the focus when neither arrow can.
   function drawPager() {
     const filtering = narrowed();
     const page = state.page || 1;
@@ -643,16 +643,12 @@ export function createSessionsPage(handlers) {
     const show = Boolean(state.error) || page > 1 || state.total > 0 || Boolean(state.next_after) || (state.items || []).length > 0;
     pages.el.hidden = !show;
     if (!show) return;
-    const was = document.activeElement;
     pages.set({
       page,
       pages: filtering || unknownTotal ? null : last,
       more,
       count: !filtering && state.total > 0 ? plural(state.total, "session") : "",
     });
-    if ((was !== pages.prev && was !== pages.next) || !was.disabled) return;
-    const other = was === pages.prev ? pages.next : pages.prev;
-    (other.disabled ? list : other).focus({ preventScroll: true });
   }
   let selected = "";
   let shown = [];
