@@ -1081,9 +1081,10 @@ test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
   // a second filter row), so the measured number is one per width, never one per content
   assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
-  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "280"], ["639", "440"]], "measured at each step");
-  assert.equal((css.match(/--around:/g) || []).length, 2, "and set nowhere else");
-  assert.equal(d["min-height"], "360px");
+  // changed by 074: from 960px on the range's two tables stand above the list
+  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "400"], ["959", "280"], ["639", "440"]], "measured at each step");
+  assert.equal((css.match(/--around:/g) || []).length, 3, "and set nowhere else");
+  assert.equal(d["min-height"], "calc(34px + 7 * var(--row-two))", "its header and seven rows at least");
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
   assert.match(css, /\n\.sl-foot \{[^}]*display: flex/, "the pager has its own row below the box");
