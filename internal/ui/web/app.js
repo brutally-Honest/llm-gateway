@@ -35,7 +35,7 @@ const storageArea = createStorage({
   postJSON,
   reload: reloadAll,
   idlePollMs: IDLE_POLL_MS,
-  showStandIn: (on) => shell.showStandIn(on),
+  showStandIn: (on, words) => shell.showStandIn(on, words),
   showStep: (view, titleId) => shell.showSettingsStep(view, titleId),
   closeSettings: () => shell.closeSettings(),
 });
@@ -617,19 +617,23 @@ async function loadUngroupedHead() {
   }
 }
 
-// liveText is the header status for a stream state: its word, the dot's tone (green
-// when live, red while it retries), and the note shown beside the dot (only while the
-// stream is down; the snapshot error already has its own message on the page).
+// liveText is the top bar's live state for a stream state: its word, its hover and the dot's
+// tone, green when live and red while it retries.
 function liveText(state) {
-  if (state === "connected") return ["Live updates connected", "ok", ""];
-  if (state === "snapshot_error") return ["Live updates not connected: the snapshot failed, retrying in 30 s", "warn", ""];
-  return ["Live updates not connected, retrying", "warn", "reconnecting…"];
+  if (state === "connected") return ["Live", "This page is connected to the gateway and updates by itself.", "ok"];
+  if (state === "snapshot_error") return ["Reconnecting", "The gateway could not read this page's data. The page tries again in 30 seconds.", "warn"];
+  return ["Reconnecting", "The connection to the gateway is down. The page keeps trying.", "warn"];
 }
 
 function stopStream() {
   if (closeStream) closeStream();
   closeStream = null;
-  shell.setLive("");
+}
+
+// keepStream is the stream of a page that has nothing of its own to update: the page still goes
+// when its data is deleted, and the top bar's live state is true on it too.
+function keepStream(onReturn = () => {}) {
+  closeStream = openStream((name) => name === "pruned" && reloadAll(), (st) => shell.setLive(...liveText(st)), "stream", onReturn);
 }
 
 function startStream() {
@@ -757,7 +761,7 @@ async function showSession(id) {
   } catch (e) {
     if (mine === seq) {
       if (e.status === 404) {
-        shell.setRoute(parseRoute(location.hash), "Session not found");
+        shell.setRoute(parseRoute(location.hash));
         page.setMissing();
       } else page.setStatus(e.message, "error");
     }
@@ -766,7 +770,7 @@ async function showSession(id) {
   if (mine !== seq) return;
   page.setStatus("");
   page.setView(view);
-  shell.setRoute(parseRoute(location.hash), view.overview.title);
+  shell.setRoute(parseRoute(location.hash));
   followCall();
   if (view.overview.status.word !== "active") return;
   closeStream = openStream(
@@ -887,7 +891,7 @@ async function showUnassigned() {
       if (state.groups && data.unassigned_connections === state.groups.connections) return;
       refresh();
     },
-    () => {},
+    (st) => shell.setLive(...liveText(st)),
     "stream",
     () => {
       filesToo = true;
@@ -906,7 +910,6 @@ async function showExchange(r) {
   try {
     const exchange = await getJSON(`exchanges/${encodeURIComponent(r.id)}`);
     if (mine !== seq) return;
-    shell.setRoute(r, "", { sessionId: exchange.session_id || "", sessionTitle: exchange.session_title || "", callN: exchange.call_n || 0 });
     pg.render({ exchange, focus: r.focus || "" });
   } catch (e) {
     if (mine === seq) pg.render({ exchange: null, error: e.message });
@@ -1039,7 +1042,7 @@ function showFiles(r) {
   const pg = createFilesPage(r, { getJSON, onRoute: (next) => (location.hash = buildRoute({ name: "files", ...next })) });
   filesSync = { apply: (next) => pg.apply(next) };
   app.replaceChildren(pg.el);
-  closeStream = openStream((name) => name === "pruned" && reloadAll(), () => {}, "stream", () => pg.refresh());
+  keepStream(() => pg.refresh());
 }
 
 function route() {
@@ -1088,23 +1091,26 @@ function route() {
   // a new page starts at its top, not at the last page's scroll (seen in the 017 slice 3
   // check); the exchange page's headers route scrolls to them once drawn
   if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
-  shell.setRoute(r, "");
+  shell.setRoute(r);
   shell.setKeyBar(r, null);
   if (r.name === "sessions") {
     showSessions();
     startStream();
   } else if (r.name === "ungrouped") {
     show("ungrouped", createUngroupedPage());
+    keepStream();
   } else if (r.name === "session") {
     showSession(r.id);
   } else if (r.name === "exchange") {
     showExchange(r);
+    keepStream();
   } else if (r.name === "unassigned") {
     showUnassigned();
   } else if (r.name === "files") {
     showFiles(r);
   } else {
     app.replaceChildren(note("empty", "Nothing here."));
+    keepStream();
   }
 }
 

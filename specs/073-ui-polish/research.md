@@ -17,6 +17,8 @@
 - **D11** (2026-12-26) — A secret's chip says "1 secret", not "1 secret file" — the server's kind `secret_touched` also counts a secret found in a prompt or in tool output, and the list does not say which
 - **D12** (2026-12-26) — The words of a "Needs a look" kind and the title "Hooks only · folder" are translated in `terms.js` — they come from the server, and this change may not touch Go; `formats.test.js` reads `view.go`, so a new kind without words fails
 - **D13** (2026-12-26) — The page never writes the name of a client: fixed text says "your coding agent" or "the agent", and a client's name is built from the id in the data ("Some Client") — the design says "Claude Code", but `internal/core/purity_test.go` forbids it in `internal/ui`, and that test is the repo's agnosticism rule, not a check of old text. So the first run cannot offer `claude` with a Copy button; the server would have to send the client's name and command (needs Go code)
+- **D14** (2026-12-26) — Every page holds one live stream, also those with nothing of their own to update — the design shows the live state on every page, and the word must be true; such a page also reloads now when its data is deleted. One stream per tab was the limit already (066), and it is closed in a hidden tab
+- **D15** (2026-12-26) — A page under Sessions (a session, a call, what is not tied to a session) marks "Sessions" in the top bar with `aria-current="true"`, and the way back stands in front of the page's own heading — the bar has no room for a trail beside four names
 
 ## Notes
 - **Main, before any change** (49f72e3, 500 seeded sessions, headless Chrome, median of 10

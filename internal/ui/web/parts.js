@@ -4,6 +4,43 @@ import { closable } from "./modal.js";
 // The shared parts of every page (073): what looks and works the same is built here, once, and
 // styled by the "shared parts" section of style.css. A page builds none of these itself.
 
+// crumbs are the links back in front of a page's heading (breadcrumb in shell.js), each with a
+// slash after it: "Sessions / Fix the login". null when there are none.
+export function crumbs(parts) {
+  if (!parts || !parts.length) return null;
+  const nav = el("nav", "crumbs");
+  nav.setAttribute("aria-label", "Back to");
+  for (const p of parts) {
+    const a = el("a", "", p.text);
+    a.href = p.href;
+    const slash = el("span", "", "/");
+    slash.setAttribute("aria-hidden", "true");
+    nav.append(a, slash);
+  }
+  return nav;
+}
+
+// titleRow is a page's first row: the links back, the h1, and what stands at its right (the
+// range switch, Export). It returns { el, h1, setTrail }.
+export function titleRow({ title = "", trail = [], right = null } = {}) {
+  const row = el("div", "title-row");
+  const back = el("span", "title-trail");
+  const h1 = el("h1", "", title);
+  const setTrail = (parts) => {
+    const c = crumbs(parts);
+    back.replaceChildren(...(c ? [c] : []));
+    back.hidden = !c;
+  };
+  setTrail(trail);
+  row.append(back, h1);
+  if (right) {
+    const r = el("div", "title-right");
+    r.append(right);
+    row.append(r);
+  }
+  return { el: row, h1, setTrail };
+}
+
 // chip is a status as a glyph and a word. tone is "ok", "bad", "warn" or "" (plain); the colour
 // only repeats the word, and the glyph is not read out.
 export function chip(tone, text, { glyph = "", title = "" } = {}) {

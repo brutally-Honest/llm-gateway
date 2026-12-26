@@ -50,7 +50,7 @@
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --ctl: 32px; --ctl-sm: 28px; --row: 36px; --row-two: 56px;
-  --head-h: 48px; /* measured by shell.js; this is its height with no banner */
+  --bar-h: 48px; --head-h: 48px; /* measured by shell.js; this is its height with no banner */
   --font-sans: "Geist", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius: 4px; --radius-lg: 6px;
@@ -280,33 +280,40 @@ dialog.details:focus, dialog.details:focus-visible { outline: none; }
 .hero.wait, .toc .loading { animation: wait-in 0s .2s backwards; }
 @keyframes wait-in { from { visibility: hidden; } }
 
+/* a page's first row: the links back, its name, and what belongs to the page at the right */
+.title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: var(--ctl); }
+.title-row h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; font-size: var(--fs-md); color: var(--muted); }
+
 /* ==== page: top bar ==== */
-header#shell-head { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: 48px; padding: var(--s2) var(--s5); background: var(--card); border-bottom: 1px solid var(--border); }
+header#shell-head { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); min-height: var(--bar-h); padding: 0 var(--s5); background: var(--card); border-bottom: 1px solid var(--border); }
 /* the brand: the way home, a tile with the mark (logo.svg, many lanes through one gate) as a
    mask, so it takes the theme's colours */
 a.brand { position: relative; flex: none; width: 24px; height: 24px; background: var(--logo-grad); border-radius: var(--radius); }
 a.brand::before { content: ""; position: absolute; inset: 4px; background: var(--on-logo); -webkit-mask: url("logo.svg") center / contain no-repeat; mask: url("logo.svg") center / contain no-repeat; }
-/* the live state's dot: green while connected, red otherwise, in every style; while a cleanup
+/* the pages, by name; the current one is underlined on the bar's own edge */
+.nav { display: flex; align-self: stretch; gap: var(--s1); }
+.nav a, .nav button { display: flex; align-items: center; min-height: calc(var(--bar-h) - 1px); padding: 0 var(--s3); font-size: var(--fs-md); font-weight: 500; color: var(--muted); text-decoration: none; border-block: 2px solid transparent; }
+.nav a:hover, .nav button:hover { color: var(--hi); text-decoration: none; }
+.nav [aria-current] { color: var(--hi); font-weight: 600; border-bottom-color: var(--key); }
+/* the live state: the dot and its word, at the bar's end, so a longer word moves nothing */
+.live { display: flex; align-items: center; gap: var(--s2); margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+/* the dot: green while connected, red otherwise, in every style; while a cleanup
    runs a ring takes its place, in a slot of one size, so the bar never moves */
 .live-slot { position: relative; flex: none; width: 8px; height: 8px; }
 .live-dot { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 .live-dot.live-warn, .live-dot.live-bad { background: var(--bad); }
-.live-note { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 /* spec 045 AC7: the capture-health banner, a full-width row of the header; --bad on --bad-bg is
    a checked pair in all four style and theme combinations; the radius token makes it round in
    Lean and square in Stark; the text wraps, so it never scrolls the page sideways */
-.health-banner { flex: 1 0 100%; min-width: 0; padding: var(--s1) var(--s3); font-size: var(--fs-sm); font-weight: 500; color: var(--bad); background: var(--bad-bg); border: 1px solid var(--bad); border-radius: var(--radius); overflow-wrap: anywhere; }
+.health-banner { flex: 1 0 100%; min-width: 0; margin-bottom: var(--s2); padding: var(--s1) var(--s3); font-size: var(--fs-sm); font-weight: 500; color: var(--bad); background: var(--bad-bg); border: 1px solid var(--bad); border-radius: var(--radius); overflow-wrap: anywhere; }
 .health-banner .health-link { margin-left: var(--s2); color: var(--bad); font-weight: 600; text-decoration: underline !important; }
 /* spec 047 U11: the dismiss button is styled like the link (no box, --bad, bold) in both styles */
 .health-banner .health-dismiss { margin-left: var(--s2); padding: 0 var(--s1); background: none; border: 0; color: var(--bad); font: inherit; font-weight: 600; line-height: 1; }
 .health-banner .health-dismiss:hover { background: none; text-decoration: underline; }
 .health-banner .health-dismiss:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
 :root[data-style="stark"] .health-banner { font-family: var(--font-mono); }
-/* no underline on anything in the header, at rest or on hover (027 C7a) */
-header#shell-head a, header#shell-head a:hover { text-decoration: none; }
-.crumbs { flex: 1; display: flex; gap: var(--s1); align-items: center; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
-.crumbs [aria-current="page"] { color: var(--hi); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48ch; }
-/* the note beside the dot while the stream is down; [hidden] above already hides it */
 .live-slot.standin > .live-dot { visibility: hidden; }
 /* the ring: how far the cleanup is; a status, not a control */
 .cleanup-ind { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; }
@@ -317,6 +324,11 @@ header#shell-head a, header#shell-head a:hover { text-decoration: none; }
 /* no count yet (getting ready, hiding): a quarter of the ring turns */
 .cleanup-ind.busy .cleanup-ring { background: conic-gradient(var(--live) .25turn, var(--border) 0); animation: cleanup-turn 1.2s linear infinite; }
 @keyframes cleanup-turn { to { transform: rotate(1turn); } }
+@media (max-width: 639px) {
+  header#shell-head { gap: 0 var(--s2); padding: 0 var(--s4); }
+  .nav { gap: 0; }
+  .nav a, .nav button { padding: 0 var(--s2); }
+}
 /* ==== end: top bar ==== */
 
 /* ==== page: sessions list and first run ==== */
@@ -934,7 +946,6 @@ ul.effs .linkish code { color: var(--link); }
   .th .dur { grid-column: 1; grid-row: auto; text-align: left; }
   .th .dur b { display: inline; margin-right: var(--s2); font-size: var(--fs-md); }
   .sesstabs > .tabs { flex-wrap: wrap; }
-  header#shell-head { padding: var(--s2) var(--s4); }
 }
 
 /* 027 C4: one Preview / Raw switch above the story; a tab's summary line; files expand in place */
@@ -1138,9 +1149,6 @@ dialog.export-dialog a.btn { text-decoration: none;
 
 /* ==== page: files ==== */
 /* ==== spec 070, lane 1: the Files page and "All history" ==== */
-a.nav-files { font-size: var(--fs-sm); color: var(--muted); text-decoration: none; white-space: nowrap; }
-a.nav-files:hover, a.nav-files[aria-current="page"] { color: var(--hi); }
-a.nav-files[aria-current="page"] { font-weight: 600; }
 .files-view { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .files-view[hidden] { display: none; }
 .files-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); }
@@ -1204,11 +1212,7 @@ a.nav-files[aria-current="page"] { font-weight: 600; }
 
 /* ==== page: settings ==== */
 /* Settings (spec 027 C2): a header button opens a small dialog with the theme and style */
-.settings-open { font-size: var(--fs-lg); line-height: 1; font-weight: 500; color: var(--muted); padding: var(--s1) var(--s2); }
-.settings-open:hover { color: var(--hi); }
 /* Help: a "?" icon button beside the gear, its name in aria-label and the tooltip */
-.help-open { font-size: var(--fs-md); line-height: 1; font-weight: 600; color: var(--muted); padding: var(--s1) var(--s2); }
-.help-open:hover { color: var(--hi); }
 .legend-list { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) 0 var(--s2); font-size: var(--fs-sm); }
 .legend-row { display: flex; flex-direction: column; gap: 2px; }
 .legend-row b { color: var(--hi); font-weight: 600; }

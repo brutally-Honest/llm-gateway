@@ -4,26 +4,12 @@ import { healthBanner, bannerVisible, dismissalStore } from "./health.js";
 import { closable } from "./modal.js";
 import { TERMS } from "./terms.js";
 
-// breadcrumb returns the header trail: "Sessions" first (the link back to the list once
-// inside a view). The page's own heading says where you are, so the trail stops at the
-// parent: a session, an ungrouped list or an exchange adds no crumb repeating its heading.
-// On the full exchange page, trail = { sessionId, sessionTitle } names the session it
-// belongs to; an exchange no session claims sits under Ungrouped (017 AC12). The sessions
-// list has no trail at all; every part of a deeper trail is a link. `title` is no longer
-// shown and is kept for callers.
-export function breadcrumb(route, title, trail = null) {
-  const root = { text: "Sessions", href: "#/" };
-  switch (route.name) {
-    case "sessions":
-      return []; // the list's own heading says Sessions and the logo is the home link
-    case "exchange":
-      if (!trail) return [root];
-      if (!trail.sessionId) return [root, { text: "Calls not tied to a session", href: "#/ungrouped" }];
-      return [root, { text: trail.sessionTitle || "Session", href: `#/sessions/${encodeURIComponent(trail.sessionId)}` }];
-    default:
-      return [root];
-  }
-}
+// PAGES is the top bar: every page of it, by name, on every page (073 AC1). under are the routes
+// that belong to a page without being it.
+const PAGES = [
+  { name: "sessions", text: "Sessions", href: "#/", under: ["session", "exchange", "ungrouped", "unassigned"] },
+  { name: "files", text: "Files", href: "#/files", under: [] },
+];
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -169,25 +155,30 @@ function openDialog(dlg) {
 // onSettingsOpen runs each time Settings opens and onSettingsClose each time it closes;
 // canCloseSettings() false keeps it open (a request of a section is on its way).
 export function mountShell({ head, storage, root, theme, look = "lean", settingsSections = [], settingsSteps = [], liveStandIn = null, onSettingsOpen = null, onSettingsClose = null, canCloseSettings = null }) {
-  const crumbs = el("nav", "", "crumbs");
-  crumbs.setAttribute("aria-label", "Breadcrumb");
-  // the stream's state is a dot; its word is the dot's accessible name and tooltip
-  const live = el("span", "", "live-dot");
-  live.setAttribute("role", "status");
-  const liveWord = el("span", "", "sr-only");
-  live.append(liveWord);
+  // the live state: a dot and its word, "Live" or "Reconnecting"; a page with nothing live yet
+  // shows neither. The hover says it in full.
+  const live = el("span", "", "live");
   live.hidden = true;
+  const dot = el("span", "", "live-dot");
+  dot.setAttribute("aria-hidden", "true");
   // the dot's slot keeps the dot's size and place whatever it shows (spec 061 round 5,
-  // item 3): the stand-in is drawn over it, centred, so the header never moves when one
-  // takes the other's place, and nothing is reserved beside the dot
+  // item 3): the stand-in, the cleanup's ring, is drawn over it, centred, so nothing moves
   const liveSlot = el("span", "", "live-slot");
-  liveSlot.append(live);
+  liveSlot.append(dot);
   if (liveStandIn) liveSlot.append(liveStandIn);
-  // the visible note beside the dot while the stream is down; aria-hidden because the dot's
-  // word already speaks for it
-  const liveNote = el("span", "", "live-note");
-  liveNote.setAttribute("aria-hidden", "true");
-  liveNote.hidden = true;
+  const liveWord = el("span", "", "live-word");
+  liveWord.setAttribute("role", "status");
+  live.append(liveSlot, liveWord);
+  let state = { text: "", title: "", tone: "ok" };
+  let busy = ""; // the cleanup's short progress, shown in place of the live state
+  const drawLive = () => {
+    live.hidden = !busy && !state.text;
+    const text = busy || state.text;
+    if (liveWord.textContent !== text) liveWord.textContent = text;
+    live.title = busy ? "" : state.title;
+    dot.className = `live-dot live-${state.tone}`;
+    liveSlot.className = busy ? "live-slot standin" : "live-slot";
+  };
   const sv = settingsDialog({ storage, root, theme, look, sections: settingsSections, steps: settingsSteps, canClose: canCloseSettings });
   const settings = sv.dlg;
   if (onSettingsClose) settings.addEventListener("close", () => onSettingsClose());
@@ -201,19 +192,14 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
       if (typeof target.focus === "function") target.focus();
     }
   };
-  const open = el("button", "⚙", "settings-open");
+  const open = el("button", "Settings", "settings-open");
   open.type = "button";
-  open.setAttribute("aria-label", "Settings");
-  open.title = "Settings";
   open.setAttribute("aria-haspopup", "dialog");
   open.addEventListener("click", () => openSettings());
-  // the Help button: a "?" icon, named "Help" by its label and its tooltip, opening the
-  // Legend of the page's labels
+  // Help opens the words and marks of the pages
   const legend = legendDialog();
-  const legendOpen = el("button", "?", "help-open");
+  const legendOpen = el("button", "Help", "help-open");
   legendOpen.type = "button";
-  legendOpen.setAttribute("aria-label", "Help");
-  legendOpen.title = "Help";
   legendOpen.setAttribute("aria-haspopup", "dialog");
   legendOpen.addEventListener("click", () => openDialog(legend));
   // the page's shortcuts open with the "?" key (no button in the header, 027 C7a)
@@ -263,10 +249,15 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
     health.hidden = true;
   });
   health.append(healthText, healthReason, healthLink, healthDismiss);
-  // the Files page (spec 070), one click from every page
-  const filesLink = el("a", "Files", "nav-files");
-  filesLink.href = "#/files";
-  head.replaceChildren(brand, crumbs, filesLink, liveSlot, liveNote, legendOpen, open, settings, help.dlg, legend, health);
+  const nav = el("nav", "", "nav");
+  nav.setAttribute("aria-label", "Pages");
+  const links = PAGES.map((p) => {
+    const a = el("a", p.text);
+    a.href = p.href;
+    return { ...p, a };
+  });
+  nav.append(...links.map((l) => l.a), legendOpen, open);
+  head.replaceChildren(brand, nav, live, settings, help.dlg, legend, health);
   // The header can wrap, so its height is published for the turn rail, which sticks
   // below it (F7).
   if (typeof ResizeObserver === "function" && root && root.style && typeof root.style.setProperty === "function") {
@@ -288,44 +279,25 @@ export function mountShell({ head, storage, root, theme, look = "lean", settings
     // closeSettings closes Settings, unless canCloseSettings says wait
     closeSettings: () => sv.close(),
     openHelp: showHelp,
-    setRoute(route, title, trail = null) {
-      if (route.name === "files") filesLink.setAttribute("aria-current", "page");
-      else filesLink.removeAttribute("aria-current");
-      const frag = document.createDocumentFragment();
-      const parts = breadcrumb(route, title, trail);
-      parts.forEach((p, i) => {
-        if (i > 0) frag.append(el("span", " / ", "muted"));
-        if (p.href) {
-          const a = el("a", p.text);
-          a.href = p.href;
-          frag.append(a);
-        } else {
-          const s = el("span", p.text);
-          s.setAttribute("aria-current", "page");
-          frag.append(s);
-        }
-      });
-      // the trail stops at a link back: a trailing slash says the page's heading follows
-      if (parts.length && parts[parts.length - 1].href) frag.append(el("span", " /", "muted"));
-      crumbs.replaceChildren(frag);
+    // setRoute marks the page of the top bar the route is, or belongs to.
+    setRoute(route) {
+      for (const l of links) {
+        if (l.name === route.name) l.a.setAttribute("aria-current", "page");
+        else if (l.under.includes(route.name)) l.a.setAttribute("aria-current", "true");
+        else l.a.removeAttribute("aria-current");
+      }
     },
-    // setLive shows the stream's state as a dot, green while connected ("ok") and red
-    // otherwise ("warn", "bad"), in both styles; no text (a page with no stream) shows nothing.
-    // note, when given, is a short visible word beside the dot ("reconnecting…"), shown only
-    // while there is a state to show.
-    setLive(text, tone = "ok", note = "") {
-      live.hidden = !text;
-      liveWord.textContent = text;
-      live.title = text;
-      if (text) live.setAttribute("aria-label", text);
-      else live.removeAttribute("aria-label");
-      live.className = `live-dot live-${tone}`;
-      liveNote.textContent = note;
-      liveNote.hidden = !text || !note;
+    // setLive shows the stream's state: its word, its hover in full and the dot, green while
+    // connected ("ok") and red otherwise ("warn", "bad"), in both styles. "" shows nothing.
+    setLive(text, title = "", tone = "ok") {
+      state = { text, title, tone };
+      drawLive();
     },
-    // showStandIn puts liveStandIn in the dot's place (true) or the dot back (false)
-    showStandIn(on) {
-      liveSlot.className = on ? "live-slot standin" : "live-slot";
+    // showStandIn puts liveStandIn in the dot's place with its words in place of the state's
+    // (on), or the state back (off)
+    showStandIn(on, words = "") {
+      busy = on ? words || "Cleaning up" : "";
+      drawLive();
     },
     // setHealth shows or hides the capture-health banner from a parsed /api/health answer.
     setHealth(h) {

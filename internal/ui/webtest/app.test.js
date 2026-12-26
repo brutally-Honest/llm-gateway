@@ -86,21 +86,10 @@ Object.assign(globalThis, {
 });
 
 const settle = () => new Promise((r) => setImmediate(r));
-// the live indicator is a dot: its word is the accessible name (hidden text) and the title,
-// its tone the class (spec 027 C7a item 2)
-const liveDot = () => all(byId("shell-head")).find((e) => e.attrs.role === "status");
-const liveText = () => {
-  const d = liveDot();
-  assert.equal(d.title, textOf(d).trim(), "the tooltip carries the same word");
-  assert.equal(d.attrs["aria-label"], d.title, "and so does its accessible name");
-  return textOf(d).trim();
-};
+// the live state is a dot and its word, both on screen (073 AC20); its tone is the dot's class
+const liveDot = () => all(byId("shell-head")).find((e) => e.className.startsWith("live-dot"));
+const liveText = () => withClass(byId("shell-head"), "live-word")[0].textContent;
 const liveTone = () => liveDot().className;
-// liveNote is the dot's visible note: its text while shown, "" while hidden
-const liveNote = () => {
-  const n = withClass(byId("shell-head"), "live-note")[0];
-  return n.hidden ? "" : textOf(n).trim();
-};
 
 test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -118,30 +107,28 @@ test("droppedSessionStreamKeepsCallDialogAndHistoryAndShowsDisconnected", async 
   const first = streams.at(-1);
   assert.equal(first.url, "/api/sessions/s1/stream?view=1");
   first.onopen();
-  assert.equal(liveText(), "Live updates connected");
+  assert.equal(liveText(), "Live");
   assert.equal(liveTone(), "live-dot live-ok", "green while live");
-  assert.ok(!liveDot().hidden);
+  assert.ok(!withClass(byId("shell-head"), "live")[0].hidden);
   held();
 
   // the browser is retrying by itself
   first.readyState = FakeEventSource.CONNECTING;
   first.onerror();
-  assert.equal(liveText(), "Live updates not connected, retrying");
+  assert.equal(liveText(), "Reconnecting");
   assert.equal(liveTone(), "live-dot live-warn", "red while reconnecting");
-  assert.equal(liveNote(), "reconnecting…", "the note says so beside the dot");
   held();
 
   // the browser gave up: the page reopens the stream, and the view still holds meanwhile
   first.readyState = FakeEventSource.CLOSED;
   first.onerror();
-  assert.equal(liveText(), "Live updates not connected, retrying");
+  assert.equal(liveText(), "Reconnecting");
   held();
   assert.equal(streams.length, 1);
   t.mock.timers.tick(1000);
   assert.equal(streams.length, 2);
   streams[1].onopen();
-  assert.equal(liveText(), "Live updates connected");
-  assert.equal(liveNote(), "", "the note is hidden once the stream is back");
+  assert.equal(liveText(), "Live");
   held();
 });
 
@@ -330,7 +317,7 @@ test("ungroupedPageUsesLabelsAndBreadcrumb", async () => {
   assert.deepEqual(tokens, ["120 in · 12 out · 0 cache read", "— in · — out · — cache read"]);
   const links = withClass(page, "stitle").map((a) => [a.textContent, a.href]);
   assert.deepEqual(links, [["hello", "#/exchanges/x1"], ["no prompt captured", "#/exchanges/x2"]]);
-  const crumbs = textOf(all(byId("shell-head")).find((e) => e.tagName === "nav")).replace(/\s+/g, " ").trim();
+  const crumbs = textOf(withClass(page, "crumbs")[0]).replace(/\s+/g, " ").trim();
   assert.equal(crumbs, "Sessions /", "the page's heading says which page it is; the crumb is the way back");
 });
 
@@ -347,7 +334,7 @@ test("exchangePageUsesLabelsAndBreadcrumb", async () => {
     for (const fn of listeners.hashchange) fn();
     for (let i = 0; i < 6; i++) await settle();
   };
-  const crumbs = () => all(byId("shell-head")).find((e) => e.tagName === "nav");
+  const crumbs = () => withClass(byId("app"), "crumbs")[0];
   await go("#/exchanges/x1/headers");
   const page = withClass(byId("app"), "exchange-page")[0];
   assert.ok(page && page.className.split(" ").includes("page"), "the sessions list's column");

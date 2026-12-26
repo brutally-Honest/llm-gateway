@@ -2,6 +2,8 @@ import { FILTERS } from "./filters.js";
 import { bytes, dur, exact, plural, timeNode, tokens, when } from "./fmt.js";
 import { LABEL, explain, totalCost } from "./cost.js";
 import { shownTitle, termHelp } from "./terms.js";
+import { crumbs } from "./parts.js";
+import { breadcrumb } from "./route.js";
 import { groupBytes, groupHost, groupLabel, hiddenNote, visibleGroups } from "./unassigned-groups.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
@@ -71,7 +73,8 @@ export function pageHead(title, stats = []) {
     st.append(b, ` ${word}`);
     line.append(st);
   }
-  head.append(h, line);
+  const back = crumbs(breadcrumb({ name: "ungrouped" }));
+  head.append(back, h, line);
   return head;
 }
 
