@@ -650,6 +650,10 @@ func (d Deps) ungroupedSummary(c *store.CtxReader, ex store.ExchangeRow, now tim
 		return sessionSummary{}, err
 	}
 	s.SessionKey = ""
+	// here the row is the call itself, so one that is no model call failed too
+	if ex.GatewayError != "" && s.Errors == 0 {
+		s.Errors, s.MainErrors = 1, 1
+	}
 	return s, nil
 }
 

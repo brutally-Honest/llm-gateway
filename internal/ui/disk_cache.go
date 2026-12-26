@@ -37,8 +37,9 @@ const (
 	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
 	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a view lists
 	// the secrets the session touched (spec 063). 5: a session's account (spec 064). 6: a view
-	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070).
-	diskFormat = 6
+	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070). 7: a
+	// call that ended in a gateway error counts as failed (074).
+	diskFormat = 7
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
