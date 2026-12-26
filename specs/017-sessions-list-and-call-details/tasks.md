@@ -20,7 +20,7 @@ client, in each slice. D12 (side calls shown as turns) is out of scope (research
 
 Tests name the file and the test to add (new ones are marked "new"). UI check names the step
 in `docs/manual-checks/017-sessions-and-calls.md` that shows the task by eye; the slice's
-last task runs that section with `/ui-check 017-sessions-and-calls` while Karthik watches.
+last task runs that section with `/ui-check 017-sessions-and-calls` while the owner watches.
 
 ## Slice 1 — Sessions list (AC1–AC4)
 
@@ -155,7 +155,7 @@ Edge cases: E1 (AC1, AC3), E5 (AC1), E6 (AC4).
 ### T010 — Measure after and run the slice 1 manual check
 - Do: rerun T001's benchmark and timings, record before/after in research.md; fix any
   regression past the budget in its own commit first. Then `/ui-check 017-sessions-and-calls`
-  §1 while Karthik watches; record expected vs seen in research.md.
+  §1 while the owner watches; record expected vs seen in research.md.
 - Tests: Go `-race` — `BenchmarkSessionsList500`; full `make verify`
 - AC: AC1–AC4, E1, E5, E6, Constraints
 - UI check: 017-sessions-and-calls §1 (all steps)
@@ -294,7 +294,7 @@ open it in place of the drawer (research D19); a Context bar keeps AC20 (researc
 - Risk: medium (test migration must keep every assertion)
 
 ### T019 — Run the slice 2 manual check
-- Do: `/ui-check 017-sessions-and-calls` §2 while Karthik watches; record expected vs seen in
+- Do: `/ui-check 017-sessions-and-calls` §2 while the owner watches; record expected vs seen in
   research.md; fixes in their own commits first.
 - Tests: full `make verify`
 - AC: AC5–AC11, E2–E4
@@ -358,8 +358,8 @@ No edge cases belong to AC12.
 - Risk: low
 
 ### T024 — Run the slice 3 manual check and close 017
-- Do: `/ui-check 017-sessions-and-calls` §3 while Karthik watches; record it in research.md;
-  set spec and tasks to done in their frontmatter once Karthik confirms.
+- Do: `/ui-check 017-sessions-and-calls` §3 while the owner watches; record it in research.md;
+  set spec and tasks to done in their frontmatter once the owner confirms.
 - Tests: full `make verify`
 - AC: AC12
 - UI check: 017-sessions-and-calls §3 (all steps)

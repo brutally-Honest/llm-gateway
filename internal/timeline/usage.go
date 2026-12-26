@@ -3,8 +3,10 @@ package timeline
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/cost"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
@@ -36,8 +38,28 @@ type CallUsage struct {
 	Cost cost.Call
 }
 
+// unreadCall reports whether an exchange with no request event is a model call all the same:
+// one the gateway answered with its own error. When the provider cannot be reached nobody reads
+// the request body, so nothing of it is stored; that a parser took the exchange on says it was
+// a call.
+func unreadCall(ex store.ExchangeRow) bool {
+	return ex.GatewayError != "" && ex.Parse != "" && ex.Parse != string(core.ParseSkipped)
+}
+
+// gatewayErrors counts the errors of an exchange that holds errs error events. An error the
+// gateway made has no event, since the provider did not send it; it counts as one.
+func gatewayErrors(ex store.ExchangeRow, evs []store.EventRow, errs int) int {
+	if errs > 0 || ex.GatewayError == "" {
+		return errs
+	}
+	if _, isCall := callUsage(ex, evs); !isCall {
+		return 0
+	}
+	return 1
+}
+
 // callUsage derives the call record of an exchange from its events; the bool is
-// false when the exchange is not a model call (no request event).
+// false when the exchange is not a model call (no request event, unless unreadCall).
 func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 	var (
 		call    CallUsage
@@ -59,7 +81,7 @@ func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 			usageEv = &evs[i] // a second one is not expected; the last wins
 		}
 	}
-	if !isCall {
+	if !isCall && !unreadCall(ex) {
 		return CallUsage{}, false
 	}
 	if call.Model == "" {
@@ -84,9 +106,9 @@ func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 	}
 	// Without a recorded upstream response (TTFBNS nil) the stored status is the
 	// gateway's own fallback, which can look like a 4xx/5xx; only a recorded
-	// error response counts as errored.
+	// error response, and a call the provider never worked on, count as errored.
 	call.NoUsage = NoUsageMissing
-	if ex.TTFBNS != nil && ex.Status >= 400 && ex.Status <= 599 {
+	if ex.TTFBNS != nil && ex.Status >= 400 && ex.Status <= 599 || core.EndedBeforeProvider(ex.GatewayError) {
 		call.NoUsage = NoUsageErrored
 	}
 	call.Cost = cost.NoUsage(call.NoUsage == NoUsageErrored, NoUsageReason(call.NoUsage))
@@ -189,20 +211,21 @@ func Summarize(calls []CallUsage) Summary {
 	for m, g := range byModel {
 		s.Models = append(s.Models, NamedGroup{Model: m, Group: *g})
 	}
-	slices.SortFunc(s.Models, func(a, b NamedGroup) int {
-		switch {
-		case a.Model == b.Model:
-			return 0
-		case a.Model == UnknownModel:
-			return 1
-		case b.Model == UnknownModel:
-			return -1
-		case a.Model < b.Model:
-			return -1
-		}
-		return 1
-	})
+	slices.SortFunc(s.Models, func(a, b NamedGroup) int { return CompareModels(a.Model, b.Model) })
 	return s
+}
+
+// CompareModels orders models by name, UnknownModel last.
+func CompareModels(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == UnknownModel:
+		return 1
+	case b == UnknownModel:
+		return -1
+	}
+	return strings.Compare(a, b)
 }
 
 // CallOf is the usage record of an exchange from its events; nil when the exchange

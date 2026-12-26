@@ -257,7 +257,8 @@ def linux(upstream):
 
 # --- Mac, after the merge ----------------------------------------------------------------
 
-def mac(_):
+def install_main():
+    """Pulls main, builds and installs it, and prints a green doctor. Also used by 074-check.py."""
     if run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO).stdout.strip():
         stop("this checkout has changes that are not committed; nothing was changed")
     for args in (["git", "switch", "main"], ["git", "pull", "--ff-only"]):
@@ -279,6 +280,10 @@ def mac(_):
     print(doctor.stdout.strip())
     if doctor.returncode:
         stop("gateway doctor is not green; send the lines above")
+
+
+def mac(_):
+    install_main()
     print("\nOpen " + INSTALLED + "\n\n" + THINGS)
 
 

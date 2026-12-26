@@ -1,4 +1,4 @@
-import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./api.js";
+import { askAgain, getJSON, openStream, pauseStreams, postJSON, resumeStreams, stillReading } from "./api.js";
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
@@ -20,6 +20,7 @@ import { createUngroupedPage } from "./ungrouped-list.js";
 import { createFilesPage } from "./files-page.js";
 import { createSettingsPage } from "./settings-page.js";
 import { createHelpPage } from "./help-page.js";
+import { setClients } from "./terms.js";
 
 const app = document.getElementById("app");
 const root = document.documentElement;
@@ -56,6 +57,19 @@ let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
 let tpage = null; // the session page and its call dialog while a session is shown
+let help = null; // the Help page while it is shown
+// what the clients are called and what starts them, for the sentences that name one; without an
+// answer those say "your coding agent"
+const worded = getJSON("clients")
+  .then((p) => {
+    setClients(p.items);
+    store.set({ clients: p.items });
+    if (help) help.draw();
+  })
+  .catch(() => {});
+// inWords is a read whose answer the page shows in the clients' words: it waits for them, so no
+// name on screen changes a moment later
+const inWords = (path, params) => Promise.all([getJSON(path, params), worded]).then(([data]) => data);
 let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
@@ -135,8 +149,9 @@ async function walkFiltered(n, from, stale) {
 
 // loadPage shows page n of the list for the current kind, q and account: the rows are dropped (a
 // skeleton shows in the box) unless keep is set, and the page is read. While
-// sessionsSwitching is on, the kept rows are another account's: the page leaves everything
-// as it is until the answer replaces them, and an error drops them. Every call bumps
+// sessionsSwitching is on, the kept rows are another page's or another query's: the page leaves
+// everything as it is until the answer replaces them, and an error drops them, with lost, what
+// else was of the old query. Every call bumps
 // listGen and fetchSeq, so an answer to an older request (another page, another query) is
 // dropped, and it ends the follow-up fetches of the page before it (they start again from
 // this answer, with their time spent reset). Rows replace the held ones without the merge
@@ -148,7 +163,7 @@ async function walkFiltered(n, from, stale) {
 //   first, the last page reached is shown, and the URL says so unless rows are still being
 //   checked (spec 043 D13: the requested page stays the target, so a later answer can reach it).
 const NO_ROWS = { sessions: [], sessionsLoaded: false, sessionsSwitching: false };
-async function loadPage(n, keep = false) {
+async function loadPage(n, keep = false, lost = {}) {
   const gen = ++listGen;
   const seq = ++fetchSeq;
   curPage = n;
@@ -214,7 +229,7 @@ async function loadPage(n, keep = false) {
   } catch (e) {
     if (stale()) return;
     pageLoading = false;
-    store.set({ ...(store.get().sessionsSwitching ? NO_ROWS : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
+    store.set({ ...(store.get().sessionsSwitching ? { ...NO_ROWS, ...lost } : {}), sessionsError: e.message, sessionsErrorStatus: e.status || 0 });
   }
   root.removeAttribute("data-boot"); // the first paint waited for this (boot.js)
 }
@@ -406,19 +421,28 @@ async function refetchHead() {
   }
 }
 
+// turnTo shows page n of the list with the rows on screen kept until the answer replaces them
+// (spec 064 AC11, 074); with none to keep, before the first answer or after an error, a skeleton
+// shows. query is the new query in the store's words, set with the rest at once, and lost is
+// loadPage's.
+function turnTo(n, query = {}, lost = {}) {
+  const s = store.get();
+  const keep = s.sessionsLoaded && !s.sessionsError;
+  store.set({ ...query, ...(keep ? { sessionsSwitching: true } : lost) });
+  loadPage(n, keep, lost);
+}
+
 // applyList makes kind, q and account the list's query and shows page n of it (1 unless the URL
-// names another): the rows are dropped (a skeleton shows) and the page positions forgotten.
-// When only the account changed (hold), the rows on screen stay until the answer replaces
-// them (spec 064 AC11). loadPage ends any follow-up fetches of the old query.
-function applyList({ kind, q, account }, n = 1, hold = false) {
+// names another); the page positions are forgotten. fresh is a page just built: it has no rows on
+// screen to keep. loadPage ends any follow-up fetches of the old query.
+const NO_COUNTS = { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 };
+function applyList({ kind, q, account }, n = 1, fresh = false) {
   list = { kind, q, account };
   starts = [undefined];
   scannedAt = [];
   checkingAt = [];
-  const s = store.get();
-  const keep = hold && s.sessionsLoaded && !s.sessionsError;
-  store.set({ ...(keep ? { sessionsSwitching: true } : { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 }), sessionsKind: kind, sessionsQ: q, sessionsAccount: account });
-  loadPage(n, keep);
+  if (fresh) store.set(NO_ROWS);
+  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account }, NO_COUNTS);
 }
 
 // onSession folds a live session event into the list (E10). A session the page holds is
@@ -431,8 +455,9 @@ function onSession(row) {
   const s = store.get();
   // a failed page keeps its error and Retry (spec 042 AC3)
   if (s.sessionsError) return;
-  // a load in flight may predate this event: note it, and loadPage refetches after it (spec 042 AC2)
-  if (!s.sessionsLoaded) {
+  // a load in flight may predate this event: note it, and loadPage refetches after it (spec 042
+  // AC2). Rows kept until then are of the page before: they take no new row
+  if (!s.sessionsLoaded || s.sessionsSwitching) {
     headDirty = true;
     return;
   }
@@ -519,7 +544,14 @@ async function loadToday() {
     // totals of the picked range stay as they were; with none to keep the strip says so. The
     // list itself still works
     const s = store.get();
-    if (s.range !== range || (s.today && !s.todayLoading)) return;
+    if (s.range !== range) return;
+    if (stillReading(e)) {
+      // not failed, not finished: what the strip shows stays, and it is asked again
+      if (!s.today) store.set({ todayLoading: true, todayError: "" });
+      todayAgain = askAgain(readTotals);
+      return;
+    }
+    if (s.today && !s.todayLoading) return;
     store.set({ today: null, todayLoading: false, todayError: e.message || "not read", todayErrorStatus: e.status || 0 });
   }
 }
@@ -542,6 +574,7 @@ function retryTotals() {
 
 // readTotals reads the totals at once, past the spacing window.
 function readTotals() {
+  todayAgain();
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
@@ -552,6 +585,7 @@ function readTotals() {
 // events keep arriving.
 const TODAY_SPACING_MS = 5000;
 let todayBusy = false; // a fetch is in flight
+let todayAgain = () => {}; // calls off the next ask of a read that was not finished
 let todayDirty = false; // an event arrived that no fetch started since has covered
 
 // runToday fetches the totals and holds the next fetch back for TODAY_SPACING_MS.
@@ -722,7 +756,7 @@ async function showSession(id) {
     noteOpener: (node) => calls.noteOpener(node),
     openCall: (exchangeId, from) => calls.openCall(exchangeId, from),
     loadTool: (tid) => getJSON(`sessions/${enc(id)}/tools/${enc(tid)}`),
-    loadTools: () => getJSON(`sessions/${enc(id)}/tools`),
+    loadTools: () => inWords(`sessions/${enc(id)}/tools`),
     // the list already read says how many accounts there are; a page opened on its own asks
     loadAccounts: async () => (store.get().sessionsLoaded ? store.get().sessionsAccounts : (await getJSON("sessions", { limit: 1 })).accounts),
     loadDiff: (eid) => getJSON(`effects/${enc(eid)}/diff`),
@@ -971,13 +1005,14 @@ function cancelTyping() {
 function showSessions() {
   const r = parseRoute(location.hash);
   const pg = createSessionsPage({
+    revisit: opened,
     // a page click is a history entry; the hashchange loads it (see listSync)
     onPage: (n) => {
       cancelTyping();
       location.hash = buildRoute({ name: "sessions", ...list, page: n });
     },
     // Retry asks for the same page again; the URL stays, and listGen drops an older answer (spec 042 AC2, E3)
-    onRetry: () => loadPage(curPage),
+    onRetry: () => turnTo(curPage),
     // the empty page's live line reads /api/health once per time it is shown (spec 051)
     readHealth: () => getJSON("health"),
     // a filter click is a history entry; the hashchange loads it (see listSync). It goes
@@ -993,6 +1028,7 @@ function showSessions() {
     },
     onRange: pickTodayRange,
     onRetryTotals: retryTotals,
+    getJSON: inWords, // the cost and tool tables read by themselves
     // the search box reports once typing settles (parts.js); the current history entry is then
     // replaced, so Back steps through filter changes, not keystrokes
     onQuery: (text) => {
@@ -1013,9 +1049,8 @@ function showSessions() {
     apply: (next) => {
       cancelTyping();
       pg.setQuery(next.q);
-      if (next.kind !== list.kind || next.q !== list.q) applyList(next, next.page);
-      else if (next.account !== list.account) applyList(next, next.page, true);
-      else if (next.page !== curPage) loadPage(next.page);
+      if (next.kind !== list.kind || next.q !== list.q || next.account !== list.account) applyList(next, next.page);
+      else if (next.page !== curPage) turnTo(next.page);
     },
   };
   const draw = (s) => {
@@ -1053,9 +1088,9 @@ function showSessions() {
   list = { kind: r.kind, q: r.q, account: r.account };
   const forced = forceList;
   forceList = false;
-  // rows held from a switch that never got its answer are another account's
+  // rows held from a switch that never got its answer are another query's or another page's
   if (forced || held.sessionsSwitching || held.sessionsKind !== r.kind || held.sessionsQ !== r.q || held.sessionsAccount !== r.account) {
-    applyList(r, r.page);
+    applyList(r, r.page, true);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
   } else {
@@ -1128,9 +1163,11 @@ function route() {
   tpage = null;
   if (todayTimer) clearTimeout(todayTimer);
   todayTimer = null;
+  todayAgain();
   todayDirty = false;
   stopStream();
   setPage("");
+  help = null;
   seq++;
   const r = parseRoute(location.hash);
   // a new page starts at its top, not at the last page's scroll (seen in the 017 slice 3
@@ -1154,7 +1191,8 @@ function route() {
   } else if (r.name === "settings") {
     showSettings();
   } else if (r.name === "help") {
-    app.replaceChildren(createHelpPage().el);
+    help = createHelpPage();
+    app.replaceChildren(help.el);
     keepStream();
   } else {
     app.replaceChildren(createUnknownPage().el);

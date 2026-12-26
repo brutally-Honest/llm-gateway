@@ -1,8 +1,8 @@
 # macOS check for v1
 
-Run on 2026-11-20 at `4d778f4` (main), on the work Mac, by hand from a plain Claude Code
+Run on 2026-11-20 at `4d778f4` (main), on a Mac, by hand from a plain Claude Code
 session that was never routed through the gateway. Every gateway test used `claude -p` in a
-fresh login shell with the personal login (`CLAUDE_CONFIG_DIR=$HOME/.claude-personal`). The
+fresh login shell with its own Claude config folder (`CLAUDE_CONFIG_DIR`). The
 scratch project was a new git repo at `~/Desktop/real/gw-mac-test`.
 
 ## Environment
@@ -10,16 +10,12 @@ scratch project was a new git repo at `~/Desktop/real/gw-mac-test`.
 | Item | Value |
 |---|---|
 | macOS | 26.5.2 (25F84) |
-| Chip | Apple M4 Pro, arm64 |
 | Go | 1.25.4 darwin/arm64 |
 | Node | 26.12.0 (Homebrew) |
 | Claude Code | 2.1.329 |
-| Claude account (`~/.claude-personal`) | personal account, claude.ai login, Pro plan |
-| Repo git user.email | personal address, not a company one |
 | Homebrew | present (`/opt/homebrew/bin/brew`) |
 | Docker | Docker Desktop, engine 29.6.1 |
 | Shell | zsh; `~/.zshrc:13` already puts `~/.local/bin` first on PATH |
-| System locale | `LANG=en_IN.UTF-8` (Node resolves `en-IN`) |
 | Checksum tools | `/sbin/sha256sum` (new in macOS 26) and `/usr/bin/shasum` |
 
 ## Managed settings
@@ -189,8 +185,8 @@ add `"NODE_USE_ENV_PROXY": "1"` to the settings `env` block
   wording `install the tar package`; on darwin install.sh correctly prints `install it (with
   Homebrew: brew install tar)`. Suspected fix: fake `uname` as Linux in that test, or expect
   the darwin wording on darwin.
-- **Locale** — `internal/ui/webtest/sessions-page.test.js:259` expects `Nov 10, …`; with the
-  Mac's `en_IN` locale `startText` (`internal/ui/web/sessions-page.js:179`,
+- **Locale** — `internal/ui/webtest/sessions-page.test.js:259` expects `Nov 10, …`; with a
+  non-US locale `startText` (`internal/ui/web/sessions-page.js:179`,
   `toLocaleDateString(undefined, …)`) gives `10 Nov, 6:09 am`. Passes 114/114 with
   `LANG=en_US.UTF-8`. Suspected fix: pin the locale in the web tests.
 
@@ -281,7 +277,7 @@ gateway's own ports and fails. Suspected fix: fall back to `/usr/sbin/lsof`.
 ## Is this Mac ready for v1?
 
 Not yet. The install, launchd service, doctor, capture, cost, effects, sandbox routing,
-KeepAlive, uninstall and the observability stack all work on macOS 26.5.2 / M4 Pro. Fix
+KeepAlive, uninstall and the observability stack all work on macOS 26.5.2. Fix
 first:
 - B2: reinstalling over a running gateway fails half the time or more and leaves it down.
 - B1: before v1, as decided.

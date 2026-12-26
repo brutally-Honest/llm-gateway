@@ -26,6 +26,8 @@ It never changes the installed gateway, its config, its service or its store.
 
 ## Check 2: Mac, after the merge
 
+**Replaced by check 2 of [074](074-docs-and-fixes.md)**, which covers both pull requests: do that one.
+
 **Proves:** the merged build installs over the one that runs there, and its pages work.
 
 ```sh

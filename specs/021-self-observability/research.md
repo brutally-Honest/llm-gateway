@@ -7,9 +7,9 @@ feature: 021-self-observability
 <!-- Answer by changing "(open)" to "(answered)" and writing the answer underneath. -->
 
 ## Decisions
-- D1 (2026-11-15) — Karthik: built by hand, no agent-loop kit (no /al-* commands), so
+- D1 (2026-11-15) — the owner: built by hand, no agent-loop kit (no /al-* commands), so
   spec.md stays a draft with no approval stamps and there is no tasks.md. Decided by
-  Karthik before the build: /metrics always on, served on the UI and API listeners only;
+  the owner before the build: /metrics always on, served on the UI and API listeners only;
   a separate compose file for Prometheus, Grafana and Jaeger, the gateway itself staying
   under systemd; every port on 127.0.0.1; low-cardinality metrics in the seven groups of
   the spec; OTel spans for one path (a proxied model call), off by default, OTLP endpoint
@@ -93,7 +93,7 @@ feature: 021-self-observability
   repo (one row per metric group, 17 panels); error and drop panels count over the last
   hour, quantiles over 5 minutes, refresh 10 s. `TestDashboard_QueriesOnlyExposedMetrics`
   ties it to the gateway's real scrape.
-- D16 (2026-11-15) — Karthik's edge case, on the real gateway: tracing on, Jaeger
+- D16 (2026-11-15) — the owner's edge case, on the real gateway: tracing on, Jaeger
   stopped (`docker compose … stop jaeger`), real `claude -p --model haiku` calls.
   Model calls kept working: 0 non-200s among 16 calls in the 3-minute window, and the
   gateway's own numbers did not move. Median call duration (access log, status 200) was
@@ -114,7 +114,7 @@ feature: 021-self-observability
   first span rather than at the first export, and a stop with spans queued takes the
   whole 2 s flush timeout; calls are unaffected. Measurements in
   specs/059-otel-1.48/research.md.
-- D17 (2026-11-15) — Karthik accepted the real-gateway check. Afterwards: the config is
+- D17 (2026-11-15) — the owner accepted the real-gateway check. Afterwards: the config is
   restored from `config.yaml.bak-021` (byte-identical, tracing off again by default) and
   the gateway restarted; the stack is stopped (`make observability-down`, volumes kept),
   as it was not running before the check. The service keeps this branch's build
@@ -146,7 +146,7 @@ Connection refused`. docker0 is 172.17.0.1/16. (D12)
 
 ### Real-gateway check (2026-11-15, docs/manual-checks/021-self-observability.md)
 Build 6608bd1 installed first (binary kept as `~/.local/bin/gateway.bak-021`; config
-kept as `config.yaml.bak-021`, `tracing.enabled: true` appended with Karthik's
+kept as `config.yaml.bak-021`, `tracing.enabled: true` appended with the owner's
 go-ahead), then 06e6211 after the check showed `ui p50/p99` lines in the model-call
 latency panel (pre-created `listener=ui, proxied=true` series the UI can never fill;
 fixed in 06e6211). Stack via `make observability-up` (Linux override). Claude Code calls
@@ -176,7 +176,7 @@ times alone, 25 times under parallel load from three other packages, and in the 
 
 ### Benchmark: the proxy hot path (2026-11-15)
 `go test -run '^$' -bench ProxyHotPath -benchtime 3s -count 6 ./internal/observability`
-(AMD Ryzen 5 5600G, 12 threads, go1.25.4). One streamed model call per op, run in
+(a Linux desktop, go1.25.4). One streamed model call per op, run in
 parallel over keep-alive loopback connections: client → gateway (capture on into a
 store that does nothing) → local SSE upstream (6 events) → client reads it whole. So an
 op includes the client, the upstream and loopback, not just the gateway. Medians of 6:

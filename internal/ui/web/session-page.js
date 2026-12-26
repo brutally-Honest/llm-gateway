@@ -6,7 +6,7 @@ import { TERMS, agentName, clientName, shownTitle, termHelp, worded } from "./te
 import { chip, failedBox, focusable, lookChips, segment, stateBox, strip, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
-import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
+import { agentSwitch, agentTree, createAgentsBox, startedBy } from "./agents-view.js";
 import { createToolsTab } from "./tools-tab.js";
 import { betweenNode, failedCount, reveal, setTextMode, textMode, turnClock, turnNode, turnTitle, updateTurn } from "./story.js";
 
@@ -438,18 +438,24 @@ export function createSessionPage(ctx = {}) {
       if (more.length) b.title = more.join(" · ");
       b.append(el("span", "n", t.n ? String(t.n) : "·"), prompt, meta);
     }
-    for (const a of mode === "agents" ? view.agents || [] : []) {
-      const b = entry(`agent-${a.id}`, "toc-item agent-item", () => agentsBox.open(a.id));
-      b.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
+    for (const { agent: a, starter } of mode === "agents" ? agentTree(view.agents || []) : []) {
+      const b = entry(`agent-${a.id}`, starter ? "toc-item two" : "toc-item", () => agentsBox.open(a.id));
       const state = a.state || { glyph: "·", word: "" };
       const sign = el("span", { failed: "n bad", running: "n ok" }[state.word] || "n", state.glyph);
       sign.title = state.word;
       sign.setAttribute("aria-label", state.word);
       const name = el("span", "p", agentName(a.name));
-      name.title = a.depth ? `${agentName(a.name)} (nested ${a.depth} deep)` : agentName(a.name);
+      name.title = agentName(a.name);
       const meta = el("span", "m");
       meta.append(el("span", "tm", dur((a.totals || {}).run_ms)));
-      b.append(sign, name, meta);
+      const words = el("span", "pp");
+      words.append(name);
+      if (starter) {
+        const by = el("span", "p by", startedBy(starter));
+        by.title = by.textContent;
+        words.append(by);
+      }
+      b.append(sign, words, meta);
     }
     entries = next;
     tocList.replaceChildren(...items);

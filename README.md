@@ -2,130 +2,112 @@
 
 [![verify](https://github.com/brutally-Honest/llm-gateway/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/brutally-Honest/llm-gateway/actions/workflows/verify.yml)
 
-## What it is
+**See what a coding agent actually did to your files and network, next to what the model asked
+it to do.** LLM Gateway runs on your own machine, between a coding agent and its model provider, and
+passes every call on unchanged. It is not tied to one agent or one provider: each one plugs in as an
+adapter. Claude Code with Anthropic is supported today. File changes come from checkpoints of the
+project folder, and network connections from what goes through the gateway's own proxy.
 
-An observability-first LLM gateway in Go. It sits between an LLM client and a provider,
-passes the traffic through unchanged, and records prompts, responses, tool calls, tokens
-and API-equivalent cost. It is not a harness: it never runs agents, executes tools or
-edits files. It is built to be client- and provider-agnostic.
+![The sessions list, one session, its third turn, and the diff of a file that turn changed (made-up data)](docs/images/demo.gif)
 
-Today Claude Code is the only built client and Anthropic Messages is the only built
-protocol. Other clients and providers are designed for, not built
-([PLAN.md §3](PLAN.md#3-client-support)).
+## Why it is useful
 
-## Who it is for
-
-Someone who runs Claude Code on their own Linux or macOS machine and wants to see what it
-does and what it would cost. New to this? Start with [docs/getting-started.md](docs/getting-started.md).
-
-The sessions list, one session's page, one turn of a session in full, and what each subagent
-of a session did (demo data, made by `docs/manual-checks/demo-screenshots.sh`; GitHub shows
-the light or dark one to match your theme):
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.png">
-  <img alt="The sessions list: tiles for sessions, model calls, files changed, sites, tokens and API-equivalent cost, then one row per session with a box to tick it for export" src="docs/images/sessions-light.png" width="720">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.png">
-  <img alt="A session page: the turn list, the Export button, the session's time and context, and a Needs a look list of a failed edit, a failed call, an edit made outside a tool, changes that cannot be pinned to one tool call and a turn seen only by hooks" src="docs/images/session-light.png" width="720">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-turn-dark.png">
-  <img alt="One turn of a session: the prompt, the commands, the page fetched, the files edited and the answer" src="docs/images/session-turn-light.png" width="720">
-</picture>
+- **Check the work, not the summary.** The changed files with their diffs, the commands and the sites,
+  each with its turn and, where the evidence allows, the tool call behind it.
+- **See the problems first.** "Needs a look" lists what failed, secret files that were touched, and
+  changes made while no tool was running.
+- **Know what it costs.** Tokens and API-equivalent cost per session, model and subagent, on a
+  subscription too.
+- **Agents can use it too.** Almost everything the pages show is
+  [also a command with `--json`](docs/reference.md#every-ui-feature-and-its-command), so an agent can
+  read its own sessions, costs, file changes and failures.
+- **It hardly costs time.** It adds about 0.2 ms to a small call and 0.3 ms to one that carries
+  500 KB. This varies with the machine; here is
+  [how it is measured](docs/observability.md#what-the-gateway-adds-to-one-call).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-agents-dark.png">
-  <img alt="The Agents view of a session: three subagents, one nested under another, each with its state, model, calls, times, cost and a bar that shows when it ran" src="docs/images/session-agents-light.png" width="720">
+  <img alt="The Subagents view of a session: three subagents, one of them started by another, each with its state, model, calls, times, cost and a bar that shows when it ran" src="docs/images/session-agents-light.png" width="720">
 </picture>
 
-## What you see in the UI
-
-- A list of sessions, with prompts, subagents, tokens and API-equivalent cost.
-- Each session's tool calls, file changes and network connections, and which subagent did what.
-- Every file's changes across sessions, and how long each tool takes and what each model costs.
-- A "needs a look" list of failures and effects that cannot be pinned to a tool call.
-- Live updates while a session runs, and a banner when capture is degraded.
-
-Details: [docs/ui.md](docs/ui.md).
-
-## What it records and what it does not
-
-- Records model calls (prompts and responses), tool calls and results, tokens and cost.
-- Records file changes, and network connections made through its proxy. All Bash traffic goes through the proxy only when the optional sandbox is on.
-- Stores copies as sent, secrets in prompts and files included. Auth headers and keys are not stored.
-- Misses calls that do not go through the gateway, such as Claude Code's direct checks to `api.anthropic.com`.
-- Listens on loopback only and has no login.
-
-Details: [docs/what-gets-recorded.md](docs/what-gets-recorded.md).
-
 ## Install
+
+On Linux or macOS, with [Claude Code](https://claude.com/claude-code):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh
 ```
 
-The installer shows its plan and asks before it changes anything. To look first, end that
-line with `sh -s -- --check` or `sh -s -- --dry-run`. Every flag is in the
-[flags table](docs/install.md#one-line-installer); requirements are in
-[docs/install.md](docs/install.md#requirements).
-
-Or build from source (Go 1.26.12 or later), then run the installer from the build:
-
-```sh
-make build && ./bin/gateway install
-```
-
-When it finishes, open a new terminal and run `claude`.
-
-## Check it works
+It shows its plan and asks before it changes anything. With `sh -s -- --dry-run` in place of the last
+`sh`, it only shows it. Or build it yourself with Go 1.26.12 or later: `make build && ./bin/gateway install`.
+Then open a **new** terminal, run `claude`, and check that it works:
 
 ```sh
 gateway doctor
 ```
 
-Then open <http://127.0.0.1:7199> in a browser on the same machine. Use `claude`, and the
-session shows up there.
+Your sessions are at <http://127.0.0.1:7199>. `gateway uninstall` removes the service, the `claude`
+function and its settings, and keeps your config and data; with `--purge` it deletes those too.
 
-To stop, start or restart the gateway (for example after editing `config.yaml`), see
-[Stop, start and restart](docs/install.md#stop-start-and-restart).
+## How it compares
 
-## Uninstall
+What the linked pages say, read in December 2026. "Not in its docs" means that they do not mention it.
 
-```sh
-gateway uninstall            # removes the service, the claude function and the settings file
-gateway uninstall --purge    # also deletes the config folder and the default data folder
-```
+| | LLM Gateway | [Langfuse](https://langfuse.com/integrations/developer-tools/claude-code) ([plugin](https://github.com/langfuse/Claude-Observability-Plugin)) | [LiteLLM](https://docs.litellm.ai/docs/simple_proxy) ([Claude Code](https://docs.litellm.ai/docs/integrations/coding_tools/claude_code)) | [ccusage](https://github.com/ccusage/ccusage) |
+|---|---|---|---|---|
+| How it gets its data | Sits between the agent and its provider, plus the agent's hooks, folder checkpoints and a proxy | A Claude Code hook reads the transcript after each response | A gateway that your applications send their requests to | Reads the usage data that coding tools keep on your machine |
+| Best at | What one session did to your machine, turn by turn | Traces of prompts, tool calls, tokens and cost in a Langfuse project | One endpoint for 100+ providers, with keys, budgets and spend per user and team | Daily, weekly, monthly and session reports of tokens and cost, for 20 coding tools |
+| Where the data lives | On your machine | Langfuse Cloud, or a Langfuse you host | On the server you host, with PostgreSQL | On your machine |
+| Records file changes and network connections itself | Yes, within the [limits](#limits) below | Not in its docs | Not in its docs | Not in its docs |
 
-Plain `uninstall` keeps your config, your recorded data and the `gateway` binary. `--purge` keeps a data folder set with `capture.dir`, on macOS the logs in `~/Library/Logs/llm-gateway`, and the startup-error record under `~/.local/state/llm-gateway`.
+- **Langfuse is the better choice** when you want your traces in a hosted service, or already use it.
+- **LiteLLM is the better choice** when more than one person or application needs access, with keys
+  and budgets, or when you use many providers.
+- **ccusage is the better choice** when you only want the numbers, for several coding tools, with
+  nothing between them and the provider.
 
-## Contributing
+## Privacy
 
-`make setup` once, then `make verify` before you push.
+- What it records stays on your machine. Nothing is uploaded: no telemetry and no update check.
+  Traces of its own work are off by default; they hold sizes and times, never content.
+- It listens on loopback only and **has no login**, so any program on this machine can read it.
+- Prompts, files and answers are stored as sent, **with any secret in them**. Auth headers and API keys
+  in headers are not stored.
+
+[What gets recorded](docs/what-gets-recorded.md) has the details, and how fast the store grows.
+
+## Limits
+
+- **One agent and one provider today: Claude Code and Anthropic.** The design has room for others, but
+  none is built yet.
+- **Some things bypass it:** terminals opened before the install, `command claude`, the desktop app and
+  IDE extensions, and a few checks Claude Code makes with its provider directly.
+- **Files are seen at checkpoints:** the result between two of them, not every write in between.
+- **Not all Bash traffic is seen** unless the optional sandbox is on. Without it, only programs that use
+  the proxy settings are. HTTPS is never decrypted: you see the host, not the content.
+
+## Three decisions
+
+- **No root needed.** File changes are found by comparing the folder at each hook event, and
+  connections by being the proxy they go through. Watching the system itself would see every write, but
+  needs different code for each system or admin rights. [ADR 0014](docs/decisions/0014-effect-kind-and-no-root-sensors.md)
+- **Recording never slows or breaks a call.** Copies go into a queue of fixed size. When it is full, the
+  copy is dropped, logged and counted, and the page says so; the call goes on.
+  [ADR 0004](docs/decisions/0004-capture-store.md)
+- **It says when it does not know.** A change is tied to a tool call only on evidence. When several calls
+  could have made it, all are listed and none is picked. [ADR 0015](docs/decisions/0015-effect-attribution-at-read-time.md)
 
 ## Docs
 
-- [docs/getting-started.md](docs/getting-started.md): install and first use, in plain words.
-- [docs/what-gets-recorded.md](docs/what-gets-recorded.md): what is kept, what is missed, privacy, disk growth.
-- **Limitations:** [docs/what-gets-recorded.md](docs/what-gets-recorded.md): what the gateway misses and the known limits of v1.
-- **Roadmap:** [docs/roadmap.md](docs/roadmap.md): what comes next.
-- [CHANGELOG.md](CHANGELOG.md): what each release changed.
-- [docs/ui.md](docs/ui.md): the web UI, page by page.
-- [docs/architecture.md](docs/architecture.md): how the gateway is built.
-- [docs/install.md](docs/install.md): requirements, flags, doctor checks, paths, troubleshooting.
-- [docs/capture.md](docs/capture.md): what the capture store holds.
-- [docs/observability.md](docs/observability.md): the gateway's own metrics, traces and health.
-- [docs/clients/claude-code.md](docs/clients/claude-code.md): how Claude Code connects, and its limits.
-- [docs/clients/claude-code-hooks.md](docs/clients/claude-code-hooks.md): Claude Code hook events.
-- [docs/release-checklist.md](docs/release-checklist.md): the steps before a release.
-- [docs/decisions/](docs/decisions/): ADRs for decisions that are hard to reverse.
-- [PLAN.md](PLAN.md): the plan: goals, phases, stack and open questions.
-- [AGENTS.md](AGENTS.md): how work is done in this repo: workflow and rules.
+- **Use it:** [getting started](docs/getting-started.md) · [the web UI, page by page](docs/ui.md) ·
+  [install, upgrade and troubleshooting](docs/install.md) · [Claude Code](docs/clients/claude-code.md) and
+  [its hooks](docs/clients/claude-code-hooks.md)
+- **Look it up:** [API, JSON formats and read commands](docs/reference.md) · [the store](docs/capture.md) ·
+  [metrics and health](docs/observability.md) · [changelog](CHANGELOG.md)
+- **Work on it:** [architecture](docs/architecture.md) · [decisions](docs/decisions/) · [plan](PLAN.md) ·
+  [roadmap](docs/roadmap.md) · [how work is done here](AGENTS.md) · [release checklist](docs/release-checklist.md).
+  Run `make setup` once, and `make verify` before you push.
 
 ## License
 
-The code is under the MIT License: see [LICENSE](LICENSE). The Geist font the web UI uses
-is under the SIL Open Font License: see [docs/licenses/geist-OFL.txt](docs/licenses/geist-OFL.txt).
+[MIT](LICENSE). The Geist font in the web UI is under the [SIL Open Font License](docs/licenses/geist-OFL.txt).

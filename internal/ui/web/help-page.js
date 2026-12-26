@@ -2,14 +2,14 @@
 // keys and commands. Every word of it is HELP and TERMS in terms.js, which every tooltip reads too.
 import { el } from "./fmt.js";
 import { chip, titleRow } from "./parts.js";
-import { HELP, TERMS } from "./terms.js";
+import { HELP, TERMS, named } from "./terms.js";
 import { copyButton } from "./tool-card.js";
 
 // prose is a paragraph's text with what stands between backticks as a command to type; copy adds
 // a button that copies it.
 function prose(text, copy) {
   const p = el("p", "help-text");
-  text.split("`").forEach((part, i) => {
+  named(text).split("`").forEach((part, i) => {
     if (i % 2 === 0) {
       if (part) p.append(part);
       return;
@@ -28,7 +28,7 @@ function pair(term, text) {
   const d = el("div");
   const dt = el("dt");
   dt.append(...term);
-  d.append(dt, el("dd", "", text));
+  d.append(dt, el("dd", "", named(text)));
   return d;
 }
 
@@ -52,13 +52,16 @@ function body(section) {
 }
 
 // createHelpPage builds the page: the contents at the left, the sections beside it. A link of
-// the contents scrolls to its section and moves the focus there; the address stays #/help.
+// the contents scrolls to its section and moves the focus there; the address stays #/help. draw()
+// writes the sections again, once the client's name is known.
 export function createHelpPage() {
   const page = el("section", "page help-page");
   const toc = el("nav", "help-toc");
   toc.setAttribute("aria-label", "On this page");
   const sections = el("div", "help-sections");
   const links = [];
+  const redraw = []; // one for each section
+  const draw = () => redraw.forEach((f) => f());
   let picked = false;
   const mark = (link) => {
     for (const other of links) other.removeAttribute("aria-current");
@@ -70,7 +73,7 @@ export function createHelpPage() {
     h2.id = `help-${s.id}`;
     h2.tabIndex = -1;
     box.setAttribute("aria-labelledby", h2.id);
-    box.append(h2, ...body(s));
+    redraw.push(() => box.replaceChildren(h2, ...body(s)));
     sections.append(box);
     const link = el("a", "", s.title);
     link.href = "#/help";
@@ -84,6 +87,7 @@ export function createHelpPage() {
     links.push(link);
     toc.append(link);
   }
+  draw();
   mark(links[0]);
   // the contents follow the reading: the section nearest the top is marked. A picked section stays
   // marked until the reader scrolls on, as the last ones never reach the top.
@@ -103,5 +107,5 @@ export function createHelpPage() {
   const grid = el("div", "help-grid");
   grid.append(toc, sections);
   page.append(titleRow({ title: "Help" }).el, grid);
-  return { el: page };
+  return { el: page, draw };
 }

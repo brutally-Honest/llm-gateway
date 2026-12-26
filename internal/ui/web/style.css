@@ -7,13 +7,15 @@
 /* Four themes: a style (lean, stark) times dark or light. boot.js sets both before the first
    paint. Every text colour is at least 4.5:1 on every background it is drawn on. Green is live,
    active, ok and added; red failed, deleted and removed; amber needs a look. --key is ink in
-   Lean and violet in Stark: the main button, a link, what is picked. Charts are --bar, grey. */
+   Lean and violet in Stark: the main button, a link, what is picked. Charts are --bar, grey; the
+   three --tok greys are a context's input, what was read from the cache and what was written. */
 :root, :root[data-style="lean"][data-theme="dark"] {
   color-scheme: dark;
   --bg: #0a0a0b; --card: #151517; --panel: #1c1c1f; --sel: #2a2a2e; --border: #303035; --line: #232327;
   --text: #d4d4d8; --hi: #fafafa; --muted: #a1a1aa; --key: #fafafa; --on-key: #0a0a0b; --link: #fafafa;
   --ok: #4ade80; --ok-bg: #12281a; --bad: #f87171; --bad-bg: #2d1618; --warn: #fbbf24; --warn-bg: #2b2110;
   --live: #34d399; --bar: #71717a; --on-logo: #03231a;
+  --tok-in: #fafafa; --tok-read: #71717a; --tok-write: #b0b0b8;
   --logo-grad: linear-gradient(135deg, #6ee7b7, #34d399 50%, #2dd4bf);
   --scrim: #000000a6; --shadow: 0 16px 48px #000000a6;
 }
@@ -23,6 +25,7 @@
   --text: #3f3f46; --hi: #09090b; --muted: #5b5b64; --key: #09090b; --on-key: #ffffff; --link: #09090b;
   --ok: #166534; --ok-bg: #e8f5ec; --bad: #b91c1c; --bad-bg: #fdecec; --warn: #8a3f0c; --warn-bg: #fdf1e0;
   --live: #059669; --bar: #8f8f98; --on-logo: #ffffff;
+  --tok-in: #09090b; --tok-read: #8f8f98; --tok-write: #52525b;
   --logo-grad: linear-gradient(135deg, #065f46, #047857 50%, #0f766e);
   --scrim: #09090b66; --shadow: 0 16px 48px #09090b33;
 }
@@ -32,6 +35,7 @@
   --text: #e6e6e6; --hi: #f5f5f5; --muted: #9b9b9b; --key: #a594f9; --on-key: #0a0a0b; --link: #a594f9;
   --ok: #4cc38a; --ok-bg: #0f2519; --bad: #ef6b70; --bad-bg: #2a1416; --warn: #e3aa58; --warn-bg: #2a1f10;
   --live: #34d399; --bar: #77777c; --on-logo: #0a0a0b;
+  --tok-in: #f5f5f5; --tok-read: #77777c; --tok-write: #b2b2b6;
   --logo-grad: linear-gradient(#a594f9, #a594f9);
   --scrim: #000000b3; --shadow: 0 16px 48px #000000b3;
 }
@@ -41,6 +45,7 @@
   --text: #282a30; --hi: #111215; --muted: #5f5e67; --key: #5b4fd6; --on-key: #ffffff; --link: #5b4fd6;
   --ok: #0e6e44; --ok-bg: #e9f6ef; --bad: #c42e38; --bad-bg: #fcefef; --warn: #8f5000; --warn-bg: #fbf2e3;
   --live: #059669; --bar: #8d8b98; --on-logo: #ffffff;
+  --tok-in: #111215; --tok-read: #8d8b98; --tok-write: #55535e;
   --logo-grad: linear-gradient(#5b4fd6, #5b4fd6);
   --scrim: #11121566; --shadow: 0 16px 48px #11121533;
 }
@@ -177,14 +182,18 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .l1 { font-size: var(--fs-md); font-weight: 500; color: var(--hi); }
 .l2 { font-size: var(--fs-xs); color: var(--muted); }
 :root[data-style="stark"] .t thead th { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .02em; }
-/* a path: the file's name whole, the folder before it cut */
+/* a path: the file's name whole, the folder before it cut. The folder keeps the room of a letter
+   and its "…", under which a browser shows the letter alone. */
 .path { display: flex; min-width: 0; white-space: nowrap; }
-.path .dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.path .dir { flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.path .dir.whole { flex: none; min-width: 0; }
+.path .sep { flex: none; color: var(--muted); }
 .path .name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--hi); }
+.path .sep + .name { max-width: calc(100% - 2em); }
 /* the end of a list: the pager for a page's main list, "Show all N" for a list inside a page */
 .pager { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s3); min-height: var(--ctl); }
 .pager .pg-label { min-width: 13ch; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pager .pg-count { margin-left: auto; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager .pg-count { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 639px) {
   .pager { flex-wrap: wrap; }
 }
@@ -241,11 +250,11 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 pre { --fade-bg: var(--bg); --pad-b: var(--s2); }
 .md pre { --fade-bg: var(--sel); --pad-b: var(--s1); }
 .reminder-list pre { --fade-bg: var(--panel); }
-.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-costs > .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
-pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-costs > .sp-card-body::after {
+.chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .sessions-page > .sp-list, .files-box, .sp-card-body { --fade-bg: var(--card); --pad-b: 0px; }
+pre::after, .chapter .tx > .tx-b::after, .call-reply.is-capped .tx-b::after, .diff::after, .sessions-page > .sp-list::after, .files-box::after, .sp-card-body::after {
   content: ""; display: block; position: sticky; bottom: calc(-1 * var(--pad-b)); left: 0; z-index: 2; height: var(--s6); margin-top: calc(-1 * var(--s6)); opacity: 0;
   background: linear-gradient(to bottom, transparent, var(--fade-bg) 70%); pointer-events: none; }
-pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-costs > .sp-card-body.fades::after { opacity: 1; }
+pre.fades::after, .chapter .tx > .tx-b.fades::after, .call-reply.is-capped .tx-b.fades::after, .diff.fades::after, .sessions-page > .sp-list.fades::after, .files-box.fades::after, .sp-card-body.fades::after { opacity: 1; }
 /* a box with no height of its own never scrolls: no band */
 .chapter .tx-b .md pre::after, .chapter .tx-b pre.raw::after, .change-body pre.content::after, .call-reply:not(.is-capped) .tx-b pre::after, .change-body .diff::after { content: none; }
 /* a diff: added and removed lines by glyph and colour */
@@ -403,13 +412,17 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 }
 /* the card, the box of the sessions list and of the tables of the pages that still use card() */
 .sp-list { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-x: auto; }
-/* the sessions list is a box of fixed height that scrolls inside (029 fix 7): the window
-   height less what sits above and below it, so the pager is in view without scrolling the
-   page; short windows keep 360px. 280px is the bar, the title row, the strip, the filters,
-   the pager and the space between them. The height does not depend on the rows, the grey rows,
-   an empty state or the page, so the pager never moves (066). */
-.sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: 360px; overflow: auto; }
+/* the sessions list is a box of fixed height that scrolls inside (029 fix 7), never lower than
+   its header and seven rows (074). It does not depend on the rows, the grey rows, an empty state
+   or the page, so the pager never moves (066). With the range's two tables above it, it ends just
+   past the window's lower edge: every row in the window is whole, and the pager follows the last
+   one. Where the tables stand under it, 280px is what is above and below it, so that the pager is
+   in view: the bar, the title row, the strip, the filters, the pager and the space between. */
+.sessions-page > .sp-list { height: calc(100vh - var(--around)); min-height: calc(34px + 7 * var(--row-two)); overflow: auto; }
+.sessions-page { --around: 400px; }
+@media (max-width: 959px) {
 .sessions-page { --around: 280px; }
+}
 @media (max-width: 639px) {
 .sessions-page { --around: 440px; }
 }
@@ -467,6 +480,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-table tr.pending td.dur::before { width: 3rem; }
 .sl-table tr.pending td.look::before { width: 4rem; }
 /* grey rows while a page loads, the size of the real ones */
+.sl-loading.late { animation: wait-in 0s .2s backwards; }
 .sl-ghost-head { height: 32px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .sl-ghost { display: flex; flex-direction: column; justify-content: center; gap: var(--s2); height: var(--row-two); padding: 0 var(--s3); border-bottom: 1px solid var(--line); }
 .sl-ghost .skel { width: 40%; height: 12px; }
@@ -475,7 +489,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-foot { display: flex; align-items: center; gap: var(--s4); height: var(--ctl); }
 .sl-foot > .pager[hidden] { display: flex !important; visibility: hidden; }
 .sl-foot > .pager .pg-label { min-width: 17ch; }
-.sl-foot > .pager .pg-count { margin-left: 0; min-width: 12ch; white-space: nowrap; }
+.sl-foot > .pager .pg-count { min-width: 12ch; }
 .sessions-page .sp-status { display: flex; align-items: center; gap: var(--s3); min-width: 0; white-space: nowrap; font-size: var(--fs-sm); }
 .sessions-page .sp-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 639px) {
@@ -486,31 +500,44 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 /* one line, so a narrow column keeps the folder and cuts the model */
 .sl-table a.splace { display: block; overflow: hidden; text-overflow: ellipsis; }
 }
-/* the range's two tables, side by side under the list, one above the other when narrow. Each
-   keeps one height while it loads, fails or changes range; the tool table's "Show all" makes it
-   longer, which only moves the line below. */
-.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--s5); margin-top: var(--s3); }
-.sp-cards.off { visibility: hidden; }
-@media (max-width: 1279px) {
-.sp-cards { grid-template-columns: minmax(0, 1fr); }
+/* the range's two tables, side by side over the search. Each is a box as high as a header and
+   four rows, whatever it holds: with more it scrolls inside, its header and "All models" staying
+   in view, with fewer the rest is empty. In a narrow window they stand one above the other under
+   the list, which comes first there. */
+.sp-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+@media (max-width: 959px) {
+.sp-cards { order: 1; grid-template-columns: minmax(0, 1fr); margin-top: var(--s3); }
+.sl-untied { order: 2; }
 }
-.sp-card { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.sp-card { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .sp-card-head { display: flex; align-items: baseline; gap: var(--s3); height: 24px; white-space: nowrap; overflow: hidden; }
 .sp-card-range { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-/* a header, five rows and "Show all": the cost table scrolls inside past that */
-.sp-card-body { min-height: 244px; overflow-x: auto; }
-.sp-costs > .sp-card-body { height: 244px; overflow: auto; }
-.sp-card-body > .state { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); min-height: 214px; }
-.card-t { min-width: 34rem; }
-.sp-card-body > .show-all { margin-top: var(--s2); }
+/* what the numbers leave out, a few words that are never cut: all of it on hover */
+.sp-card-note { flex: none; margin-left: auto; font-size: var(--fs-xs); color: var(--muted); }
+.sp-card-body { height: calc(34px + 4 * var(--row)); overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.sp-card-body > .state { height: 100%; justify-content: center; }
+.card-t { min-width: 34rem; border: 0; border-radius: 0; overflow: visible; }
+.card-t thead th { position: sticky; top: 0; z-index: 1; }
+.card-t tfoot td { position: sticky; bottom: 0; z-index: 1; }
+/* the band stands over the closing row, which stays in view */
+.sp-costs > .sp-card-body::after { bottom: var(--row); }
 .card-t th.w-calls { width: 4rem; }
 .card-t th.w-failed { width: 4.5rem; }
 .card-t th.w-time { width: 5.5rem; }
 .card-t th.w-cost { width: 6.25rem; }
+/* two half-width tables in a small window: closer columns, so that none scrolls sideways */
+@media (min-width: 960px) and (max-width: 1279px) {
+.sp-cards { gap: var(--s3); }
+.card-t { min-width: 0; }
+.card-t th, .card-t td { padding: 0 var(--s2); }
+.card-t th.w-calls { width: 3.5rem; }
+.card-t th.w-failed { width: 4rem; }
+.card-t th.w-time { width: 4.5rem; }
+.card-t th.w-cost { width: 5rem; }
+}
 .card-t td.bad { color: var(--bad); font-weight: 600; }
 .card-t td.muted { color: var(--muted); }
 .card-t tbody td.name, .tools-t tbody th { font-weight: 600; color: var(--hi); }
-.sp-card-note { height: 20px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
 /* what is tied to no session: one quiet line at the end */
 .sl-untied { min-height: 20px; margin: 0; color: var(--muted); }
 /* the guided empty page */
@@ -586,6 +613,10 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .toc-item .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .toc-item .n.bad { color: var(--bad); } .toc-item .n.ok { color: var(--ok); }
 .toc-item .p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-item .pp { display: flex; flex-direction: column; min-width: 0; }
+/* a subagent another one started says so under its name */
+.toc-item.two { height: var(--row-two); }
+.toc-item .p.by { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 .toc-item .m { display: flex; gap: var(--s1); font-size: var(--fs-xs); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .toc-item .m .bad { color: var(--bad); font-weight: 600; }
 .toc-item .m .ok { color: var(--ok); }
@@ -768,11 +799,13 @@ ul.effs .linkish code { color: var(--link); }
 .t.list td .one-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
 .t.list .c-turn .linkish, .t.list td .host { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
 /* a narrow page: the first column, the names, keeps its room */
-@media (max-width: 959px) {
-  .t.list .c-what { width: 8.25rem; }
+@media (max-width: 1279px) {
+  .t.list .c-what { width: 7.5rem; }
   .t.list .c-num { width: 5.5rem; }
-  .t.list .c-turn { width: 8rem; }
-  .t.list .c-act { width: 5rem; }
+  .t.list .c-turn { width: 6.5rem; }
+  .t.list .c-act { width: 4.5rem; }
+}
+@media (max-width: 959px) {
   .t.list .c-bytes { width: 10rem; }
   .t.sites-t .c-num { width: 7.5rem; }
 }
@@ -780,9 +813,10 @@ ul.effs .linkish code { color: var(--link); }
 .ctxchart { display: flex; gap: var(--s1); }
 .ctxchart .ct { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .ctxchart .bars { display: flex; align-items: flex-end; height: 104px; border-bottom: 1px solid var(--border); }
-.ctxchart .tbar { display: flex; flex-direction: column; justify-content: flex-start; flex: 1; height: 100%; transform-origin: bottom; background: color-mix(in srgb, var(--bar) 55%, transparent); border-radius: 2px 2px 0 0; overflow: hidden; }
-/* the darker cap is what the turn added since its first call */
-.ctxchart .tbar .cap { display: block; flex-basis: 0; background: var(--bar); }
+.ctxchart .tbar { display: flex; flex-direction: column; justify-content: flex-start; flex: 1; height: 100%; transform-origin: bottom; background: var(--tok-read); border-radius: 2px 2px 0 0; overflow: hidden; }
+/* the cap is what the turn added since its first call, in the grey of what is written to the
+   cache; what it began with was read from it */
+.ctxchart .tbar .cap { display: block; flex-basis: 0; background: var(--tok-write); }
 .ctxchart .tbar .rest { display: block; flex-basis: 0; }
 .ctxchart .tbar:hover, .ctxchart .tbar:focus-visible { background: var(--muted); }
 .ctxchart .tbar:hover .cap, .ctxchart .tbar:focus-visible .cap { background: var(--hi); }
@@ -797,7 +831,7 @@ ul.effs .linkish code { color: var(--link); }
 .story.on-agents > .turn, .story.on-agents > .btwentry { display: none; }
 .agents[hidden] { display: none; }
 .agents { display: flex; flex-direction: column; gap: var(--s3); }
-.agent-group { --in: calc(var(--depth, 0) * 20px); overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
+.agent-group { overflow: hidden; scroll-margin-top: calc(var(--head-h) + var(--tabs-h) + var(--s3)); }
 .agent-head { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
 .agent-head h2 { font-size: var(--fs-md); }
 .agent-head .fold { text-align: left; overflow-wrap: anywhere; color: var(--hi); }
@@ -806,8 +840,6 @@ ul.effs .linkish code { color: var(--link); }
 .agent-state.bad { color: var(--bad); } .agent-state.ok { color: var(--ok); }
 .guess-mark { border: 1px dashed var(--border); border-radius: var(--radius); padding: 0 var(--s1); color: var(--muted); }
 .agent-guess { padding: var(--s2) var(--s4) 0; }
-/* a nested agent's words are indented and its bars are not: every track is one clock */
-.agent-head > :not(.track), .agent-group > .fold-body { margin-left: var(--in); }
 .agent-none { padding: var(--s3) var(--s4); }
 /* one bar per run, placed on the session's clock, so agents that ran at once line up */
 .track { position: relative; height: 6px; border-radius: var(--radius); background: var(--sel); }
@@ -816,7 +848,6 @@ ul.effs .linkish code { color: var(--link); }
 .run h3 { font-size: var(--fs-xs); color: var(--muted); }
 .run .tx { display: flex; flex-direction: column; gap: var(--s1); }
 .agent-group .fold-body > .steps { padding-block: var(--s2); }
-.toc-item.agent-item { padding-left: calc(var(--s2) + var(--depth, 0) * var(--s3)); }
 .reads p { margin: var(--s1) 0 0; }
 .spawned { white-space: normal; }
 /* a ! command: its own mark in the list and on its card */
@@ -849,7 +880,6 @@ ul.effs .linkish code { color: var(--link); }
   .strip .look-fact { min-width: 0; }
   .look-list li { flex-wrap: wrap; }
   ul.effs > li { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .agent-group { --in: calc(var(--depth, 0) * 8px); }
 }
 /* ==== end: session ==== */
 
@@ -901,10 +931,9 @@ dialog.call-details > .call-scrim, dialog.call-details > .call-scrim:hover { top
 .call-jump .jump:hover, .call-jump .jump:focus-visible { color: var(--hi); background: var(--sel); }
 .ctx-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius); overflow: hidden; background: var(--sel); }
 .ctx-bar i { display: block; flex-basis: 0; }
-.ctx-bar .in, .sw-in dt::before { background: var(--text); }
-.ctx-bar .cr, .sw-cr dt::before { background: var(--link); }
-.ctx-bar .cw, .sw-cw dt::before { background: var(--hi); }
-/* Lean's model colour and accent are the same green, so cache read takes the muted ink */
+.ctx-bar .in, .sw-in dt::before { background: var(--tok-in); }
+.ctx-bar .cr, .sw-cr dt::before { background: var(--tok-read); }
+.ctx-bar .cw, .sw-cw dt::before { background: var(--tok-write); }
 .ctx-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
 .ctx-counts dd { font-size: var(--fs-lg); }
 .ctx-counts .sw-in dt::before, .ctx-counts .sw-cr dt::before, .ctx-counts .sw-cw dt::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--s1); border-radius: 50%; }

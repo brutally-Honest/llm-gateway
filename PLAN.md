@@ -6,16 +6,16 @@
 
 ## 1. Goal
 
-An **observability-first LLM gateway**, written in Go. It sits between any LLM client and any LLM provider, and lets me see exactly what flows through: prompts, responses, tool calls, tool results, tokens, cost. Rate limiting, cost controls, and routing come after observability.
+An **observability-first LLM gateway**, written in Go. It sits between any LLM client and any LLM provider, and lets you see exactly what flows through: prompts, responses, tool calls, tool results, tokens, cost. Rate limiting, cost controls, and routing come after observability.
 
 **What it is not:**
 - **Not a harness.** It doesn't run agents, execute tools, or edit files. The harness (Claude Code, Codex, …) stays in charge. The gateway only watches the traffic.
-- **Not tied to one vendor.** Claude Code is the first client because it's what I use today. The design must let Codex, Gemini CLI, Antigravity, OpenCode, Cline, plain apps, and future clients plug in without changing the core.
+- **Not tied to one vendor.** Claude Code is the first client, the first one built. The design must let Codex, Gemini CLI, Antigravity, OpenCode, Cline, plain apps, and future clients plug in without changing the core.
 
 Why it exists:
-1. Observe my own agent and LLM usage (primary).
+1. Observe your own agent and LLM usage (primary).
 2. Learn LLM backend internals: streaming proxies, provider protocols, cost accounting.
-3. A deployable, well-reasoned system for my resume, not a toy.
+3. A deployable, well-reasoned system, not a toy.
 
 ## 2. Agnosticism: the central design principle
 
@@ -47,7 +47,7 @@ The gateway is agnostic along **three independent axes**. Each can be extended w
 
 ### Scale: local single-user now, extendable later
 
-v1 runs **on my machine, for me only**. It must be able to grow into a team or hosted gateway without a rewrite.
+v1 runs **on one machine, for one user**. It must be able to grow into a team or hosted gateway without a rewrite.
 
 **Rule: build the seam, not the feature.** Like a house with plumbing stubs capped behind the wall for a future bathroom: v1 pays the small cost of the pipe, not the cost of the bathroom.
 
@@ -138,19 +138,19 @@ Later, each as a new adapter or profile: OpenAI Responses (Codex), OpenAI Chat C
 
 ## 8. Tech stack and why
 
-Status: **Decided** = settled; **Proposed** = my default, confirmed in the phase's spec; **Open** = see §9.
+Status: **Decided** = settled; **Proposed** = the default, confirmed in the phase's spec; **Open** = see §9.
 
 | Area | Choice | Why | Rejected, and why | Status | Needed from |
 |---|---|---|---|---|---|
-| Language | **Go** | Goroutines are cheap (~2 KB each vs ~1 MB per OS thread), so one goroutine per stream scales. `net/http` + `http.Flusher` give first-class streaming. Ships as a single static binary, which suits a local tool. It's also a learning goal. | **Node.js:** I'm stronger in it and it's great at I/O, but parsing and hashing large bodies compete with proxying on one event loop, and it teaches me less. **Rust:** the best raw performance, but a much slower iteration speed for a solo project. | Decided | Phase 0 |
+| Language | **Go** | Goroutines are cheap (~2 KB each vs ~1 MB per OS thread), so one goroutine per stream scales. `net/http` + `http.Flusher` give first-class streaming. Ships as a single static binary, which suits a local tool. It's also a learning goal. | **Node.js:** more familiar and great at I/O, but parsing and hashing large bodies compete with proxying on one event loop, and there is less to learn from it. **Rust:** the best raw performance, but a much slower iteration speed for a solo project. | Decided | Phase 0 |
 | HTTP router | **chi** | Built on plain `net/http` handlers, so the stdlib proxy, `http.Flusher`, and all middleware work unchanged. Explicit middleware chain; minimal magic. | **Gin:** its own context type; less idiomatic middleware. **Fiber:** built on `fasthttp`, *not* `net/http`, which breaks `httputil.ReverseProxy` and standard streaming — a dealbreaker for a proxy. | Decided | Phase 0 |
-| Proxy engine | **`httputil.ReverseProxy`** with a `Rewrite` hook; the response body is wrapped to tee bytes into capture | Already handles hop-by-hop headers, `X-Forwarded-*`, and immediate flushing of `text/event-stream`. Those edge cases would otherwise be mine to rediscover. | **Hand-rolled proxy:** more to learn, but re-implements solved edge cases and is where fidelity bugs hide. Kept as a fallback if a protocol needs control the stdlib can't give. | Decided ([ADR 0003](docs/decisions/0003-reverseproxy-with-rewrite-as-proxy-engine.md)) | Phase 1 |
-| Capture pipeline | **In-process bounded channel + worker goroutines**; when full, drop and count rather than block | Keeps "capture never blocks" true with zero extra infrastructure. The counter makes loss visible instead of silent. | **Kafka:** I know it from production, but it's a whole broker for one user on one machine. Revisit if multiple gateway instances ever exist. **Synchronous writes:** add storage latency to every token of every stream. | Decided ([ADR 0004](docs/decisions/0004-capture-store.md)) | Phase 2 |
+| Proxy engine | **`httputil.ReverseProxy`** with a `Rewrite` hook; the response body is wrapped to tee bytes into capture | Already handles hop-by-hop headers, `X-Forwarded-*`, and immediate flushing of `text/event-stream`. Those edge cases would otherwise have to be rediscovered. | **Hand-rolled proxy:** more to learn, but re-implements solved edge cases and is where fidelity bugs hide. Kept as a fallback if a protocol needs control the stdlib can't give. | Decided ([ADR 0003](docs/decisions/0003-reverseproxy-with-rewrite-as-proxy-engine.md)) | Phase 1 |
+| Capture pipeline | **In-process bounded channel + worker goroutines**; when full, drop and count rather than block | Keeps "capture never blocks" true with zero extra infrastructure. The counter makes loss visible instead of silent. | **Kafka:** familiar from production, but it's a whole broker for one user on one machine. Revisit if multiple gateway instances ever exist. **Synchronous writes:** add storage latency to every token of every stream. | Decided ([ADR 0004](docs/decisions/0004-capture-store.md)) | Phase 2 |
 | Capture store | **SQLite** (pure-Go `modernc.org/sqlite`, WAL) for the index and events + **zstd-compressed content-addressed blob files** for bodies | Zero-ops single file, still SQL, and one user has no concurrent-writer problem. Content addressing dedups identical bodies and parsed content for free. The pure-Go driver keeps the binary static (no cgo). | **PostgreSQL:** strong for cost queries, but heavy to run for one user; revisit if it goes multi-user. **MongoDB:** weaker for cost aggregation joins. **Everything in SQLite:** large bodies bloat the database and its WAL for no gain. **`mattn/go-sqlite3`:** needs cgo. | Decided ([ADR 0004](docs/decisions/0004-capture-store.md)) | Phase 2 |
 | Rate-limit state | **In-memory fixed-window limiter** behind a `Limiter` strategy for v1; **Redis** + Lua token bucket deferred to multi-instance use | One process needs no shared state, so no new runtime service. The `Limiter` interface lets the Redis strategy (atomic check-and-decrement across instances) replace it without changing the middleware. | **Redis + Lua token bucket now:** atomic across instances and keeps the process stateless, but adds a runtime service for a single local process. Its counts also live outside the process, so it is the planned strategy once instances exist. | Revised for v1: in-memory, a documented temporary exception to §5 ([ADR 0008](docs/decisions/0008-in-memory-fixed-window-limiter.md)); Redis deferred | Phase 5 |
 | Config | **One YAML file** (listeners, upstreams, capture, hooks, UI, rate limits, effects, tracing), parsed with **`go.yaml.in/yaml/v3`**; **secrets only from env vars** | Changing an upstream or a limit is a config edit, not code. Prices ship with the protocol adapter (Phase 9) and client profiles are code. Secrets never sit in a file that could be committed. | **DB-backed config:** needed for an admin UI, which is out of scope. **Env-only:** unreadable for nested pricing and routing tables. | Decided ([ADR 0002](docs/decisions/0002-config-format-and-loader.md)) | Phase 0 |
 | Logging | **zap** (structured JSON) | Very low allocation on the hot path; mature; structured fields make logs queryable by session or request ID. | **`log/slog`** (stdlib): a credible option with no dependency. zap was already chosen and can sit behind a slog handler, so switching later is cheap. | Decided | Phase 0 |
-| Metrics | **Prometheus + Grafana** | The de-facto standard. Pull-based, so no agent is needed. Histograms give p50/p99 latency overhead, one of my learning goals. | **StatsD:** no native histograms/percentiles. **Datadog etc.:** SaaS, costs money, and data leaves my machine. | Decided | Phase 8 |
+| Metrics | **Prometheus + Grafana** | The de-facto standard. Pull-based, so no agent is needed. Histograms give p50/p99 latency overhead, one of the learning goals. | **StatsD:** no native histograms/percentiles. **Datadog etc.:** SaaS, costs money, and data leaves the machine. | Decided | Phase 8 |
 | Tracing | **OpenTelemetry → Jaeger** | OTel is vendor-neutral, which matches the agnostic principle: the backend can swap without code changes. Jaeger gives a local UI in one container. | **Vendor SDKs:** lock-in. **Grafana Tempo:** fine, but needs more setup to browse locally than Jaeger. | Decided | Phase 8 |
 | Token estimation | **None in v1**: cost uses the provider-reported usage. **tiktoken-go** is the choice if an OpenAI-family protocol is added | An independent count would audit provider-reported usage. | tiktoken's accuracy for non-OpenAI tokenizers (Claude, Gemini) is the problem in OQ-4. | **Deferred** with OQ-4 | — |
 | Testing | **Table-driven tests, `-race`, recorded stream fixtures** per protocol (testcontainers-go is not used: v1 has no Redis or DB service to test against) | Race detector catches tee/capture concurrency bugs. testcontainers gives real Redis/DB, not mocks that lie. Recorded real SSE streams (golden files) let each adapter be tested without live API calls or cost. | **Mocked stores only:** they pass while the real thing fails. **Live-API tests in CI:** cost money and flake. | Decided | Phase 0 |
@@ -167,9 +167,9 @@ Each is resolved in the named phase's spec and recorded as an ADR. The leaning i
 **OQ-1. Where are captured exchanges stored?** *(decide by Phase 2)* **Resolved:** SQLite for the index and events + zstd content-addressed blob files for bodies ([ADR 0004](docs/decisions/0004-capture-store.md)).
 - **Why it matters:** harnesses resend the *whole conversation* on every turn. A long Claude Code session produces many near-identical 100 KB+ requests, so storage grows roughly quadratically unless request bodies are deduplicated.
 - **Options:**
-  - **PostgreSQL:** the original choice; strong for relational cost queries; heavier to run; new to me (I don't use SQL today).
+  - **PostgreSQL:** the original choice; strong for relational cost queries; heavier to run; less familiar.
   - **SQLite:** zero-ops single file, ideal for one user; still SQL; weak for concurrent writers (not a problem locally).
-  - **MongoDB:** bodies are JSON documents anyway; I have production experience; weaker for cost aggregation joins.
+  - **MongoDB:** bodies are JSON documents anyway; familiar from production; weaker for cost aggregation joins.
   - **Content-addressed blob files + a small index:** dedup comes naturally (same bytes → same hash); needs one of the above for the index.
 - **Leaning:** SQLite for the index and events + content-addressed blobs for bodies. Revisit Postgres if it ever goes multi-user.
 
@@ -180,11 +180,11 @@ Each is resolved in the named phase's spec and recorded as an ADR. The leaning i
 
 **OQ-3. How is the gateway exposed to Cursor's servers?** *(decide by the former Phase 3)*
 **Withdrawn (Oct 2026): Cursor dropped from v1, see [ADR 0006](docs/decisions/0006-drop-cursor-from-v1.md).**
-- **Why it matters:** Cursor can't reach `localhost`. A tunnel makes my gateway reachable from the internet.
+- **Why it matters:** Cursor can't reach `localhost`. A tunnel makes the gateway reachable from the internet.
 - **Options:**
   - **Cloudflare Tunnel:** free, stable named URL.
   - **ngrok:** easiest to start; the free URL changes, so the Cursor setting must be updated each time.
-  - **Tailscale Funnel:** good if I already use Tailscale.
+  - **Tailscale Funnel:** good if Tailscale is already in use.
 - **Constraint regardless of choice:** gateway token auth on every externally reachable route.
 
 **OQ-4. How is usage audited for models whose tokenizer isn't public?** *(decide by Phase 9)* **Deferred** with AC44 (roadmap, Later): a usage audit needs the Console's usage records. Phase 9 prices the provider-reported usage as captured (spec 020).
@@ -193,14 +193,14 @@ Each is resolved in the named phase's spec and recorded as an ADR. The leaning i
 - **Leaning:** per-family tolerance in config, with provider count-tokens as an opt-in exact check.
 
 **OQ-5. Should secrets inside prompt and tool-result content be redacted?** *(decide by Phase 2)* **Resolved:** stored as-is on a trusted machine, protected by `0700`/`0600` permissions; masking is a later opt-in ([ADR 0005](docs/decisions/0005-secrets-in-captured-content.md)).
-- **Why it matters:** agents routinely read `.env` files, run `env`, or print tokens. Those land in tool results, and then in my capture store.
+- **Why it matters:** agents routinely read `.env` files, run `env`, or print tokens. Those land in tool results, and then in the capture store.
 - **Options:** store as-is (the machine is trusted, fidelity is highest); scan with secret patterns and mask before storage; encrypt the store at rest.
 - **Trade-off:** masking changes the captured copy, never the forwarded traffic, but the timeline then shows less than what the model actually saw.
 
 **OQ-6. How much of Cursor actually flows through a custom base URL?** *(verify in the former Phase 3)*
 **Withdrawn (Oct 2026): Cursor dropped from v1, see [ADR 0006](docs/decisions/0006-drop-cursor-from-v1.md).**
 - **Why it matters:** sources disagree on whether agent mode and sub-agents use the custom key. If most agent traffic bypasses the gateway, Cursor observability is shallow.
-- **How to resolve:** test empirically on my Cursor version and record the result in `docs/clients/cursor.md`.
+- **How to resolve:** test empirically on the Cursor version in use and record the result in `docs/clients/cursor.md`.
 
 **OQ-7. What is the viewer?** *(decide by Phase 3)* **Resolved:** a local CLI first, a web UI later ([ADR 0007](docs/decisions/0007-viewer-cli-first.md)).
 - **Options:** a CLI (fast to build, greppable); a small local web UI (better for long timelines and nested sub-agents); Grafana panels only (no custom code, but poor for reading conversations).
@@ -219,7 +219,7 @@ docs/decisions/            # ADRs: NNNN-title.md (context, decision, alternative
 docs/clients/              # one page per client: how to connect, known limits
 specs/
   003-sessions-and-timeline/
-    spec.md                # WHAT and WHY: drafted with me
+    spec.md                # WHAT and WHY: drafted with the human
     research.md            # decisions and notes: feature-local
   ...
 internal/

@@ -177,6 +177,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			}{true, h})
 		})
 		mountUncaptured(api, d)
+		mountClients(api, d)
 		if d.Reader != nil {
 			mountSessions(api, d)
 			mountToday(api, d)

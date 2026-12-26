@@ -20,7 +20,7 @@ about. Each topic has one owning page; this one only points to it.
   Detail: [claude-code.md](clients/claude-code.md#what-is-and-is-not-seen).
 - **Subagents and `!` commands.** Each call belongs to the main agent or to one
   subagent, and a subagent's calls are kept apart from the turns you typed. A subagent's
-  report or message to the main agent is a step in the turn that was open when it arrived,
+  report or message to the main agent is a line in the turn that was open when it arrived,
   not a turn of its own. A `!` command you ran is a turn of its own, with its output and
   the reply. The exit code, start time and duration of a `!` command are never sent, so
   they are never stored; the pages and the commands say "not reported". Detail:
@@ -100,8 +100,8 @@ connections this works because the `claude` function tags each launch
   not listed anywhere meanwhile.
 - A connection without a tag is linked to a session only when exactly one session has had a hook
   event in the last 10 minutes (`effects.network.active_window`) and has not ended. With two or
-  more such sessions, or none, it is stored as unassigned. Unassigned connections are listed on
-  the Sessions page; they are not shown under any session.
+  more such sessions, or none, it is not tied to a session. Such connections are not shown under
+  any session: a line under the sessions list leads to them.
 
 These have no tag:
 
@@ -176,17 +176,18 @@ is off by default. Further investigation of the sandbox is deferred until after 
 
 ## Day charts and daylight saving
 
-On the Sessions page, the 7 and 30 day ranges draw their tile sparklines per local day.
+On the Sessions page, the 7 and 30 day ranges draw the small chart in the strip of totals
+per local day.
 Hooks are counted by the hour, each in the day that holds the start of its hour. In a time
 zone whose daylight-saving shift is 30 minutes (Lord Howe Island, for one), a hook in that
-half hour can land in the next day's sparkline. The totals are exact.
+half hour can land in the next day's bar. The totals are exact.
 
 ## Disk growth
 
 The store grows without limit. For heavy use, expect very roughly hundreds of MB a day.
 It varies a lot with how you work. Nothing deletes old sessions on its own, unless you set
 `capture.keep_days`. To delete data older than a number of days, run `gateway prune
---older-than <N>d`, or use the Storage section of Settings (the gear) in the web UI; see
+--older-than <N>d`, or use the **Clean up** section of the Settings page in the web UI; see
 [capture.md](capture.md#6-cleanup). (Only the saved file baselines used for change detection
 are cleaned up, at session end or after 7 days.)
 

@@ -96,9 +96,12 @@ func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 	var subs map[string]bool
 	var usagesErr, subsErr error
 	var wg sync.WaitGroup
-	wg.Go(func() { usages, usagesErr = d.callUsages(ctx, c, exs) })
+	wg.Go(func() { usages, usagesErr = d.callUsages(ctx, exs) })
 	wg.Go(func() { subs, subsErr = d.subagentCalls(c, exs) })
 	wg.Wait()
+	if errors.Is(usagesErr, errReading) {
+		return CostsPage{}, errReading // whatever the headers say, asking again is the way on
+	}
 	if err := errors.Join(usagesErr, subsErr); err != nil {
 		return CostsPage{}, err
 	}
@@ -188,7 +191,7 @@ func (d Deps) getCosts(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	page, err := d.Costs(ctx, CostsQuery{Since: since})
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, d.Calls.whileReading(err))
 		return
 	}
 	writeJSON(w, page)

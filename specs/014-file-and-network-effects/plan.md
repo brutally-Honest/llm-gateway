@@ -355,7 +355,7 @@ git is missing) and loopback servers; no mocks of the code under test.
      with the default settings (sandbox off); two sessions at once leave connections
      unassigned. A separate sandbox-on run is optional and moved to the Mac check (step 11).
   10. Gateway stopped: `claude` prints the fallback line and plain Claude works; restart.
-  11. Steps 9 and 10 on the work Mac, plus the optional sandbox-on run of step 9.
+  11. Steps 9 and 10 on a Mac, plus the optional sandbox-on run of step 9.
 
 ## Risks
 - **`git status` on a huge repo is slow** → checkpoints lag but never block Claude (one running,
@@ -379,4 +379,4 @@ git is missing) and loopback servers; no mocks of the code under test.
 ## Open questions
 
 ## Changelog
-- v1 (2026-11-08) — first draft, with Karthik's answers to K1–K10 (research.md)
+- v1 (2026-11-08) — first draft, with the owner's answers to K1–K10 (research.md)

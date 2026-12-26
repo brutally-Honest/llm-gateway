@@ -534,18 +534,31 @@ func (b *builder) promptTurns() {
 		}
 		b.move(c, open)
 	}
+	alone := map[*vturn]bool{} // the turns of the prompts no call answered
 	for _, h := range hooks {
 		if !h.used {
 			t := &vturn{at: h.at, hookText: h.text, t: Turn{HooksOnly: true}}
 			if h.message {
 				t.t.Kind = TurnMessage
 			}
-			turns = append(turns, t)
+			turns, alone[t] = append(turns, t), true
 		}
 	}
 	sort.SliceStable(turns, func(i, j int) bool { return turns[i].at < turns[j].at })
 	for i, t := range turns {
 		t.t.N = i + 1
+	}
+	b.turns = turns
+	// A call that failed with nothing of its request stored cannot say which prompt it was
+	// for: a prompt that no other call answered, and that came just before it, was its own.
+	for _, c := range mains {
+		if !c.errored || c.fact.Thread >= 0 {
+			continue
+		}
+		if t := b.turnAt(c.start); alone[t] && t.at <= c.start {
+			t.t.HooksOnly, t.hookPrompt = false, t.hookText
+			b.move(c, t)
+		}
 	}
 	if before != nil && len(before.calls) > 0 {
 		turns = append([]*vturn{before}, turns...)
@@ -810,6 +823,9 @@ func (b *builder) totalsOf(calls []*vcall, tools []*vtool) Totals {
 		}
 		if !c.side {
 			model = append(model, [2]int64{c.start, c.end})
+			if c.ownErr {
+				t.Failed++
+			}
 		}
 	}
 	for _, x := range tools {

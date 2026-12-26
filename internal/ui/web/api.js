@@ -22,13 +22,17 @@ export async function getJSON(path, params = {}) {
   }
   if (!res.ok) {
     let msg = res.statusText;
+    let code = "";
     try {
-      msg = (await res.json()).error.message || msg;
+      const e = (await res.json()).error;
+      msg = e.message || msg;
+      code = e.code || "";
     } catch {
       // keep the status text
     }
     const err = msg ? new Error(msg) : unreachable();
     err.status = res.status;
+    if (code) err.code = code;
     throw err;
   }
   try {
@@ -36,6 +40,30 @@ export async function getJSON(path, params = {}) {
   } catch (cause) {
     throw unreachable(cause);
   }
+}
+
+// stillReading says whether err only means that the gateway has not read everything yet, as on
+// the first load of a long range of a big store. It reads on, so the way on is to ask again.
+export const stillReading = (err) => Boolean(err) && err.code === "still_reading";
+
+// askAgain calls fn after a moment, or in a hidden tab once the tab is seen, and returns what
+// calls it off.
+export function askAgain(fn, moment = 500) {
+  let off = false;
+  const go = () => {
+    if (off) return;
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", go, { once: true });
+      return;
+    }
+    off = true;
+    fn();
+  };
+  const timer = setTimeout(go, moment);
+  return () => {
+    off = true;
+    clearTimeout(timer);
+  };
 }
 
 // postJSON sends body as JSON to /api/<path> and resolves to the parsed answer. It is used for

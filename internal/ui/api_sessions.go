@@ -237,6 +237,19 @@ func buildSummary(id string, row store.SessionRow, st timeline.Stats, dg timelin
 	}
 }
 
+// inListOrder is a session's models, given by name, in the order the list names them: first
+// those of byUse, then the rest.
+func inListOrder(models, byUse []string) []string {
+	rank := func(m string) int {
+		if i := slices.Index(byUse, m); i >= 0 {
+			return i
+		}
+		return len(byUse)
+	}
+	slices.SortStableFunc(models, func(a, b string) int { return rank(a) - rank(b) })
+	return models
+}
+
 // sessionID is the opaque id of a session: its identity, base64url (D3).
 func sessionID(r store.SessionRow) string {
 	b, _ := json.Marshal([]string{r.PrincipalID, r.Client, r.SessionKey})
@@ -481,6 +494,7 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 			return nil, nil, err
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
+		sum.Models = inListOrder(sum.Models, memo.row.models)
 		// a session's title follows 016's rule, so a row never shows its key (017 AC1)
 		if memo.row.title != "" {
 			sum.Title = memo.row.title
@@ -599,6 +613,7 @@ func (d Deps) summarizeRowsNoWait(ctx context.Context, c *store.CtxReader, ids [
 			continue
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
+		sum.Models = inListOrder(sum.Models, memo.row.models)
 		if memo.row.title != "" {
 			sum.Title = memo.row.title
 		}
@@ -650,6 +665,10 @@ func (d Deps) ungroupedSummary(c *store.CtxReader, ex store.ExchangeRow, now tim
 		return sessionSummary{}, err
 	}
 	s.SessionKey = ""
+	// here the row is the call itself, so one that is no model call failed too
+	if ex.GatewayError != "" && s.Errors == 0 {
+		s.Errors, s.MainErrors = 1, 1
+	}
 	return s, nil
 }
 
@@ -742,7 +761,7 @@ func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
 		d.Digests.waitListIdle(ctx)
 		d.Views.waitIdle(ctx)
 		from := max(0, len(exs)-warmSlice)
-		if _, err = d.callUsages(ctx, c, exs[from:]); err == nil {
+		if _, err = d.callUsages(ctx, exs[from:]); err == nil {
 			_, err = d.subagentCalls(c, exs[from:])
 		}
 		exs = exs[:from]

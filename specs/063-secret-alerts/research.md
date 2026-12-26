@@ -28,7 +28,7 @@
 - (2026-12-24) **False alarms, commands:** every line of the repo's scripts, Makefile, workflows and docs was read as if it were a command: 21 lines had a hit, and each does name a secret file (`.env`, `id_rsa*`, `kubeconfig` and the like).
 - (2026-12-24) **False alarms, seeded sessions:** the three sessions of `TestSeed063` give the 6 alerts they were made for and no other; `.env.example` gives none.
 - (2026-12-24) What this does not show: a rate on real sessions. The user's own store was not read. A private key made for a test, or a JWT from a public tutorial, is still reported: the format cannot tell.
-- (2026-12-24) **Speed, 500 sessions** of 20 calls with 8 KiB of tool output each (`BenchmarkSecretAlerts500`, medians of 5 runs of 100, Ryzen 5 5600G). Off is the code path before this change.
+- (2026-12-24) **Speed, 500 sessions** of 20 calls with 8 KiB of tool output each (`BenchmarkSecretAlerts500`, medians of 5 runs of 100, a Linux desktop). Off is the code path before this change.
 
   | | Off | On |
   |---|---|---|

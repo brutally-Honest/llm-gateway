@@ -13,7 +13,7 @@
   column grows from about 320 px to 674 px; the table still fits with no sideways scroll.
 - **D2** (2026-11-21) C1 — Status is a glyph alone (● active, ■ ended, ◇ hooks only) in a
   narrow first column; the word is its hover and its accessible name (`role="img"`,
-  `aria-label`), and the header cell is named for screen readers. Karthik chose this over
+  `aria-label`), and the header cell is named for screen readers. The owner chose this over
   a glyph-and-word chip knowing it departs from spec 016 AC14 ("a status is always a
   glyph and a word"): the word is no longer visible. The three glyphs differ by shape, so
   colour is still never the only signal.
@@ -22,18 +22,18 @@
   captured"), which replaces 016 D33's "Sources already says hooks only".
 - **D4** (2026-11-21) C1 — The layout guard `sessionColumnKeepsItsMinimumAt1440` names
   `td.tools` in a selector it matches exactly, so that selector keeps `td.tools` (now
-  unused) rather than editing the guard. Offered to Karthik as a one-word guard cleanup.
+  unused) rather than editing the guard. Offered to the owner as a one-word guard cleanup.
 
 - **D5** (2026-11-21) C2 — Two styles only, Lean (Supabase x Linear: Inter, rounded, soft)
   and Stark (from the Clarity report style: Geist, square, mono caps labels). The old look
-  is not kept as a third style (Karthik). Lean is the default; any other stored value,
+  is not kept as a third style (the owner). Lean is the default; any other stored value,
   including an old "clarity", falls back to Lean.
 - **D6** (2026-11-21) C2 — Colours are one base per theme shared by both styles, plus a few
   per-style overrides (Stark keeps to black, white, violet and light blue: success is plain
   ink, warnings and added lines are light blue). Light was the same for both styles at
-  Karthik's request, and the dark base is darker (page #050505) so switching theme is not
+  the owner's request, and the dark base is darker (page #050505) so switching theme is not
   a jump in contrast; the switch eases over 200 ms, off for reduced motion.
-- **D7** (2026-11-21) C2 — Accent is the violet Karthik picked (#a594f9 for text in dark,
+- **D7** (2026-11-21) C2 — Accent is the violet the owner picked (#a594f9 for text in dark,
   #6a5ae0 for fills under white text, #5b4fd6 in light). Red is kept for failures only.
 - **D8** (2026-11-21) C2 — The contrast test now checks each style x theme as the base with
   that style's overrides on top, and `everyStyleBlockIsChecked` fails if the stylesheet has
@@ -48,7 +48,7 @@
 - **D10** (2026-11-21) C2 — Geist and Geist Mono are bundled (ADR 0020) because the CSP
   allows fonts only from the gateway; the OFL licence sits in `docs/licenses/` since served
   files may not contain URLs.
-- **D11** (2026-11-21) — A "% cached" field was considered and skipped (Karthik): spec 013
+- **D11** (2026-11-21) — A "% cached" field was considered and skipped (the owner): spec 013
   AC35 and `TestWeb_NoContextPercentAndMoneyOnlyFromCost` keep percentages out of the UI,
   and a ratio in tokens was not wanted for now.
 - **D12** (2026-11-21) — Next changes, agreed from mockups v4–v6 (scratchpad, not in the
@@ -57,7 +57,7 @@
   one page scroll, a sticky contents list, prompt and answer cards with Copy, a model chip per
   turn, boxes for short turns and a one-line-per-call list for long ones; C5 tabs under the
   summary (Story, Files changed, Commands, Sites, Context) with Files changed by turn or by
-  file, and file changes shown only there. Karthik approved rewriting the guards
+  file, and file changes shown only there. The owner approved rewriting the guards
   `storyScrollsAloneBetweenTheTwoCards` (016 AC3) and `callReplyCapAndShowAllCoverRaw` to
   check the new layouts, and small server additions so the browser only formats: which
   calls fold, which turns use the long layout, and files grouped by turn.
@@ -71,7 +71,7 @@
 - **D14** (2026-11-21) C3 — No inner scrolls: the reply folds at 12rem with "Show all"
   (overflow hidden), messages carried over are folded behind one button and one line each,
   the new ones are shown whole. `callReplyCapAndShowAllCoverRaw` became
-  `callPanelFoldsWithoutInnerScrolls` with Karthik's OK; probed with an inner message scroll.
+  `callPanelFoldsWithoutInnerScrolls` with the owner's OK; probed with an inner message scroll.
 - **D15** (2026-11-21) C3 — Empty sections go: no Health section for a healthy call (its
   status is in the top line), no Tools section when none were asked for, no counts row or bar
   when no usage was reported. A call in trouble shows Health first, in the failure colour,
@@ -82,7 +82,7 @@
 - **D16** (2026-11-21) C4a — One page scroll: the turns list (20rem, was 15rem) and the tab
   bar stick under the header; the story has no card around it, each turn is a chapter. Under
   1,080 px the list narrows to 15rem; under 760 px it hides. `storyScrollsAloneBetweenTheTwoCards`
-  became `sessionPageIsOneScrollWithContentsInView` with Karthik's OK.
+  became `sessionPageIsOneScrollWithContentsInView` with the owner's OK.
 - **D17** (2026-11-21) C4a — Tabs: Story first, then Files, Commands, Sites, Context; each
   non-story tab starts with its own summary line, so the overview keeps only the Time and
   Context cards. The token line moved into Context.
@@ -90,7 +90,7 @@
   on a failed call, empty Cost and Response sections, per-card Preview/Raw switches, the
   hooks-only sentence, the between-turn list entry, the hero token line, …). The hooks-only
   turn says "none captured" once, in its model chip; the fold reads "The hooks saw: N".
-  `TestWeb_ServesHarnessBadgeRendering` now pins "The hooks saw:" with Karthik's OK.
+  `TestWeb_ServesHarnessBadgeRendering` now pins "The hooks saw:" with the owner's OK.
 - **D19** (2026-11-21) C4a — A hooks-only turn's unmatched tools join that turn's needs-a-look
   item on the server (`needsLook`), not in the browser.
 - **D20** (2026-11-21) C4a — Files: a changed file expands in place to its changes and diff
@@ -113,7 +113,7 @@
   blends each over the page and over a card, and checks text against both; it checks
   on-accent at every stop of a `*-grad` token, and every text colour on `glass` and
   `glass-strong` for a style that paints glass (Lean). Text colours and the page stay
-  opaque. Option A, approved by Karthik; probed with planted failures.
+  opaque. Option A, approved by the owner; probed with planted failures.
 - **D25** (2026-11-21) C6a — Lean's colours sit in `:root[data-style="lean"][data-theme=…]`
   over the shared bases, which stay Stark's, so Stark renders as before. Lean: dark page
   #0a0a0b (from mockup v9's #000, lightened a step on request), light #fafafa, accent green
@@ -141,7 +141,7 @@
   buckets. Hook activity is bucketed in SQL (`HookSessionsByHour`) so hourly sessions follow
   the total's 017 D30 rule. Bars are sized by `calc(var(--v) / var(--peak) * 100%)`; the
   browser computes nothing.
-- **D31** (2026-11-21) C7a — From an audit of what each page shows (27 items), Karthik kept 25.
+- **D31** (2026-11-21) C7a — From an audit of what each page shows (27 items), the owner kept 25.
   Two of mine were wrong and withdrawn on review: the "All" chip opens a turn's whole stepper
   (not a default view), and the side calls do open a list (they keep a disclosure mark).
 - **D32** (2026-11-21) C7a — The logo is the funnel (option E of five mockups): `logo.svg` used
@@ -152,7 +152,7 @@
   header inert with the page. It opens with `show()`, the session page under it is made inert,
   its own scrim dims from below the header, and a `::after` repaints the panel's background
   over that scrim. This changes 017 AC21 (the call dialog was modal); guards updated with
-  Karthik's OK. While it is open the edge strips take `--gutter-dim`.
+  the owner's OK. While it is open the edge strips take `--gutter-dim`.
 - **D34** (2026-11-21) C7a — The stream dot has its own `--live-on`/`--live-off` pair, the same in
   both styles (Stark's `--ok` is ink), and is always round. The stop reason is labelled "Stop
   reason": a bare "Stop" is a hook event name the core purity test keeps inside
@@ -186,11 +186,11 @@
 
 ## Wrap-up (2026-11-21)
 - Accepted: C1–C4a, C4b, C5, C6a, C6b, C7a, C7b, C8, C9 and F1, each shown in light and dark,
-  accepted by Karthik, then committed with its spec line. Nothing was rejected; one try (an
+  accepted by the owner, then committed with its spec line. Nothing was rejected; one try (an
   unpinned turn list) was put back when it stopped turns being reachable.
 - Guards: none weakened. The contrast guard was extended to alpha tokens, gradient stops and
   glass surfaces (Lean); the SVG namespace exemption was added for the logo and favicon; the
-  layout guards were rewritten only where Karthik approved it in D12. Final run: contrast and
+  layout guards were rewritten only where the owner approved it in D12. Final run: contrast and
   layout 15/15, `make verify` green.
 - Server additions so the browser only formats: hourly counts for the sparklines, the
   needs-a-look merge, the hooks-only title, files grouped by turn and each turn's figure.

@@ -54,7 +54,7 @@ git note per commit, leaks patched as found and logged as dated lines in researc
 ### T004 — Place effects and build the session lists
 - Do: `internal/timeline/view_place.go`: effects under their tool line, several-running after
   the latest candidate's step with short names (D6, D8), loose group with during hints (D7),
-  between blocks (D9), relative paths (Decisions for Karthik 4), turn counts;
+  between blocks (D9), relative paths (Decisions for the owner 4), turn counts;
   `view_lists.go`: Files (changes by path, reads, searches apart — D11), Commands, Sites,
   Context per thread with deltas and reasons (D12).
 - Tests: none new — covered by T012
@@ -66,7 +66,7 @@ git note per commit, leaks patched as found and logged as dated lines in researc
 
 ### T005 — Build the overview and titles
 - Do: `internal/timeline/view.go`: title rule (D10), status, range, folder, cards, needs-a-look
-  set (Decisions for Karthik 5), tokens, side-call list with status words.
+  set (Decisions for the owner 5), tokens, side-call list with status words.
 - Tests: none new — covered by T012
 - AC: AC2, AC3 (counts)
 - Commit: feat(ui): build the session overview and readable titles
@@ -99,7 +99,7 @@ git note per commit, leaks patched as found and logged as dated lines in researc
 
 ### T008 — Restyle the UI and lay out the session page
 - Do: `style.css` tokens, type, cards, badges and app shell for every page (Decisions for
-  Karthik 9); `session-page.js` (three columns, only the story scrolls, narrow fallback),
+  the owner 9); `session-page.js` (three columns, only the story scrolls, narrow fallback),
   `turn-list.js` (clamped prompts, counts, between entries, current mark, last turns
   selectable), `overview.js`; `j`/`k`, Esc and tab arrow keys (Q4); key bar removed from the
   session level; `contrast.test.js` moved to the new tokens.
@@ -115,7 +115,7 @@ git note per commit, leaks patched as found and logged as dated lines in researc
   (`#n` opens the 013 drawer), tool lines, sub-agent blocks, effect lines with label badges,
   several and loose groups, between blocks, hooks-only turns; remove `buildTurns`,
   `placeEffects`, `tool-card.js` and the filter (Q5) with their tests (Decisions for
-  Karthik 15).
+  the owner 15).
 - Tests: none new — covered by T014
 - AC: AC4–AC8
 - Commit: feat(ui): render the session story from the server view
@@ -189,7 +189,7 @@ git note per commit, leaks patched as found and logged as dated lines in researc
 - Risk: low
 
 ### T016 — Run the 016 manual check
-- Do: `/ui-check 016-session-page` while Karthik watches; record expected vs seen and the
+- Do: `/ui-check 016-session-page` while the owner watches; record expected vs seen and the
   contrast figures in research.md; fix what fails in its own commits before the check is
   recorded.
 - Tests: none — manual

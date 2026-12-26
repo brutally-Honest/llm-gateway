@@ -235,12 +235,14 @@ export function twoLines(first, second) {
   return box;
 }
 
-// pathNode is a path with its file name whole and its folder cut; all of it on hover.
+// pathNode is a path with its file name whole and its folder cut to "…/" when there is no room for
+// it; all of it on hover. The slash is a part of its own, so no cut takes it.
 export function pathNode(path, full = path) {
   const p = String(path || "");
   const i = p.replace(/\/$/, "").lastIndexOf("/");
   const box = el("span", "path");
-  if (i >= 0) box.append(el("span", "dir", p.slice(0, i + 1)));
+  // a folder no longer than its "…" would only lose by a cut
+  if (i >= 0) box.append(el("span", i > 2 ? "dir" : "dir whole", p.slice(0, i)), el("span", "sep", "/"));
   box.append(el("span", "name", p.slice(i + 1)));
   box.title = full;
   return box;
@@ -440,6 +442,16 @@ export function factRow(items, cls = "") {
     dl.append(box);
   }
   return dl;
+}
+
+// BUSY_MS is how long an answer may take before a button shows that it waits for it. Under that a
+// spinner and its words would only flash.
+export const BUSY_MS = 400;
+
+// whenSlow runs show once a wait has lasted ms; the function it returns ends the wait.
+export function whenSlow(show, ms = BUSY_MS) {
+  const timer = setTimeout(show, ms);
+  return () => clearTimeout(timer);
 }
 
 // barNode is the grey bar in a number's place while the number is on its way.

@@ -5,7 +5,7 @@
 
 // FADE_SELECTOR is the boxes the stylesheet gives a band; fade.test.js keeps the two lists
 // equal.
-export const FADE_SELECTOR = "pre, .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .diff, .sessions-page > .sp-list, .files-box, .sp-costs > .sp-card-body";
+export const FADE_SELECTOR = "pre, .chapter .tx > .tx-b, .call-reply.is-capped .tx-b, .diff, .sessions-page > .sp-list, .files-box, .sp-card-body";
 
 // updateFade sets "fades" on el while its content overflows and is not scrolled to the end.
 // One pixel of slack covers fractional sizes and scroll positions.

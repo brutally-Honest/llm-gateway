@@ -281,7 +281,7 @@ const LABELS = 24;
 
 // chart is the main thread's context as one bar per turn (Karthik 2026-11-13, replacing
 // one bar per call): the bar is the context at the turn's last call over the peak, its
-// darker cap what the turn added since its first call. A bar shows that turn's calls in
+// cap what the turn added since its first call. A bar shows that turn's calls in
 // the list below.
 function chart(c, pick) {
   const box = el("div", "ctxchart");

@@ -18,8 +18,9 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 ### Added
 - **Settings** and **Help** are pages now, `#/settings` and `#/help`. Help explains every word,
   mark and color, the cost, the keys and the commands, and `?` opens it from any page.
-- Before the first session, the Sessions page says what to do next, with the command to copy,
-  whether the gateway is recording, and since when. It turns into the list by itself.
+- Before the first session, the Sessions page says what to do next, with the command that starts
+  the client to copy, whether the gateway is recording, and since when. It turns into the list
+  by itself.
 - In a session's **Files** tab each changed file shows whether it was created, modified or
   deleted, with its lines added and removed.
 - [Main agent and subagents](docs/ui.md#subagents): a session that started subagents has a
@@ -28,9 +29,9 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   subagent that is messaged again gets a new run. Calls, tool calls, tokens and cost of the main
   agent and the subagents add up to the session's totals. Run times do not add up, because
   agents run side by side. A subagent whose calls did not name it is marked "guessed".
-- [Turns](docs/ui.md#turns): the turn list holds only what you typed and your `!` commands. A
-  subagent's report or message is a step, "Read the report from …", in the turn that was open
-  when it arrived. The prompt counts are true: prompts and `!` commands are counted apart, and a
+- [Turns](docs/ui.md#turns): the turn list holds only what you typed, your `!` commands and
+  messages from another session. A subagent's report is a line, "Read the report from …", in the
+  turn that was open when it arrived. The prompt counts are true: prompts and `!` commands are counted apart, and a
   subagent's messages are not prompts.
 - [`!` commands](docs/ui.md#-commands): each `!` command you ran has its own row, with its
   output, its errors and the reply the agent gave, if it gave one. Its exit code and its time
@@ -40,9 +41,10 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   turn, agent, tool, lines and diff. **All history** on a changed file in a session opens it.
 - [Tools and cost](docs/ui.md#tools-and-cost-cards): the sessions page shows a Tools table (calls,
   failed calls, typical, longest and total run time) and a Cost by model table, split into main
-  agent and subagents, for the range you pick. A session has a Tools tab. The Agent tool has no
-  time, and a line says how many sessions had no hooks, so their tool calls are not counted.
-- [Read commands](docs/ui.md#read-commands): `gateway files`, `gateway tools`, `gateway costs`,
+  agent and subagents, for the range you pick. A session has a Tools tab. The tool that starts a
+  subagent is called Subagent and has no time, and the heading says how many sessions had no
+  hooks, so their tool calls are not counted.
+- [Read commands](docs/reference.md#read-commands): `gateway files`, `gateway tools`, `gateway costs`,
   `gateway sessions`, `gateway turns` and `gateway agents` print what the pages show. They only
   read, they work while the gateway runs or is stopped, and with `--json` each writes one
   document that starts with `format` and `version`.
@@ -74,9 +76,9 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - **The UI is redesigned.** Every page is built from the same parts and works the same way:
   - The top bar names its four pages, Sessions, Files, Help and Settings, and says "Live",
     "Reconnecting" or how far a cleanup is.
-  - The sessions list shows about ten sessions at once instead of five, with "Needs a look" as a
-    column of its own. The range's numbers are one strip above it, Cost by model and Tools are
-    below it.
+  - The sessions list shows seven whole sessions in a 1440x900 window instead of about five, with
+    "Needs a look" as a column of its own. Above it are the range's numbers in one strip, then Cost by model and
+    Tools side by side; in a narrow window those two are below it.
   - A session opens on its story: the overview is one strip, and "Needs a look" opens the list
     of what to check. Export has its place in the title row.
   - Every list ends with Previous and Next, or with "Show all N". Every dialog has one frame.
@@ -100,7 +102,7 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 - Turn numbers of old sessions can differ from what 1.1.0 showed, because a subagent's report and
   the client's own notes are no longer turns. The totals do not change.
 - The JSON export stays version 1, with the grouping it has always had. See
-  [JSON format, version 1](docs/ui.md#json-format-version-1).
+  [JSON format, version 1](docs/reference.md#json-format-version-1).
 - Store schema 8 adds the run time each tool hook reports and an index for file changes. See
   [What is in the store](docs/capture.md#2-what-is-in-it).
 
@@ -111,6 +113,18 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   updates, it goes back to its button when a dialog closes, and another page is read out by a
   screen reader and named in the browser's tab.
 - A model call that failed is counted on its turn. Only failed tool calls were.
+- A model call that never reached the provider, because it was down or could not be found, was
+  left out of every count. It is counted as a call and as a failed one, in the list, the session,
+  "Needs a look" and the commands, also for calls that are already stored.
+- 7 and 30 days could stay empty on a large store: reading took longer than one request may, and
+  what had been read was thrown away. The gateway now reads on in the background and keeps what it
+  read, and the page waits for it. On a test store with 65,000 calls, 30 days failed after a
+  restart and now takes 6 seconds.
+- The sessions list named a session's models by name, so a session run on Sonnet could read
+  "claude-haiku". The main agent's model comes first.
+- A subagent started by another one is listed after it and says "Started by", with a link.
+- Changing a filter, the search or the page of the sessions list keeps the old rows until the new
+  ones are here. They went grey for a moment each time.
 - The first prompt of a session could show twice, once as a turn seen only by hooks. It shows
   once.
 - A very large session that took more than 5 seconds to read could open with some prompts as empty
@@ -183,7 +197,7 @@ back to 1.0.x with your data. Restart the gateway after upgrading.
   version 1); a success writes the export as without it. See
   [capture.md](docs/capture.md#gateway-export-to-share-one-session).
 - Session JSON export, format `llm-gateway.session-export`, version 1. See
-  [docs/ui.md](docs/ui.md#session-export).
+  [reference.md](docs/reference.md#json-format-version-1).
 - File diffs in an export come from the stored copies before and after each change. A copy
   that is missing, binary or too big is marked in the file. The diff text is capped at 4 MiB.
 - Routes: `GET /api/sessions/{id}/export`, `GET /api/sessions/export`,
@@ -202,7 +216,7 @@ back to 1.0.x with your data. Restart the gateway after upgrading.
   the command refuses at once with `confirmation_required`. See
   [capture.md](docs/capture.md#gateway-prune---json).
 - Every change the UI can make can also be made from the command line, with the same
-  checks, by an agent with no terminal. [ui.md](docs/ui.md#every-ui-write-and-its-command)
+  checks, by an agent with no terminal. [reference.md](docs/reference.md#every-ui-feature-and-its-command)
   lists each UI write and its command.
 - A Storage section in Settings (the gear) shows disk use and deletes data older than N
   days. **Preview** turns Settings into a step with the answer, inside the same dialog:

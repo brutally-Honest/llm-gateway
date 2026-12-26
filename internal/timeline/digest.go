@@ -28,7 +28,7 @@ type Digest struct {
 	// ToolStates counts tool calls (and hook-seen calls) per chip; every chip in Chips
 	// is present.
 	ToolStates map[string]int
-	// MainErrors counts error events outside side calls, SideErrors those inside them.
+	// MainErrors counts errors outside side calls, SideErrors those inside them.
 	// Together they equal SessionStats' Errors.
 	MainErrors, SideErrors int
 	// HasCalls is true when the session holds a stored exchange, HasHooks when it
@@ -73,7 +73,10 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 			return Digest{}, err
 		}
 		if len(messageHashes(evs, nil)) == 0 || foldedParse(ex.Parse) {
-			continue // SessionStats counts nothing from these either
+			// SessionStats counts nothing else from these either; what the call was for is
+			// not known, so it is no side call
+			d.MainErrors += gatewayErrors(ex, evs, 0)
+			continue
 		}
 		var userTexts []string
 		var placed []placedText
@@ -107,6 +110,9 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 				}
 				idx++
 			}
+		}
+		if ex.GatewayError != "" {
+			errs, failed = gatewayErrors(ex, evs, 0), true
 		}
 		shape, err := shapeWith(src, evs, userTexts)
 		if err != nil {

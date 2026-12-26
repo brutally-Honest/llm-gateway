@@ -251,7 +251,7 @@ Functional tests only, one or two per part (D1), written together near the end:
 
 ## Changelog
 - v1 (2026-11-10) — first draft
-- v1 (2026-11-10) — Karthik's answers folded in: named beats harness, four start hosts,
+- v1 (2026-11-10) — the owner's answers folded in: named beats harness, four start hosts,
   Bash paths named only as whole words inside the call's window
 - v1 (2026-11-10) — skew default 50ms, start only, from the T003 measurements (research.md)
 - v1 (2026-11-10) — unassigned connections: `Unassigned` over every registered profile's

@@ -22,7 +22,7 @@
 ## Notes
 - (2026-12-24) One real call was made with Claude Code 2.1.357 (`claude -p "say hi"`) through a temporary gateway with its own config and store; only names and shapes were read, and the store was deleted afterwards. Response headers: `Anthropic-Organization-Id` (a UUID) and `Anthropic-Workspace-Id`. Request `metadata.user_id`: a JSON text with `device_id`, `account_uuid`, `session_id` and `cc_entrypoint`.
 - (2026-12-24) All three hook payloads of that call (prompt, turn end, session end) had `transcript_path`, in the form `<config folder>/projects/<project>/<session id>.jsonl`. A SessionStart event never arrived as an http hook, so the first prompt's event is the first that can name the folder.
-- (2026-12-24) **Speed, 500 sessions** of 20 calls and 20 hook events each (a temporary benchmark run on main and on this branch, medians of 3 runs of 100, Ryzen 5 5600G):
+- (2026-12-24) **Speed, 500 sessions** of 20 calls and 20 hook events each (a temporary benchmark run on main and on this branch, medians of 3 runs of 100, a Linux desktop):
 
   | | main | 064 |
   |---|---|---|

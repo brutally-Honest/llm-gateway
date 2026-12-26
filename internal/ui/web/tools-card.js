@@ -1,14 +1,16 @@
 // The tool table of the Sessions page (spec 070), and the part both of the range's tables are
-// built from. A part keeps one height while it loads, fails or gets another range's numbers, so
-// nothing moves; only "Show all", a click, makes it longer.
-import { getJSON as apiGet } from "./api.js";
+// built from. A part has one height whatever it holds, a header and four rows, and scrolls
+// inside, so the two always end on one line and nothing under them moves (074).
+import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
-import { TOOL_ROWS, failedBox, keepFocus, loadingBox, showAll, stateBox, table } from "./parts.js";
+import { failedBox, keepFocus, loadingBox, stateBox, table } from "./parts.js";
 import { RANGE_WORDS, rangeSince } from "./range.js";
+import { toolLabel } from "./terms.js";
 
 // createRangeCard builds a part that reads /api/<path>?since= for a range. title is its
-// heading, words(data, range) the quiet words beside it, draw(data) the nodes of its body and
-// note(data) the line under them, "" for none. load(range) reads it again: the numbers on
+// heading, words(data, range) the quiet words beside it, which start with how many rows there
+// are, draw(data) the nodes of its body and note(data) what its numbers leave out, as [a few
+// words for the heading's line, all of it for their hover], or null. load(range) reads it again: the numbers on
 // screen stay, under the words of their own range, until the new ones are here. Another range
 // is read at once and the old read's answer is dropped; more calls for the range being read
 // end in one more read.
@@ -17,16 +19,26 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   box.setAttribute("aria-label", title);
   const head = el("div", "sp-card-head");
   const quiet = el("span", "sp-card-range");
-  head.append(el("h2", "", title), quiet);
+  const left = el("span", "sp-card-note");
+  head.append(el("h2", "", title), quiet, left);
   const body = el("div", "sp-card-body");
-  // it can scroll, so the keyboard must be able to reach it
+  // it can scroll, so the keyboard must be able to reach it; with the focus here the arrow keys
+  // scroll it, and are not the page's, which move through the sessions
   body.tabIndex = 0;
+  body.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") e.stopPropagation();
+  });
   body.setAttribute("role", "region");
   body.setAttribute("aria-label", `${title} table`);
-  const foot = el("p", "sp-card-note");
   const what = title.toLowerCase();
   body.append(loadingBox(`Loading ${what}…`));
-  box.append(head, body, foot);
+  box.append(head, body);
+  // say writes the heading's line; both parts of it can be cut, so each says all of it on hover
+  const say = (text, note) => {
+    quiet.textContent = text;
+    quiet.title = text;
+    [left.textContent, left.title] = note || ["", ""];
+  };
 
   let want = ""; // the range last asked for
   let shown = ""; // the range and answer on screen
@@ -39,14 +51,13 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   function show(range, data) {
     const key = `${range} ${JSON.stringify(data)}`;
     if (key === shown) return;
+    const top = shownRange === range ? body.scrollTop : 0; // another range starts at its first row
     shown = key;
     shownRange = range;
     failedWith = null;
-    quiet.textContent = words(data, range);
+    say(words(data, range), note(data));
     keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays in the part
-    const text = note(data);
-    foot.textContent = text;
-    foot.title = text;
+    body.scrollTop = top;
   }
 
   // fail keeps the numbers of this range; without them it says what happened and offers to
@@ -55,9 +66,7 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     if (shownRange === range) return;
     shown = "";
     shownRange = "";
-    quiet.textContent = RANGE_WORDS[range] ?? "";
-    foot.textContent = "";
-    foot.title = "";
+    say(RANGE_WORDS[range] ?? "", null);
     if (failedWith === err.message) return;
     const fresh = failedBox(`the ${what}`, err, () => load(want));
     // a box already there takes the new words and keeps its button, and the focus on it
@@ -78,6 +87,13 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
       failed = err;
     }
     if (mine !== turn) return;
+    if (stillReading(failed)) {
+      // the box waits as it is; a page left behind asks no more
+      askAgain(() => {
+        if (mine === turn && box.isConnected !== false) read(range);
+      });
+      return;
+    }
     reading = "";
     if (failed) fail(range, failed);
     else show(range, data);
@@ -111,15 +127,18 @@ export function cardTable(label, columns, rows, total = null) {
     }
     return tr;
   };
-  const nodes = rows.map(row);
-  t.body.append(...nodes);
+  t.body.append(...rows.map(row));
   if (total) {
     const foot = el("tfoot");
     foot.append(row(total));
     t.el.append(foot);
   }
-  return { el: t.el, body: t.body, rows: nodes };
+  return t.el;
 }
+
+// rangeLine is the quiet words of a part: how many rows it has, its range and one thing more.
+// With no rows the box itself says so.
+export const rangeLine = (count, range, more = "") => [count.startsWith("0 ") ? "" : count, RANGE_WORDS[range] ?? "", more].filter(Boolean).join(", ");
 
 // time is a tool's time cell; "≈" marks one that includes times measured between hooks.
 function time(ms, stat) {
@@ -131,7 +150,7 @@ function time(ms, stat) {
 // toolRows are the cells of the tool table, in the server's order. No failure is a quiet 0.
 export function toolRows(items) {
   return (items || []).map((s) => [
-    [s.name, "name", s.name],
+    [toolLabel(s.name), "name", toolLabel(s.name)],
     [num(s.calls), "r"],
     s.failed ? [`✗ ${num(s.failed)}`, "r bad"] : ["0", "r muted"],
     time(s.median_ms, s),
@@ -150,23 +169,18 @@ export function noHooksText(data) {
   return `${num(n)} of ${plural(data.sessions, "session")} had no hooks, so ${n === 1 ? "its" : "their"} tool calls are not counted.`;
 }
 
-// createToolsCard builds the part; load(range) reads it for "today", "7d" or "30d". It shows
-// the first tools, and all of them on a click, which a later read keeps.
+// createToolsCard builds the part; load(range) reads it for "today", "7d" or "30d".
 export function createToolsCard(getJSON) {
-  let all = false;
-  const open = { has: () => all, add: () => (all = true) };
   return createRangeCard({
     cls: "sp-tools",
     title: "Tools",
     path: "tools",
     getJSON,
-    words: (data, range) => `${RANGE_WORDS[range] ?? ""}${(data.items || []).some((s) => s.approx) ? ", run times are approximate" : ""}`,
+    words: (data, range) => rangeLine(plural((data.items || []).length, "tool"), range, (data.items || []).some((s) => s.approx) ? "run times are approximate" : ""),
     draw: (data) => {
       if (!(data.items || []).length) return [stateBox({ title: "No tool calls seen by hooks in this range." })];
-      const t = cardTable("Tools", TOOL_COLUMNS, toolRows(data.items));
-      const more = showAll(t.rows, (nodes) => t.body.replaceChildren(...nodes), { first: TOOL_ROWS, what: "tools", open });
-      return more ? [t.el, more] : [t.el];
+      return [cardTable("Tools", TOOL_COLUMNS, toolRows(data.items))];
     },
-    note: noHooksText,
+    note: (data) => (data.sessions_without_hooks ? [`${plural(data.sessions_without_hooks, "session")} without hooks`, noHooksText(data)] : null),
   });
 }

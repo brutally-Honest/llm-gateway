@@ -8,72 +8,72 @@ feature: 017-sessions-list-and-call-details
 - **Q1** (answered) spec — a turn with model calls but no tool calls has no tool-calls chip, so
   its steps (016 AC7) cannot be opened — options: A) show "0 tool calls" as a chip anyway
   B) a "N model calls" chip that opens the same steps C) such a turn shows its steps open
-  - Answer (Karthik, 2026-11-13, recorded 2026-11-14): B — see D7; D10 later replaced "the
+  - Answer (the owner, 2026-11-13, recorded 2026-11-14): B — see D7; D10 later replaced "the
     same steps" with an All chip and per-kind narrowed timelines.
 - **Q2** (answered) spec — what do the failed, files-read and searches chips open — options:
   A) failed opens the steps with failed calls unfolded; read and searches open their lists
   like files changed B) only tool calls, files changed and sites open; the rest stay labels
-  - Answer (Karthik, 2026-11-13, recorded 2026-11-14): A — see D8; D10 later made every
+  - Answer (the owner, 2026-11-13, recorded 2026-11-14): A — see D8; D10 later made every
     chip a narrowed timeline in order.
 
 ## Decisions
 - D1 (2026-11-10) — Split from 016 (016 research D3): the sessions list and the call details
   dialog that replaces the 013 drawer. Built outside the agent-loop kit like 014–016.
 - D2 (2026-11-10) — Plan and tasks are drafted after 016 is built, since 017 reuses 016's
-  view endpoint, dialog shape and theme (016 research, Decisions for Karthik 13).
+  view endpoint, dialog shape and theme (016 research, Decisions for the owner 13).
 - D3 (2026-11-13) — Markdown preview uses the UI's own small renderer, no dependency
-  (Karthik, over vendoring marked + DOMPurify with an ADR). It escapes all HTML; Raw is
+  (the owner, over vendoring marked + DOMPurify with an ADR). It escapes all HTML; Raw is
   one click away for anything it renders badly.
 - D4 (2026-11-13) — The 016 review's turn card changes go into 017, not a new feature
-  (Karthik). The tool-calls chip opens the whole stepper, model calls included.
-- D5 (2026-11-13) — One chip panel open per turn at a time (Karthik).
+  (the owner). The tool-calls chip opens the whole stepper, model calls included.
+- D5 (2026-11-13) — One chip panel open per turn at a time (the owner).
 - D6 (2026-11-13) — Effects not caused by a tool call move into the files and sites chip
-  panels, marked as such (Karthik, option B over keeping them in the steps or a chip of
+  panels, marked as such (the owner, option B over keeping them in the steps or a chip of
   their own).
-- D7 (2026-11-13) — Q1 answered by Karthik in chat: B, a "N model calls" chip that opens
+- D7 (2026-11-13) — Q1 answered by the owner in chat: B, a "N model calls" chip that opens
   the same steps as the tool-calls chip.
-- D8 (2026-11-13) — Q2 answered by Karthik in chat: A, the failures chip opens the steps with
+- D8 (2026-11-13) — Q2 answered by the owner in chat: A, the failures chip opens the steps with
   the failed calls unfolded; the files-read and searches chips open their own lists.
-- D9 (2026-11-13) — Karthik: build the turn card changes (AC13–AC19) directly, outside the
+- D9 (2026-11-13) — the owner: build the turn card changes (AC13–AC19) directly, outside the
   agent-loop kit, like 014–016. The sessions list and call details (AC1–AC12) are not built
   yet.
-- D10 (2026-11-13) — Karthik, after trying the build: the model-calls and tool-calls chips
+- D10 (2026-11-13) — the owner, after trying the build: the model-calls and tool-calls chips
   opened the same stepper, and separate file and site lists lost the order. Now an "All" chip
   opens the whole stepper, and every other chip shows the timeline narrowed to its kind, in
   order, with each row's #n. Supersedes D6 and D7's "same steps" (effects no tool call caused
   sit in All after the steps, and in the narrowed lists marked as such).
-- D11 (2026-11-13) — Karthik: prompts and answers are shown whole; no "Show all" fold. Also
+- D11 (2026-11-13) — the owner: prompts and answers are shown whole; no "Show all" fold. Also
   widened the right card (23rem to 30rem) and dimmed the page behind the 013 call drawer.
-- D12 (2026-11-13) — Seen while testing, not fixed (Karthik: no change for it): Claude Code's
+- D12 (2026-11-13) — Seen while testing, not fixed (the owner: no change for it): Claude Code's
   away-summary ("The user stepped away…") and prompt-suggestion ("[SUGGESTION MODE…")
   requests show as turns; they should be side calls. AskUserQuestion answers are that tool's
   result, inside the turn that asked, not a turn of their own.
-- D13 (2026-11-13) — Karthik, second round of testing: (1) the turn list no longer expands
+- D13 (2026-11-13) — the owner, second round of testing: (1) the turn list no longer expands
   a prompt on hover or shows it as a tooltip; (2) the Context chart's per-call bars made
   turn labels collide ("T5T6T7T8"); of four options (one bar per turn, a per-call line with
-  thinned labels, a table, turn bars that expand) Karthik chose one bar per turn; (3) the
+  thinned labels, a table, turn bars that expand) the owner chose one bar per turn; (3) the
   call drawer keeps its top fixed and is modal: the page behind is inert and a click on it
   closes the drawer; (4) the 55vh space after the last turn is gone.
-- D14 (2026-11-13) — Karthik, third round: (1) opening a call from the Context list left a
+- D14 (2026-11-13) — the owner, third round: (1) opening a call from the Context list left a
   white screen: two `.children.find` calls (an HTMLCollection has no find; the test stub's
   arrays hid it), fixed, with a test that bans Array methods on `.children`; (2) the turn
   chips' `.chips` class also styled the sessions table's Tools column, stacking its chips,
   renamed `.turn-chips`; (3) "where are my answers?": they are stored as the
-  AskUserQuestion tool call's input and result; Karthik chose to show them as questions and
+  AskUserQuestion tool call's input and result; the owner chose to show them as questions and
   answers in its dialog (core.QuestionReader, read by the Claude Code profile; a new tool
-  kind "ask" gives the line "N questions: headers"); (4) the sessions list: Karthik chose a
+  kind "ask" gives the line "N questions: headers"); (4) the sessions list: the owner chose a
   visual cleanup now (same data) over the full AC1–AC4, plus a loader.
-- D15 (2026-11-14) — Karthik: the remaining work (AC1–AC12) is built by hand, outside the
+- D15 (2026-11-14) — the owner: the remaining work (AC1–AC12) is built by hand, outside the
   agent-loop kit like the turn card (D9), in three slices recorded in tasks.md: sessions list
   (AC1–AC4), call details dialog (AC5–AC11), other pages (AC12). Q1 and Q2 were marked
-  answered by hand on Karthik's instruction (no /al-answer run).
+  answered by hand on the owner's instruction (no /al-answer run).
 - D16 (2026-11-14) — D12 (away-summary and prompt-suggestion requests shown as turns) stays
   out of 017: it changes side-call detection in the Claude Code profile, not this UI. It
   gets its own fix branch later.
 - D17 (2026-11-14) — Decided while writing tasks.md: AC3 says the "Today" line totals "all
   stored sessions", but the label, the existing /api/today?since= endpoint and the page's
   local-midnight refresh all mean since local midnight. Slice 1 keeps since-midnight and
-  extends that endpoint; AC3's wording is listed as a contradiction for Karthik.
+  extends that endpoint; AC3's wording is listed as a contradiction for the owner.
 - D18 (2026-11-14) — Decided while writing tasks.md: AC5 opens a call from "a Context row or
   bar", but AC20 (later, D13) made the bar one per turn that scrolls the list to its calls.
   Slice 2 opens a call from a Context row only; a bar keeps AC20's behaviour.
@@ -86,11 +86,11 @@ feature: 017-sessions-list-and-call-details
   016 is built") is resolved: 016 is merged (PR #44, #45) and tasks.md is drafted; the line
   now points to D2 and D15. There is no plan.md: like the turn card work (D9), the build is
   by hand and tasks.md carries the approach per task.
-- D21 (2026-11-14) — The spec's status was left at draft although Karthik asked for
+- D21 (2026-11-14) — The spec's status was left at draft although the owner asked for
   approved: approval here is the approval script's validated stamp and commit, which is
   human-only (AGENTS.md), and a hook blocks it for agents; writing `status: approved` by
-  hand would forge it. Karthik approves with /al-approve spec, or overrides this.
-- D21a (2026-11-14) — Correction to D21: Karthik approved spec v7 with /al-approve spec
+  hand would forge it. The owner approves with /al-approve spec, or overrides this.
+- D21a (2026-11-14) — Correction to D21: the owner approved spec v7 with /al-approve spec
   (67c86da).
 - D22 (2026-11-14, slice 1) — A row's counts come from the session's own view, built inside
   the digest memo (one compute per session version, from the events it already loads) and
@@ -134,25 +134,25 @@ feature: 017-sessions-list-and-call-details
   sites), Time and Tokens (in · out · cache read), with folder · model and the needs-a-look
   line under the title, so the table stays readable at 1,400 px. Status glyphs follow the
   session page (■ ended, ● active, ◇ hooks only); sources are ⇄ API and ⚑ hooks.
-- D30 (2026-11-14, slice 1, Karthik at the UI check) — The Today line's "sessions" counts
+- D30 (2026-11-14, slice 1, the owner at the UI check) — The Today line's "sessions" counts
   every session with any activity since local midnight: a model call or a hook. Before, it
   counted only sessions with a model call since then (013), so hooks-only sessions were
   left out although AC3 says sessions; the label stays "sessions". A hook with no session
   counts nowhere. /api/today reads the sessions that got a hook since the time from
   hook_events (no new index: hook_events_session leads with the session, so this scans).
-- D31 (2026-11-14, slice 1, Karthik at the UI check) — Narrows AC2: in a session that is
+- D31 (2026-11-14, slice 1, the owner at the UI check) — Narrows AC2: in a session that is
   hooks only (no exchanges) every turn is a hooks-only turn, so none is listed under needs a
   look and the session does not match the Needs a look filter; a session that also has
   model calls still lists its hooks-only turns. This applies in the view, so the session
   page's Needs a look agrees with the list. spec.md is not edited now: the AC2 wording
-  change goes in at close-out with one re-approval (Karthik).
+  change goes in at close-out with one re-approval (the owner).
 - D32 (2026-11-14, slice 1, UI check) — The empty and error notes inside the sessions card
   get their own padding (the shared `.empty` rule has none sideways), and the filter note
   takes no room while it is empty, which left a gap between the filters and the list.
-- D33 (2026-11-14, slice 1, Karthik at the UI check) — A hooks-only session still going
+- D33 (2026-11-14, slice 1, the owner at the UI check) — A hooks-only session still going
   shows `● active` as its status; a finished one keeps `◇ hooks only`. Status answers
   whether it is still going, and Sources (`⚑ hooks`) already says it is hooks only.
-- D34 (2026-11-14, slice 1, Karthik at the UI check) — "no sessions match" is said once, in
+- D34 (2026-11-14, slice 1, the owner at the UI check) — "no sessions match" is said once, in
   the list card; the filter note only says "filtering N loaded" (while more rows exist),
   also when nothing matches, so it still tells you only the loaded rows were searched.
 - D35 (2026-11-14, slice 2) — The call details are built on the server by a pure
@@ -207,14 +207,14 @@ feature: 017-sessions-list-and-call-details
   `call-dialog.test.js`, `live.test.js`, `app.test.js` or `layout.test.js`. Left in place,
   now unused by the UI: `model.js` and `plot.js` (`web_test.go` asserts on model.js, so
   removing them changes a Go test) and `api.js`'s `loadAllPages` (its own tests) — for
-  Karthik to decide.
-- D41 (2026-11-15, slice 2, Karthik at the UI check) — The call dialog's reply is capped like
+  the owner to decide.
+- D41 (2026-11-15, slice 2, the owner at the UI check) — The call dialog's reply is capped like
   its message boxes (12rem, scrolling inside), with a "Show all" button that expands it in
   place and "Show less" that caps it again. The "cut short" link and the raw links stay. The
   expanded state holds through live redraws of the same call and resets on the next call; a
   reply that fits its box has no button. This is the dialog only: the turn card still shows
   prompts and answers whole (D11).
-- D42 (2026-11-15, slice 2, Karthik at the UI check) — A live update of a complete call
+- D42 (2026-11-15, slice 2, the owner at the UI check) — A live update of a complete call
   refreshes only its place in the dialog's head: its number (an earlier call arriving late
   renumbers it), "N of M" and Previous / Next. The body is left alone, so scroll inside a
   message box or the reply, an expanded reply and focus all hold. Complete means the call
@@ -222,11 +222,11 @@ feature: 017-sessions-list-and-call-details
   both before and after the update; otherwise the body is drawn again, so a running call's
   facts and a pending tool's state still follow. Seen in the check: a message box scrolled
   inside went back to its top when calls were added to the session.
-- D43 (2026-11-15, slice 2, Karthik at the UI check) — The call dialog's Headers link opens
+- D43 (2026-11-15, slice 2, the owner at the UI check) — The call dialog's Headers link opens
   the full exchange page at its top, the same as "Full exchange page". It is not changed in
   slice 2: T023 adds a headers anchor to the full exchange page and points the Headers link
   at it.
-- D44 (2026-11-15, slice 2 close, Karthik) — D40's leftovers are removed: `model.js`,
+- D44 (2026-11-15, slice 2 close, the owner) — D40's leftovers are removed: `model.js`,
   `plot.js` and `api.js`'s `loadAllPages`, with the context plot styles and the tests and
   fixture that only exercised them (chips and context are built on the server, with Go
   tests). `formatDuration`, still used by the unassigned page's effects list, moved
@@ -255,9 +255,9 @@ feature: 017-sessions-list-and-call-details
   which the stubbed DOM of the web tests cannot run, so no test reached them through
   app.js; they are now plain page factories like the sessions page. The unassigned page
   lives in `effects-list.js` (the unassigned list's module since T018), which tasks.md
-  calls `effects.js`. Check-doc commits use `docs(spec)` (Karthik's slice 3 rule) where
+  calls `effects.js`. Check-doc commits use `docs(spec)` (the owner's slice 3 rule) where
   tasks.md's Commit lines say `docs(docs)`.
-- D49 (2026-11-15, slice 3, Karthik at the T024 re-check) — At a real 1,440 px window the
+- D49 (2026-11-15, slice 3, the owner at the T024 re-check) — At a real 1,440 px window the
   sessions list's Session column shrank to about 150 px, because every count column stayed
   on one line, and titles, folders and needs-a-look lines were cut far shorter than at
   2,560. The Session column now has a 20rem minimum; below the page's full width (1,600 px)
@@ -270,7 +270,7 @@ feature: 017-sessions-list-and-call-details
 
 ## Notes
 - Sessions list budget, before slice 1 (2026-11-14, T001): `BenchmarkSessionsList500`
-  (500 sessions × 20 calls, `-benchtime 5x`, two runs, AMD Ryzen 5 5600G, 12 threads):
+  (500 sessions × 20 calls, `-benchtime 5x`, two runs, a Linux desktop):
   first page of 50 cold (fresh digest cache) 130 ms/op, 26.4 MB, 370k allocs; cached
   6.1–6.4 ms/op; `/api/today` over all 10,000 calls 920 ms/op, 102 MB.
 - Sessions list budget, after slice 1 (2026-11-14, T010), same benchmark and machine, two
@@ -290,7 +290,7 @@ feature: 017-sessions-list-and-call-details
   hook-sessions query in `/api/today` (D30) costs nothing here; it scans hook_events from
   midnight on a real store. Judgement unchanged: within budget.
 - Slice 1 manual check (2026-11-14, T010, `/ui-check 017-sessions-and-calls` §1 in Chrome,
-  light and dark, 1,440 px): Karthik accepted 1.1–1.8. Rejected on the way and fixed:
+  light and dark, 1,440 px): the owner accepted 1.1–1.8. Rejected on the way and fixed:
   the empty note had no inner padding and an empty filter note left a gap (D32); 1.2's
   expected title was wrong in the check doc (the prompt is the title); the needs-a-look line
   was cut with no hover text; Today counted only sessions with model calls (D30); hooks-only
@@ -298,14 +298,14 @@ feature: 017-sessions-list-and-call-details
   active (D33); "no sessions match" showed twice (D34). Not exercised: 1.6's "Loading
   sessions…" (the empty store answered too fast to see it; the loader has its web test).
 - Slice 2 manual check (2026-11-14 to 2026-11-15, T019, `/ui-check 017-sessions-and-calls`
-  §2 in Chrome, light and dark): Karthik accepted 2.1–2.11. Fixed on the way, each in its
+  §2 in Chrome, light and dark): the owner accepted 2.1–2.11. Fixed on the way, each in its
   own commit: a cut or failed reply now says so and links the raw response (c4bf325); a
   side call's error status is a warning, not red (c263eba); focus starts on Close, and
   empty replies and messages say why (b29b845); thinking placeholders stay out of a call's
   reply (fa77ec3); the "No such call" note clears when another call opens (5e89a7c); the
   reply is capped like a message box, with Show all, also in Raw (fabcab3, D41); a live
   update of a complete call keeps its body, so scroll inside a message box holds (da0ceea,
-  D42). Three gaps Karthik asked to close, checked with real clicks: a tool dialog's
+  D42). Three gaps the owner asked to close, checked with real clicks: a tool dialog's
   "Asked by" link opened call #8, the call whose stored response asked for that Edit; all
   four raw links of the very long call served content (request body 159,452 bytes and
   response 239,200 bytes as JSON; Headers and Full exchange page both open the exchange
@@ -314,7 +314,7 @@ feature: 017-sessions-list-and-call-details
   both scrolls, the open call and focus where they were ("3 of 8" became "3 of 11").
 - Slice 3 manual check (2026-11-15, T024, `/ui-check 017-sessions-and-calls` §3 and a full
   pass of every page in Chrome, light and dark, fresh throwaway gateway seeded per §1 and
-  §3): Karthik accepted 3.1–3.3. Seen and matched: the ungrouped page ("Sessions /
+  §3): the owner accepted 3.1–3.3. Seen and matched: the ungrouped page ("Sessions /
   Ungrouped", "2 exchanges · 1 failed", `✓ ok` / `✗ failed`, labelled tokens); the
   unassigned page ("○ unassigned", `✓ ok`, bytes, duration, request); the full exchange page
   from a call ("Sessions / Fix flaky checkout tests / Call #16", red `✗ 500 Internal Server

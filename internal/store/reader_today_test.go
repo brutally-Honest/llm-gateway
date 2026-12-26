@@ -49,7 +49,7 @@ func TestReader_ExchangeStubsSinceMatchExchangesSince(t *testing.T) {
 	for i, ex := range full {
 		want := store.ExchangeStub{RequestID: ex.RequestID, PrincipalID: ex.PrincipalID, Protocol: ex.Protocol,
 			Client: ex.Client, SessionKey: ex.SessionKey, Status: ex.Status, StartedAt: ex.StartedAt,
-			TTFBNS: ex.TTFBNS, Parsed: ex.Parse != ""}
+			TTFBNS: ex.TTFBNS, Parsed: ex.Parse != "", Parse: ex.Parse, GatewayError: ex.GatewayError}
 		if !reflect.DeepEqual(got[i], want) {
 			t.Fatalf("stub %d = %+v, want %+v", i, got[i], want)
 		}

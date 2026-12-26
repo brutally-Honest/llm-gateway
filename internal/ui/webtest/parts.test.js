@@ -83,9 +83,13 @@ test("aCellSaysWhatIsUnknownAndShowsCutTextOnHover", () => {
 
 test("aPathKeepsItsNameAndCutsItsFolder", () => {
   const n = P.pathNode("~/projects/app/src/main.go", "/home/a/projects/app/src/main.go");
-  assert.deepEqual(n.children.map((c) => [c.className, c.textContent]), [["dir", "~/projects/app/src/"], ["name", "main.go"]]);
+  // the slash stands on its own, so a cut folder ends in "…/" and never runs into the name
+  assert.deepEqual(n.children.map((c) => [c.className, c.textContent]), [["dir", "~/projects/app/src"], ["sep", "/"], ["name", "main.go"]]);
   assert.equal(n.title, "/home/a/projects/app/src/main.go");
   assert.deepEqual(P.pathNode("main.go").children.map((c) => c.className), ["name"]);
+  // a folder no longer than its "…" is never cut
+  for (const p of ["~/main.go", "a/main.go", "/main.go"]) assert.equal(P.pathNode(p).children[0].className, "dir whole", p);
+  assert.equal(P.pathNode("docs/old/").children.map((c) => c.textContent).join(""), "docs/old/", "a folder keeps its own slash");
 });
 
 test("aPagerSaysWhereItIsAndStopsAtItsEnds", () => {

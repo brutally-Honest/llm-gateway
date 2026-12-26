@@ -16,7 +16,7 @@ feature: 014-file-and-network-effects
   `env` block (internal/clients/claudecode/snippet.go), so Node through the sandbox is seen
   B) keep it out and document that, with the sandbox on, Node's `fetch` fails rather than
   bypassing the proxy (KI8 extended)
-  - **Answer** (Karthik, 2026-11-21, in the request for spec 024): A. The settings `env`
+  - **Answer** (the owner, 2026-11-21, in the request for spec 024): A. The settings `env`
     block sets `NODE_USE_ENV_PROXY=1` on both OSes, so Node's calls reach the proxy with
     the sandbox on or off. It is honoured from Node 22.21 (22 line) and 24.0 for `fetch`,
     and 22.21 or 24.5 for `http`/`https`; older Node ignores it, so KI8 still holds for
@@ -67,7 +67,7 @@ feature: 014-file-and-network-effects
 - D14 (2026-11-08) — Replaces K1's recommendation: each session's file snapshot is saved in
   SQLite (`effect_snapshots`) in the same transaction as the checkpoint's effects, and memory
   only caches active sessions — a gateway restart, crash or rebuild during development then
-  loses nothing, and the process stays stateless as AGENTS.md asks; chosen by Karthik after
+  loses nothing, and the process stays stateless as AGENTS.md asks; chosen by the owner after
   weighing the cost (a few rows per checkpoint, one row per file on the first checkpoint in a
   folder without git).
 - D15 (2026-11-08) — Amends D6 and K3: `.env` is left out of the default ignore list, with a
@@ -86,7 +86,7 @@ feature: 014-file-and-network-effects
   `sandbox.network.allowAllUnixSockets: true`. The rest of D10 (the settings `env` block)
   stands; with the sandbox off, KI8 applies.
 
-## Decisions for Karthik
+## Decisions for the owner
 Choices made while writing the spec that touch a repo rule or were not asked about. Each has
 a recommendation; say if you want one changed.
 - K1 — Checkpoint snapshots and the active-session set live in memory. AGENTS.md says
@@ -143,21 +143,21 @@ Build decisions (2026-11-08, made during the build outside the kit; say if you w
 - B11 (T012) — `effects_stored` in the shutdown line counts checkpoint and network effects;
   read effects are stored one by one on the hook worker and are not counted there.
 
-Karthik's answers to the build decisions (2026-11-08):
+The owner's answers to the build decisions (2026-11-08):
 - B8 → approved as is: no proxy listeners while capture is off.
 - B9 → approved: `TestHooksPrint_SettingsDoc` already runs `hooks print` with
   `GATEWAY_EFFECTS_NETWORK_ENABLED=true` and checks the printed env block, the sandbox block
   with both ports, the output with the sandbox off, and the output with SOCKS5 off; no new
   test needed.
 
-Karthik's answers (2026-11-08):
+The owner's answers (2026-11-08):
 - K1 → changed: snapshots saved in SQLite with batched, per-checkpoint transactions (D14).
 - K2 → accepted; revisit if it breaks something.
 - K3 → changed: no hard rule, `.env` just left out of the default list with a comment (D15).
 - K4, K5, K7, K10 → accepted.
 - K6 → accepted, including the new tables.
 - K8 → changed with K1 (D16).
-- K9 → accepted: SOCKS5 stays on; Karthik may turn it off if it causes performance problems.
+- K9 → accepted: SOCKS5 stays on; the owner may turn it off if it causes performance problems.
 
 ## Notes
 
@@ -286,31 +286,31 @@ Answers (2026-11-09, Linux, step 9, sandbox off):
   (~/.local/share/llm-gateway, 2026-10-12 to 2026-11-02, claude-cli 2.1.314 and 2.1.316)
   holds 11 quota probes from 2026-10-31 on, and every one is a 429; 014 does not touch the
   model-call path. Nothing to fix in the gateway.
-- 2026-11-09 — Step 11 (Mac) is deferred by Karthik to after the merge. V3, V4 and the
+- 2026-11-09 — Step 11 (Mac) is deferred by the owner to after the merge. V3, V4 and the
   sandbox part of V1 stay open until then.
-- 2026-11-20 — Step 11 at 4d778f4 (macOS 26.5.2, Apple M4 Pro, Claude Code 2.1.329, installed
+- 2026-11-20 — Step 11 at 4d778f4 (macOS 26.5.2, an Apple silicon Mac, Claude Code 2.1.329, installed
   with install.sh and launchd; full record in docs/manual-checks/macos-v1.md). Step 9 on the
   Mac, sandbox off: pass (the edit and the three files show in their turns with diffs;
   `example.com:443` for `curl`, `github.com:443` for `git ls-remote`; Node's `fetch` not seen,
   as KI8 says; with two sessions active, an outside connection to `example.net:443` is under
   unassigned). Step 10 on launchd: pass (`llm-gateway is not running: starting plain Claude
   Code`). Sandbox on: `curl` and `git` pass; Node fails with `ENOTFOUND` (Q2).
-- V1 (2026-11-20, macOS 26.5.2, Apple M4 Pro) — Pass for the `sandbox` block: with it on,
+- V1 (2026-11-20, macOS 26.5.2, an Apple silicon Mac) — Pass for the `sandbox` block: with it on,
   Bash's environment carries the sandbox's own proxy variables (`HTTPS_PROXY=http://localhost:7198`,
   `ALL_PROXY`, `GIT_SSH_COMMAND` through `localhost:7195`, and a wider `NO_PROXY`), and Bash
   traffic reaches the gateway's proxy.
-- V3 (2026-11-20, macOS 26.5.2, Apple M4 Pro) — Pass for HTTP: with the sandbox on, `curl` and
+- V3 (2026-11-20, macOS 26.5.2, an Apple silicon Mac) — Pass for HTTP: with the sandbox on, `curl` and
   `git` arrive at 7198 (CONNECT rows for `example.com:443`, `github.com:443`); with it off the
   settings have no `sandbox` block and only the `env` proxy variables route traffic. SOCKS
   (7195) was not exercised: nothing in the run used it.
-- V4 (2026-11-20, macOS 26.5.2, Apple M4 Pro) — With the sandbox on and custom proxy ports,
+- V4 (2026-11-20, macOS 26.5.2, an Apple silicon Mac) — With the sandbox on and custom proxy ports,
   Claude Code did not ask about new domains: `example.com`, `github.com` and `example.net`
   went through with no PermissionRequest or PermissionDenied hook. Seen in `claude -p` only,
   not in an interactive session.
 - 2026-11-20 — With the sandbox on, Claude Code's own hook POSTs to `127.0.0.1:7197` go through
   the proxy and are stored as network effects (35 rows in one session; none with the sandbox
   off). Listed as a bug in docs/manual-checks/macos-v1.md.
-- 2026-11-21, macOS 26.5.2, Apple M4 Pro — Step 11 with the sandbox on, re-tested at 8255fdf
+- 2026-11-21, macOS 26.5.2, an Apple silicon Mac — Step 11 with the sandbox on, re-tested at 8255fdf
   (after 024), Claude Code 2.1.330, Node 26.12.0: pass. Node's `fetch` returned 200 and
   `example.com:443` is shown under its Bash call (Q2 fixed by `NODE_USE_ENV_PROXY=1`);
   `curl` the same. No rows for the gateway's own ports 7195/7197/7198/7199 (the hook-traffic

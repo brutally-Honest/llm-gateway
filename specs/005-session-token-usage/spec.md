@@ -18,8 +18,8 @@ previous: 6d5e773
 Every exchange already stores a canonical `usage` event (input, output, cache-write and
 cache-read tokens, as the provider reported them), but nothing adds them up. I can't see
 how many tokens a session used, which exchanges were heavy, or how much came from cache.
-I'm on a Claude subscription, so there's no per-token bill to compare against, and money
-is out of scope until I have an API key.
+A Claude subscription has no per-token bill to compare against, so money is out of scope
+until an API key is available.
 
 This is Phase 4 of PLAN.md §7, scoped to tokens only.
 

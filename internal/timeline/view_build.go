@@ -21,6 +21,7 @@ type vcall struct {
 	fact       *CallFact
 	errored    bool
 	errType    string
+	ownErr     bool   // the gateway made the error: the provider never answered it in full
 	prompt     *Entry // the call's own user prompt, when it has one
 	// side, sideName and main are the call's place: a call the client made on its own behalf,
 	// and one of the main agent's conversation.
@@ -193,8 +194,10 @@ func (b *builder) readEntries() {
 				cur.fact = &CallFact{Thread: -1}
 			}
 			cur.side, cur.sideName, cur.main = cur.fact.SideCall, cur.fact.SideName, cur.fact.Main
-			if e.Status >= 400 {
-				cur.errored = true
+			cur.ownErr = x.GatewayError != ""
+			cur.errored = e.Status >= 400 || cur.ownErr
+			if cur.ownErr && e.Status < 400 { // cut after the provider said all was well
+				cur.status, cur.errType = 0, words(x.GatewayError)
 			}
 			b.calls = append(b.calls, cur)
 			b.byID[cur.id] = cur

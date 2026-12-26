@@ -389,11 +389,12 @@ function callTag(ctx, s, fallback) {
   return el("span", "cn muted", fallback);
 }
 
-// failedCount is how many of a turn's calls went wrong: its failed tool calls, as the server
-// counts them, and the model calls that ended in an error.
+// failedCount is how many of a turn's calls went wrong, as failedPanel lists them: the model
+// calls that ended in an error, and the tool calls that failed. The server's own count leaves
+// out a model call the provider answered with an error.
 export function failedCount(t) {
-  const tools = (t.counts || {}).failed || 0;
-  return tools + walkTurn(t).calls.filter((s) => s.errored).length;
+  const { calls, tools } = walkTurn(t);
+  return calls.filter((s) => s.errored).length + tools.filter((x) => x.l.chip === "failed").length;
 }
 
 const frows = (items, empty) => {

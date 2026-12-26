@@ -134,6 +134,7 @@ type fixture struct {
 	labels  []timeline.EffectLabel
 	lines   map[string][2]int  // a change's line counts by path; src/a.js is 2 1 always
 	rules   timeline.ViewRules // the view's rules when it has them; viewRules{} when nil
+	prompts core.PromptReader  // reads the prompt hooks' prompts; nil reads none
 	active  bool               // the session is still active (ViewInput.Active)
 	old     bool               // the grouping of the JSON export, version 1
 }
@@ -248,6 +249,7 @@ func (x *fixture) view(t *testing.T, rules bool) timeline.View {
 		},
 		Version: "v",
 		Active:  x.active,
+		Prompts: x.prompts,
 
 		OldGrouping: x.old,
 	}

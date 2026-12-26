@@ -1,7 +1,7 @@
 import { FILTERS } from "./filters.js";
 import { button, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
-import { shownTitle, termHelp } from "./terms.js";
+import { named, shownTitle, termHelp, theClient } from "./terms.js";
 import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
 import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
@@ -376,9 +376,9 @@ function fillRow(parts, s, selected, accounts) {
 }
 
 // loader is what the list's box holds until a page arrives: grey rows the size of real ones,
-// with what is coming said for screen readers.
-function loader() {
-  const box = el("div", "sl-loading");
+// with what is coming said for screen readers. late ones are not drawn for a fast answer.
+function loader(late) {
+  const box = el("div", late ? "sl-loading late" : "sl-loading");
   box.setAttribute("role", "status");
   box.append(el("p", "sr-only", "Loading sessions…"), el("div", "sl-ghost-head"));
   for (let i = 0; i < GHOST_ROWS; i++) {
@@ -449,8 +449,9 @@ function commandLine(command) {
 // accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
 // todayError, todayErrorStatus, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
 // page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
-// are shown as given: the server filtered them.
-// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
+// are shown as given: the server filtered them. switching: the rows are still those of the page
+// or query before; they, the pager and the notes stay until the answer changes them together.
+// handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
 // onRetry(), onRetryTotals(), readHealth(), getJSON }.
 export function createSessionsPage(handlers) {
   const root = el("section", "sessions-page");
@@ -486,7 +487,6 @@ export function createSessionsPage(handlers) {
     value: "all",
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     onPick: (k) => {
-      kinds.set(kind);
       search.cancel();
       if (handlers.onKind) handlers.onKind(k);
     },
@@ -508,7 +508,16 @@ export function createSessionsPage(handlers) {
   list.tabIndex = -1;
 
   const foot = el("div", "sl-foot");
-  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d), rest: () => list });
+  // a click while the next rows are on their way counts from the page asked for, within the pages
+  // there are; the pager of the query before turns no page of the new one
+  const pages = pager({
+    go: (d) => {
+      const to = (state.page || 1) + d;
+      if (query() !== shownQuery || to < 1 || (!narrowed() && state.total > 0 && to > pageCount(state.total))) return;
+      if (handlers.onPage) handlers.onPage(to);
+    },
+    rest: () => list,
+  });
   pages.el.hidden = true;
   // The list's status line sits beside the pager, below the fixed-height box, so it never
   // moves the rows: how many rows a filter is still checking (spec 043 AC6), or that the
@@ -522,10 +531,10 @@ export function createSessionsPage(handlers) {
   status.append(checkingMsg, stalledMsg, stalledRetry);
   foot.append(pages.el, status);
 
-  // the cost and tool tables of the range (spec 070), under the rows they load after; they are
-  // not seen until the rows are here
+  // the cost and tool tables of the range (spec 070), over the search (074); their places are
+  // there from the start, and they are read once the rows are here
   const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
-  const cardBox = el("div", "sp-cards off");
+  const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
   const untied = el("p", "sl-untied");
   // firstRun is the page of a store with no session yet (073 AC26): three steps and whether the
@@ -535,17 +544,29 @@ export function createSessionsPage(handlers) {
     const box = el("div", "sl-first");
     box.hidden = true;
     const steps = el("ol", "sl-steps");
-    for (const [head, text, command] of [
-      ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
-      ["Start your coding agent and ask it something", "", ""],
-      ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
-    ]) {
-      const step = el("li");
-      step.append(el("h2", "", head));
-      if (text) step.append(el("p", "", text));
-      if (command) step.append(commandLine(command));
-      steps.append(step);
+    const lead = el("p", "sl-lead");
+    // word writes the parts that name the client and the command that starts it, which come from
+    // the server; until then, and when it names none, they say "your coding agent"
+    let wordedAs = null;
+    function word() {
+      const c = theClient();
+      const key = c ? `${c.name}|${c.command}` : "";
+      if (key === wordedAs) return;
+      wordedAs = key;
+      lead.textContent = named("The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself.");
+      steps.replaceChildren(...[
+        ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
+        [named("Start your coding agent and ask it something"), "", c ? c.command : ""],
+        ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
+      ].map(([head, text, command]) => {
+        const step = el("li");
+        step.append(el("h2", "", head));
+        if (text) step.append(el("p", "", text));
+        if (command) step.append(commandLine(command));
+        return step;
+      }));
     }
+    word();
     const card = el("div", "sl-recording");
     const mark = el("span", "sl-state");
     mark.setAttribute("aria-live", "polite");
@@ -558,7 +579,7 @@ export function createSessionsPage(handlers) {
     const runs = el("p", "sl-first-missed");
     box.append(
       el("h1", "", "Waiting for your first session"),
-      el("p", "sl-lead", "The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself."),
+      lead,
       steps,
       card,
       runs,
@@ -576,6 +597,7 @@ export function createSessionsPage(handlers) {
       setText(up, r.up);
     };
     function show(on, missed) {
+      word();
       setText(runs, missed);
       setHidden(runs, !missed);
       if (on === shownNow) return;
@@ -598,7 +620,7 @@ export function createSessionsPage(handlers) {
   }
   // the first run takes the place of everything but the line for what has no session
   const first = firstRun();
-  root.append(title.el, totalsBox, bar, list, foot, cardBox, first.el, untied);
+  root.append(title.el, totalsBox, cardBox, bar, list, foot, first.el, untied);
   let fed = false; // update() has given the page its state
 
   let kind = "all";
@@ -607,6 +629,8 @@ export function createSessionsPage(handlers) {
 
   // narrowed says whether a filter or the search is on
   const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
+  const query = () => JSON.stringify([kind, state.q || "", state.account || ""]);
+  let shownQuery = query(); // the query of the rows on screen
 
   // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
   // as an option.
@@ -769,6 +793,7 @@ export function createSessionsPage(handlers) {
   let builtUntied = "";
   let builtError = null;
   let errorBox = null;
+  let ghosts = null; // the grey rows on screen while a page loads
   // The no-match box names the filter and the search, with one next step (spec 046 U8). It is
   // built when its text changes and otherwise left in place, so a button with focus survives a
   // redraw.
@@ -833,7 +858,7 @@ export function createSessionsPage(handlers) {
     totals.set(totalsFacts(t, of));
     const runs = uncapturedText(t && t.uncaptured);
     setText(missed, runs);
-    setTitle(missed, runs && "Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
+    setTitle(missed, runs && named("Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too."));
   }
 
   // drawUntied writes the last line: what is not tied to a session, each part a link to it.
@@ -868,18 +893,22 @@ export function createSessionsPage(handlers) {
     setHidden(stalledRetry, !stalled);
   }
 
-  let switching = false; // another account was picked and its rows are not here yet
+  let switching = false; // another page or query was picked and its rows are not here yet
 
   // drawFirstRun shows the first run while no session was ever recorded and no filter is on, and
   // only once the list is known. Health is read each time it comes to be shown.
   function drawFirstRun() {
     const on = fed && state.loaded && !state.error && state.items.length === 0 && !(state.total > 0) && !narrowed();
+    const was = root.className;
     root.className = on ? "sessions-page first" : "sessions-page";
+    // the first session is here: the cards, read while there was none, are read again now
+    if (cardRange && !on && was !== root.className) readCards();
     first.show(on, uncapturedText(state.today && state.today.uncaptured));
   }
 
   function redraw() {
     drawAccounts();
+    kinds.set(kind);
     if (Boolean(state.switching) !== switching) {
       switching = Boolean(state.switching);
       list.setAttribute("aria-busy", String(switching));
@@ -891,7 +920,7 @@ export function createSessionsPage(handlers) {
     }
     drawFirstRun();
     drawStatus();
-    kinds.set(kind);
+    shownQuery = query();
     drawTotals();
     // a page change starts at the top of the box
     if ((state.page || 1) !== lastPage) {
@@ -918,12 +947,18 @@ export function createSessionsPage(handlers) {
       }
       return;
     }
+    const afterError = builtError !== null;
     builtError = null;
     errorBox = null;
     if (!state.loaded) {
       shown = [];
       selected = "";
-      list.replaceChildren(loader());
+      // grey at once on the first page seen and after an error; a page come back to waits a
+      // moment, as its rows are mostly here before the eye takes in the grey
+      if (!ghosts || list.children[0] !== ghosts) {
+        ghosts = loader(Boolean(handlers.revisit) && !afterError);
+        list.replaceChildren(ghosts);
+      }
       return;
     }
     // the server has filtered and searched: every row held is a row shown
@@ -939,7 +974,7 @@ export function createSessionsPage(handlers) {
     }
   }
 
-  // loadCards reads the cards once the rows are here and at once for another range. Each new
+  // loadCards reads the cards once the rows, or what went wrong with them, are here and at once for another range. Each new
   // totals object is a session event the app has seen, a hook event with no new call too, so
   // the cards are read again, at most once per CARDS_EVERY_MS with one trailing read.
   let cardRange = "";
@@ -953,11 +988,10 @@ export function createSessionsPage(handlers) {
     cardTimer = null;
     cardHidden = timesHidden;
     cardRead = Date.now();
-    cardBox.className = "sp-cards";
     for (const c of cards) c.load(cardRange);
   }
   function loadCards() {
-    if (!state.loaded) return;
+    if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
     const t = state.today && (state.today.range ?? range) === range ? state.today : null;
     if (range !== cardRange) {

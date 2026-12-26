@@ -2,8 +2,8 @@
 
 An observability-first LLM gateway in Go, between any LLM client and any provider,
 capturing prompts, responses, tool calls, tokens and cost. **Not a harness** — it never
-runs agents, executes tools or edits files. **Not tied to one vendor** — Claude Code is
-only the first client.
+runs agents, executes tools or edits files. **Not tied to one vendor** — Claude Code
+with Anthropic is only the first pair, and the only one supported today.
 
 Two files, two jobs. `PLAN.md` is the plan: intent, agnosticism, design rules (§5),
 phases, stack rationale and open questions. This file is how work is done here:
@@ -36,15 +36,21 @@ A checklist. The rules and their reasons are PLAN §5, which owns them.
 - No route reachable from outside localhost without a gateway token.
 - Every UI feature, reads included, has a command with `--json` output, and every change the UI
   can make can also be made from the command line, with the same checks, by an agent with no
-  terminal, never with a prompt it cannot answer. ADR 0028 owns this rule; `docs/ui.md` lists
-  each feature and its command.
+  terminal, never with a prompt it cannot answer. ADR 0028 owns this rule; `docs/reference.md`
+  lists each feature and its command.
 - Stateless process is the target; v1 keeps its state on local disk (SQLite store and
   blob files under `capture.dir`), plus the rate limiter's counts in memory (PLAN §5).
 
 ## Workflow
-Each change gets `specs/NNN-slug/spec.md` and `research.md`. There is no plan.md, no
-tasks.md and no approval fields; a spec may carry one frontmatter line, `status: draft`
-or `status: done`. Never code outside the current spec's scope.
+**Does the change need a spec folder?**
+- **Yes:** a new feature, a change to the store, the capture format or a public output, or a
+  redesign. It gets `specs/NNN-slug/spec.md` and `research.md`, and follows the steps below.
+- **No:** a bug fix, docs, a dependency update, CI, or a refactor with no change in behaviour.
+  The PR text is enough: it states the bug, the cause, the fix and the test that proves it, and
+  the judgment calls made. Folders of older changes stay.
+
+In a spec folder there is no plan.md, no tasks.md and no approval fields; a spec may carry one
+frontmatter line, `status: draft` or `status: done`. Never code outside the current spec's scope.
 
 1. **Spec.** Branch `feat/NNN-slug`, `fix/NNN-slug` or `chore/NNN-slug`;
    `specs/NNN-slug/spec.md` is drafted with the human (skeleton below). For a change that
@@ -60,9 +66,6 @@ or `status: done`. Never code outside the current spec's scope.
 4. **PR.** Links the spec, lists each acceptance criterion with its evidence (test name,
    log, screenshot) and notes any deviation from the spec. Pushing, opening and merging
    follow "Pushes and pull requests" below.
-
-Small fixes don't need a spec folder. The PR description states the bug, the cause, the
-fix and the test that proves it.
 
 ### Pushes and pull requests
 - Push feature branches (`feat/`, `fix/`, `chore/`) and open their PRs without asking.

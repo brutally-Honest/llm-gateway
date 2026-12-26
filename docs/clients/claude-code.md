@@ -55,7 +55,7 @@ export ANTHROPIC_CUSTOM_HEADERS="x-gateway-key: <name>"
 ```
 
 `<name>` is the key from `ratelimit.keys` (for example `alice`). It is matched exactly as
-sent. Claude Code sends this header on every `/v1/messages` call, including sub-agent and
+sent. Claude Code sends this header on every `/v1/messages` call, including subagent and
 side calls, so each one counts against the same key. The header is an identity label, not a
 secret; the gateway strips it before forwarding and never stores it. A request without a
 known key gets a 403 when limiting is on, and a call over a limit gets a 429 with
@@ -83,14 +83,15 @@ ui:
 A folder is absolute or starts with `~/`. A name is at most 40 characters and not "unknown".
 A new name applies to old sessions too. Two folders with the same name count as one account.
 
-A session may also show an **org** label, such as `org 3fa2c1`. It stands for the organisation
+The gateway also keeps an **org** label for a session, such as `org 3fa2c1`. It stands for the organisation
 Anthropic billed, taken from the response's `Anthropic-Organization-Id` header. It is six
 digits of a hash of that id, so it never shows the id or a part of it. The same organisation
-always gets the same label. A session billed to two organisations shows both. (The header
+always gets the same label. A session billed to two organisations has both. You see the label
+when you hover the client or the account on the session page. (The header
 itself is still stored and shown with the call's other headers, as sent.)
 
 The account is "unknown" when the gateway has no hook event that names a folder for the
-session: hooks are off, or none arrived. The org label still shows.
+session: hooks are off, or none arrived. The org label is still there.
 
 ## 2. Known limits
 
@@ -433,8 +434,8 @@ The settings file now carries everything the shell exports and user-scope hooks 
   and outcome; it is never decrypted. With the sandbox on, all Bash commands; MCP servers
   only if they use the proxy setting.
 - A connection of a tagged launch is linked to that launch's session. One without a tag is
-  linked only when exactly one session is active; else it is listed under "unassigned
-  connections" on the Sessions page. The rule, and what carries no tag, is in
+  linked only when exactly one session is active; else it is not tied to a session: see the
+  line under the sessions list. The rule, and what carries no tag, is in
   [what-gets-recorded.md](../what-gets-recorded.md#several-sessions-at-once).
 - Copies of changed text files, `.env` included, are stored as-is (ADR 0005).
 

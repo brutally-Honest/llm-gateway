@@ -3,12 +3,32 @@ import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
 import { agentName, termHelp } from "./terms.js";
 
-// DEEPEST is the last level a nested agent is indented to; deeper ones say their depth.
-export const DEEPEST = 4;
-
 // The agents of a session (spec 070): the Main agent | Subagents switch and the subagents'
 // groups with their runs. Every figure comes from the server's view. A bar's place and
 // length go to the stylesheet as numbers (--at, --len, --all), which does the rest.
+
+// agentTree is the subagents with each one's own subagents right after it, in the view's order
+// otherwise, as the export lists them (AgentTree in internal/export). starter is the agent that
+// started it, or null for the main agent and for one that is not in the view.
+export function agentTree(agents) {
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  const starterOf = (a) => (a.parent && a.parent !== a.id && byId.get(a.parent)) || null;
+  const out = [];
+  const placed = new Set();
+  const place = (a, starter) => {
+    if (placed.has(a.id)) return;
+    placed.add(a.id);
+    out.push({ agent: a, starter });
+    for (const c of agents) if (starterOf(c) === a) place(c, a);
+  };
+  for (const a of agents) if (!starterOf(a)) place(a, null);
+  // two that name each other have no start: they still show
+  for (const a of agents) place(a, starterOf(a));
+  return out;
+}
+
+// startedBy is the words for a subagent that another one started.
+export const startedBy = (starter) => `Started by ${agentName(starter.name)}`;
 
 // GUESSED is the plain explanation of the "guessed" mark.
 export const GUESSED = "These calls did not name their agent: the gateway took them for a subagent from what they sent.";
@@ -152,23 +172,22 @@ function createGroup(ctx, id) {
   const runs = new Map(); // n -> { sig, run }
   const cache = new Map();
 
-  function update(a) {
+  function update(a, starter) {
     latest = a;
-    node.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
     setText(name, agentName(a.name));
     const bits = [];
     const state = a.state || { glyph: "", word: "" };
     bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", { failed: "agent-state bad", running: "agent-state ok" }[state.word] || "agent-state", markText(state))));
     const what = [a.type, (a.models || []).join(", ")].filter(Boolean).join(" · ");
     if (what) bits.push(keep(cache, "what", what, () => el("span", "muted", what)));
-    if (a.depth) bits.push(keep(cache, "depth", String(a.depth), () => el("span", "muted", `nested ${a.depth} deep`)));
-    if (a.turn) {
-      bits.push(keep(cache, "turn", String(a.turn), () => {
-        const b = button("linkish", `Started in turn ${a.turn}`, () => ctx.showTurn && ctx.showTurn(a.turn));
-        b.dataset.k = "turn";
-        return b;
-      }));
-    }
+    // who started it, or the turn it was started in, each a way there
+    const link = (key, sig, text, go) => bits.push(keep(cache, key, sig, () => {
+      const b = button("linkish", text, go);
+      b.dataset.k = key;
+      return b;
+    }));
+    if (starter) link("starter", `${starter.id}|${starter.name}`, startedBy(starter), () => ctx.openAgent && ctx.openAgent(starter.id));
+    else if (a.turn) link("turn", String(a.turn), `Started in turn ${a.turn}`, () => ctx.showTurn && ctx.showTurn(a.turn));
     if (a.guessed) {
       bits.push(keep(cache, "guess", "", () => {
         const m = el("span", "guess-mark", "guessed");
@@ -224,12 +243,12 @@ function createGroup(ctx, id) {
   return { node, body, toggle, update };
 }
 
-// createAgentsBox is the story's Agents side. update(view) redraws only the agents whose
-// hash changed; open(id) unfolds one agent's group, focus(id) puts the focus on its header
+// createAgentsBox is the story's Agents side. update(view) redraws only the agents whose hash, or
+// whose starter's name, changed; open(id) unfolds one agent's group, focus(id) puts the focus on its header
 // and show(elementId) unfolds the group that holds that row.
 export function createAgentsBox(ctx) {
   const root = el("div", "agents");
-  const groups = new Map(); // id -> { hash, group }
+  const groups = new Map(); // id -> { sig, group }
   let agents = [];
   let order = "";
   const open = (id) => {
@@ -242,20 +261,21 @@ export function createAgentsBox(ctx) {
       const all = (((view || {}).overview || {}).time || {}).clock_ms || 1;
       root.style.setProperty("--all", String(all));
       agents = (view || {}).agents || [];
-      const changed = agents.filter((a) => !groups.has(a.id) || groups.get(a.id).hash !== a.hash);
+      const tree = agentTree(agents).map(({ agent, starter }) => ({ agent, starter, sig: JSON.stringify([agent.hash, starter && [starter.id, starter.name]]) }));
+      const changed = tree.filter(({ agent, sig }) => !groups.has(agent.id) || groups.get(agent.id).sig !== sig);
       const gone = [...groups.keys()].filter((id) => !agents.some((a) => a.id === id));
       for (const id of gone) groups.delete(id);
-      const next = JSON.stringify(agents.map((a) => a.id));
+      const next = JSON.stringify(tree.map(({ agent }) => agent.id));
       if (!changed.length && !gone.length && next === order) return;
       order = next;
       keepFocus(root, () => {
-        for (const a of changed) {
-          const r = groups.get(a.id) || { group: createGroup(ctx, a.id) };
-          r.hash = a.hash;
-          r.group.update(a);
-          groups.set(a.id, r);
+        for (const { agent, starter, sig } of changed) {
+          const r = groups.get(agent.id) || { group: createGroup(ctx, agent.id) };
+          r.sig = sig;
+          r.group.update(agent, starter);
+          groups.set(agent.id, r);
         }
-        reconcile(root, agents.map((a) => groups.get(a.id).group.node));
+        reconcile(root, tree.map(({ agent }) => groups.get(agent.id).group.node));
       });
     },
     open,

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { when } from "../web/fmt.js";
 import { createSessionsPage } from "../web/sessions-page.js";
+import { setClients } from "../web/terms.js";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
 // spec 051 AC2-AC4, 073 AC26: the first run.
@@ -40,6 +41,31 @@ test("emptyStoreShowsTheStepsAndThatItRecords", async () => {
   assert.ok(said(page).includes(`Gateway up since ${when("2026-01-01T14:02:00Z")}`), said(page));
   assert.match(said(page), /Stored only on this computer\. What gets recorded/);
   assert.equal(byTag(first(page), "a")[0].href, "#/help");
+});
+
+// The page names no client itself: the server says what it is called and what starts it. The name
+// may come after the page is on screen, and with none, or with two, the sentences stay.
+test("theFirstRunSaysWhatToTypeOnceTheServerNamesTheClient", (t) => {
+  t.after(() => setClients([]));
+  const page = emptyPage(async () => ({ status: "ok" }));
+  const heads = () => byTag(first(page), "h2").map(textOf);
+  assert.equal(heads()[1], "Start your coding agent and ask it something");
+  const a = { id: "client-a", name: "Client A", command: "client-a" };
+  setClients([a]);
+  page.update({});
+  assert.equal(heads()[1], "Start Client A and ask it something");
+  assert.deepEqual(byTag(first(page), "code").map((e) => e.textContent), ["client-a", "gateway doctor"], "each with its Copy button");
+  assert.equal(byTag(first(page), "button").length, 2);
+  assert.match(said(page), /Use Client A as you always do/);
+  const steps = byTag(first(page), "li");
+  page.update({});
+  assert.equal(byTag(first(page), "li")[1], steps[1], "the same words are not drawn again, so a Copy button keeps its focus");
+  setClients([{ ...a, command: "" }]);
+  page.update({});
+  assert.deepEqual(byTag(first(page), "code").map((e) => e.textContent), ["gateway doctor"], "no command to type");
+  setClients([a, { ...a, id: "client-b", name: "Client B" }]);
+  page.update({});
+  assert.equal(heads()[1], "Start your coding agent and ask it something");
 });
 
 test("theCopyButtonSaysCopiedOnlyWhenItWorked", async (t) => {

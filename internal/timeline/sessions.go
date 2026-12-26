@@ -47,6 +47,7 @@ func SessionStats(src Source, session store.SessionRow) (Stats, error) {
 		if c, ok := callUsage(ex, evs); ok {
 			calls = append(calls, c)
 		}
+		st.Errors += gatewayErrors(ex, evs, 0)
 		hashes := messageHashes(evs, in)
 		if len(hashes) == 0 || foldedParse(ex.Parse) {
 			continue
@@ -63,7 +64,9 @@ func SessionStats(src Source, session store.SessionRow) (Stats, error) {
 					st.ToolCalls++
 				}
 			case "error":
-				st.Errors++
+				if ex.GatewayError == "" { // counted above
+					st.Errors++
+				}
 			}
 		}
 	}

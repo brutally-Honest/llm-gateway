@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createSessionsPage, rowCells } from "../web/sessions-page.js";
 import { createToolsCard, noHooksText, toolRows } from "../web/tools-card.js";
+import { createToolsTab } from "../web/tools-tab.js";
+import { setClients } from "../web/terms.js";
 import { costRows, createCostsCard, noPriceText } from "../web/costs-card.js";
 import { byTag, installDom, textOf, withClass } from "./dom-stub.js";
 
@@ -25,7 +27,7 @@ function reads() {
 }
 const body = (card) => withClass(card.el, "sp-card-body")[0];
 const words = (card) => withClass(card.el, "sp-card-range")[0].textContent;
-const line = (card) => withClass(card.el, "sp-card-note")[0].textContent;
+const note = (card) => withClass(card.el, "sp-card-note")[0];
 
 test("toolRowsShowTimesAndMarkTheApproximateOnes", () => {
   const [bash, agent, grep] = toolRows([
@@ -38,6 +40,22 @@ test("toolRowsShowTimesAndMarkTheApproximateOnes", () => {
   assert.deepEqual(grep.slice(3), ["≈1.2s", "≈1.2s", "≈1.2s"]);
   assert.equal(noHooksText(tools()), "1 of 4 sessions had no hooks, so its tool calls are not counted.");
   assert.equal(noHooksText(tools({ sessions_without_hooks: 0 })), "");
+});
+
+// The tool that starts a subagent is called what it does, by the client's own word; the data keeps
+// the client's name for it.
+test("theToolTablesUseTheClientsWordForATool", async (t) => {
+  t.after(() => setClients([]));
+  installDom();
+  const names = (items) => toolRows(items).map((r) => [r[0][0], r[0][2]]);
+  assert.deepEqual(names([stat({ name: "Agent" })]), [["Agent", "Agent"]], "with no word from a client the name stays");
+  setClients([{ id: "client-b", name: "Client B" }, { id: "client-a", name: "Client A", tool_labels: { Agent: "Subagent" } }]);
+  assert.deepEqual(names([stat({ name: "Agent" }), stat()]), [["Subagent", "Subagent"], ["Bash", "Bash"]]);
+  const tab = createToolsTab({ load: async () => ({ has_hooks: true, items: [stat({ name: "Agent" })], agents: [] }) });
+  tab.setOpen(true);
+  await tick();
+  await tick();
+  assert.equal(byTag(tab.el, "th").at(-1).textContent, "Subagent");
 });
 
 test("costRowsSplitEachModelAndTotalThem", () => {
@@ -62,9 +80,10 @@ test("aCardKeepsItsNumbersAndWordsUntilTheNewRangeAnswers", async () => {
   assert.equal(card.el.attrs["aria-busy"], "true");
   asked[0].resolve(tools());
   await tick();
-  assert.equal(words(card), "today");
+  assert.equal(words(card), "1 tool, today", "how many there are, as the box may hide some");
   assert.match(textOf(body(card)), /Bash/);
-  assert.match(line(card), /1 of 4 sessions had no hooks/);
+  assert.equal(note(card).textContent, "1 session without hooks");
+  assert.equal(note(card).title, "1 of 4 sessions had no hooks, so its tool calls are not counted.");
   assert.equal(card.el.attrs["aria-busy"], "false");
 
   const table = body(card).children[0];
@@ -76,12 +95,12 @@ test("aCardKeepsItsNumbersAndWordsUntilTheNewRangeAnswers", async () => {
   card.load("7d");
   card.load("30d"); // another range is read at once, not after the old read
   assert.equal(asked.length, 4);
-  assert.equal(words(card), "today", "the old numbers keep the old words");
+  assert.equal(words(card), "1 tool, today", "the old numbers keep the old words");
   asked[3].resolve(tools({ sessions_without_hooks: 0, items: [] }));
   await tick();
-  assert.equal(words(card), "last 30 days");
+  assert.equal(words(card), "last 30 days", "no count of nothing: the box says it");
   assert.match(textOf(body(card)), /No tool calls/);
-  assert.equal(line(card), "");
+  assert.deepEqual([note(card).textContent, note(card).title], ["", ""]);
   asked[2].resolve(tools({ items: [stat({ name: "Stale" })] })); // the dropped read lands late
   await tick();
   assert.doesNotMatch(textOf(body(card)), /Stale/);
@@ -125,7 +144,7 @@ test("aFailedReadOffersARetryAndKeepsTheSameRangesNumbers", async () => {
   assert.equal(document.activeElement, body(card), "the button goes; the focus stays in the card");
   assert.match(textOf(body(card)), /model-a/);
   assert.equal(byTag(body(card), "th")[3].title, "Subagent calls captured without an agent id count as main agent.");
-  assert.equal(line(card), "", "every model has a price");
+  assert.equal(note(card).textContent, "", "every model has a price");
   card.load("today");
   asked[3].reject(new Error("gone"));
   await tick();
@@ -144,14 +163,15 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   const { asked, getJSON } = reads();
   const page = createSessionsPage({ getJSON });
   const box = withClass(page.el, "sp-cards")[0];
-  const at = page.el.children.indexOf(box);
-  assert.ok(at > page.el.children.indexOf(withClass(page.el, "sp-list")[0]), "under the table");
+  const place = (cls) => page.el.children.indexOf(withClass(page.el, cls)[0]);
+  assert.deepEqual([place("sp-cards"), place("sl-filters")], [place("sl-totals") + 1, place("sl-totals") + 2], "right under the totals, over the search");
   page.update({ items: [], loaded: false, range: "today" });
   assert.equal(asked.length, 0, "nothing is read before the rows");
-  assert.equal(box.className, "sp-cards off");
-  page.update({ loaded: true });
+  assert.equal(box.className, "sp-cards", "their places are there from the start");
+  assert.match(textOf(box), /Loading cost by model… .*Loading tools…/s);
+  const rows = [{ id: "a", title: "alpha", last_at: "2026-01-01T00:00:00Z" }];
+  page.update({ loaded: true, items: rows, total: 1 });
   assert.deepEqual(asked.map((a) => a.path), ["costs", "tools"], "cost first");
-  assert.equal(box.className, "sp-cards");
   let answered = 0;
   const answer = async () => {
     for (const a of asked.slice(answered)) a.resolve(a.path === "tools" ? tools() : costs());
@@ -211,12 +231,17 @@ test("aRowCountsPromptsCommandsAndSubagents", () => {
   assert.equal(row({}).workTitle, "3 model calls\n4 tool calls");
 });
 
+// 074: the two are boxes of one height, whatever they hold, side by side over the list; in a
+// narrow window the list comes first.
 test("theCardsHaveOneHeight", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
-  assert.match(css, /\n\.sp-card-body \{[^}]*min-height: 244px/, "a header, five rows and Show all");
-  assert.match(css, /\.sp-costs > \.sp-card-body \{[^}]*height: 244px; overflow: auto/);
+  assert.match(css, /\n\.sp-card-body \{ height: calc\(34px \+ 4 \* var\(--row\)\); overflow: auto;[^}]*border: 1px solid var\(--border\)/, "a header and four rows, with their border");
+  assert.doesNotMatch(css, /\.sp-(costs|tools)[^{]*\{[^}]*height/, "neither has a height of its own");
+  assert.match(css, /\n\.sp-card-body > \.state \{ height: 100%/, "loading, empty or failed");
   assert.match(css, /\.sp-card-head \{[^}]*height: 24px/);
-  assert.match(css, /\.sp-card-note \{[^}]*height: 20px/);
+  assert.match(css, /\.sp-card-note \{ flex: none/, "what is left out is never cut");
+  assert.match(css, /\n\.sp-cards \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 959px\) \{\n\.sp-cards \{ order: 1; grid-template-columns: minmax\(0, 1fr\)[^}]*\}\n\.sl-untied \{ order: 2; \}\n\}/);
   assert.match(css, /\n\.t \{[^}]*table-layout: fixed/, "columns have set widths");
   for (const w of ["w-calls", "w-failed", "w-time", "w-cost"]) assert.match(css, new RegExp(`th\\.${w} \\{ width: [\\d.]+rem`));
   // nothing above the tables changes height
@@ -224,8 +249,9 @@ test("theCardsHaveOneHeight", () => {
   assert.match(css, /\.sl-foot > \.pager\[hidden\] \{[^}]*display: flex !important; visibility: hidden/);
 });
 
-// 073: the tools show five, then "Show all N tools"; a later read keeps them all shown.
-test("theToolTableShowsFiveAndTheRestOnAClick", async () => {
+// 074: every row is in the box, which scrolls; nothing is behind a click. A live update leaves the
+// place in it, another range starts at its first row.
+test("theToolTableHoldsEveryRowAndKeepsItsPlace", async () => {
   installDom();
   const { asked, getJSON } = reads();
   const card = createToolsCard(getJSON);
@@ -234,14 +260,100 @@ test("theToolTableShowsFiveAndTheRestOnAClick", async () => {
   asked[0].resolve(tools({ items: items(7) }));
   await tick();
   const rows = () => byTag(byTag(body(card), "tbody")[0], "tr").length;
-  assert.equal(rows(), 5);
-  const more = byTag(body(card), "button")[0];
-  assert.equal(more.textContent, "Show all 7 tools");
-  more.fire("click");
   assert.equal(rows(), 7);
-  card.load("7d");
+  assert.equal(words(card), "7 tools, today");
+  assert.equal(byTag(body(card), "button").length, 0);
+  body(card).scrollTop = 90;
+  card.load("today");
   asked[1].resolve(tools({ items: items(8) }));
   await tick();
-  assert.equal(rows(), 8, "still all of them");
-  assert.equal(byTag(body(card), "button").length, 0);
+  assert.equal(rows(), 8);
+  assert.equal(body(card).scrollTop, 90);
+  card.load("7d");
+  asked[2].resolve(tools({ items: items(9) }));
+  await tick();
+  assert.equal(rows(), 9);
+  assert.equal(body(card).scrollTop, 0);
+});
+
+// 074: with the focus in a box the arrow keys scroll it; the page's own arrow keys, which move
+// through the sessions, do not get them.
+test("theArrowKeysScrollTheBoxAndNotTheList", () => {
+  installDom();
+  const card = createToolsCard(() => new Promise(() => {}));
+  assert.equal(body(card).tabIndex, 0);
+  const stopped = (key) => {
+    let on = false;
+    body(card).fire("keydown", { key, stopPropagation: () => (on = true) });
+    return on;
+  };
+  assert.deepEqual(["ArrowDown", "ArrowUp", "?", "Enter"].map(stopped), [true, true, false, false]);
+});
+
+test("theNotesOfTheCostsAreInTheHeadingsLine", async () => {
+  installDom();
+  const { asked, getJSON } = reads();
+  const card = createCostsCard(getJSON);
+  card.load("7d");
+  const none = cell("0", 2, { priced: 0, no_price: 2, no_price_models: ["model-x", "model-y"] });
+  asked[0].resolve(costs({ total: { main: none, subagents: none, total: none } }));
+  await tick();
+  assert.match(words(card), /^1 model, last 7 days, API-equivalent/);
+  assert.equal(note(card).textContent, "no price for 2 models");
+  assert.equal(note(card).title, "No price for model-x, model-y: not in the amounts.");
+});
+
+// 074: the tables stand at the top, so they are not left loading beside an error of the list, nor
+// empty beside the first session.
+test("theCardsAreReadBesideAFailedListAndWithTheFirstSession", async () => {
+  installDom();
+  const { asked, getJSON } = reads();
+  const failed = createSessionsPage({ getJSON });
+  failed.update({ items: [], loaded: false, range: "today" });
+  failed.update({ error: "too slow", errorStatus: 504 });
+  assert.deepEqual(asked.map((a) => a.path), ["costs", "tools"]);
+  asked.length = 0;
+  const page = createSessionsPage({ getJSON });
+  page.update({ items: [], loaded: true, total: 0, range: "today" });
+  assert.equal(page.el.className, "sessions-page first");
+  assert.equal(asked.length, 2);
+  for (const a of asked) a.resolve(a.path === "tools" ? tools({ items: [] }) : costs({ items: [] }));
+  await tick();
+  page.update({ items: [{ id: "a", title: "alpha", last_at: "2026-01-01T00:00:00Z" }], total: 1 });
+  assert.equal(page.el.className, "sessions-page");
+  assert.equal(asked.length, 4, "read again at once");
+});
+
+// 074: a range the gateway is still reading is asked for again; the box keeps what it shows.
+test("aCardAsksAgainWhileTheGatewayIsStillReading", async (t) => {
+  installDom();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { asked, getJSON } = reads();
+  const card = createCostsCard(getJSON);
+  const still = () => Object.assign(new Error("still reading"), { status: 504, code: "still_reading" });
+  card.load("30d");
+  asked[0].reject(still());
+  await tick();
+  assert.match(textOf(body(card)), /Loading/, "no error");
+  assert.equal(card.el.attrs["aria-busy"], "true");
+  t.mock.timers.tick(500);
+  assert.equal(asked.length, 2, "asked again by itself");
+  asked[1].resolve(costs());
+  await tick();
+  assert.match(textOf(body(card)), /model-a/);
+  assert.equal(card.el.attrs["aria-busy"], "false");
+  // another range picked while the first is still being read: only that one is asked for
+  card.load("7d");
+  asked[2].reject(still());
+  await tick();
+  assert.match(textOf(body(card)), /model-a/, "the numbers stay");
+  assert.match(words(card), /last 30 days/);
+  card.load("today");
+  assert.equal(asked.length, 4);
+  t.mock.timers.tick(5000);
+  assert.equal(asked.length, 4, "the range left behind is not asked for");
+  // a real failure is an error
+  asked[3].reject(Object.assign(new Error("the store did not answer in time"), { status: 504, code: "timeout" }));
+  await tick();
+  assert.match(textOf(body(card)), /did not answer in time|took too long/);
 });

@@ -49,7 +49,7 @@
 - **D46** (2026-12-21) — Round 6: the header ring is a status, not a button. A click on it no longer opens Settings and it takes no focus; the progress reaches screen readers through a polite live region whose text is the same as the tooltip, and it is written only when it changes. The Storage section's own live line already says the same inside Settings. Alternative rejected: keeping `aria-label` on a non-focusable span (a label change is not announced).
 
 ## Notes
-- Large made-up store, `TestPrune_LargeStoreTimings` (`LLMGW_PRUNE_BENCH=1`), Ryzen 5 5600G, 12 threads: 3,000 sessions × 15 calls = 45,000 calls, 135,000 events, 15,000 hook events, 15,000 effects, 20 shared system prompts named only in payloads; last activity spread over 0–99 days. Content is inline in this bench (blob removal is covered by the unit tests).
+- Large made-up store, `TestPrune_LargeStoreTimings` (`LLMGW_PRUNE_BENCH=1`), a Linux desktop: 3,000 sessions × 15 calls = 45,000 calls, 135,000 events, 15,000 hook events, 15,000 effects, 20 shared system prompts named only in payloads; last activity spread over 0–99 days. Content is inline in this bench (blob removal is covered by the unit tests).
   - Step 7 on it: 1.1 s, adds 31.9 MiB to a 141.9 MiB database; `event_content` backfilled with 135,000 rows.
   - Deleting 50 content rows: 2 ms with the step-7 indexes, 1.25 s without (25 ms a row: each foreign-key check scans the referring tables). 147,000 content rows would take an hour without them.
   - Cleanup at 30 days: 2,100 sessions, 31,500 calls, 147,000 content rows in 46 s, 929 transactions, longest lock 38 ms (a session transaction).

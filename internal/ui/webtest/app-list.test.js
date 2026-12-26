@@ -116,7 +116,7 @@ Object.assign(globalThis, {
       }
     } else if (holds[path]) await holds[path];
     const body = replies[path] === undefined ? other[path] : replies[path];
-    if (body && body.__status) return { ok: false, status: body.__status, statusText: "nope", json: async () => ({ error: { message: body.message } }) };
+    if (body && body.__status) return { ok: false, status: body.__status, statusText: "nope", json: async () => ({ error: { code: body.code, message: body.message } }) };
     return { ok: Boolean(body), status: body ? 200 : 404, statusText: "not stubbed", json: async () => body };
   },
 });
@@ -218,8 +218,9 @@ test("kindClickIsAHistoryEntryAndSendsKindToTheServer", async (t) => {
   await settle();
   assert.deepEqual(entries, [["push", "#/?kind=active"]], "a new history entry");
   assert.deepEqual(reqObj(lastReq()), { kind: "active" }, "kind is sent, q is not when empty");
-  assert.match(text(), /Loading sessions…/, "the skeleton shows after a kind change");
-  assert.deepEqual(ids(), [], "the old rows are gone");
+  assert.equal(kindBtn("Active").attrs["aria-pressed"], "true", "the picked button changes at once");
+  assert.equal(skeletons().length, 0, "no grey row");
+  assert.deepEqual(ids(), ["a"], "the old rows stay until the answer is here");
   gate.resolve();
   await settle();
   assert.deepEqual(ids(), ["act"]);
@@ -589,24 +590,31 @@ test("nextIsDisabledOnTheLastPage", async (t) => {
   assert.equal(pagerBtn(NEXT).disabled, false);
 });
 
-test("skeletonShowsInsideTheBoxWhileAPageLoadsAndThePagerStays", async (t) => {
+test("theRowsAndThePagerStayWhileAPageLoads", async (t) => {
   await fresh(t, "#/", (p) => ({ items: rows(Number(p.get("offset") || 0), 50), next_after: "x", total: 300, scanned: 50 }));
   const gate = deferred();
   serve = async (p) => {
     await gate.promise;
     return { items: rows(Number(p.get("offset") || 0), 50), next_after: "x", total: 300, scanned: 50 };
   };
+  const before = screen();
   pagerBtn(NEXT).fire("click");
   await settle();
-  assert.ok(withClass(box(), "skel").length > 0, "the skeleton is inside the box");
-  assert.match(textOf(box()), /Loading sessions…/);
-  assert.deepEqual(ids(), []);
-  assert.equal(pagerLabel(), "Page 2 of 6", "the pager shows the page being loaded");
-  assert.equal(withClass(pagerEl(), "skel").length, 0);
+  assert.deepEqual(screen(), before, "the rows, the pager and the count change together, with the answer");
+  assert.equal(box().attrs["aria-busy"], "true");
+  assert.equal(skeletons().length, 0);
+  // clicks during the wait count from the page asked for, within the pages there are
+  pagerBtn(NEXT).fire("click");
+  assert.equal(hash, "#/?page=3");
+  for (let i = 0; i < 3; i++) pagerBtn(PREV).fire("click");
+  assert.equal(hash, "#/", "never before the first page");
+  for (let i = 0; i < 8; i++) pagerBtn(NEXT).fire("click");
+  assert.equal(hash, "#/?page=6", "never past the last one");
   gate.resolve();
   await settle();
+  assert.equal(pagerLabel(), "Page 6 of 6");
   assert.equal(ids().length, 50);
-  assert.equal(skeletons().length, 0);
+  assert.equal(box().attrs["aria-busy"], "false");
 });
 
 test("aPageClickScrollsTheBoxToItsTop", async (t) => {
@@ -711,7 +719,7 @@ test("aFilteredPageInTheUrlWalksPagesOneToN", async (t) => {
   entries.length = 0;
   await go("#/?kind=active&page=3");
   assert.deepEqual(sessionReqs.map((p) => p.get("after")), [null, "t1"], "in order, the second held back");
-  assert.ok(skeletons().length > 0, "the skeleton shows during the walk");
+  assert.equal(skeletons().length, 0, "what was on screen stays during the walk");
   assert.deepEqual(ids(), []);
   gate.resolve();
   await settle();
@@ -1073,9 +1081,10 @@ test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
   // a second filter row), so the measured number is one per width, never one per content
   assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
-  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "280"], ["639", "440"]], "measured at each step");
-  assert.equal((css.match(/--around:/g) || []).length, 2, "and set nowhere else");
-  assert.equal(d["min-height"], "360px");
+  // changed by 074: from 960px on the range's two tables stand above the list
+  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "400"], ["959", "280"], ["639", "440"]], "measured at each step");
+  assert.equal((css.match(/--around:/g) || []).length, 3, "and set nowhere else");
+  assert.equal(d["min-height"], "calc(34px + 7 * var(--row-two))", "its header and seven rows at least");
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
   assert.match(css, /\n\.sl-foot \{[^}]*display: flex/, "the pager has its own row below the box");
@@ -1954,6 +1963,124 @@ test("leavingDuringAPickNeverShowsTheOldRowsUnderTheNewAccount", async (t) => {
   assert.deepEqual(ids(), ["w1"]);
 });
 
+// 074: a filter, a search, a page and Back keep what is on screen as an account does. gated answers
+// kind=<k> and q=<k> once its gate opens.
+const gated = () => {
+  const gates = {};
+  const answer = async (p) => {
+    const key = p.get("kind") || p.get("q") || p.get("offset") || "";
+    if (gates[key]) await gates[key].promise;
+    return gates[key]?.body || { items: key ? [sess(`${key}1`, key, stamp(2))] : rows(1, 50), next_after: null, total: 90, scanned: 90 };
+  };
+  return { gates, answer };
+};
+
+test("aFilterASearchAndBackKeepTheRowsUntilTheAnswer", async (t) => {
+  const { gates, answer } = gated();
+  await fresh(t, "#/", answer);
+  const all = screen();
+  gates.look = deferred();
+  kindBtn("Needs a look").fire("click");
+  await settle();
+  assert.deepEqual(screen(), all);
+  assert.equal(kindBtn("Needs a look").attrs["aria-pressed"], "true");
+  // the pager on screen is the old query's: it turns no page of the new one
+  const asked = sessionReqs.length;
+  pagerBtn(NEXT).fire("click");
+  await settle();
+  assert.equal(hash, "#/?kind=look");
+  assert.equal(sessionReqs.length, asked);
+  gates.look.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["look1"]);
+  const look = screen();
+  gates[""] = deferred();
+  await go("#/");
+  assert.deepEqual(screen(), look, "Back keeps them too");
+  assert.equal(kindBtn("All").attrs["aria-pressed"], "true");
+  gates[""].resolve();
+  await settle();
+  assert.equal(ids().length, 50);
+  gates.zed = deferred();
+  input().value = "zed";
+  input().fire("search");
+  await settle();
+  assert.deepEqual(screen(), all, "a search");
+  gates.zed.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["zed1"]);
+  assert.equal(skeletons().length, 0);
+});
+
+test("aSecondFilterDuringTheWaitWinsAndAnErrorDropsTheRows", async (t) => {
+  const { gates, answer } = gated();
+  await fresh(t, "#/", answer);
+  gates.look = deferred();
+  gates.active = deferred();
+  kindBtn("Needs a look").fire("click");
+  kindBtn("Active").fire("click");
+  await settle();
+  assert.equal(kindBtn("Active").attrs["aria-pressed"], "true");
+  assert.equal(ids().length, 50);
+  gates.look.resolve();
+  await settle();
+  assert.equal(ids().length, 50, "the first click's late answer is dropped");
+  gates.active.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["active1"]);
+  // a failed answer leaves no row and no count of the filter before
+  gates.hooks = { promise: Promise.resolve(), body: { __status: 504, message: "too slow" } };
+  kindBtn("No model calls").fire("click");
+  await settle();
+  assert.deepEqual(ids(), []);
+  assert.match(textOf(box()), /too slow/);
+  assert.equal(pagerBtn(NEXT).disabled, true, "where the next page starts is not known");
+  // after an error the grey rows show
+  gates.hooks = deferred();
+  byTag(box(), "button")[0].fire("click");
+  await settle();
+  assert.ok(skeletons().length > 0);
+  assert.equal(withClass(box(), "late").length, 0, "at once");
+  gates.hooks.resolve();
+  await settle();
+  assert.deepEqual(ids(), ["hooks1"]);
+});
+
+test("aLiveSessionDuringTheWaitJoinsNoOldRowsAndIsReadAfterIt", async (t) => {
+  const { gates, answer } = gated();
+  await fresh(t, "#/?kind=look", answer);
+  gates[""] = deferred();
+  await go("#/");
+  const before = screen();
+  streams.at(-1).emit("session", sess("new", "brand new", stamp(50)));
+  await settle();
+  assert.deepEqual(screen(), before, "not among the rows of the filter before");
+  gates[""].resolve();
+  await settle();
+  assert.equal(ids().length, 50);
+  const asked = sessionReqs.length;
+  t.mock.timers.tick(500);
+  await settle();
+  assert.equal(sessionReqs.length, asked + 1, "read again once, as after a first load");
+});
+
+// A list come back to with another filter is a new page: it has no rows on screen to keep, and its
+// grey rows wait a moment, so a fast answer shows none.
+test("comingBackToAnotherFilterShowsNoGreyForAFastAnswer", async (t) => {
+  const { gates, answer } = gated();
+  await fresh(t, "#/?kind=look", answer);
+  await go("#/ungrouped");
+  gates[""] = deferred();
+  await go("#/");
+  assert.deepEqual(ids(), [], "no rows of the other filter");
+  assert.equal(withClass(box(), "late").length, 1);
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.sl-loading\.late \{ animation: wait-in 0s \.2s backwards; \}/);
+  gates[""].resolve();
+  await settle();
+  assert.equal(ids().length, 50);
+});
+
 // the first paint waits for the list's first answer, or its error, and never for another page
 test("theFirstAnswerOrAnotherPageEndsTheHeldFirstPaint", async (t) => {
   const root = document.documentElement;
@@ -1994,4 +2121,59 @@ test("theFirstSessionOverTheStreamTurnsTheFirstRunIntoTheList", async (t) => {
   assert.deepEqual(ids(), ["a"]);
   assert.equal(byId("app").children[0], page, "the same page, not a new one");
   assert.equal(streams.length, streamsBefore, "the stream is not restarted");
+});
+
+// 074: on a big store the first totals of a long range take longer than one request may. The
+// strip waits as it does for any answer and asks again by itself; only a read that failed is
+// an error, and no number is shown before the right ones.
+test("totalsStillBeingReadAreAskedForAgainUntilTheyAreThere", async (t) => {
+  t.after(() => {
+    delete replies["/api/today"];
+    document.hidden = false;
+  });
+  todayServe = null;
+  const strip = () => withClass(page(), "sl-totals")[0];
+  const press = (label) => byTag(page(), "button").find((b) => textOf(b).trim() === label).fire("click");
+  // a range whose read failed has no numbers to keep
+  replies["/api/today"] = { __status: 500, code: "store_error", message: "the store could not be read" };
+  await fresh(t);
+  press("7 days");
+  await settle();
+  assert.match(textOf(page()), /the store could not be read/, "a failed read is an error");
+  replies["/api/today"] = { __status: 504, code: "still_reading", message: "the gateway is still reading these calls" };
+  const before = todayReqs.length;
+  const asks = () => todayReqs.length - before;
+  press("Try again");
+  await settle();
+  assert.equal(asks(), 1);
+  const waiting = () => {
+    assert.equal(strip().attrs["aria-busy"], "true");
+    assert.doesNotMatch(textOf(strip()), /[0-9]|still reading|Try again/, "grey bars: no number and no error");
+  };
+  waiting();
+  t.mock.timers.tick(500);
+  await settle();
+  assert.equal(asks(), 2, "asked again");
+  waiting();
+  // nobody sees the page: it waits until somebody does
+  document.hidden = true;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(asks(), 2, "a hidden tab asks nothing");
+  document.hidden = false;
+  replies["/api/today"] = { sessions: 7, calls: 41, changed: 3 };
+  for (const fn of docListeners.visibilitychange) fn();
+  await settle();
+  assert.equal(strip().attrs["aria-busy"], "false");
+  assert.match(textOf(strip()), /41/);
+  // a page that was left asks no more
+  replies["/api/today"] = { __status: 504, code: "still_reading", message: "x" };
+  await go("#/ungrouped");
+  await go("#/");
+  assert.match(textOf(strip()), /41/, "numbers that are there stay");
+  await go("#/ungrouped");
+  const left = todayReqs.length;
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.equal(todayReqs.length, left);
 });

@@ -298,17 +298,18 @@ gateway doctor
 
 ## README screenshots
 
-`docs/images/sessions-{light,dark}.png` and `docs/images/session-{light,dark}.png` are made
-from seeded demo data only, never from a real store. Retake them when the sessions list or
-the session page changes how it looks:
+The pictures in `docs/images`, the README's `demo.gif` among them, are made from seeded demo
+data only, never from a real store. Retake them when the sessions list or the session page
+changes how it looks:
 
 ```sh
 docs/manual-checks/demo-screenshots.sh
 ```
 
-It also makes `docs/images/session-turn-{light,dark}.png`, one turn of a session in full, and
-`docs/images/session-agents-{light,dark}.png`, the Agents view. It needs go, git, node 22.12+
-and Chrome or Chromium (`CHROME=/path/to/chrome` picks one), and takes about six minutes. It
+It makes the sessions list (`sessions-*`), a session (`session-*`), one of its turns in full
+(`session-turn-*`) and the Subagents view (`session-agents-*`), each in light and dark, and
+`demo.gif`. It needs go, git, node 22.12+, Chrome or Chromium (`CHROME=/path/to/chrome` picks
+one) and, for the GIF, `ffmpeg`, and takes about six minutes. It
 builds the gateway and starts a throwaway one on ports the system picks, with a temp config
 copied from `config.example.yaml` and a fresh store in a temp folder. Everything goes to a
 local stub upstream (port 17396; `DEMO_PORT_BASE` moves it), so nothing reaches a provider or
@@ -325,8 +326,12 @@ the internet. It seeds six sessions:
 
 Then `docs/manual-checks/screenshots.mjs` (headless Chrome over the DevTools protocol, no
 packages) takes the sessions list and the shop-api page at 1440×900, billing-service's
-turn at 1440×1480 with its steps opened, and agents-demo's Agents view at 1440×920, each in
-light and dark. Last, it stops that gateway and deletes its store and the demo home. The seeds' scratch repos live in `data/demo-home` (git-ignored;
+turn at 1440×1480 with its steps opened, and agents-demo's Subagents view at 1440×920, each in
+light and dark. `docs/manual-checks/demo-gif.mjs` then films the way from the list to shop-api's
+page, its third turn and the diff of the file that turn changed: 10 to 15 seconds, 10 pictures a
+second, put together by ffmpeg. Last, it stops that gateway and deletes its store and the demo
+home. The seeds' scratch repos live in `data/demo-home` (git-ignored;
 the gateway never watches a temp folder), and the gateway runs with `HOME` set there, so the
 pages show `~/shop-api` and no real path. Your real config, store, ports and service are
-never touched. Each PNG must stay under 300 KB (`ls -l docs/images`).
+never touched. Each PNG must stay under 300 KB and the GIF under 3 MB
+(`ls -l docs/images`).

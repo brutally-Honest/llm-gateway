@@ -7,7 +7,7 @@ feature: 019-fast-shutdown
 <!-- Answer by changing "(open)" to "(answered)" and writing the answer underneath. -->
 
 ## Decisions
-- D1 (2026-11-15) — Karthik: a fix branch built by hand, no agent-loop kit (no /al-*
+- D1 (2026-11-15) — the owner: a fix branch built by hand, no agent-loop kit (no /al-*
   commands), so spec.md stays a draft with no approval stamps and there is no tasks.md.
 - D2 (2026-11-15) — What holds shutdown open (Notes, timed stops): proxy tunnels and
   in-flight model calls, each until `shutdown_timeout` runs out; the UI's live streams do
@@ -21,7 +21,7 @@ feature: 019-fast-shutdown
   calls get". 10 s lets a stream that is about to end finish, and is short enough that a
   stop with a call in flight still ends well inside systemd's default. A long Claude Code
   turn is now cut at a stop (Claude Code retries it); this replaces the old choice of 10
-  minutes so a turn is never cut (docs/clients/claude-code.md §4), on Karthik's request.
+  minutes so a turn is never cut (docs/clients/claude-code.md §4), on the owner's request.
 - D4 (2026-11-15) — A cut call is told apart by a cancel cause, not a guess: the API
   server's requests derive from a base context the gateway cancels with
   `core.ErrShutdown` when the grace ends; `Meta.Settle` and `classify` read the cause and
@@ -48,10 +48,10 @@ feature: 019-fast-shutdown
   (every cold request would hold a connection that long).
 - D8 (2026-11-15) — The service units in docs/clients/claude-code.md get a stop timeout
   of 30 s (`TimeoutStopSec`, launchd `ExitTimeOut`) and the compose file 30 s instead of
-  10m: room for the grace, the cut and the drain. Karthik's own config file sets
+  10m: room for the grace, the cut and the drain. The owner's own config file sets
   `shutdown_timeout: 10m` (copied from the old example); it is changed to 10s for the
   real-gateway check, with a backup beside it.
-- D9 (2026-11-15) — Karthik: the v1 order after 019 is Phase 9 cost, API-equivalent (from
+- D9 (2026-11-15) — the owner: the v1 order after 019 is Phase 9 cost, API-equivalent (from
   captured tokens and published prices, no API key needed), then Phase 8
   self-observability. PLAN.md §7 still said Phase 9 "needs API billing to verify" and
   must match the provider console, which disagrees, and PLAN wins over the roadmap, so
