@@ -17,6 +17,9 @@ connections from what goes through the gateway's own proxy.
   changes made while no tool was running.
 - **Know what it costs.** Tokens and API-equivalent cost per session, model and subagent, on a
   subscription too.
+- **Agents can use it too.** Almost everything the pages show is
+  [also a command with `--json`](docs/reference.md#every-ui-feature-and-its-command), so an agent can
+  read its own sessions, costs, file changes and failures.
 - **It hardly costs time.** It adds about 0.2 ms to a small call and 0.3 ms to one that carries
   500 KB. This varies with the machine; here is
   [how it is measured](docs/observability.md#what-the-gateway-adds-to-one-call).
