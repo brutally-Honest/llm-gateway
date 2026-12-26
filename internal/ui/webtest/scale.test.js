@@ -35,11 +35,13 @@ test("everyGapAndPaddingIsOnTheSixSteps", () => {
   assert.deepEqual(offScale("10px 2px"), ["10px"], "the check sees a length off the scale");
 });
 
-test("everyBreakpointIsOneOfTheThree", () => {
+// 1400 is the sessions page's own: from there its two tables stand beside the list (074)
+test("everyBreakpointIsOneOfTheFour", () => {
   const seen = [...css.matchAll(/@media \(((?:min|max)-width): (\d+)px\)/g)];
   assert.equal(seen.length, (css.match(/@media[^{]*width/g) || []).length, "every width query has the plain form");
   assert.ok(seen.length > 3);
-  for (const [, side, px] of seen) assert.ok([640, 960, 1280].includes(Number(px) + (side === "max-width" ? 1 : 0)), `${side}: ${px}px`);
+  for (const [, side, px] of seen) assert.ok([640, 960, 1280, 1400].includes(Number(px) + (side === "max-width" ? 1 : 0)), `${side}: ${px}px`);
+  assert.equal(seen.filter(([, , px]) => px === "1400").length, 1);
 });
 
 test("everyColourIsAThemeToken", () => {

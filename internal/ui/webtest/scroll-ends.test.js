@@ -37,7 +37,7 @@ const FADED = [
   ".chapter .tx > .tx-b", // a turn's PROMPT and FINAL ANSWER
   ".call-reply.is-capped .tx-b", // a call's reply, capped until "Show all"
   ".diff",
-  ".sessions-page > .sp-list",
+  ".sl-screen > .sp-list",
   ".files-box", // the Files page's list and one file's history (spec 070)
   ".sp-card-body", // the Sessions page's cost by model and Tools tables
 ];

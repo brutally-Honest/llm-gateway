@@ -163,8 +163,9 @@ test("theCardsLoadAfterTheRowsAndFollowTheRange", async (t) => {
   const { asked, getJSON } = reads();
   const page = createSessionsPage({ getJSON });
   const box = withClass(page.el, "sp-cards")[0];
-  const place = (cls) => page.el.children.indexOf(withClass(page.el, cls)[0]);
-  assert.deepEqual([place("sp-cards"), place("sl-filters")], [place("sl-totals") + 1, place("sl-totals") + 2], "right under the totals, over the search");
+  const order = (box) => box.children.map((c) => c.className.split(" ")[0]);
+  assert.deepEqual(order(page.el).slice(0, 2), ["sl-screen", "sp-cards"], "after the list and its pager, which fill the window");
+  assert.deepEqual(order(page.el.children[0]), ["title-row", "sl-totals", "sl-filters", "sp-list", "sl-foot"]);
   page.update({ items: [], loaded: false, range: "today" });
   assert.equal(asked.length, 0, "nothing is read before the rows");
   assert.equal(box.className, "sp-cards", "their places are there from the start");
@@ -231,19 +232,22 @@ test("aRowCountsPromptsCommandsAndSubagents", () => {
   assert.equal(row({}).workTitle, "3 model calls\n4 tool calls");
 });
 
-// 074: the two are boxes of one height, whatever they hold, side by side over the list; in a
-// narrow window the list comes first.
+// 074: the two are boxes of one height, whatever they hold: beside the list in a wide window, one
+// over the other, and under its pager in others.
 test("theCardsHaveOneHeight", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   assert.match(css, /\n\.sp-card-body \{ height: calc\(34px \+ 4 \* var\(--row\)\); overflow: auto;[^}]*border: 1px solid var\(--border\)/, "a header and four rows, with their border");
-  assert.doesNotMatch(css, /\.sp-(costs|tools)[^{]*\{[^}]*height/, "neither has a height of its own");
+  assert.doesNotMatch(css, /\.sp-(costs|tools)[^{]*\{[^}]*(?<!line-)height/, "neither has a height of its own");
   assert.match(css, /\n\.sp-card-body > \.state \{ height: 100%/, "loading, empty or failed");
-  assert.match(css, /\.sp-card-head \{[^}]*height: 24px/);
+  assert.match(css, /\.sp-card-head \{[^}]*height: var\(--ctl\)/, "as high as the filters it stands beside");
   assert.match(css, /\.sp-card-note \{ flex: none/, "what is left out is never cut");
   assert.match(css, /\n\.sp-cards \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(css, /@media \(max-width: 959px\) \{\n\.sp-cards \{ order: 1; grid-template-columns: minmax\(0, 1fr\)[^}]*\}\n\.sl-untied \{ order: 2; \}\n\}/);
+  assert.match(css, /@media \(max-width: 959px\) \{\n\.sp-cards \{ grid-template-columns: minmax\(0, 1fr\); \}\n\}/, "one above the other");
+  const wide = css.match(/@media \(min-width: 1400px\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(wide, /\.sp-cards \{ grid-area: 3 \/ 2 \/ 5 \/ 3; display: flex; flex-direction: column; gap: var\(--s3\); contain: size; \}/, "from the filters' line to the list's lower edge");
+  assert.match(wide, /\n\.sp-card \{ flex: 1 1 0; min-height: 0; \}\n\.sp-card-body \{ flex: 1 1 0; height: auto; min-height: 0; \}/, "half of it each");
   assert.match(css, /\n\.t \{[^}]*table-layout: fixed/, "columns have set widths");
-  for (const w of ["w-calls", "w-failed", "w-time", "w-cost"]) assert.match(css, new RegExp(`th\\.${w} \\{ width: [\\d.]+rem`));
+  for (const w of ["w-calls", "w-failed", "w-time", "w-cost", "w-total"]) assert.match(css, new RegExp(`th\\.${w} \\{ width: [\\d.]+rem`));
   // nothing above the tables changes height
   assert.match(css, /\n\.sl-foot \{[^}]*height: var\(--ctl\)/);
   assert.match(css, /\.sl-foot > \.pager\[hidden\] \{[^}]*display: flex !important; visibility: hidden/);
@@ -276,9 +280,48 @@ test("theToolTableHoldsEveryRowAndKeepsItsPlace", async () => {
   assert.equal(body(card).scrollTop, 0);
 });
 
-// 074: with the focus in a box the arrow keys scroll it; the page's own arrow keys, which move
-// through the sessions, do not get them.
-test("theArrowKeysScrollTheBoxAndNotTheList", () => {
+// 074: what a narrow table's columns leave out is in the row's hover, is read out with its name, and
+// stands in the heading's line while the arrow keys are on the row.
+test("aRowSaysWhatItsColumnsLeaveOut", async () => {
+  installDom();
+  const { asked, getJSON } = reads();
+  const card = createCostsCard(getJSON);
+  card.load("today");
+  asked[0].resolve(costs());
+  await tick();
+  const rows = () => byTag(body(card), "tr").slice(1);
+  assert.deepEqual(rows().map((r) => r.title), ["model-a\n6 calls · main agent $0.22", "All models\n6 calls · main agent $0.22"]);
+  assert.equal(withClass(rows()[0], "more")[0].textContent, "6 calls · main agent $0.22");
+  assert.deepEqual(byTag(body(card), "th").filter((h) => /roomy/.test(h.className)).map((h) => h.textContent), ["Calls", "Main agent"]);
+  const press = (key) => body(card).fire("keydown", { key, stopPropagation() {}, preventDefault() {} });
+  body(card).focus();
+  press("ArrowDown");
+  assert.equal(document.activeElement, rows()[0]);
+  assert.equal(words(card), "6 calls · main agent $0.22");
+  press("ArrowDown");
+  press("ArrowDown");
+  assert.equal(document.activeElement, rows()[1], "the closing row is the last");
+  card.load("today");
+  asked[1].resolve(costs({ total: { main: cell("0.30", 7), subagents: cell("0", 0), total: cell("0.30", 7) } }));
+  await tick();
+  assert.equal(document.activeElement, rows()[1], "a live update keeps the row");
+  assert.equal(words(card), "7 calls · main agent $0.30");
+  body(card).fire("focusout", {});
+  assert.equal(words(card), "1 model, today, API-equivalent");
+
+  const [bash, agent] = toolRows([stat({ timed: 1, approx: 1 }), stat({ name: "Agent", timed: 0, median_ms: null, longest_ms: null, total_ms: null })]);
+  assert.equal(bash[0][3], "typical ≈1m 22s · longest ≈2m 40s");
+  assert.equal(agent[0][3], "run time not known");
+  assert.deepEqual([bash, agent].map((r) => r.map((c) => /roomy/.test(c[1]))), Array(2).fill([false, false, false, true, true, false]));
+  // hidden from the eye alone, and only there: with all its columns the table says it once
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert.match(css, /\n\.card-t \.more \{ display: none; \}/);
+  assert.match(css.match(/@media \(min-width: 1400px\) \{\n([\s\S]*?)\n\}\n/)[1], /\n\.card-t \.roomy \{ display: none; \}[\s\S]*\n\.card-t \.more \{ display: block; position: absolute;/);
+});
+
+// 074: with the focus in a box the arrow keys go through its rows; the page's own arrow keys, which
+// move through the sessions, do not get them.
+test("theArrowKeysMoveInTheBoxAndNotInTheList", () => {
   installDom();
   const card = createToolsCard(() => new Promise(() => {}));
   assert.equal(body(card).tabIndex, 0);

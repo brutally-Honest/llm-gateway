@@ -3,12 +3,12 @@
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { num, plural } from "./fmt.js";
 import { stateBox } from "./parts.js";
-import { cardTable, createRangeCard, rangeLine } from "./tools-card.js";
+import { cardTable, createRangeCard, rangeLine, roomy } from "./tools-card.js";
 
 // HEADERS_ONLY says what the split cannot tell: it reads each call's agent id, nothing more.
 export const HEADERS_ONLY = "Subagent calls captured without an agent id count as main agent.";
 
-const COLUMNS = [["Model", "name"], ["Calls", "r w-calls"], ["Main agent", "r w-cost"], ["Subagents", "r w-cost", HEADERS_ONLY], ["Total", "r w-cost"]];
+const COLUMNS = [["Model", "name"], ["Calls", "r w-calls roomy"], ["Main agent", "r w-cost roomy"], ["Subagents", "r w-cost", HEADERS_ONLY], ["Total", "r w-cost w-total"]];
 
 // costCell is one amount; its hover names the calls behind it and what was left out.
 function costCell(cell, cls = "r") {
@@ -16,7 +16,11 @@ function costCell(cell, cls = "r") {
   return [c.text, cls, `${plural(cell.calls, "call")}\n${c.title}`];
 }
 
-const row = (name, split) => [[name, "name", name], [num(split.total.calls), "r"], costCell(split.main), costCell(split.subagents), costCell(split.total, "r strong")];
+function row(name, split) {
+  const main = costCell(split.main);
+  const more = `${plural(split.total.calls, "call")} · main agent ${main[0]}`;
+  return [[name, "name", name, more], [num(split.total.calls), "r roomy"], roomy(main), costCell(split.subagents), costCell(split.total, "r strong")];
+}
 
 // costRows are the cells of the table: the models in the server's order, then all of them.
 export function costRows(data) {

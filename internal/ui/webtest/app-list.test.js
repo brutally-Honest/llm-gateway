@@ -1075,16 +1075,17 @@ test("thePagerLabelHasAFixedMinWidthAndTabularNumbers", () => {
 // the box's height is set by the stylesheet and does not depend on what it holds
 test("theListBoxHasAFixedHeightThatDoesNotDependOnItsContent", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
-  const m = css.match(/(^|\n)\.sessions-page > \.sp-list\s*\{([^}]*)\}/);
+  const m = css.match(/(^|\n)\.sl-screen > \.sp-list\s*\{([^}]*)\}/);
   assert.ok(m, "a rule for the sessions list box");
   const d = Object.fromEntries(m[2].split(";").filter((x) => x.includes(":")).map((x) => [x.slice(0, x.indexOf(":")).trim(), x.slice(x.indexOf(":") + 1).trim()]));
-  // changed by 066 AC12: what sits above is higher in a narrower window (a second row of cards,
-  // a second filter row), so the measured number is one per width, never one per content
-  assert.equal(d.height, "calc(100vh - var(--around))", "the window less what sits above and below");
-  // changed by 074: from 960px on the range's two tables stand above the list
-  assert.deepEqual([...css.matchAll(/(?:@media \(max-width: (\d+)px\) \{\n)?\.sessions-page \{ --around: (\d+)px; \}/g)].map((x) => [x[1] || "", x[2]]), [["", "400"], ["959", "280"], ["639", "440"]], "measured at each step");
-  assert.equal((css.match(/--around:/g) || []).length, 3, "and set nowhere else");
-  assert.equal(d["min-height"], "calc(34px + 7 * var(--row-two))", "its header and seven rows at least");
+  // changed by 074: the title, the numbers, the filters, the list and its pager fill the window, and
+  // the list takes what the others leave, however they wrap. No measured number is left.
+  assert.match(css, /\n\.sl-screen \{ display: flex; flex-direction: column; gap: var\(--s3\); min-height: calc\(100vh - var\(--head-h\) - var\(--s4\) - var\(--s3\)\); \}/);
+  assert.equal(d.flex, "1 0 calc(34px + 6 * var(--row-two))", "its header and six rows at least, then all that is left");
+  assert.doesNotMatch(css, /--around/);
+  // in two columns the page is the grid, as high as the window, and the rows do not count for it
+  assert.match(css, /\n\.sl-screen > \.sp-list \{ grid-area: 4 \/ 1; contain: size; \}/);
+  assert.match(css, /grid-template-rows: auto auto var\(--ctl\) minmax\(calc\(34px \+ 6 \* var\(--row-two\)\), 1fr\) var\(--ctl\);[^}]*min-height: calc\(100vh - var\(--head-h\) - var\(--s4\) - var\(--s5\)\)/);
   assert.equal(d.overflow, "auto", "the table scrolls inside the box");
   assert.equal(d["max-height"], undefined);
   assert.match(css, /\n\.sl-foot \{[^}]*display: flex/, "the pager has its own row below the box");

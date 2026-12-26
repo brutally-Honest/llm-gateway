@@ -1,6 +1,8 @@
 // The tool table of the Sessions page (spec 070), and the part both of the range's tables are
-// built from. A part has one height whatever it holds, a header and four rows, and scrolls
-// inside, so the two always end on one line and nothing under them moves (074).
+// built from. The two have one height whatever they hold and scroll inside, so nothing beside or
+// under them moves (074). In a wide window they stand beside the list with fewer columns: what
+// goes is in each row's hover, read out with its name, and in the heading's line for the row the
+// arrow keys are on.
 import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { dur, el, num, plural } from "./fmt.js";
 import { failedBox, keepFocus, loadingBox, stateBox, table } from "./parts.js";
@@ -23,21 +25,38 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   head.append(el("h2", "", title), quiet, left);
   const body = el("div", "sp-card-body");
   // it can scroll, so the keyboard must be able to reach it; with the focus here the arrow keys
-  // scroll it, and are not the page's, which move through the sessions
+  // go through its rows, and are not the page's, which move through the sessions
   body.tabIndex = 0;
   body.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") e.stopPropagation();
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.stopPropagation();
+    const rows = cardRows(body);
+    if (!rows.length) return;
+    if (e.preventDefault) e.preventDefault(); // the row that takes the focus is scrolled to
+    const at = rows.indexOf(document.activeElement);
+    toRow(rows[at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))]);
   });
+  body.addEventListener("focusout", () => line(said));
   body.setAttribute("role", "region");
   body.setAttribute("aria-label", `${title} table`);
   const what = title.toLowerCase();
   body.append(loadingBox(`Loading ${what}…`));
   box.append(head, body);
   // say writes the heading's line; both parts of it can be cut, so each says all of it on hover
-  const say = (text, note) => {
+  let said = "";
+  const line = (text) => {
     quiet.textContent = text;
     quiet.title = text;
+  };
+  const say = (text, note) => {
+    said = text;
+    line(text);
     [left.textContent, left.title] = note || ["", ""];
+  };
+  // toRow gives a row the focus, and the heading's line says what the row's columns leave out
+  const toRow = (tr) => {
+    tr.focus();
+    line(tr.dataset.more);
   };
 
   let want = ""; // the range last asked for
@@ -56,8 +75,10 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     shownRange = range;
     failedWith = null;
     say(words(data, range), note(data));
-    keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays in the part
+    keepFocus(body, () => body.replaceChildren(...draw(data)), body); // the focus stays on its row, or in the part
     body.scrollTop = top;
+    const on = cardRows(body).find((tr) => tr === document.activeElement);
+    if (on) line(on.dataset.more);
   }
 
   // fail keeps the numbers of this range; without them it says what happened and offers to
@@ -111,8 +132,12 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   return { el: box, load };
 }
 
+// cardRows are the rows of a part's table that hold something, the closing one included.
+const cardRows = (body) => Array.from(body.children[0].children).flatMap((part) => Array.from(part.children)).filter((tr) => tr.dataset.more);
+
 // cardTable builds a table from columns [text, class, title], rows of cells [text, class,
-// title] and, when given, one closing row of totals.
+// title, more] and, when given, one closing row of totals. more is what the row's other cells say
+// in columns that a narrow table leaves out (class "roomy").
 export function cardTable(label, columns, rows, total = null) {
   const t = table({ label, columns: columns.map(([text, cls]) => ({ text, cls })), cls: "card-t" });
   columns.forEach(([, , title], i) => {
@@ -120,9 +145,18 @@ export function cardTable(label, columns, rows, total = null) {
   });
   const row = (cells) => {
     const tr = el("tr");
-    for (const [text, cls, title] of cells) {
-      const td = el("td", cls, text);
+    for (const [text, cls, title, more] of cells) {
+      const td = el("td", cls, more ? undefined : text);
       if (title) td.title = title;
+      if (more) {
+        // the row's hover, for every cell that has none of its own; the arrow keys reach the row
+        tr.tabIndex = -1;
+        tr.dataset.k = text;
+        tr.dataset.more = more;
+        tr.title = `${title}\n${more}`;
+        td.title = tr.title;
+        td.append(el("span", "what", text), " ", el("span", "more", more));
+      }
       tr.append(td);
     }
     return tr;
@@ -147,20 +181,27 @@ function time(ms, stat) {
   return [`≈${dur(ms)}`, "r", `${num(stat.approx)} of ${plural(stat.timed, "timed call")} measured between the hooks, waits for approval included`];
 }
 
+// roomy marks a cell of a column that a narrow table leaves out.
+export const roomy = ([text, cls, title]) => [text, `${cls} roomy`, title];
+
 // toolRows are the cells of the tool table, in the server's order. No failure is a quiet 0.
 export function toolRows(items) {
-  return (items || []).map((s) => [
-    [toolLabel(s.name), "name", toolLabel(s.name)],
-    [num(s.calls), "r"],
-    s.failed ? [`✗ ${num(s.failed)}`, "r bad"] : ["0", "r muted"],
-    time(s.median_ms, s),
-    time(s.longest_ms, s),
-    time(s.total_ms, s),
-  ]);
+  return (items || []).map((s) => {
+    const [typical, longest] = [time(s.median_ms, s), time(s.longest_ms, s)];
+    const known = s.median_ms !== null && s.median_ms !== undefined;
+    return [
+      [toolLabel(s.name), "name", toolLabel(s.name), known ? `typical ${typical[0]} · longest ${longest[0]}` : "run time not known"],
+      [num(s.calls), "r"],
+      s.failed ? [`✗ ${num(s.failed)}`, "r bad"] : ["0", "r muted"],
+      roomy(typical),
+      roomy(longest),
+      time(s.total_ms, s),
+    ];
+  });
 }
 
 // the column classes carry the set widths: a value that grows moves no column
-export const TOOL_COLUMNS = [["Tool", "name"], ["Calls", "r w-calls"], ["Failed", "r w-failed"], ["Typical", "r w-time"], ["Longest", "r w-time"], ["Total", "r w-time"]];
+export const TOOL_COLUMNS = [["Tool", "name"], ["Calls", "r w-calls"], ["Failed", "r w-failed"], ["Typical", "r w-time roomy"], ["Longest", "r w-time roomy"], ["Total", "r w-time w-total"]];
 
 // noHooksText says how many sessions of the range had no hooks, "" when all had.
 export function noHooksText(data) {

@@ -531,8 +531,9 @@ export function createSessionsPage(handlers) {
   status.append(checkingMsg, stalledMsg, stalledRetry);
   foot.append(pages.el, status);
 
-  // the cost and tool tables of the range (spec 070), over the search (074); their places are
-  // there from the start, and they are read once the rows are here
+  // the cost and tool tables of the range (spec 070): beside the list in a wide window, under the
+  // pager in others (074); their places are there from the start, and they are read once the rows
+  // are here
   const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
   const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
@@ -620,7 +621,10 @@ export function createSessionsPage(handlers) {
   }
   // the first run takes the place of everything but the line for what has no session
   const first = firstRun();
-  root.append(title.el, totalsBox, cardBox, bar, list, foot, first.el, untied);
+  // what fills the window: the list takes the height that the rest of it leaves
+  const screen = el("div", "sl-screen");
+  screen.append(title.el, totalsBox, bar, list, foot);
+  root.append(screen, cardBox, first.el, untied);
   let fed = false; // update() has given the page its state
 
   let kind = "all";
