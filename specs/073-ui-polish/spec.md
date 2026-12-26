@@ -3,7 +3,7 @@ feature: 073-ui-polish
 kind: feat
 created: 2026-12-26
 branch: feat/073-ui-polish
-status: draft
+status: done
 ---
 
 ## Problem
