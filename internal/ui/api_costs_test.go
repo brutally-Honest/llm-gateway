@@ -94,29 +94,37 @@ func TestCosts_WaitsForTheFillUnlessCancelled(t *testing.T) {
 	e := splitEnv(t)
 	e.agentCall("a", "k", "", "m1", 10, 3)
 	e.d.Calls = NewCallMemo()
-	c := e.d.Reader.WithContext(t.Context())
-	since := baseTime
-	e.d.Calls.fill <- struct{}{} // another request is filling
+	exs, err := e.d.Reader.WithContext(t.Context()).ExchangeStubsSince(baseTime.UnixNano())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := holdReads(t)
+	first := e.d.askCalls(exs) // another request is having them read
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := e.d.callsSince(ctx, c, since); !errors.Is(err, context.Canceled) {
+	if _, err := e.d.callUsages(ctx, exs); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled wait = %v", err)
 	}
 	done := make(chan CostsPage, 1)
 	go func() {
-		p, err := e.d.Costs(t.Context(), CostsQuery{Since: since})
+		p, err := e.d.Costs(t.Context(), CostsQuery{Since: baseTime})
 		if err != nil {
 			t.Error(err)
 		}
 		done <- p
 	}()
-	<-e.d.Calls.fill // the other request is done
+	s.let(1) // the read lands
 	if p := <-done; p.Total.Total.Calls != 1 {
 		t.Fatalf("after the wait = %+v", p.Total)
 	}
-	e.d.Calls.fill <- struct{}{}
-	if _, usages, err := e.d.callsSince(t.Context(), c, since); err != nil || usages[0] == nil {
+	if u, err := e.d.Calls.wait(t.Context(), first); err != nil || u[0] == nil {
+		t.Fatalf("the first request got %v, %v", u, err)
+	}
+	if usages, err := e.d.callUsages(ctx, exs); err != nil || usages[0] == nil {
 		t.Fatalf("a known call waited or was lost: %v", err)
+	}
+	if s.spans != 1 {
+		t.Errorf("%d reads, want 1", s.spans)
 	}
 }
 

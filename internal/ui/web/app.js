@@ -1,4 +1,4 @@
-import { getJSON, openStream, pauseStreams, postJSON, resumeStreams } from "./api.js";
+import { askAgain, getJSON, openStream, pauseStreams, postJSON, resumeStreams, stillReading } from "./api.js";
 import { IDLE_POLL_MS, createStorage } from "./cleanup.js";
 import { createUnassignedPage } from "./effects-list.js";
 import { lastID } from "./effects.js";
@@ -519,7 +519,14 @@ async function loadToday() {
     // totals of the picked range stay as they were; with none to keep the strip says so. The
     // list itself still works
     const s = store.get();
-    if (s.range !== range || (s.today && !s.todayLoading)) return;
+    if (s.range !== range) return;
+    if (stillReading(e)) {
+      // not failed, not finished: what the strip shows stays, and it is asked again
+      if (!s.today) store.set({ todayLoading: true, todayError: "" });
+      todayAgain = askAgain(readTotals);
+      return;
+    }
+    if (s.today && !s.todayLoading) return;
     store.set({ today: null, todayLoading: false, todayError: e.message || "not read", todayErrorStatus: e.status || 0 });
   }
 }
@@ -542,6 +549,7 @@ function retryTotals() {
 
 // readTotals reads the totals at once, past the spacing window.
 function readTotals() {
+  todayAgain();
   todayDirty = true;
   clearTimeout(todayTimer);
   todayTimer = null;
@@ -552,6 +560,7 @@ function readTotals() {
 // events keep arriving.
 const TODAY_SPACING_MS = 5000;
 let todayBusy = false; // a fetch is in flight
+let todayAgain = () => {}; // calls off the next ask of a read that was not finished
 let todayDirty = false; // an event arrived that no fetch started since has covered
 
 // runToday fetches the totals and holds the next fetch back for TODAY_SPACING_MS.
@@ -1128,6 +1137,7 @@ function route() {
   tpage = null;
   if (todayTimer) clearTimeout(todayTimer);
   todayTimer = null;
+  todayAgain();
   todayDirty = false;
   stopStream();
   setPage("");

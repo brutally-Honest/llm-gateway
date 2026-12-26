@@ -761,7 +761,7 @@ func WarmCalls(ctx context.Context, d Deps, after time.Duration) {
 		d.Digests.waitListIdle(ctx)
 		d.Views.waitIdle(ctx)
 		from := max(0, len(exs)-warmSlice)
-		if _, err = d.callUsages(ctx, c, exs[from:]); err == nil {
+		if _, err = d.callUsages(ctx, exs[from:]); err == nil {
 			_, err = d.subagentCalls(c, exs[from:])
 		}
 		exs = exs[:from]

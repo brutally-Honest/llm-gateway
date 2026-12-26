@@ -245,3 +245,37 @@ test("theToolTableShowsFiveAndTheRestOnAClick", async () => {
   assert.equal(rows(), 8, "still all of them");
   assert.equal(byTag(body(card), "button").length, 0);
 });
+
+// 074: a range the gateway is still reading is asked for again; the box keeps what it shows.
+test("aCardAsksAgainWhileTheGatewayIsStillReading", async (t) => {
+  installDom();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { asked, getJSON } = reads();
+  const card = createCostsCard(getJSON);
+  const still = () => Object.assign(new Error("still reading"), { status: 504, code: "still_reading" });
+  card.load("30d");
+  asked[0].reject(still());
+  await tick();
+  assert.match(textOf(body(card)), /Loading/, "no error");
+  assert.equal(card.el.attrs["aria-busy"], "true");
+  t.mock.timers.tick(500);
+  assert.equal(asked.length, 2, "asked again by itself");
+  asked[1].resolve(costs());
+  await tick();
+  assert.match(textOf(body(card)), /model-a/);
+  assert.equal(card.el.attrs["aria-busy"], "false");
+  // another range picked while the first is still being read: only that one is asked for
+  card.load("7d");
+  asked[2].reject(still());
+  await tick();
+  assert.match(textOf(body(card)), /model-a/, "the numbers stay");
+  assert.match(words(card), /last 30 days/);
+  card.load("today");
+  assert.equal(asked.length, 4);
+  t.mock.timers.tick(5000);
+  assert.equal(asked.length, 4, "the range left behind is not asked for");
+  // a real failure is an error
+  asked[3].reject(Object.assign(new Error("the store did not answer in time"), { status: 504, code: "timeout" }));
+  await tick();
+  assert.match(textOf(body(card)), /did not answer in time|took too long/);
+});

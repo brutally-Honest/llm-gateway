@@ -318,7 +318,7 @@ func (d Deps) getTools(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	page, err := d.Tools(ctx, ToolsQuery{Since: since})
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, d.Calls.whileReading(err))
 		return
 	}
 	writeJSON(w, page)
