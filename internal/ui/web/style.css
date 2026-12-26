@@ -289,6 +289,7 @@ dialog.details:focus, dialog.details:focus-visible { outline: none; }
 .title-row h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title-right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-width: 0; font-size: var(--fs-md); color: var(--muted); }
+.crumbs a, .facts dd > a { display: inline-flex; align-items: center; min-height: 24px; }
 
 /* ==== page: top bar ==== */
 header#shell-head { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); min-height: var(--bar-h); padding: 0 var(--s5); background: var(--card); border-bottom: 1px solid var(--border); }
@@ -519,10 +520,6 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .exchange-page .sp-list th.hname { width: 18rem; }
 .exchange-page td.hname { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
 .exchange-page td.hvalue { font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.exchange-page .sp-list details.body { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
-.exchange-page .sp-list details.body:last-child { border-bottom: 0; }
-.exchange-page details.hdrs { margin: var(--s3) 0; }
-.exchange-page details.hdrs > summary { color: var(--hi); font-weight: 600; margin-bottom: var(--s2); }
 .unassigned-page td.request { color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .unassigned-page td.bytes, .unassigned-page td.dur { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sp-unassigned { display: flex; flex-direction: column; gap: var(--s2); }
