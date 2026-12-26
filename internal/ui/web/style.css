@@ -360,8 +360,12 @@ ul.qa-opts .qa-d { grid-column: 2; font-size: 12.5px; }
 }
 /* the account filter (spec 064): a fixed width, so its options arriving move nothing; as high
    as the filter box, so a row that ends with it has the same space below it */
-.sp-account { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); }
-.sp-account select { font: inherit; width: 11rem; min-height: 36px; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px; }
+.sp-account { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 13px; color: var(--muted); }
+.sp-account select { -webkit-appearance: none; appearance: none; font: inherit; width: 11rem; min-height: 36px; min-width: 0; text-overflow: ellipsis; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 30px 4px 12px; }
+/* our own arrow, as macOS draws the native one against the edge: two borders of a box turned by
+   45 degrees, its tip 12px from the edge. A click goes through it to the list, and forced colors
+   recolour a border but would drop a background */
+.sp-account::after { content: ""; position: absolute; top: 50%; right: 13.5px; width: 7px; height: 7px; box-sizing: border-box; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 .sp-account select:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .seg-group, .range-group { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); }
 .seg-group .seg, .range-group .seg { all: unset;
