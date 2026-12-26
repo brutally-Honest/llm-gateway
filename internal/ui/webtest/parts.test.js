@@ -185,3 +185,22 @@ test("everyDialogIsOneFrameWithItsTitleAndWaysOut", () => {
   assert.equal(P.dialogFrame({ id: "t2", close() {} }).foot, null, "no footer without buttons");
   assert.ok(all(f.el).includes(f.body));
 });
+
+test("whatNeedsALookIsThreeChipsAtMostEachSayingWhatItCounts", () => {
+  const box = P.lookChips([
+    { kind: "secret_touched", count: 1, words: "1 secret file touched" },
+    { kind: "failed_tool", count: 2, words: "2 failed tools" },
+    { kind: "failed_call", count: 1, words: "1 failed call" },
+    { kind: "outside_change", count: 1, words: "x" },
+    { kind: "a_new_kind", count: 2, words: "2 new things" },
+  ]);
+  assert.deepEqual(box.children.map((c) => [c.className, textOf(c).replace(/\s+/g, " ").trim()]), [
+    ["chip bad", "✗ 3 failed"],
+    ["chip warn", "! 1 secret"],
+    ["chip warn", "! 3 to check"],
+  ]);
+  assert.deepEqual(box.children.map((c) => c.title), ["2 tool calls failed\n1 model call failed", "1 secret touched", "1 file changed with no tool running\n2 new things"]);
+  assert.equal(P.lookChips([{ kind: "secret_attempt", count: 2 }]).children[0].children[1].textContent, "2 secrets");
+  assert.equal(P.lookChips([]), null);
+  assert.equal(P.lookChips(undefined), null);
+});
