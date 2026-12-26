@@ -42,9 +42,15 @@ A checklist. The rules and their reasons are PLAN §5, which owns them.
   blob files under `capture.dir`), plus the rate limiter's counts in memory (PLAN §5).
 
 ## Workflow
-Each change gets `specs/NNN-slug/spec.md` and `research.md`. There is no plan.md, no
-tasks.md and no approval fields; a spec may carry one frontmatter line, `status: draft`
-or `status: done`. Never code outside the current spec's scope.
+**Does the change need a spec folder?**
+- **Yes:** a new feature, a change to the store, the capture format or a public output, or a
+  redesign. It gets `specs/NNN-slug/spec.md` and `research.md`, and follows the steps below.
+- **No:** a bug fix, docs, a dependency update, CI, or a refactor with no change in behaviour.
+  The PR text is enough: it states the bug, the cause, the fix and the test that proves it, and
+  the judgment calls made. Folders of older changes stay.
+
+In a spec folder there is no plan.md, no tasks.md and no approval fields; a spec may carry one
+frontmatter line, `status: draft` or `status: done`. Never code outside the current spec's scope.
 
 1. **Spec.** Branch `feat/NNN-slug`, `fix/NNN-slug` or `chore/NNN-slug`;
    `specs/NNN-slug/spec.md` is drafted with the human (skeleton below). For a change that
@@ -60,9 +66,6 @@ or `status: done`. Never code outside the current spec's scope.
 4. **PR.** Links the spec, lists each acceptance criterion with its evidence (test name,
    log, screenshot) and notes any deviation from the spec. Pushing, opening and merging
    follow "Pushes and pull requests" below.
-
-Small fixes don't need a spec folder. The PR description states the bug, the cause, the
-fix and the test that proves it.
 
 ### Pushes and pull requests
 - Push feature branches (`feat/`, `fix/`, `chore/`) and open their PRs without asking.
