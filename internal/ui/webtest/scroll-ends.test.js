@@ -75,10 +75,10 @@ test("eachScrollBoxEndsInAFadingBand", () => {
     assert.equal(after.left, "0", `${sel}: the band stays in view when the box scrolls sideways`);
     assert.match(after.background ?? "", /linear-gradient\(to bottom, transparent, var\(--fade-bg\) 70%\)/, sel);
     assert.equal(after["pointer-events"], "none", `${sel}: clicks go through the band`);
-    assert.match(after.height ?? "", /em$/, `${sel}: the band is about a line tall`);
+    assert.equal(after.height, "var(--s6)", `${sel}: the band is about a line and a half tall`);
     // 051 D38: the band takes no space (a box that fits is as tall as before) and is hidden
     // unless fade.js marks the box as overflowing and not at its end
-    assert.equal(after["margin-top"], `-${after.height}`, `${sel}: the band adds no height`);
+    assert.equal(after["margin-top"], `calc(-1 * ${after.height})`, `${sel}: the band adds no height`);
     assert.equal(after.opacity, "0", `${sel}: no band unless the box overflows`);
     assert.equal(decl(`${sel}.fades::after`).opacity, "1", `${sel}: .fades shows the band`);
     assert.ok(decl(sel)["--fade-bg"], `${sel}: the band fades to the box's own background`);
@@ -88,9 +88,11 @@ test("eachScrollBoxEndsInAFadingBand", () => {
 // each banded box keeps its bottom padding, and names it for the band's inset
 test("eachScrollBoxKeepsItsPaddingAndNamesIt", () => {
   for (const sel of [...FADED, ".md pre", ".reminder-list pre", ".mb pre"]) {
-    const d = decl(sel);
+    const d = { ...(/(^| )pre$/.test(sel) ? decl("pre") : {}), ...decl(sel) }; // every pre has the first one's
     assert.ok(d["--pad-b"], `${sel}: --pad-b is set`);
-    assert.equal(d["padding-bottom"], d["--pad-b"], `${sel}: --pad-b is its bottom padding`);
+    const all = String(d.padding ?? "0px").split(" ");
+    const bottom = d["padding-bottom"] === "var(--pad-b)" ? d["--pad-b"] : d["padding-bottom"] ?? all[2] ?? all[0];
+    assert.equal(bottom, d["--pad-b"], `${sel}: --pad-b is its bottom padding`);
   }
 });
 
@@ -98,7 +100,7 @@ test("eachScrollBoxKeepsItsPaddingAndNamesIt", () => {
 // box that paints its own background names the same variable for the band
 test("theBandFadesToTheBoxBackground", () => {
   for (const sel of ["pre", ".md pre", ".reminder-list pre", ".mb pre", ".diff"]) {
-    const d = decl(sel);
+    const d = { ...(/pre$/.test(sel) ? decl("pre") : {}), ...decl(sel) };
     assert.equal(d["--fade-bg"], d.background, `${sel}: --fade-bg is its background`);
   }
 });

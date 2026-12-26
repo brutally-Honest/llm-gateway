@@ -140,34 +140,23 @@ const px = (body, prop) => {
   assert.ok(m, `${prop} in ${body}`);
   return Number(m[1]);
 };
-const wideCss = css.slice(css.indexOf("@media (min-width: 1600px) {\n.sessions-page > .sp-list th.work"));
-const wideRule = (sel) => {
-  const i = wideCss.indexOf(`\n${sel} {`);
-  assert.ok(i >= 0, `the wide block has ${sel}`);
-  return wideCss.slice(i, wideCss.indexOf("}", i));
-};
-
-test("theSessionsTableIsFixedWithExplicitWidthsAtBothBreakpoints", () => {
+test("theSessionsTableIsFixedWithExplicitWidths", () => {
   assert.match(ruleBody(".sessions-page > .sp-list table"), /table-layout: fixed/);
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.status"), "width"), 23);
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.time"), "width"), 146);
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.dur"), "width"), 78);
-  // below 1,600 px: Work, Changes and Tokens 175 px; Session (no width) takes the rest
+  // Work, Changes and Tokens 175 px; Session (no width) takes the rest
   assert.equal(px(ruleBody(".sessions-page > .sp-list th.work, .sessions-page > .sp-list th.changes, .sessions-page > .sp-list th.tokens"), "width"), 175);
   // the automatic layout's Session rule stays for other .sp-list tables (ungrouped exchanges); here it is off
   const title = ruleBody(".sessions-page > .sp-list th.title, .sessions-page > .sp-list td.title");
   assert.match(title, /width: auto/);
   assert.match(title, /max-width: none/);
   assert.match(title, /min-width: 0/);
-  // from 1,600 px
-  assert.equal(px(wideRule(".sessions-page > .sp-list th.work"), "width"), 330);
-  assert.equal(px(wideRule(".sessions-page > .sp-list th.changes"), "width"), 267);
-  assert.equal(px(wideRule(".sessions-page > .sp-list th.tokens"), "width"), 231);
 });
 
 test("onlyTheSessionsTableIsFixedAndNoColumnHasAFloorAnyMore", () => {
   // the cards under the list have the second one, so a live update moves no column (spec 070)
-  assert.deepEqual(css.split("\n").filter((l) => /^[^/ ].*table-layout: fixed/.test(l)).map((l) => l.split(" {")[0]), [".sessions-page > .sp-list table", ".sp-card-body table"], "the two fixed tables");
+  assert.deepEqual(css.split("\n").filter((l) => /^[^/ ].*table-layout: fixed/.test(l)).map((l) => l.split(" {")[0]), [".t", ".sessions-page > .sp-list table", ".sp-card-body table"], "the shared table and the two on this page");
   // the unassigned connections table sits under .sp-unassigned, not directly in .sessions-page
   assert.doesNotMatch(css, /sp-unassigned[^{]*table-layout/);
   assert.match(ruleBody(".sp-unassigned .sp-list table"), /min-width: 0/);
@@ -180,9 +169,9 @@ test("onlyTheSessionsTableIsFixedAndNoColumnHasAFloorAnyMore", () => {
 test("heavyPlaceholdersReserveOneLineAtEveryWidth", () => {
   // spec 046 U4: the per-width line counts are gone; every heavy placeholder is one line
   assert.doesNotMatch(css, /--pend-/, "no --pend- variable anywhere in style.css");
-  assert.match(ruleBody(".sp-list tr.pending td.work::before"), /margin-bottom: calc\(1lh - 1em\)/);
-  assert.match(ruleBody(".sp-list tr.pending td.changes::before"), /margin-bottom: calc\(1lh - 1em\)/);
-  assert.match(ruleBody(".sp-list tr.pending td.tokens::before"), /margin-bottom: calc\(1lh - 1em\)/);
+  assert.match(ruleBody(".sp-list tr.pending td.work::before"), /margin-bottom: var\(--s1\)/);
+  assert.match(ruleBody(".sp-list tr.pending td.changes::before"), /margin-bottom: var\(--s1\)/);
+  assert.match(ruleBody(".sp-list tr.pending td.tokens::before"), /margin-bottom: var\(--s1\)/);
   // no hard-coded row height
   assert.doesNotMatch(css.split("\n").filter((l) => l.includes("tr.pending")).join("\n"), /\btr\.pending\s*\{[^}]*height/);
 });
@@ -214,7 +203,7 @@ test("aPendingRowNeverReservesMoreThanTheShortestFilledRow", () => {
       assert.equal(m[1], "1", `${sel} reserves ${m[1]} lines`);
     }
     const mb = /margin-bottom:\s*([^;]+);/.exec(body);
-    if (mb) assert.equal(mb[1].trim(), "calc(1lh - 1em)", `${sel} margin-bottom`);
+    if (mb) assert.equal(mb[1].trim(), "var(--s1)", `${sel} margin-bottom`);
     assert.doesNotMatch(body, /min-height/, `${sel} sets no min-height`);
   }
   // spec 064: a filled row always names the account, so a pending one keeps that one line even
@@ -225,11 +214,7 @@ test("aPendingRowNeverReservesMoreThanTheShortestFilledRow", () => {
 
 test("placeholderBarsUseThemeTokensOfBothStylesAndBothThemesAndNeverAnimate", () => {
   const bar = ruleBody(".sp-list tr.pending td.work::before, .sp-list tr.pending td.changes::before, .sp-list tr.pending td.dur::before, .sp-list tr.pending td.tokens::before");
-  assert.match(bar, /background: var\(--panel2\)/);
-  // --panel2 is defined for dark and light, Lean and Stark (Stark inherits the base pair)
-  for (const sel of [':root, :root[data-theme="dark"]', ':root[data-theme="light"]', ':root[data-style="lean"][data-theme="dark"]', ':root[data-style="lean"][data-theme="light"]']) {
-    assert.match(ruleBody(sel), /--panel2:/, `${sel} defines --panel2`);
-  }
+  assert.match(bar, /background: var\(--sel\)/); // contrast.test.js: every theme defines it
   const pendingRules = css.split("\n").filter((l) => l.includes("tr.pending") || l.includes("sicon-pending")).join("\n");
   assert.doesNotMatch(pendingRules, /animation|transition/, "no animation, so nothing to reduce");
 });
