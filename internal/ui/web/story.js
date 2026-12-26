@@ -676,7 +676,7 @@ export function turnTitle(box) {
 }
 
 // descendants lists every element under n.
-const descendants = (n) => (n.children || []).flatMap((c) => [c, ...descendants(c)]);
+const descendants = (n) => Array.from(n.children || []).flatMap((c) => [c, ...descendants(c)]);
 
 // bodySlots is the turn body's parts in order, each reused while its signature holds.
 function bodySlots(st, t, ctx) {

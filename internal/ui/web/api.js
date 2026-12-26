@@ -187,11 +187,13 @@ export function openStream(onEvent, onState, path = "stream", onReturn = () => {
             onState("connected");
           }
         }
+        let data;
         try {
-          onEvent(name, JSON.parse(e.data));
+          data = JSON.parse(e.data);
         } catch {
-          // ignore a malformed event
+          return; // ignore a malformed event
         }
+        onEvent(name, data); // a page that fails on it says so in the console
       });
     }
   }
