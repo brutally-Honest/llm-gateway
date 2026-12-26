@@ -235,12 +235,14 @@ export function twoLines(first, second) {
   return box;
 }
 
-// pathNode is a path with its file name whole and its folder cut; all of it on hover.
+// pathNode is a path with its file name whole and its folder cut to "…/" when there is no room for
+// it; all of it on hover. The slash is a part of its own, so no cut takes it.
 export function pathNode(path, full = path) {
   const p = String(path || "");
   const i = p.replace(/\/$/, "").lastIndexOf("/");
   const box = el("span", "path");
-  if (i >= 0) box.append(el("span", "dir", p.slice(0, i + 1)));
+  // a folder no longer than its "…" would only lose by a cut
+  if (i >= 0) box.append(el("span", i > 2 ? "dir" : "dir whole", p.slice(0, i)), el("span", "sep", "/"));
   box.append(el("span", "name", p.slice(i + 1)));
   box.title = full;
   return box;

@@ -75,6 +75,30 @@ test("linksAreInkInLeanAndVioletInStark", () => {
   }
 });
 
+// The three parts of a context are three greys: told apart from each other and from what they are
+// drawn on in every theme. Two tokens with one value would pass a check of their names.
+test("theTokenGreysAreToldApartInAllFourThemes", () => {
+  const spread = (hex) => Math.max(...rgb(hex)) - Math.min(...rgb(hex));
+  for (const [name, t] of ALL) {
+    const greys = ["tok-in", "tok-read", "tok-write"].map((k) => [k, t[k]]);
+    for (const [k, v] of greys) {
+      assert.ok(v && spread(v) < 20, `${name}: ${k} ${v} is a grey`);
+      for (const bg of ["card", "bg"]) assert.ok(ratio(v, t[bg]) >= 3, `${name}: ${k} on ${bg} is ${ratio(v, t[bg]).toFixed(2)}`);
+    }
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+      const r = ratio(greys[a][1], greys[b][1]);
+      assert.ok(r >= 1.9, `${name}: ${greys[a][0]} beside ${greys[b][0]} is ${r.toFixed(2)}`);
+    }
+  }
+});
+
+// the Context tab's chart is drawn in the same greys: what a turn began with was read from the
+// cache, what it added was written to it
+test("theContextChartUsesTheTokenGreys", () => {
+  assert.match(css, /\.ctxchart \.tbar \{[^}]*background: var\(--tok-read\)/);
+  assert.match(css, /\.ctxchart \.tbar \.cap \{[^}]*background: var\(--tok-write\)/);
+});
+
 test("allTextPairsMeet4_5InAllFourThemes", () => {
   for (const [name, t] of ALL) {
     for (const [fg, bg] of PAIRS) {
