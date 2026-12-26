@@ -2,7 +2,7 @@ import { button, bytes, dur, el, markText, plural, skeleton, when } from "./fmt.
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
 import { chip, dialogFrame, factRow, failedBox, openModal } from "./parts.js";
 import { labelBadge } from "./story.js";
-import { chipTitle, termHelp, worded } from "./terms.js";
+import { agentName, chipTitle, subagentNamed, termHelp } from "./terms.js";
 import { copyButton } from "./tool-card.js";
 import { allHistoryLink } from "./all-history.js";
 
@@ -245,7 +245,7 @@ export function createDialog(ctx = {}) {
       fact("Result", status),
       fact("Ran for", l.dur_ms === undefined || l.dur_ms === null ? "—" : `${l.approx ? "≈" : ""}${dur(l.dur_ms)}`),
       fact("Asked by", asked),
-      l.agent ? fact("Subagent", worded(l.agent)) : null,
+      l.agent ? fact("Subagent", agentName(l.agent)) : null,
     )];
     if (l.first_error) out.push(el("p", "why", l.first_error));
     const hooks = [];
@@ -263,7 +263,7 @@ export function createDialog(ctx = {}) {
     }
     out.push(section("Hooks", "", ...hooks));
     out.push(section("What it touched", "", touched(l.effects)));
-    if (l.sub) out.push(section(`Subagent ${worded(l.sub.label)}`, "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
+    if (l.sub) out.push(section(subagentNamed(l.sub.label, "Subagent"), "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
     if (det && (det.questions || []).length) out.push(section("Questions", "and your answers", questionsNode(det.questions)));
     if (det) {
       const result = det.result === null || det.result === undefined ? null : det.result;
@@ -283,7 +283,7 @@ export function createDialog(ctx = {}) {
     }
     const kickParts = [isCmd ? "Command" : "Tool call"];
     if (hit.turn) kickParts.push(`turn ${hit.turn}`);
-    if (l.agent) kickParts.push(`subagent ${worded(l.agent)}`);
+    if (l.agent) kickParts.push(subagentNamed(l.agent));
     return {
       kick: kickParts.join(" · "), title: isCmd && l.summary ? `$ ${l.summary}` : [l.name, l.summary].filter(Boolean).join(" "), code: isCmd, subt: "",
       body: out, goto: { id: `tool-${l.id}`, label: hit.turn ? `Show in turn ${hit.turn}` : "Show" },

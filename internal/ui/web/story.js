@@ -1,7 +1,7 @@
 import { button, bytes, dur, el, markText, plural, reconcile, timeNode } from "./fmt.js";
 import { renderMarkdown } from "./markdown.js";
 import { copyButton } from "./tool-card.js";
-import { chipTitle, termHelp, worded } from "./terms.js";
+import { agentName, chipTitle, subagentNamed, termHelp, worded } from "./terms.js";
 import { chip as statusChip } from "./parts.js";
 import { totalCost } from "./cost.js";
 import { userCommandNode } from "./user-command.js";
@@ -133,7 +133,7 @@ export function toolNode(l, ctx) {
   line.append(si);
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
-  if (l.agent) line.append(el("span", "agent", worded(l.agent)));
+  if (l.agent) line.append(el("span", "agent", agentName(l.agent)));
   // an Agent call whose subagent is known is one line about it; its own steps are in Agents
   if (l.spawned) line.append(...spawnedFacts(ctx, l.spawned));
   else if (l.summary) line.append(el("code", "", l.summary));
@@ -150,8 +150,8 @@ export function toolNode(l, ctx) {
   if (l.sub) {
     const box = el("div", "subagent");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", `Subagent ${worded(l.sub.label)}`);
-    const parts = [`Subagent ${worded(l.sub.label)}`];
+    box.setAttribute("aria-label", subagentNamed(l.sub.label, "Subagent"));
+    const parts = [subagentNamed(l.sub.label, "Subagent")];
     if (l.dur_ms !== undefined && l.dur_ms !== null) parts.push(dur(l.dur_ms));
     parts.push(plural(l.sub.calls, "model call"));
     box.append(el("div", "say", parts.join(" · ")));
@@ -408,7 +408,7 @@ function callRow(s, ctx) {
   const li = el("li", `frow${s.errored ? " bad" : ""}`);
   li.append(callTag(ctx, s));
   const what = el("span", "fw");
-  if (s.agent) what.append(el("span", "agent", worded(s.agent)), " ");
+  if (s.agent) what.append(el("span", "agent", agentName(s.agent)), " ");
   if (s.errored) what.append(el("span", "err-word", `✗ ${s.status || "failed"}`), ` after ${dur(s.dur_ms)}`);
   else what.append(`${capital(s.did)} for ${dur(s.dur_ms)}`);
   const n = (s.tools || []).length;
@@ -429,7 +429,7 @@ function toolRow({ l, s }, ctx) {
   line.append(rowSi, " ");
   const name = button("linkish nm", l.name, () => run(ctx, { kind: "tool", id: l.id }, name));
   line.append(name);
-  if (l.agent) line.append(" ", el("span", "agent", worded(l.agent)));
+  if (l.agent) line.append(" ", el("span", "agent", agentName(l.agent)));
   if (l.spawned) {
     const [link, facts] = spawnedFacts(ctx, l.spawned);
     line.append(" ", link, " ", facts);
@@ -520,7 +520,7 @@ function figureNode(t, ctx) {
     call.append(el("b", "", `#${s.n}`), el("span", "", bad ? `✗ ${s.status || "failed"}` : dur(s.dur_ms)));
     call.title = `Call #${s.n}: ${s.errored ? s.status || "failed" : `${s.did} for ${dur(s.dur_ms)}`}`;
     col.append(call);
-    if (s.agent) col.append(el("span", "fagent", worded(s.agent)));
+    if (s.agent) col.append(el("span", "fagent", agentName(s.agent)));
     for (const l of tools) {
       const failed = l.chip === "failed";
       const b = button(`fbox ftool${failed ? " bad" : ""}`, undefined, () => run(ctx, { kind: "tool", id: l.id }, b));
@@ -533,7 +533,7 @@ function figureNode(t, ctx) {
       b.append(si, el("span", "fn", name));
       if (about) b.append(el(l.spawned ? "span" : "code", "about", about));
       b.setAttribute("aria-label", [l.state && l.state.word, name, about].filter(Boolean).join(" "));
-      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `subagent ${worded(l.sub.label)} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
+      b.title = [chipTitle(l) || (l.state && l.state.word), l.name, l.summary, l.sub ? `${subagentNamed(l.sub.label)} · ${plural(l.sub.calls, "model call")}` : ""].filter(Boolean).join(" · ");
       col.append(b);
     }
     ol.append(col);

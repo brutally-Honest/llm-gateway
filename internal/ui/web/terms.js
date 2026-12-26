@@ -103,6 +103,18 @@ const SERVER_WORDS = [
   [/(?<=^| · )(\d+ effects?) not pinned to one call$/, (_, effects) => `${effects} not tied to one call`],
 ];
 
+// agentName is a subagent's name. The client gave it, so it stays as it is; only the server's word
+// for one without a name is the page's. subagentNamed puts what it is before it, once: the server
+// calls one without a name "Subagent 3f2a".
+export const agentName = (name) => (name === "sub-agent" ? "subagent" : String(name || ""));
+export const subagentNamed = (name, what = "subagent") => (name && name !== "sub-agent" ? `${what} ${name.replace(/^Subagent (?=[0-9a-z]{1,4}$)/, "")}` : what);
+
+// ownTraffic is the server's label of a connection in the page's words: whose own traffic it was.
+export function ownTraffic(label) {
+  const m = /^⚙ harness(?: · (.+))?$/.exec(label || "");
+  return m ? `⚙ ${m[1] ? clientName(m[1]) : "the agent"}'s own traffic` : label || "";
+}
+
 // worded puts a fixed sentence or label of the server's in the page's words.
 export const worded = (text) => SERVER_WORDS.reduce((s, [from, to]) => s.replace(from, to), String(text || ""));
 

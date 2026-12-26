@@ -2,7 +2,7 @@ import { button, dur, el, exact, num, plural, reconcile, skeleton, span, tokens 
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
-import { TERMS, clientName, shownTitle, termHelp, worded } from "./terms.js";
+import { TERMS, agentName, clientName, shownTitle, termHelp, worded } from "./terms.js";
 import { chip, failedBox, focusable, lookChips, segment, stateBox, strip, titleRow } from "./parts.js";
 import { breadcrumb } from "./route.js";
 import { createSideCard } from "./side-card.js";
@@ -442,11 +442,11 @@ export function createSessionPage(ctx = {}) {
       const b = entry(`agent-${a.id}`, "toc-item agent-item", () => agentsBox.open(a.id));
       b.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
       const state = a.state || { glyph: "·", word: "" };
-      const sign = el("span", "n", state.glyph);
+      const sign = el("span", { failed: "n bad", running: "n ok" }[state.word] || "n", state.glyph);
       sign.title = state.word;
       sign.setAttribute("aria-label", state.word);
-      const name = el("span", "p", worded(a.name));
-      name.title = a.depth ? `${worded(a.name)} (nested ${a.depth} deep)` : worded(a.name);
+      const name = el("span", "p", agentName(a.name));
+      name.title = a.depth ? `${agentName(a.name)} (nested ${a.depth} deep)` : agentName(a.name);
       const meta = el("span", "m");
       meta.append(el("span", "tm", dur((a.totals || {}).run_ms)));
       b.append(sign, name, meta);

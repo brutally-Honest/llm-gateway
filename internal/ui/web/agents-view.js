@@ -1,7 +1,7 @@
 import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
 import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
-import { termHelp, worded } from "./terms.js";
+import { agentName, termHelp } from "./terms.js";
 
 // DEEPEST is the last level a nested agent is indented to; deeper ones say their depth.
 export const DEEPEST = 4;
@@ -155,11 +155,11 @@ function createGroup(ctx, id) {
   function update(a) {
     latest = a;
     node.style.setProperty("--depth", String(Math.min(a.depth || 0, DEEPEST)));
-    setText(name, worded(a.name));
+    setText(name, agentName(a.name));
     const bits = [];
     const state = a.state || { glyph: "", word: "" };
-    bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", `agent-state${state.word === "failed" ? " bad" : ""}`, markText(state))));
-    const what = [worded(a.type), (a.models || []).join(", ")].filter(Boolean).join(" · ");
+    bits.push(keep(cache, "state", JSON.stringify(state), () => el("span", { failed: "agent-state bad", running: "agent-state ok" }[state.word] || "agent-state", markText(state))));
+    const what = [a.type, (a.models || []).join(", ")].filter(Boolean).join(" · ");
     if (what) bits.push(keep(cache, "what", what, () => el("span", "muted", what)));
     if (a.depth) bits.push(keep(cache, "depth", String(a.depth), () => el("span", "muted", `nested ${a.depth} deep`)));
     if (a.turn) {
