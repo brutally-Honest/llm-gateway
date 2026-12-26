@@ -505,7 +505,7 @@ export function createSessionPage(ctx = {}) {
   const noCallsMark = chip("", "No model calls", { title: termHelp("no-model-calls") });
   function drawTitle() {
     const o = view.overview || {};
-    const name = shownTitle(o.title) || "Session";
+    const name = shownTitle(o.title, o.client) || "Session";
     loadingWord.remove();
     setText(title.h1, name);
     if (title.h1.title !== name) title.h1.title = name;

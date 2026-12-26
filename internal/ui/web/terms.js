@@ -80,7 +80,11 @@ export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
 
 // shownTitle is a session's title in the page's words: the server names a session that only the
 // hooks reported "Hooks only · <folder>".
-export const shownTitle = (title) => String(title || "").replace(/^Hooks only(?= ·|$)/, "No model calls");
+export function shownTitle(title, client = "") {
+  const t = String(title || "").replace(/^Hooks only(?= ·|$)/, "No model calls");
+  // a session with no prompt and no folder is titled by its client's id
+  return client && t.endsWith(` · ${client}`) ? t.slice(0, -client.length) + clientName(client) : t;
+}
 
 // SERVER_WORDS are the server's own phrases that the page says in other words. Each is matched whole
 // and in its own place, so a name or a path with the same letters in it ("docs/sub-agent.md") stays.

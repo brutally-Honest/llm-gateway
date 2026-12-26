@@ -78,6 +78,8 @@ test("noPageUsesAWordTheDesignReplaced", () => {
 test("theServersOwnWordsForASessionAndAClientBecomeThePages", () => {
   assert.equal(T.shownTitle("Hooks only · ~/notes"), "No model calls · ~/notes");
   assert.equal(T.shownTitle("Hooks only"), "No model calls");
+  assert.equal(T.shownTitle("Hooks only · my-agent", "my-agent"), "No model calls · My Agent", "a client by its name");
+  assert.equal(T.shownTitle("Ask my-agent", "my-agent"), "Ask my-agent");
   assert.equal(T.shownTitle("Hooks only fire once"), "Hooks only fire once", "a prompt keeps its words");
   assert.equal(T.shownTitle(null), "");
   assert.deepEqual(["some-client", "unknown", ""].map(T.clientName), ["Some Client", "Unknown", ""]);
