@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -79,6 +80,7 @@ func (a *accountFlag) define(f *flag.FlagSet) {
 // check says what is wrong with the flag's value, "" for nothing.
 func (a *accountFlag) check(x *readRun) string {
 	bad := ""
+	a.name = strings.TrimSpace(a.name) // as the API takes it
 	x.flags.Visit(func(f *flag.Flag) {
 		if f.Name == "account" {
 			bad = ui.CheckAccount(a.name)
