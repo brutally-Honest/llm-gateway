@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { installDom } from "./dom-stub.js";
+
+// 073 AC8, AC9: one module writes every time, token count, duration, count and size, one module
+// writes money, and one file holds the words.
+installDom();
+const F = await import("../web/fmt.js");
+const T = await import("../web/terms.js");
+const web = new URL("../web/", import.meta.url);
+const files = readdirSync(web).filter((n) => n.endsWith(".js"));
+const source = (f) => readFileSync(new URL(f, web), "utf8").replace(/^\s*\/\/.*$/gm, "");
+
+const now = new Date(2026, 11, 26, 9, 30, 0);
+const at = (...d) => new Date(...d).toISOString();
+
+test("aTimeSaysTheHourTodayTheDayThisYearAndTheYearBeforeThat", () => {
+  assert.equal(F.when(at(2026, 11, 26, 4, 39, 12), now), "04:39");
+  assert.equal(F.when(at(2026, 11, 26, 0, 0, 0), now), "00:00", "24-hour, from the first minute of the day");
+  assert.equal(F.when(at(2026, 11, 25, 18, 20), now), "25 Dec 18:20");
+  assert.equal(F.when(at(2026, 0, 3, 7, 5), now), "3 Jan 07:05");
+  assert.equal(F.when(at(2025, 11, 25, 18, 20), now), "25 Dec 2025");
+  assert.equal(F.exact(at(2026, 11, 26, 4, 39, 12)), "26 Dec 2026, 04:39:12", "seconds only here");
+  for (const v of ["", null, undefined, "nonsense"]) {
+    assert.equal(F.when(v, now), "—");
+    assert.equal(F.exact(v), "");
+  }
+  const t = F.timeNode(at(2026, 11, 25, 18, 20, 7), "x", now);
+  assert.deepEqual([t.tagName, t.className, t.textContent, t.title], ["time", "x", "25 Dec 18:20", "25 Dec 2026, 18:20:07"]);
+});
+
+test("aSpanSaysItsDayOnce", () => {
+  const s = (a, b) => F.span(at(...a), at(...b), now);
+  assert.equal(s([2026, 11, 26, 4, 38], [2026, 11, 26, 5, 2]), "04:38 to 05:02");
+  assert.equal(s([2026, 11, 26, 4, 38, 1], [2026, 11, 26, 4, 38, 50]), "04:38");
+  assert.equal(s([2026, 11, 25, 4, 38], [2026, 11, 25, 5, 2]), "25 Dec 04:38 to 05:02");
+  assert.equal(s([2026, 11, 25, 23, 50], [2026, 11, 26, 0, 10]), "25 Dec 23:50 to 00:10");
+  assert.equal(s([2026, 11, 24, 23, 50], [2026, 11, 25, 0, 10]), "24 Dec 23:50 to 25 Dec 00:10");
+  assert.equal(s([2025, 11, 25, 4, 38], [2025, 11, 25, 5, 2]), "25 Dec 2025");
+  assert.equal(s([2025, 11, 31, 23, 0], [2026, 0, 1, 1, 0]), "31 Dec 2025 to 1 Jan 01:00");
+  assert.equal(F.span("", at(2026, 11, 26, 5, 2), now), "05:02", "a start nobody knows");
+});
+
+test("tokensDurationsCountsAndSizesHaveOneFormAndAnUnknownIsNeverAZero", () => {
+  assert.deepEqual([0, 999, 1000, 7308, 9949, 9950, 94487, 999499, 999500, 15074885, 2100000000].map(F.tokens), ["0", "999", "1.0k", "7.3k", "9.9k", "10k", "94k", "999k", "1.0M", "15.1M", "2.1B"]);
+  assert.deepEqual([400, 9940, 9960, 25000, 59600, 250000, 3780000].map(F.dur), ["0.4s", "9.9s", "10s", "25s", "1m 00s", "4m 10s", "1h 03m"]);
+  assert.equal(F.num(7308), "7,308");
+  assert.equal(F.plural(1200, "call"), "1,200 calls");
+  assert.deepEqual([0, 1023, 1536, 1.2 * 1024 ** 3, 5 * 1024 ** 4].map(F.bytes), ["0 B", "1023 B", "1.5 KB", "1.2 GB", "5.0 TB"]);
+  for (const f of [F.tokens, F.dur, F.num, F.bytes, F.signed]) assert.deepEqual([f(null), f(undefined)], ["—", "—"], f.name);
+  assert.equal(F.bytes(-1), "—");
+});
+
+test("noOtherModuleFormatsATimeOrANumber", () => {
+  const own = /toLocale\w*\(|\bIntl\.|\.getHours\(|\.getMinutes\(|\.toFixed\(/;
+  assert.ok(files.length > 30, "every module is read");
+  // side-card.js writes a bar's height, which is no text
+  for (const f of files.filter((n) => !["fmt.js", "cost.js"].includes(n))) assert.doesNotMatch(source(f).replace(/`scaleY\(.*\)`/g, ""), own, f);
+  assert.match(source("fmt.js"), own, "the check sees what it looks for");
+});
+
+test("noPageUsesAWordTheDesignReplaced", () => {
+  // the words of design.md section 3. Names in code, addresses and API fields keep the old ones;
+  // text on screen is a string with a space or a capital in it
+  const old = /\b(hooks only|hooks-only|ungrouped|unassigned|harness|exchanges?|sub-agents?|preview or raw)\b/i;
+  const seen = [];
+  for (const f of files) {
+    for (const m of source(f).matchAll(/"([^"\n]*)"|`([^`]*)`/g)) {
+      const text = (m[1] ?? m[2]).replace(/\$\{[^}]*\}/g, "");
+      if (/^\.?[#/]|^[a-z][\w./?=-]*$|^[a-z-]+( [a-z-]+)*$/.test(text) && !/hooks only/.test(text)) continue; // an address, a name or class names
+      if (old.test(text)) seen.push(`${f}: ${text}`);
+    }
+  }
+  assert.deepEqual(seen, []);
+});
+
+test("theServersOwnWordsForASessionAndAClientBecomeThePages", () => {
+  assert.equal(T.shownTitle("Hooks only · ~/notes"), "No model calls · ~/notes");
+  assert.equal(T.shownTitle("Hooks only"), "No model calls");
+  assert.equal(T.shownTitle("Hooks only fire once"), "Hooks only fire once", "a prompt keeps its words");
+  assert.equal(T.shownTitle(null), "");
+  assert.deepEqual(["some-client", "unknown", ""].map(T.clientName), ["Some Client", "Unknown", ""]);
+});
+
+test("everyNeedsALookKindOfTheServerHasItsWords", () => {
+  const go = readFileSync(new URL("../../timeline/view.go", import.meta.url), "utf8");
+  const kinds = [...go.matchAll(/^\tLook\w+\s*= "([a-z_]+)"/gm)].map((m) => m[1]);
+  assert.ok(kinds.length >= 8, kinds.join());
+  assert.deepEqual(Object.keys(T.LOOK).sort(), kinds.sort());
+  for (const [k, w] of Object.entries(T.LOOK)) assert.ok(w.one && w.many && ["bad", "secret", "warn"].includes(w.chip), k);
+});
+
+test("theHelpPageNamesOnlyTermsThatExistAndLeavesNoneOfItsWordsOut", () => {
+  const keys = T.HELP.flatMap((s) => s.terms || []);
+  assert.equal(new Set(keys).size, keys.length);
+  for (const k of keys) assert.ok(T.TERMS[k], k);
+  assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "What is not here", "Keyboard", "Commands"]);
+});

@@ -1,4 +1,4 @@
-import { button, clock, dur, el, num, signed, skeleton } from "./fmt.js";
+import { button, dur, el, num, signed, skeleton, when } from "./fmt.js";
 import { closable } from "./modal.js";
 import { textBlock, toolNode } from "./story.js";
 import { LABEL, LABEL_LONG, callCost, costLines } from "./cost.js";
@@ -189,7 +189,7 @@ export function createCallDialog(ctx = {}) {
     line.append(...[
       fact("Model", f.model),
       fact("Duration", f.dur_ms === null || f.dur_ms === undefined ? "—" : dur(f.dur_ms)),
-      fact("Started", f.start ? clock(f.start) : "—"),
+      fact("Started", when(f.start)),
       // a call in trouble says its error once, in the Health alert (027 C4)
       // the stop reason, not a time: said here once, not again over the Response (027 C7a)
       d.health.ok ? fact("Stop reason", f.stop.word, f.stop.bad ? "bad" : "") : null,
@@ -390,7 +390,7 @@ export function createCallDialog(ctx = {}) {
     box.append(raw.request ? link(raw.request, "Raw request body", true) : el("span", "muted-note", raw.request_missing || "Request body: not stored"));
     box.append(raw.response ? link(raw.response, "Raw response stream", true) : el("span", "muted-note", raw.response_missing || "Response body: not stored"));
     // Headers opened the same page as the full exchange page, scrolled down (027 C4)
-    box.append(link(raw.page, "Full exchange page"));
+    box.append(link(raw.page, "Everything about this call"));
     return section("Raw", "", box);
   }
 

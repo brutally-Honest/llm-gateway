@@ -86,7 +86,8 @@ kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; 
 pre { margin: 0; padding: var(--s2) var(--s3); max-height: 22rem; overflow: auto; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 button { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit;
   cursor: pointer; }
-button:disabled { cursor: not-allowed; }
+button:disabled {
+  cursor: not-allowed; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: var(--s2) var(--s3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 th { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
@@ -116,8 +117,10 @@ body, header#shell-head, .card, .t, dialog { transition: background-color .2s ea
 .btn.primary:hover { background: color-mix(in srgb, var(--key) 88%, var(--bg)); }
 .btn.danger { color: var(--bad); background: var(--bad-bg); border-color: var(--bad); }
 .btn.danger:hover { background: color-mix(in srgb, var(--bad-bg) 80%, var(--bad)); color: var(--hi); }
-.btn:disabled, .btn[aria-disabled="true"] { color: var(--muted); background: var(--panel); border-color: var(--border); cursor: not-allowed; }
-.btn[aria-busy="true"] { position: relative; color: transparent; cursor: progress; }
+.btn:disabled, .btn[aria-disabled="true"] { color: var(--muted); background: var(--panel); border-color: var(--border);
+  cursor: not-allowed; }
+.btn[aria-busy="true"] { position: relative; color: transparent;
+  cursor: progress; }
 .btn[aria-busy="true"]::after { content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 /* the switch: one of two to four choices */
@@ -137,9 +140,11 @@ body, header#shell-head, .card, .t, dialog { transition: background-color .2s ea
 /* text and number boxes, the search box included */
 .field { height: var(--ctl); min-width: 0; max-width: 100%; padding: 0 var(--s3); font: inherit; color: var(--hi); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
 .field::placeholder { color: var(--muted); opacity: 1; }
-.field:disabled, .pick select:disabled { color: var(--muted); background: var(--panel); cursor: not-allowed; }
+.field:disabled, .pick select:disabled { color: var(--muted); background: var(--panel);
+  cursor: not-allowed; }
 input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--key); }
-.check { display: inline-grid; place-items: center; width: 24px; height: 24px; cursor: pointer; }
+.check { display: inline-grid; place-items: center; width: 24px; height: 24px;
+  cursor: pointer; }
 /* tabs: the parts of one page */
 .tabs { display: flex; align-items: center; gap: var(--s5); border-bottom: 1px solid var(--border); }
 .tab { height: 38px; margin-bottom: -1px; font-size: var(--fs-md); font-weight: 500; line-height: 1; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }
@@ -269,7 +274,8 @@ dialog.details:focus, dialog.details:focus-visible { outline: none; }
 .badge { display: inline-block; padding: 0 var(--s1); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .empty, .error { padding: var(--s5) 0; }
 .body { padding: var(--s1) 0; }
-.body summary { cursor: pointer; }
+.body summary {
+  cursor: pointer; }
 .truncated { display: block; font-size: var(--fs-xs); }
 .hero.wait, .toc .loading { animation: wait-in 0s .2s backwards; }
 @keyframes wait-in { from { visibility: hidden; } }

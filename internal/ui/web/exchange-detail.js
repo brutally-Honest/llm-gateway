@@ -1,8 +1,7 @@
 import { getBody } from "./api.js";
-import { timeElement } from "./entries.js";
 import { card, note, pageBox, tableWithHead } from "./sessions-page.js";
 import { copyButton } from "./tool-card.js";
-import { skeleton } from "./fmt.js";
+import { skeleton, timeNode } from "./fmt.js";
 
 // The full exchange page (spec 013, restyled by spec 017 AC12): one stored exchange in the
 // sessions list's column — its title and status as glyph and word, its facts as labelled
@@ -146,7 +145,7 @@ function bodySection(id, part, stored, captureTruncated) {
 }
 
 // exchangeTitle is the page's title: the call's number in its session, else "Exchange".
-export const exchangeTitle = (x) => (x && x.call_n ? `Call #${x.call_n}` : "Exchange");
+export const exchangeTitle = (x) => (x && x.call_n ? `Call #${x.call_n}` : "Call");
 
 // createExchangePage returns { el, render(data) }; data = { exchange, error, focus }, the
 // exchange the API's JSON or null while it loads. focus "headers" scrolls to the request
@@ -158,7 +157,7 @@ export function createExchangePage() {
     render({ exchange: x, error = "", focus = "" }) {
       box.replaceChildren();
       if (error) return box.append(card(note("error", error)));
-      if (!x) return box.append(card(skeleton("Loading the exchange…", 5, "rows")));
+      if (!x) return box.append(card(skeleton("Loading the call…", 5, "rows")));
       const head = el("div", "sp-head");
       const st = statusOf(x);
       const line = el("p", "stats");
@@ -171,9 +170,9 @@ export function createExchangePage() {
         session.href = `#/sessions/${encodeURIComponent(x.session_id)}`;
       }
       const started = el("span");
-      started.append(timeElement(x.started_at));
+      started.append(timeNode(x.started_at));
       const ended = el("span");
-      ended.append(timeElement(x.ended_at));
+      ended.append(timeNode(x.ended_at));
       const reqHead = headersSection("Request headers", x.request_headers, "headers");
       const problems = captureProblems(x);
       box.append(

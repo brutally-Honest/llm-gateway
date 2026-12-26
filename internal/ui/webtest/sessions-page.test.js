@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compact, createSessionsPage, lookText, moveSelection, pageCount, rowCells, startText, todayCells, ungroupedText, unassignedRow } from "../web/sessions-page.js";
+import { createSessionsPage, lookText, moveSelection, pageCount, rowCells, todayCells, ungroupedText, unassignedRow } from "../web/sessions-page.js";
 import { StubElement, all, byTag, installDom, textOf, withClass } from "./dom-stub.js";
 import { upsertSession } from "../web/entries.js";
+import { exact, tokens, when } from "../web/fmt.js";
 import { handleKey, keyBar } from "../web/keys.js";
 
 // dataCells are a row's data cells: the select and Export cells (spec 060) hold controls, not facts.
@@ -97,7 +98,7 @@ test("hooksOnlyTokensCellIsASingleDash", () => {
 test("hooksOnlyRowSaysNoModelCalls", () => {
   const h = rowCells(session({ hooks_only: true, has_calls: false, active: false, usage: {}, models: [] }));
   assert.equal(h.calls, "no model calls captured");
-  assert.deepEqual([h.status.glyph, h.status.text], ["◇", "hooks only"], "a finished hooks-only session");
+  assert.deepEqual([h.status.glyph, h.status.text], ["◇", "no model calls"], "a finished hooks-only session");
   // D33: Status says whether it is still going; with no Sources column (027) the Work cell
   // says a hooks-only session has no model calls
   const live = rowCells(session({ hooks_only: true, has_calls: false, active: true, usage: {}, models: [] }));
@@ -132,9 +133,9 @@ test("titleUpdatesWhenSessionEventArrives", () => {
 
 test("ungroupedLinkShownWhenExchangesExist", () => {
   assert.equal(ungroupedText([], null), "");
-  assert.equal(ungroupedText([{}], null), "1 ungrouped exchange");
-  assert.equal(ungroupedText([{}, {}, {}], null), "3 ungrouped exchanges");
-  assert.equal(ungroupedText([{}, {}], "tok"), "2+ ungrouped exchanges");
+  assert.equal(ungroupedText([{}], null), "1 model call not tied to a session");
+  assert.equal(ungroupedText([{}, {}, {}], null), "3 model calls not tied to a session");
+  assert.equal(ungroupedText([{}, {}], "tok"), "2+ model calls not tied to a session");
 });
 
 // spec 017 AC3, E1: the Today line shows the server's totals, 0 for each when nothing ran.
@@ -171,10 +172,10 @@ test("kindButtonsAskTheAppAndShowEveryRowGiven", () => {
   const asked = [];
   const shown = () => byTag(p.page.el, "tr").filter((r) => r.dataset && r.dataset.id).map((r) => r.dataset.id);
   const kind = (label) => byTag(p.page.el, "button").find((b) => b.textContent === label);
-  assert.deepEqual(byTag(withClass(p.page.el, "seg-group")[0], "button").map((b) => b.textContent), ["All", "Needs a look", "Active", "Hooks only"]);
+  assert.deepEqual(byTag(withClass(p.page.el, "seg-group")[0], "button").map((b) => b.textContent), ["All", "Needs a look", "Active", "No model calls"]);
   assert.equal(kind("All").attrs["aria-pressed"], "true");
   kind("Needs a look").fire("click");
-  kind("Hooks only").fire("click");
+  kind("No model calls").fire("click");
   assert.deepEqual(asked, ["look", "hooks"]);
   assert.deepEqual(shown(), ["a", "b"], "a click filters nothing by itself");
   assert.equal(kind("All").attrs["aria-pressed"], "true", "the kind is the URL's, not the click's");
@@ -443,7 +444,7 @@ test("focusedRowSurvivesALiveUpdate", () => {
   assert.equal(p.row("s1"), tr, "the same row element is kept");
   assert.equal(document.activeElement, a, "focus stays on the link");
   assert.equal(a.textContent, "Fix it again", "the title updates in place");
-  assert.equal(p.cell("s1", 3), "2 prompts · 2001 calls · 8 tool calls · 1 failed", "the Work cell updates in place");
+  assert.equal(p.cell("s1", 3), "2 prompts · 2,001 calls · 8 tool calls · 1 failed", "the Work cell updates in place");
 });
 
 test("focusedRowKeepsFocusWhenTheOrderChanges", () => {
@@ -504,17 +505,9 @@ test("setQueryFillsTheBoxFromTheUrl", () => {
 });
 
 // The sessions list formats for reading (visual cleanup, 2026-11-13; spec 017 AC1): compact
-// token counters labelled in words with the exact value on hover, starts as Today /
-// Yesterday / a date, the key only on the title's hover, failures standing out.
+// token counters labelled in words with the exact value on hover, the key only on the title's hover, failures standing out.
 test("listFormatsForReading", () => {
-  assert.deepEqual(["—", "0", "999", "3707", "94487", "15074885", "2100000000"].map(compact), ["—", "0", "999", "3.7k", "94k", "15.1M", "2.1B"]);
-  const now = new Date(2026, 10, 13, 22, 0);
-  assert.match(startText(new Date(2026, 10, 13, 20, 47).toISOString(), now), /^\d{1,2}:\d\d/, "today: the time only (027 C7b)");
-  assert.doesNotMatch(startText(new Date(2026, 10, 13, 20, 47).toISOString(), now), /Today/);
-  assert.match(startText(new Date(2026, 10, 12, 19, 8).toISOString(), now), /^Yesterday \d/);
-  assert.match(startText(new Date(2026, 10, 10, 6, 9).toISOString(), now), /^Nov 10, \d/);
-  assert.match(startText(new Date(2025, 10, 10, 6, 9).toISOString(), now), /2025/);
-
+  assert.deepEqual(["—", "0", "999", "3707", "94487", "15074885", "2100000000"].map(tokens), ["—", "0", "999", "3.7k", "94k", "15.1M", "2.1B"]);
   const p = livePage([session({ usage: { input: counter(3707), output: counter(null), cache_write: counter(0), cache_read: counter(15074885) } })]);
   const tds = dataCells(p.row("s1"));
   const toks = withClass(tds[6], "tok");
@@ -551,12 +544,12 @@ test("firstColumnIsLastActiveAndShowsLastActivity", () => {
   assert.equal(byTag(p.page.el, "th")[2].textContent, "Last active");
   const time = () => byTag(dataCells(p.row("s1"))[1], "time")[0];
   assert.equal(time().dateTime, "2026-01-01T11:30:00Z");
-  assert.equal(time().textContent, startText("2026-01-01T11:30:00Z"));
-  assert.equal(time().title, `Started ${startText("2026-01-01T09:00:00Z")}`);
+  assert.equal(time().textContent, when("2026-01-01T11:30:00Z"));
+  assert.equal(time().title, `Last active ${exact("2026-01-01T11:30:00Z")}\nStarted ${exact("2026-01-01T09:00:00Z")}`, "both in full, seconds included");
   p.page.update({ items: [session({ first_at: "2026-01-01T09:00:00Z", last_at: "2026-01-01T12:00:00Z" })] });
   assert.equal(time().dateTime, "2026-01-01T12:00:00Z", "the cell follows last_at");
-  assert.equal(time().textContent, startText("2026-01-01T12:00:00Z"));
-  assert.equal(time().title, `Started ${startText("2026-01-01T09:00:00Z")}`, "the start is unchanged");
+  assert.equal(time().textContent, when("2026-01-01T12:00:00Z"));
+  assert.equal(time().title, `Last active ${exact("2026-01-01T12:00:00Z")}\nStarted ${exact("2026-01-01T09:00:00Z")}`, "the start is unchanged");
 });
 
 test("listShowsALoaderUntilItsFirstPage", () => {
@@ -592,7 +585,7 @@ test("unassignedSectionListsGroups", () => {
   const plain = { id: 7, kind: "net_conn", client: "unknown", host: "example.com", port: 8443, bytes_up: 120, bytes_down: 4096, at: "2026-01-01T00:00:07Z" };
   const harness = { ...plain, id: 8, host: "harness.example", port: 443, attribution: { label: "harness", client: "client-a" } };
   const r = unassignedRow(plain);
-  assert.deepEqual([r.label, r.client, r.host, r.bytes], ["unassigned", "unknown", "example.com:8443", "↑ 120 B · ↓ 4.0 KB"]);
+  assert.deepEqual([r.label, r.client, r.host, r.bytes], ["not tied to a session", "unknown", "example.com:8443", "↑ 120 B · ↓ 4.0 KB"]);
   const h = unassignedRow(harness);
   assert.deepEqual([h.label, h.client, h.host], ["harness", "client-a", "harness.example"]);
 
@@ -600,7 +593,7 @@ test("unassignedSectionListsGroups", () => {
   p.page.update({ unassigned: 2, unassignedGroups: groupsOf([grp("example.com", 8443, 2)]) });
   const sec = withClass(p.page.el, "sp-unassigned")[0];
   assert.ok(sec, "the section is shown");
-  assert.match(textOf(sec), /Unassigned connections \(2\)/);
+  assert.match(textOf(sec), /Connections not tied to a session \(2\)/);
   const rows = byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td").slice(0, 3).map((td) => td.textContent));
   assert.deepEqual(rows, [["example.com:8443", "2", "↑ 120 B · ↓ 4.0 KB"]]);
   assert.deepEqual(byTag(sec, "th").map((x) => x.textContent), ["Host", "Connections", "Bytes", "Last seen"]);
@@ -612,7 +605,7 @@ test("unassignedSectionListsGroups", () => {
   p.page.update({ unassigned: 12, unassignedGroups: groupsOf(many) });
   const sec2 = withClass(p.page.el, "sp-unassigned")[0];
   assert.equal(byTag(byTag(sec2, "tbody")[0], "tr").length, 10, "the first 10 groups");
-  assert.ok(byTag(sec2, "a").some((a) => a.href === "#/effects/unassigned" && /All 12 unassigned connections/.test(a.textContent)));
+  assert.ok(byTag(sec2, "a").some((a) => a.href === "#/effects/unassigned" && /All 12 connections/.test(a.textContent)));
 });
 
 // spec 060: harness groups are hidden by default, the line always says how many, the button
@@ -623,10 +616,10 @@ test("unassignedSectionHidesHarnessButSaysSo", () => {
   const p = livePage([session()], { onToggleHarness: (on) => toggles.push(on) });
   p.page.update({ unassigned: 10, unassignedGroups: data, showHarness: false });
   let sec = withClass(p.page.el, "sp-unassigned")[0];
-  assert.match(textOf(sec), /Unassigned connections \(10\)/, "the heading counts every connection");
+  assert.match(textOf(sec), /Connections not tied to a session \(10\)/, "the heading counts every connection");
   assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["example.com:443"]);
   const line = withClass(sec, "unassigned-hidden")[0];
-  assert.equal(textOf(line).replace(/\s+/g, " ").trim(), "7 connections from client-a's own traffic hidden Show them");
+  assert.equal(textOf(line).replace(/\s+/g, " ").trim(), "7 connections from Client A's own traffic hidden Show them");
   assert.ok(byTag(sec, "a").some((a) => a.href === "#/effects/unassigned"), "the full page is linked when some are hidden");
   byTag(line, "button")[0].fire("click");
   assert.deepEqual(toggles, [true]);
@@ -634,9 +627,9 @@ test("unassignedSectionHidesHarnessButSaysSo", () => {
   sec = withClass(p.page.el, "sp-unassigned")[0];
   // shown, the harness group takes its place by last seen, then count (D10a): same time, 7 > 3
   assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[0].textContent), ["harness.example:443", "example.com:443"]);
-  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[1].textContent), ["⚙ harness: client-a", ""], "a Label column when a harness group shows");
+  assert.deepEqual(byTag(byTag(sec, "tbody")[0], "tr").map((tr) => byTag(tr, "td")[1].textContent), ["⚙ Client A's own traffic", ""], "a Label column when a harness group shows");
   const shownLine = withClass(sec, "unassigned-hidden")[0];
-  assert.match(textOf(shownLine), /7 connections from client-a's own traffic shown/);
+  assert.match(textOf(shownLine), /7 connections from Client A's own traffic shown/);
   assert.equal(byTag(shownLine, "button")[0].textContent, "Hide them");
 
   // every connection is the client's own: hidden, never "no unassigned connections"
@@ -645,7 +638,7 @@ test("unassignedSectionHidesHarnessButSaysSo", () => {
   assert.ok(sec, "the section stays");
   assert.equal(byTag(sec, "tbody").length, 0, "no rows are listed");
   assert.doesNotMatch(textOf(sec), /No unassigned connections/i);
-  assert.match(textOf(withClass(sec, "unassigned-hidden")[0]), /7 connections from the client's own traffic hidden/);
+  assert.match(textOf(withClass(sec, "unassigned-hidden")[0]), /7 connections from the agent's own traffic hidden/);
   assert.equal(byTag(sec, "button")[0].textContent, "Show them");
 });
 

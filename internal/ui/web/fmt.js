@@ -1,43 +1,101 @@
-// Formatting only (spec 016): every fact on the session page comes from the server's view;
-// these turn its numbers and times into text.
+// The one place where times, tokens, durations, counts and sizes become text (073 AC8); money is
+// cost.js, the one module that writes an amount. No page formats a number or a time by itself:
+// formats.test.js looks for it. "—" means not known, and is never written for a 0.
+
+export const DASH = "—";
+const two = (n) => String(n).padStart(2, "0");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dateOf = (iso) => {
+  const d = iso instanceof Date ? iso : new Date(iso || "");
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+const hhmm = (d) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+// when is an instant in local time, 24-hour: 04:39 today, 25 Dec 18:20 this year and
+// 25 Dec 2025 before that. exact() is what its hover holds.
+export function when(iso, now = new Date()) {
+  const d = dateOf(iso);
+  if (!d) return DASH;
+  if (sameDay(d, now)) return hhmm(d);
+  const day = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? `${day} ${hhmm(d)}` : `${day} ${d.getFullYear()}`;
+}
+
+// exact is an instant in full, seconds included: 26 Dec 2026, 04:38:12; "" when unknown.
+export function exact(iso) {
+  const d = dateOf(iso);
+  return d ? `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hhmm(d)}:${two(d.getSeconds())}` : "";
+}
+
+// span is from when to when: the day is said once when both are on it.
+export function span(from, to, now = new Date()) {
+  const a = dateOf(from);
+  const b = dateOf(to);
+  if (!a || !b) return when(a || b, now);
+  const [x, y] = [when(a, now), when(b, now)];
+  if (x === y) return x;
+  if (sameDay(a, b)) return a.getFullYear() === now.getFullYear() ? `${x} to ${hhmm(b)}` : x;
+  return `${x} to ${y}`;
+}
+
+// timeNode is a <time> with when() as its text and exact() on hover.
+export function timeNode(iso, cls = "", now = new Date()) {
+  const t = el("time", cls, when(iso, now));
+  if (dateOf(iso)) {
+    t.dateTime = iso;
+    t.title = exact(iso);
+  }
+  return t;
+}
 
 // dur renders milliseconds as 0.4s, 32s, 2m 05s or 1h 03m; "—" when unknown.
 export function dur(ms) {
-  if (ms === null || ms === undefined) return "—";
-  const s = ms / 1000;
-  if (s < 10) return `${s.toFixed(1)}s`;
-  if (s < 60) return `${Math.round(s)}s`;
-  const total = Math.round(s);
+  if (ms === null || ms === undefined) return DASH;
+  const tenths = Math.round(ms / 100) / 10;
+  if (tenths < 10) return `${tenths.toFixed(1)}s`;
+  const total = Math.round(ms / 1000);
+  if (total < 60) return `${total}s`;
   const m = Math.floor(total / 60);
-  const pad = (n) => String(n).padStart(2, "0");
-  if (m < 60) return `${m}m ${pad(total % 60)}s`;
-  return `${Math.floor(m / 60)}h ${pad(m % 60)}m`;
-}
-
-// clock renders an RFC 3339 instant as local HH:MM:SS (or HH:MM).
-export function clock(iso, seconds = true) {
-  const d = new Date(iso || "");
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ""}`;
+  if (m < 60) return `${m}m ${two(total % 60)}s`;
+  return `${Math.floor(m / 60)}h ${two(m % 60)}m`;
 }
 
 // num renders a count with digit grouping; "—" when unknown, never 0.
-export const num = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
+export const num = (n) => (n === null || n === undefined ? DASH : Number(n).toLocaleString("en-US"));
+
+// tokens renders a token count as 850, 7.3k, 95k or 15.1M; its hover holds num(). A value that
+// is not a number stays as it is.
+export function tokens(v) {
+  if (v === null || v === undefined || v === "") return DASH;
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  if (n < 1000) return String(n);
+  if (n < 9950) return `${(n / 1e3).toFixed(1)}k`;
+  if (n < 999500) return `${Math.round(n / 1e3)}k`;
+  if (n < 999.95e6) return `${(n / 1e6).toFixed(1)}M`;
+  return `${(n / 1e9).toFixed(1)}B`;
+}
 
 // signed renders a change with its sign; "—" when unknown.
-export const signed = (n) => (n === null || n === undefined ? "—" : `${n >= 0 ? "+" : "−"}${num(Math.abs(n))}`);
+export const signed = (n) => (n === null || n === undefined ? DASH : `${n >= 0 ? "+" : "−"}${num(Math.abs(n))}`);
 
-// bytes renders a size in B, KB or MB; "—" when unknown.
+// bytes renders a size in the 1024 units, one decimal from KB up; "—" when unknown.
 export function bytes(n) {
-  if (n === null || n === undefined) return "—";
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return DASH;
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(1)} ${units[i]}`;
 }
 
 // plural is "1 file" or "3 files".
-export const plural = (n, one, many = `${one}s`) => `${n ?? 0} ${n === 1 ? one : many}`;
+export const plural = (n, one, many = `${one}s`) => `${num(n ?? 0)} ${n === 1 ? one : many}`;
 
 // el builds an element; all text goes in through textContent, never as HTML.
 export function el(tag, cls, text) {
@@ -84,12 +142,3 @@ export function button(cls, text, onClick) {
 // mark is a status as glyph and word ({ glyph, word } from the view); the glyph alone
 // when alone is set (an ok tool line).
 export const markText = (m, alone = false) => (m ? (alone ? m.glyph : `${m.glyph} ${m.word}`) : "");
-
-// formatDuration renders milliseconds as 850ms, 1.2s or 2m05s; "—" when unknown.
-export function formatDuration(ms) {
-  if (ms === null || ms === undefined) return "—";
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
-}

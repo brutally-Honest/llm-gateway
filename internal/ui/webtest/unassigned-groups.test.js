@@ -28,7 +28,7 @@ test("harnessGroupsAreHiddenUnlessAskedFor", () => {
   assert.equal(hiddenCount(d, true), 0);
   assert.equal(groupHost(g("a.example", 8443, 1)), "a.example:8443");
   assert.equal(groupHost(g("", 0, 1)), "—");
-  assert.equal(groupLabel(g("h", 1, 1, { harness: true, client: "client-a" })), "⚙ harness: client-a");
+  assert.equal(groupLabel(g("h", 1, 1, { harness: true, client: "client-a" })), "⚙ Client A's own traffic");
   assert.equal(groupLabel(g("h", 1, 1)), "");
 });
 
@@ -36,9 +36,9 @@ test("hiddenNoteNamesOneClientOrTheClientAndShowsNothingWithoutHarness", () => {
   dom();
   assert.equal(hiddenNote(data([g("a", 1, 1)]), false), null);
   const two = data([g("h1", 443, 1, { harness: true, client: "client-a" }), g("h2", 443, 1, { harness: true, client: "client-b" })]);
-  assert.match(flat(hiddenNote(two, false)), /^2 connections from the client's own traffic hidden Show them$/);
+  assert.match(flat(hiddenNote(two, false)), /^2 connections from the agent's own traffic hidden Show them$/);
   const one = data([g("h1", 443, 1, { harness: true, client: "client-a" })]);
-  assert.match(flat(hiddenNote(one, true)), /^1 connection from client-a's own traffic shown Hide them$/);
+  assert.match(flat(hiddenNote(one, true)), /^1 connection from Client A's own traffic shown Hide them$/);
 });
 
 test("theToggleButtonKeepsTheFocusAfterTheRedraw", () => {
@@ -77,22 +77,22 @@ const conn = (id, host) => ({ id, kind: "net_conn", client: "unknown", at: "2026
 test("unassignedPageHidesHarnessAndNeverSaysNoneWhenAllAreHidden", () => {
   const { pg } = page(data([g("a.example", 443, 2), g("h.example", 443, 5, { harness: true, client: "client-a" })]));
   assert.deepEqual(withClass(pg.el, "group-name").map(textOf), ["a.example:443"]);
-  assert.match(flat(withClass(pg.el, "unassigned-hidden")[0]), /5 connections from client-a's own traffic hidden/);
+  assert.match(flat(withClass(pg.el, "unassigned-hidden")[0]), /5 connections from Client A's own traffic hidden/);
   assert.match(flat(withClass(pg.el, "sp-head")[0]), /7 connections 5 hidden 2 groups/);
 
   const all = page(data([g("h.example", 443, 5, { harness: true, client: "client-a" })]));
-  assert.doesNotMatch(textOf(all.pg.el), /No unassigned connections/);
+  assert.doesNotMatch(textOf(all.pg.el), /Every connection is tied/);
   assert.equal(withClass(all.pg.el, "group-toggle").length, 0);
   assert.equal(byTag(withClass(all.pg.el, "unassigned-hidden")[0], "button")[0].textContent, "Show them");
 
   const none = page(data([]));
-  assert.match(textOf(none.pg.el), /No unassigned connections\./);
+  assert.match(textOf(none.pg.el), /Every connection is tied to a session\./);
 });
 
 test("unassignedPageStillListsFileEffectsWithNoConnections", () => {
   const files = [{ id: 3, kind: "file_change", change: "modified", path: "notes.md", size: 20, at: "2026-01-01T00:02:00Z" }];
   const { pg } = page(data([]), files);
-  assert.doesNotMatch(textOf(pg.el), /No unassigned connections/);
+  assert.doesNotMatch(textOf(pg.el), /Every connection is tied/);
   assert.match(flat(withClass(pg.el, "effects-files")[0]), /notes\.md/);
 });
 

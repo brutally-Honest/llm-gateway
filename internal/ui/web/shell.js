@@ -18,7 +18,7 @@ export function breadcrumb(route, title, trail = null) {
       return []; // the list's own heading says Sessions and the logo is the home link
     case "exchange":
       if (!trail) return [root];
-      if (!trail.sessionId) return [root, { text: "Ungrouped", href: "#/ungrouped" }];
+      if (!trail.sessionId) return [root, { text: "Calls not tied to a session", href: "#/ungrouped" }];
       return [root, { text: trail.sessionTitle || "Session", href: `#/sessions/${encodeURIComponent(trail.sessionId)}` }];
     default:
       return [root];

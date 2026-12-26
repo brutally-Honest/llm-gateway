@@ -1,8 +1,8 @@
-import { button, clock, dur, el, num, plural, reconcile, skeleton } from "./fmt.js";
+import { button, dur, el, num, plural, reconcile, skeleton, span, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { createDialog } from "./dialog.js";
 import { createExportDialog } from "./export-dialog.js";
-import { termHelp } from "./terms.js";
+import { shownTitle, termHelp } from "./terms.js";
 import { createSideCard } from "./side-card.js";
 import { DEEPEST, agentSwitch, createAgentsBox } from "./agents-view.js";
 import { createToolsTab } from "./tools-tab.js";
@@ -200,11 +200,11 @@ export function createSessionPage(ctx = {}) {
   const storyBar = el("div", "story-bar");
   const modes = el("div", "mode");
   modes.setAttribute("role", "group");
-  modes.setAttribute("aria-label", "Prompts and answers: preview or raw");
+  modes.setAttribute("aria-label", "Prompts and answers: formatted or raw");
   const markMode = () => {
     for (const b of modes.children) b.setAttribute("aria-pressed", String(b.dataset.mode === textMode()));
   };
-  for (const [m, word] of [["preview", "Preview"], ["raw", "Raw"]]) {
+  for (const [m, word] of [["preview", "Formatted"], ["raw", "Raw"]]) {
     const b = button("seg", word, () => {
       setTextMode(m);
       markMode();
@@ -374,9 +374,9 @@ export function createSessionPage(ctx = {}) {
       if (t.background) meta.append(el("span", "", "background task"));
       const unknown = command && !(t.steps || []).length;
       const sentWith = promptSentWith(t, view.turns);
-      const turnTime = el("span", "", t.hooks_only ? "hooks only" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
+      const turnTime = el("span", "", t.hooks_only ? "no model calls" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
       if (sentWith) turnTime.title = `It reached the agent together with turn ${sentWith.n}`;
-      if (t.hooks_only) turnTime.title = termHelp("turn-hooks-only");
+      if (t.hooks_only) turnTime.title = termHelp("turn-no-calls");
       else if (t.running) railClocks.set(t.n, turnTime);
       meta.append(turnTime);
       const c = t.counts || {};
@@ -598,7 +598,7 @@ export function createSessionPage(ctx = {}) {
         setText(r.a, `#${s.n} ${s.name}`);
         const href = ctx.callHref ? ctx.callHref(s.exchange_id) : "#";
         if (r.a.href !== href) r.a.href = href;
-        setText(r.tail, ` ${clock(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}${s.agent ? ` · ${s.agent}` : ""}`);
+        setText(r.tail, ` ${when(s.at)} · ${dur(s.dur_ms ?? 0)} · ${s.status}${s.agent ? ` · ${s.agent}` : ""}`);
         next.set(key, r);
       }
       sideRecs.clear();
@@ -612,10 +612,10 @@ export function createSessionPage(ctx = {}) {
       const st = o.status || { glyph: "", word: "" };
       const active = st.word === "active";
       setText(pill, `${st.glyph} ${st.word}`);
-      setText(h1, o.title || "");
+      setText(h1, shownTitle(o.title));
 
       const chips = [];
-      if (o.from) chips.push(fact("time", "", `${clock(o.from, false)}–${clock(o.to, false)}`));
+      if (o.from) chips.push(fact("time", "", span(o.from, o.to)));
       if (o.folder) chips.push(fact("folder", "Folder", o.folder, o.folder_full || o.folder));
       // the account (spec 064): a named folder stays visible beside its name (AC2)
       const acct = o.account;

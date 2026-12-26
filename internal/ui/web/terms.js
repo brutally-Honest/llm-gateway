@@ -1,40 +1,92 @@
-// The one source of the plain-word help for on-screen jargon (spec 051 AC5, AC6). The hover
-// titles and the header's Legend dialog both read this map, so they cannot drift. The wording
-// follows docs/ui.md and the match states in docs/clients/*-hooks.md.
+// The one source of the words on screen (073 AC9, AC25): the Help page, every tooltip that
+// explains a word or a mark, and the labels of the marks read this file, so they cannot drift.
+// Each sentence says what the code does; docs/ui.md and docs/clients/ hold the details. No client
+// is named here (internal/core/purity_test.go): a client's name comes with the data, clientName.
 
-export const TERMS = {
-  "hooks-only": {
-    label: "hooks only",
-    text: "Known only from hook events: no model calls were captured for this session.",
-  },
-  "seen-by-hooks": {
-    label: "Seen by hooks only",
-    text: "Tool calls that hook events reported but that no captured model call asked for.",
-  },
-  "turn-hooks-only": {
-    label: "hooks only (a turn)",
-    text: "A turn known only from hook events: no model call was captured, so it has no duration.",
-  },
-  unmatched: {
-    label: "? unmatched",
-    text: "A hook event names a tool call the gateway did not capture, for example because the exchange was not stored yet.",
-  },
-  "no-hooks": {
-    label: "– no hooks",
-    text: "The session has no hook events at all. This does not mean the tool did not run.",
-  },
-  unassigned: {
-    label: "Unassigned connections",
-    text: "Connections through the gateway's proxy that could not be linked to one session.",
-  },
+import { AT_LEAST_SAMPLE } from "./cost.js";
+
+// The words of the Help page's "Words", in its order.
+const WORDS = {
+  session: { label: "Session", text: "One conversation with your coding agent, from its start to its end." },
+  prompt: { label: "Prompt", text: "What you typed." },
+  turn: { label: "Turn", text: "A prompt, or a ! command you ran, and everything done to answer it." },
+  "model-call": { label: "Model call", text: "One request to the model. A turn often needs several." },
+  "tool-call": { label: "Tool call", text: "One thing the agent did: read a file, run a command, fetch a page." },
+  step: { label: "Step", text: "One model call of a turn, with the tool calls it asked for." },
+  subagent: { label: "Subagent", text: "A helper that the main agent started for one task. Its calls are kept apart from the main agent's." },
+  "side-call": { label: "Side call", text: "A call the agent makes for itself, such as naming the session. It counts in the cost." },
+  context: { label: "Context", text: "What the model was sent in a call, in tokens. It grows during a session." },
 };
 
-// termHelp is a term's one-line explanation; "" for a key with none.
+// The marks and colors, in the Help page's order. glyph and tone draw the chip.
+const MARKS = {
+  active: { label: "Active", glyph: "●", tone: "ok", text: "The session did something in the last 5 minutes." },
+  failed: { label: "failed", glyph: "✗", tone: "bad", text: "A model call or a tool call failed." },
+  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look: a secret was touched, a file changed with no tool running, or something could not be linked to one tool call." },
+  "no-model-calls": { label: "No model calls", glyph: "", tone: "", text: "Only the hooks reported it. The gateway saw no request to the model." },
+  unmatched: { label: "unmatched", glyph: "?", tone: "", text: "A hook reported a tool call, but the gateway has no request that asked for it." },
+  "no-hooks": { label: "no hooks", glyph: "–", tone: "", text: "The session sent no hook reports. The tool may still have run." },
+};
+
+// The Help page's "Cost and tokens".
+const COST = {
+  "api-cost": { label: "API-equivalent cost", text: "What the tokens would cost at the published API price. It is not your bill, and a subscription is not charged this way." },
+  "at-least": { label: AT_LEAST_SAMPLE, text: "At least this much. Some calls had no price or no token count." },
+  "tokens-in-out": { label: "Tokens in, tokens out", text: "What was sent to the model, and what it wrote. The Context tab also shows tokens written to and read from the cache." },
+  approx: { label: "≈ 0.4s", text: "Measured between two hooks, so waiting for your approval can be included." },
+};
+
+// Words that only a tooltip explains.
+const HOVERS = {
+  "tools-only-hooks": { label: "Reported only by the hooks", text: "Tool calls that the hooks reported and no recorded model call asked for." },
+  "turn-no-calls": { label: "no model calls", text: "Only the hooks reported this turn, so the gateway does not know how long it took." },
+  "not-tied": { label: "Not tied to a session", text: "The gateway recorded it, but could not tell which session it belongs to." },
+  "own-traffic": { label: "The agent's own traffic", text: "Connections the coding agent makes for itself, not for a tool." },
+  "not-reported": { label: "not reported", text: "The agent does not say when a ! command started, how long it ran or how it ended." },
+};
+
+export const TERMS = { ...WORDS, ...MARKS, ...COST, ...HOVERS };
+
+// LOOK is the kinds of the server's "Needs a look" items (internal/timeline, LookKind): the word
+// for one and for several, and which chip counts it: "bad" is a failure, "secret" says so by
+// name, "warn" is the rest. A kind this page does not know counts with the rest.
+export const LOOK = {
+  secret_touched: { chip: "secret", one: "secret touched", many: "secrets touched" },
+  secret_attempt: { chip: "secret", one: "tool call that named a secret file and did not go through", many: "tool calls that named a secret file and did not go through" },
+  failed_tool: { chip: "bad", one: "tool call failed", many: "tool calls failed" },
+  failed_call: { chip: "bad", one: "model call failed", many: "model calls failed" },
+  outside_change: { chip: "warn", one: "file changed with no tool running", many: "files changed with no tool running" },
+  unpinned: { chip: "warn", one: "group of changes that could not be linked to one tool call", many: "groups of changes that could not be linked to one tool call" },
+  hooks_only_turn: { chip: "warn", one: "turn with no model calls", many: "turns with no model calls" },
+  unmatched: { chip: "warn", one: "tool call that no recorded model call asked for", many: "tool calls that no recorded model call asked for" },
+};
+
+const terms = (map) => Object.keys(map);
+
+// HELP is the Help page, section by section. A section has text (paragraphs), terms (keys of
+// TERMS), keys ([keys, what they do]) or a mix; "`" in a text marks a command to type.
+export const HELP = [
+  { id: "how", title: "How it works", text: ["Your coding agent talks to the model through the gateway on this computer. The gateway passes everything on unchanged and keeps a copy. These pages show that copy. The agent also reports each tool it runs, through its hooks."] },
+  { id: "words", title: "Words", terms: terms(WORDS) },
+  { id: "marks", title: "Marks and colors", terms: terms(MARKS) },
+  { id: "cost", title: "Cost and tokens", terms: terms(COST) },
+  { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
+  { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["Esc", "Close a dialog."], ["?", "Open this page."]] },
+  { id: "commands", title: "Commands", text: ["Is something missing? Run `gateway doctor` in a terminal. It checks the setup and says how to fix it.", "Most of what these pages show is also there as a command: run `gateway help`."] },
+];
+
+// termHelp is a term's explanation; "" for a key with none.
 export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
 
-// chipTitle is the hover for a tool call's state mark: its word and, for the chips that need
-// it (? unmatched, - no hooks), the plain explanation. "" for a chip with no help, so the mark
-// keeps no title of its own.
+// shownTitle is a session's title in the page's words: the server names a session that only the
+// hooks reported "Hooks only · <folder>".
+export const shownTitle = (title) => String(title || "").replace(/^Hooks only(?= ·|$)/, "No model calls");
+
+// clientName is a client's id as people write a name: "some-client" is "Some Client".
+export const clientName = (id) => String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+
+// chipTitle is the hover for a tool call's state mark: its word and, for the marks that need
+// it (? unmatched, – no hooks), the explanation. "" for a mark with no help.
 export function chipTitle(l) {
   const help = l && (l.chip === "unmatched" || l.chip === "no-hooks") ? termHelp(l.chip) : "";
   if (!help) return "";

@@ -18,7 +18,7 @@ test("breadcrumbDropsTheCrumbThatRepeatsTheHeading", () => {
   assert.deepEqual(breadcrumb({ name: "ungrouped" }, ""), [back]);
   assert.deepEqual(breadcrumb({ name: "unassigned" }, ""), [back]);
   assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, ""), [back]);
-  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, "", { sessionId: "", callN: 0 }), [back, { text: "Ungrouped", href: "#/ungrouped" }]);
+  assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, "", { sessionId: "", callN: 0 }), [back, { text: "Calls not tied to a session", href: "#/ungrouped" }]);
   assert.deepEqual(breadcrumb({ name: "exchange", id: "e" }, "", { sessionId: "s 1", sessionTitle: "Seeded", callN: 2 }), [back, { text: "Seeded", href: "#/sessions/s%201" }]);
   assert.deepEqual(breadcrumb({ name: "sessions" }, ""), []);
 });

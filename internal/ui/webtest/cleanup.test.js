@@ -12,16 +12,6 @@ const preview = (over = {}) => ({
   hook_events: 0, effects: 0, blob_files: 4, blob_bytes: 3 * 1024 * 1024, inline_bytes: 2048, pending: 0, token: "tok", expires_at: "x", ...over,
 });
 
-test("bytes are shown in 1024 units up to TB", () => {
-  assert.equal(c.formatBytes(0), "0 B");
-  assert.equal(c.formatBytes(1023), "1023 B");
-  assert.equal(c.formatBytes(1536), "1.5 KB");
-  assert.equal(c.formatBytes(1.2 * 1024 ** 3), "1.2 GB");
-  assert.equal(c.formatBytes(5 * 1024 ** 4), "5.0 TB");
-  assert.equal(c.formatBytes(undefined), "—");
-  assert.equal(c.formatBytes(-1), "—");
-});
-
 test("the disk-usage line names every part", () => {
   const t = c.storageText({ total: 1.2 * 1024 ** 3, database: 300 * 1024 ** 2, wal: 4 * 1024 ** 2, blobs: 900 * 1024 ** 2, blob_files: 12345, free: 20 * 1024 ** 2 });
   assert.equal(t, "Store: 1.2 GB — database 300.0 MB, WAL 4.0 MB, blob files 900.0 MB (12,345 files), free inside the database 20.0 MB");

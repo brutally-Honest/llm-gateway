@@ -1,4 +1,4 @@
-import { button, bytes, clock, dur, el, markText, plural, reconcile } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, reconcile, when } from "./fmt.js";
 import { totalCost } from "./cost.js";
 import { foldItem, foldToggle, reveal, stepNode, textBlock, toolList } from "./story.js";
 import { termHelp } from "./terms.js";
@@ -115,7 +115,7 @@ function createRun(ctx) {
   const cache = new Map();
   const steps = el("ol", "steps");
   const update = (r) => {
-    setText(head, [`Run ${r.n}: ${kindWord(r.kind)}`, r.turn ? `turn ${r.turn}` : "", clock(r.from), dur(r.run_ms), plural(r.calls, "call")].filter(Boolean).join(" · "));
+    setText(head, [`Run ${r.n}: ${kindWord(r.kind)}`, r.turn ? `turn ${r.turn}` : "", when(r.from), dur(r.run_ms), plural(r.calls, "call")].filter(Boolean).join(" · "));
     const want = [head];
     if (r.prompt) want.push(keep(cache, "prompt", r.prompt, () => textBlock("prompt", r.kind === "message" ? "Message" : "Prompt", r.prompt, leftOut(r.prompt_omitted_bytes), null, { shared: true })));
     const list = (r.steps || []).map((s) => keep(cache, `step:${s.exchange_id}`, JSON.stringify(s), () => stepNode(s, ctx)));
@@ -189,10 +189,10 @@ function createGroup(ctx, id) {
       const bar = el("span", "bar-run");
       bar.style.setProperty("--at", String(r.offset_ms));
       bar.style.setProperty("--len", String(r.run_ms ?? 0));
-      bar.title = `Run ${r.n}: ${dur(r.run_ms)}, from ${clock(r.from)}`;
+      bar.title = `Run ${r.n}: ${dur(r.run_ms)}, from ${when(r.from)}`;
       return bar;
     })));
-    const times = list.map((r) => `${clock(r.from)} for ${dur(r.run_ms)}`).join(", ");
+    const times = list.map((r) => `${when(r.from)} for ${dur(r.run_ms)}`).join(", ");
     track.setAttribute("aria-label", `When it ran, on the session’s clock: ${times || "not known"}`);
     if (!body.hidden) fill(a);
   }
@@ -214,7 +214,7 @@ function createGroup(ctx, id) {
     if (hooks.length) {
       want.push(keep(cache, "hooks", JSON.stringify(hooks), () => {
         const ol = el("ol", "steps");
-        ol.append(foldItem(ctx, `hooks:agent:${id}`, `Seen by hooks only: ${plural(hooks.length, "tool call")}`, [toolList(hooks, ctx)], "", termHelp("seen-by-hooks")));
+        ol.append(foldItem(ctx, `hooks:agent:${id}`, `Reported only by the hooks: ${plural(hooks.length, "tool call")}`, [toolList(hooks, ctx)], "", termHelp("tools-only-hooks")));
         return ol;
       }));
     }

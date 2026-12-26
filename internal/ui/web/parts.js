@@ -294,7 +294,7 @@ export function barNode() {
 export function stateBox({ title, text = "", action = null, failed = false }) {
   const box = el("div", failed ? "state failed" : "state");
   box.setAttribute("role", failed ? "alert" : "status");
-  box.append(el("b", "", failed ? `✕ ${title}` : title));
+  box.append(el("b", "", failed ? `✗ ${title}` : title));
   if (text) {
     const p = el("p");
     p.append(...(Array.isArray(text) ? text : [text]));

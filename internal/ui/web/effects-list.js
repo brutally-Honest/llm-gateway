@@ -1,9 +1,8 @@
-import { timeElement } from "./entries.js";
-import { COVERAGE, attributionText, changeGlyph, formatBytes, lastID, outcomeGlyph } from "./effects.js";
-import { formatDuration, skeleton } from "./fmt.js";
+import { COVERAGE, attributionText, changeGlyph, lastID, outcomeGlyph } from "./effects.js";
+import { bytes, dur, skeleton, timeNode } from "./fmt.js";
 import { termHelp } from "./terms.js";
 import { groupBytes, groupHost, groupKey, groupLabel, hiddenCount, hiddenNote, visibleGroups } from "./unassigned-groups.js";
-import { card, note, pageBox, pageHead, startText, tableWithHead, unassignedRow } from "./sessions-page.js";
+import { card, note, pageBox, pageHead, tableWithHead, unassignedRow } from "./sessions-page.js";
 
 // The unassigned connections page (spec 014 AC15, restyled by spec 017 AC12): the coverage
 // line, then the connections as a table and any unassigned file effects as a list, in the
@@ -54,7 +53,7 @@ export function fileList(files, ctx) {
     const li = el("li", `effect-row effect-${e.kind}`);
     const change = e.kind === "file_read" ? "read" : e.change;
     li.append(el("span", `effect-change change-${change}`, changeGlyph(change)), el("span", "effect-path", ` ${e.path}`));
-    if (e.kind === "file_change") li.append(el("span", "muted", ` ${formatBytes(e.size)}`));
+    if (e.kind === "file_change") li.append(el("span", "muted", ` ${bytes(e.size)}`));
     if (e.detail) li.append(el("span", "muted", ` ${e.detail}`));
     attribution(li, e, ctx);
     if (e.has_diff || e.has_copy) {
@@ -76,15 +75,15 @@ export function fileList(files, ctx) {
 
 // connectionRow is one unassigned connection as the page's table shows it: the sessions
 // list's row (client, host, bytes, time) plus its label and outcome as glyph and word, its
-// duration and request. A connection with no label is "○ unassigned" (research D45).
+// duration and request. A connection with no label is "○ not tied to a session" (research D45).
 export function connectionRow(e) {
   const r = unassignedRow(e);
   return {
     ...r,
-    label: attributionText(e.attribution) || "○ unassigned",
+    label: attributionText(e.attribution) || "○ not tied to a session",
     outcome: outcomeGlyph(e.outcome),
     outcomeKey: e.outcome === "ok" ? "ok" : e.outcome === "refused" || e.outcome === "error" ? "failed" : "",
-    dur: formatDuration(e.duration_ms ?? null),
+    dur: dur(e.duration_ms ?? null),
     request: e.detail || e.via || "—",
   };
 }
@@ -120,8 +119,7 @@ function connectionTable(conns) {
   for (const e of conns) {
     const r = connectionRow(e);
     const tr = document.createElement("tr");
-    const t = timeElement(r.at);
-    t.textContent = startText(r.at);
+    const t = timeNode(r.at);
     td(tr, null, "time").append(t);
     td(tr, r.label, "label");
     td(tr, r.client, "src");
@@ -207,8 +205,7 @@ export function createUnassignedPage(ctx) {
         sync();
         fetchRows(cell, g, entry);
       });
-      const t = timeElement(g.last);
-      t.textContent = startText(g.last);
+      const t = timeNode(g.last);
       td(tr, null, "host").append(b);
       if (cols === 5) td(tr, groupLabel(g), "label");
       td(tr, String(g.count), "count");
@@ -228,14 +225,14 @@ export function createUnassignedPage(ctx) {
         seenGroups = groups;
         expanded.clear();
       }
-      const head = pageHead("Unassigned connections", loading || error ? [] : unassignedStats(groups, files, showHarness));
-      head.children[0].title = termHelp("unassigned");
+      const head = pageHead("Connections not tied to a session", loading || error ? [] : unassignedStats(groups, files, showHarness));
+      head.children[0].title = termHelp("not-tied");
       box.replaceChildren(head);
       box.append(note("muted", "Connections made while no session, or more than one, was active."), note("muted effects-coverage", COVERAGE));
       if (error) return box.append(card(note("error", error)));
       if (loading) return box.append(card(skeleton("Loading…", 4, "rows")));
       const total = groups ? groups.connections : 0;
-      if (!total && !files.length) return box.append(card(note("empty", "No unassigned connections.")));
+      if (!total && !files.length) return box.append(card(note("empty", "Every connection is tied to a session.")));
       if (total) {
         const visible = visibleGroups(groups, showHarness);
         const hidden = hiddenNote(groups, showHarness, onToggleHarness, box);

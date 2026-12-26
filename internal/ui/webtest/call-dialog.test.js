@@ -307,7 +307,7 @@ test("callDialogShowsSawThinkingResponse", async () => {
   const toolsOnly = await openOne(detail("b", { tools: [t1], response: { text: "", stop_reason: "tool use" },
     saw: { first: false, carried: 1, new: 1, messages: [{ role: "assistant", text: "", new: false }, { role: "user", text: "", new: true }] } }));
   assert.match(toolsOnly.text(), /No text in the reply: it asked for the tool calls below\./);
-  assert.equal(withClass(toolsOnly.root, "call-reply").length, 0, "no empty Preview / Raw block");
+  assert.equal(withClass(toolsOnly.root, "call-reply").length, 0, "no empty Formatted / Raw block");
   assert.equal((toolsOnly.text().match(/no text: tool calls, tool results or thinking only/g) || []).length, 2);
   const toggle = byTag(h.root, "button").find((b) => b.textContent === "Show thinking");
   const box = withClass(h.root, "call-thinking")[0];
@@ -331,7 +331,7 @@ test("callDialogShowsSawThinkingResponse", async () => {
 // AC8 (carries toolChainShowsThreeSteps, chainShowsRanWithReportedMissing in the dialog's
 // terms, research D40 item 2): each tool call the call asked for shows its state — the
 // glyph alone when it ran and reported, glyph and word otherwise (ran but its result never
-// reported stays pending) — its name and the sub-agent that ran it.
+// reported stays pending) — its name and the subagent that ran it.
 test("callDialogToolLinesShowStateAndAgent", async () => {
   const tools = [
     { id: "t1", name: "Bash", kind: "command", state: { glyph: "✓", word: "ok" }, chip: "ok", summary: "npm test", agent: "Explore x1" },
@@ -394,7 +394,7 @@ test("replyIsCappedWithShowAll", async () => {
     scroll = 900;
     byTag(reply(), "button").find((b) => b.textContent === "Raw").fire("click");
     assert.equal(all().hidden, false, "Raw taller than the cap shows the toggle");
-    byTag(reply(), "button").find((b) => b.textContent === "Preview").fire("click");
+    byTag(reply(), "button").find((b) => b.textContent === "Formatted").fire("click");
     scroll = 100;
     dlg.sync({ sessionId: "s1", callId: "a" });
     await tick();
@@ -476,7 +476,7 @@ test("callDialogHealthAndRaw", async () => {
   const hrefs = byTag(h.root, "a").map((a) => a.href);
   for (const want of ["/api/exchanges/b/body?part=request", "/api/exchanges/b/body?part=response", "#/exchanges/b"]) assert.ok(hrefs.includes(want), want);
   assert.doesNotMatch(h.text(), /Headers/, "no Headers link: it opened the full exchange page too (027 C4)");
-  assert.match(h.text(), /Full exchange page/);
+  assert.match(h.text(), /Everything about this call/);
   // spec 027 C3: trouble is said first, above Context; a healthy call has no Health section,
   // only its status in the top line
   assert.match(textOf(byTag(withClass(h.root, "mb")[0], "section")[0]), /^ ?Health/);

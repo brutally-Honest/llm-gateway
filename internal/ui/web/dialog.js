@@ -1,4 +1,4 @@
-import { button, bytes, clock, dur, el, markText, plural, skeleton } from "./fmt.js";
+import { button, bytes, dur, el, markText, plural, skeleton, when } from "./fmt.js";
 import { hookInputEntry, omittedNote, prettyJSON, readableJSON } from "./entries.js";
 import { closable } from "./modal.js";
 import { labelBadge } from "./story.js";
@@ -78,7 +78,7 @@ function block(text, cls = "", shown = text) {
   box.append(copyButton(() => text), pre);
   return box;
 }
-function rawLink(exchangeId, text = "cut short — open the raw exchange") {
+function rawLink(exchangeId, text = "cut short — open the whole call") {
   const a = el("a", "truncated", text);
   a.href = `#/exchanges/${encodeURIComponent(exchangeId)}`;
   return a;
@@ -206,13 +206,13 @@ export function createDialog(ctx = {}) {
       fact("Read", reads.length ? plural(reads.length, "time") : "never"),
     )];
     for (const e of changes) {
-      out.push(section(`${cap(e.change)} in ${where(e)}`, [`${clock(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e)}`)], whyNode(e), changeBody(e, path)));
+      out.push(section(`${cap(e.change)} in ${where(e)}`, [`${when(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e)}`)], whyNode(e), changeBody(e, path)));
     }
     if (reads.length) {
       const ul = el("ul", "mlist");
       for (const e of reads) {
         const li = el("li");
-        li.append(el("b", "", cap(where(e))), el("span", "muted", [e.detail, clock(e.at)].filter(Boolean).join(" · ")));
+        li.append(el("b", "", cap(where(e))), el("span", "muted", [e.detail, when(e.at)].filter(Boolean).join(" · ")));
         if (e.tool) li.append(related(`tool:${e.tool}`, e.by || "the tool call", false));
         li.append(showBtn(`eff-${e.id}`, "Show"));
         ul.append(li);
@@ -249,8 +249,8 @@ export function createDialog(ctx = {}) {
     const isCmd = l.kind === "command";
     const status = el("span", `st st-${l.chip}`, markText(l.state));
     status.title = chipTitle(l);
-    const seenByHooks = el("span", "", "seen by hooks only");
-    seenByHooks.title = termHelp("seen-by-hooks");
+    const seenByHooks = el("span", "", "reported only by the hooks");
+    seenByHooks.title = termHelp("tools-only-hooks");
     const asked = hit.step ? callLink(hit.step.exchange_id, `model call #${hit.step.n}`) : seenByHooks;
     const out = [facts(
       fact("Result", status),
@@ -264,7 +264,7 @@ export function createDialog(ctx = {}) {
       hooks.push(facts(fact("State", det.state || l.state.word), fact("Reason", det.reason), fact("Outcome", det.outcome)));
       if ((det.hooks || []).length) {
         const ul = el("ul", "mlist");
-        for (const h of det.hooks) ul.append(el("li", "", `${clock(h.at)} · ${h.phase}${h.name ? ` ${h.name}` : ""}`));
+        for (const h of det.hooks) ul.append(el("li", "", `${when(h.at)} · ${h.phase}${h.name ? ` ${h.name}` : ""}`));
         hooks.push(ul);
       } else {
         hooks.push(el("p", "muted-note", "No hook saw this call."));
@@ -274,7 +274,7 @@ export function createDialog(ctx = {}) {
     }
     out.push(section("Hooks", "", ...hooks));
     out.push(section("What it touched", "", touched(l.effects)));
-    if (l.sub) out.push(section(`Sub-agent ${l.sub.label}`, "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
+    if (l.sub) out.push(section(`Subagent ${l.sub.label}`, "", el("p", "muted-note", `${plural(l.sub.calls, "model call")}; its tool calls carry their own effects.`)));
     if (det && (det.questions || []).length) out.push(section("Questions", "and your answers", questionsNode(det.questions)));
     if (det) {
       const result = det.result === null || det.result === undefined ? null : det.result;
@@ -294,7 +294,7 @@ export function createDialog(ctx = {}) {
     }
     const kickParts = [isCmd ? "Command" : "Tool call"];
     if (hit.turn) kickParts.push(`turn ${hit.turn}`);
-    if (l.agent) kickParts.push(`sub-agent ${l.agent}`);
+    if (l.agent) kickParts.push(`subagent ${l.agent}`);
     return {
       kick: kickParts.join(" · "), title: isCmd && l.summary ? `$ ${l.summary}` : [l.name, l.summary].filter(Boolean).join(" "), code: isCmd, subt: "",
       body: out, goto: { id: `tool-${l.id}`, label: hit.turn ? `Show in turn ${hit.turn}` : "Show" },
@@ -336,7 +336,7 @@ export function createDialog(ctx = {}) {
     const out = [facts(fact("Connections", s.connections), fact("Downloaded", bytes(s.down ?? 0)), fact("Uploaded", bytes(s.up ?? up)), fact("Port", s.port), fact("Who", s.who)),
       el("p", "muted-note", "HTTPS: the gateway sees host, bytes and timing, never the content.")];
     for (const e of conns) {
-      out.push(section(`Connection in ${where(e) || "this session"}`, [`${clock(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e) || "the story"}`)], whyNode(e),
+      out.push(section(`Connection in ${where(e) || "this session"}`, [`${when(e.at)} `, showBtn(`eff-${e.id}`, `Show in ${where(e) || "the story"}`)], whyNode(e),
         facts(fact("Outcome", markText(e.what)), fact("Open for", e.dur_ms === undefined || e.dur_ms === null ? "—" : dur(e.dur_ms)), fact("Bytes", `↑ ${bytes(e.up ?? 0)} ↓ ${bytes(e.down ?? 0)}`))));
     }
     const first = conns[0];

@@ -1,4 +1,4 @@
-import { button, bytes, clock, dur, el, num, plural, skeleton } from "./fmt.js";
+import { button, bytes, dur, el, num, plural, skeleton, when } from "./fmt.js";
 import { diffNode } from "./dialog.js";
 import { chipTitle, termHelp } from "./terms.js";
 import { allHistoryLink } from "./all-history.js";
@@ -126,7 +126,7 @@ function fileRow(it, ctx, scope) {
     filled = true;
     for (const e of it.changes && it.changes.length ? it.changes : [last]) {
       const head = el("div", "change-head");
-      head.append(el("span", "", `${cap(e.change)}${where(e) ? ` in ${where(e)}` : ""}`), el("span", "muted", e.at ? clock(e.at) : ""));
+      head.append(el("span", "", `${cap(e.change)}${where(e) ? ` in ${where(e)}` : ""}`), el("span", "muted", e.at ? when(e.at) : ""));
       if (e.agent) head.append(el("span", "agent", e.agent));
       if (e.by) head.append(el("span", "muted", e.by));
       body.append(head, changeBody(e, it.path, ctx));
@@ -206,7 +206,7 @@ function filesPanel(f, ctx) {
   out.push(el("h3", "", `Searched · ${(f.searches || []).length}`));
   out.push(rows((f.searches || []).map((it) => row(ctx, {
     key: `tool:${it.tool_id}`, ic: icon("⌕"), t1: t1(it.summary || it.name, Boolean(it.summary)), r: el("span", "r", it.name),
-    t2: el("span", "t2", [it.where, it.agent && `sub-agent ${it.agent}`].filter(Boolean).join(" · ")),
+    t2: el("span", "t2", [it.where, it.agent && `subagent ${it.agent}`].filter(Boolean).join(" · ")),
   }))));
   return out;
 }
@@ -234,7 +234,7 @@ function commandsPanel(c, ctx) {
     ic.setAttribute("aria-label", it.state.word);
     ic.title = chipTitle(it);
     const time = it.dur_ms === undefined || it.dur_ms === null ? "—" : `${it.approx ? "≈" : ""}${dur(it.dur_ms)}`;
-    const t2 = [it.turn ? `turn ${it.turn}` : "", it.did, it.hooks_only ? "seen by hooks only" : ""].filter(Boolean).join(" · ");
+    const t2 = [it.turn ? `turn ${it.turn}` : "", it.did, it.hooks_only ? "reported only by the hooks" : ""].filter(Boolean).join(" · ");
     return row(ctx, { key: `tool:${it.tool_id}`, ic, t1: t1(it.summary || "(no command text)", Boolean(it.summary)), r: el("span", "r", time), t2: Object.assign(el("span", "t2", t2), { title: it.hooks_only ? termHelp("seen-by-hooks") : "" }) });
   })));
   return out;
@@ -258,9 +258,9 @@ function sitesPanel(s, ctx) {
   const u = s.unassigned;
   if (u && u.count) {
     const p = el("p", "tabfoot", "Not in this session: ");
-    const a = el("a", "", plural(u.count, "unassigned connection"));
+    const a = el("a", "", plural(u.count, "connection"));
     a.href = "#/effects/unassigned";
-    p.append(a, ` to ${u.host} at ${clock(u.at)}${u.label ? `, ${u.label}` : ""}.`);
+    p.append(a, ` to ${u.host} at ${when(u.at)}${u.label ? `, ${u.label}` : ""}.`);
     out.push(p);
   }
   return out;
