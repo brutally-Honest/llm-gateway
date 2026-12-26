@@ -352,8 +352,9 @@ At the top of the page:
   file that was blocked or failed is an item of its own, "Tried to read .env (blocked)"
   ([Secret alerts](capture.md#secret-alerts)).
 - **API-equivalent cost**. This is what the tokens would cost at the provider's published
-  prices, not what you were charged. A partial total reads "≥ $N" and its hover says what was
-  left out. A model with no price is left out, and the cost is never an error.
+  prices, not what you were charged. A partial total reads "≥ $N", or "< $0.01" below one cent,
+  and its hover says what was left out. A model with no price is left out, and the cost is never
+  an error.
 - A **side calls** disclosure: the client's own calls, never a turn and never an error.
 
 ### Tabs

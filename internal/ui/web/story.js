@@ -99,11 +99,13 @@ function agentLink(ctx, id, text) {
 }
 
 // spawnedFacts is what an Agent call says about the subagent it started (spec 070): its
-// name, model, calls, running time and cost, in one line.
+// name, model, calls, running time and cost, in one line whose hover explains the cost.
 function spawnedFacts(ctx, s) {
-  const cost = totalCost(s.cost).text;
-  const facts = [s.model, plural(s.calls, "call"), dur(s.run_ms), cost === "—" ? "cost unknown" : cost].filter((x) => x && x !== "—");
-  return [agentLink(ctx, s.id, s.name), el("span", "muted small spawned", facts.join(" · "))];
+  const cost = totalCost(s.cost);
+  const facts = [s.model, plural(s.calls, "call"), dur(s.run_ms), cost.text === "—" ? "cost unknown" : cost.text].filter((x) => x && x !== "—");
+  const line = el("span", "muted small spawned", facts.join(" · "));
+  line.title = cost.title;
+  return [agentLink(ctx, s.id, s.name), line];
 }
 
 // readsNode is a step's reports and messages from subagents, each a line that opens its agent.
