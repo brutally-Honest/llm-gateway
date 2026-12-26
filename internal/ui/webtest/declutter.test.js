@@ -40,8 +40,8 @@ test("brandIsALogoOnlyHomeLink", () => {
   assert.equal(brand.title, "Sessions");
   assert.equal(textOf(brand).trim(), "", "no visible text");
   assert.ok(!byTag(head, "h1").length, "no Gateway heading");
-  assert.match(css, /:root\[data-style="lean"\] a\.brand \{[^}]*var\(--accent-grad\)/);
-  assert.match(css, /:root\[data-style="stark"\] a\.brand \{[^}]*border-radius: 0/);
+  assert.match(css, /\na\.brand \{[^}]*background: var\(--logo-grad\); border-radius: var\(--radius\)/, "the theme's logo colour and corners");
+  assert.match(css, /:root\[data-style="stark"\] \{ --radius: 0;/);
 });
 
 // item 3: the sessions list shows no crumb, a deeper page keeps "Sessions /"
@@ -142,16 +142,12 @@ test("shortcutsLiveInADialogOpenedByTheQuestionMark", () => {
 
 // the stream's dot is green while connected and red otherwise, in both styles, and round
 test("liveDotIsGreenOrRedAndRoundInBothStyles", () => {
-  const block = (sel) => css.split(sel)[1].split("}")[0];
-  for (const theme of [':root, :root[data-theme="dark"] {', ':root[data-theme="light"] {']) {
-    assert.match(block(theme), /--live-on: #[0-9a-f]{6};/);
-    assert.match(block(theme), /--live-off: #[0-9a-f]{6};/);
-  }
-  assert.doesNotMatch(css, /data-style="(stark|lean)"\][^{]*\{[^}]*--live-(on|off)/, "no style overrides the dot's colours");
-  const dot = css.match(/\.live-dot \{([^}]*)\}/)[1];
+  // contrast.test.js checks that --live is one green in every style and --bad a red in each
+  const dot = css.match(/\n\.live-dot \{([^}]*)\}/)[1];
   assert.match(dot, /border-radius: 50%/);
-  assert.match(dot, /background: var\(--live-on\)/);
-  assert.match(css, /\.live-dot\.live-warn, \.live-dot\.live-bad \{[^}]*background: var\(--live-off\)/);
+  assert.match(dot, /background: var\(--live\)/);
+  assert.match(css, /\.live-dot\.live-warn, \.live-dot\.live-bad \{ background: var\(--bad\); \}/);
+  assert.doesNotMatch(css, /data-style[^{]*\.live-dot/, "no style overrides the dot");
 });
 
 // no underline on header links, at rest or on hover
@@ -344,9 +340,10 @@ test("callPanelIsNotDimmedByItsOwnScrim", () => {
   for (const d of ["content: \"\"", "position: absolute", "inset: 0", "z-index: -1", "background: inherit"]) assert.ok(m[1].includes(d), d);
 });
 
-// Lean's input and cache read differ in the context bar (its model colour is its accent)
-test("leanContextBarTellsInputFromCacheRead", () => {
-  assert.match(css, /:root\[data-style="lean"\] \.ctx-bar \.cr, :root\[data-style="lean"\] \.sw-cr \.l::before \{ background: var\(--muted\); \}/);
+// input, cache read and cache write differ in the context bar, in greys and ink (073 AC14)
+test("theContextBarTellsItsPartsApart", () => {
+  const colour = (c) => css.match(new RegExp(`\\.ctx-bar \\.${c}, \\.sw-${c} \\.l::before \\{ background: var\\(--([a-z]+)\\); \\}`))[1];
+  assert.equal(new Set(["in", "cr", "cw"].map(colour)).size, 3, "input, cache read and cache write have a shade each");
 });
 
 // the settings and shortcuts dialogs take focus themselves, so no option shows a ring on open
@@ -378,7 +375,7 @@ test("settingsClosesOnAClickOutside", () => {
   assert.equal(scrim.attrs.tabindex, "-1", "out of the Tab order");
   scrim.fire("click");
   assert.equal(settings.open, false);
-  const cover = css.match(/dialog\.settings::after, dialog\.details::after \{([^}]*)\}/);
+  const cover = css.match(/dialog\.settings::after \{([^}]*)\}/);
   assert.ok(cover && /z-index: -1/.test(cover[1]) && /background: inherit/.test(cover[1]), "the dialog's box covers the scrim");
 });
 
@@ -401,8 +398,8 @@ test("theCleanupRingTakesTheLiveDotsPlaceWithNoSpaceOfItsOwn", () => {
   m.showStandIn(false);
   assert.equal(slot.className, "live-slot", "the dot is back");
   // the slot keeps the dot's size, and the ring is drawn over it, so neither moves the header
-  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 9px; height: 9px;/);
-  assert.match(css, /\.live-dot \{[^}]*width: 9px; height: 9px;/);
+  assert.match(css, /\.live-slot \{[^}]*position: relative;[^}]*width: 8px; height: 8px;/);
+  assert.match(css, /\.live-dot \{[^}]*width: 8px; height: 8px;/);
   assert.match(css, /\.cleanup-ind \{[^}]*position: absolute;/);
   assert.doesNotMatch(css, /\.cleanup-ind[^{]*\{[^}]*: pointer/, "the ring is no control: no pointer hand");
   assert.match(css, /\.live-slot\.standin > \.live-dot \{ visibility: hidden; \}/);

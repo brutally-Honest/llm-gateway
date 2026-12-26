@@ -88,12 +88,13 @@ test("theAccountSelectHasItsOwnArrow", () => {
     const [, body] = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, s, b]) => [s.trim(), b]).find(([s]) => s === sel);
     return Object.fromEntries(body.split(";").filter((d) => d.includes(":")).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
   };
-  const select = rule(".sp-account select");
+  const select = rule(".pick select"); // every dropdown (073); the account is the one on this page
   assert.equal(select.appearance, "none");
-  assert.deepEqual([select.width, select["min-height"]], ["11rem", "36px"], "the size of the native one, so nothing moves");
-  const [, right, , left] = select.padding.split(" ").map((v) => parseFloat(v));
+  assert.deepEqual([select.width, select.height], ["11rem", "var(--ctl)"], "one size, so nothing moves");
+  const px = (v) => parseFloat(css.match(new RegExp(`${v.replace(/var\((.*)\)/, "$1")}: ([\\d.]+)px`))?.[1] ?? v);
+  const [, right, , left] = select.padding.split(" ").map(px);
   assert.equal(left, 12);
-  const arrow = rule(".sp-account::after");
+  const arrow = rule(".pick::after");
   assert.equal(arrow["pointer-events"], "none");
   assert.match(arrow.border, /^solid var\(--muted\)$/);
   assert.equal(arrow.background, undefined);
@@ -101,8 +102,8 @@ test("theAccountSelectHasItsOwnArrow", () => {
   const tip = parseFloat(arrow.right) + side / 2 - side / Math.SQRT2; // a turned square is wider than its side
   assert.ok(Math.abs(tip - 12) < 0.1, `the arrow ends ${tip}px from the edge`);
   assert.ok(right > tip + side * Math.SQRT2, "the text ends before the arrow");
-  assert.equal(rule(".sp-account").position, "relative", "the arrow is placed in the label, which ends with the select");
-  assert.match(rule(".sp-account select:focus-visible").outline, /2px solid/);
+  assert.equal(rule(".pick").position, "relative", "the arrow is placed in the label, which ends with the select");
+  assert.match(rule(":focus-visible").outline, /2px solid/);
 });
 
 // AC5: a row names the account after the folder; the organisation is in the hover only.
@@ -158,7 +159,7 @@ test("everyFactOfTheHeaderIsAnItemWithAQuietLabel", () => {
 test("theFactsDoNotLookLikeButtons", () => {
   const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), body }));
-  const fact = rules.filter((r) => /\.fact\b/.test(r.sel));
+  const fact = rules.filter((r) => /\.fact\b/.test(r.sel) && !r.sel.includes(".strip")); // the strip's facts are another part
   assert.ok(fact.length > 0);
   for (const r of fact) {
     assert.doesNotMatch(r.sel, /:hover|:active|:focus/, r.sel);

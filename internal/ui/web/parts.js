@@ -1,0 +1,389 @@
+import { button, el } from "./fmt.js";
+import { closable } from "./modal.js";
+
+// The shared parts of every page (073): what looks and works the same is built here, once, and
+// styled by the "shared parts" section of style.css. A page builds none of these itself.
+
+// chip is a status as a glyph and a word. tone is "ok", "bad", "warn" or "" (plain); the colour
+// only repeats the word, and the glyph is not read out.
+export function chip(tone, text, { glyph = "", title = "" } = {}) {
+  const c = el("span", tone ? `chip ${tone}` : "chip");
+  if (glyph) {
+    const g = el("span", "", glyph);
+    g.setAttribute("aria-hidden", "true");
+    c.append(g);
+  }
+  c.append(el("span", "", text));
+  if (title) c.title = title;
+  return c;
+}
+
+// segment is the switch: one of two to four choices. options are { value, text, title }; onPick
+// runs for a choice that is not the current one. set(value) shows a choice, setText(value, text)
+// changes a label (a count in it), option(value) is its button.
+export function segment({ label, options, value, onPick, small = false }) {
+  const root = el("div", small ? "seg-group sm" : "seg-group");
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", label);
+  const buttons = new Map();
+  let now = value;
+  const set = (v) => {
+    now = v;
+    for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === v));
+  };
+  for (const o of options) {
+    const b = button("seg", o.text, () => {
+      if (o.value === now) return;
+      set(o.value);
+      if (onPick) onPick(o.value);
+    });
+    if (o.title) b.title = o.title;
+    buttons.set(o.value, b);
+    root.append(b);
+  }
+  set(value);
+  return {
+    el: root,
+    set,
+    value: () => now,
+    option: (v) => buttons.get(v),
+    setText(v, text) {
+      const b = buttons.get(v);
+      if (b && b.textContent !== text) b.textContent = text;
+    },
+  };
+}
+
+// dropdown is one of more than four choices. set(options, value) draws them again only when they
+// changed, so an open list is not closed by a live update.
+export function dropdown({ label, onPick }) {
+  const root = el("span", "pick");
+  const select = el("select");
+  select.setAttribute("aria-label", label);
+  select.addEventListener("change", () => onPick && onPick(select.value));
+  root.append(select);
+  let drawn = "";
+  return {
+    el: root,
+    select,
+    set(options, value) {
+      const key = JSON.stringify(options);
+      if (key !== drawn) {
+        drawn = key;
+        select.replaceChildren(...options.map((o) => {
+          const op = el("option", "", o.text);
+          op.value = o.value;
+          return op;
+        }));
+      }
+      if (select.value !== value) select.value = value;
+    },
+  };
+}
+
+// SEARCH_MS is how long a search box waits for typing to settle.
+export const SEARCH_MS = 300;
+
+// searchBox is a page's search: onSearch(text) runs once typing settles, at once on Enter, on
+// the box's own × and when Esc empties it. cancel() drops a search still settling.
+export function searchBox({ label, value = "", onSearch, cls = "" }) {
+  const input = el("input", `field search${cls ? ` ${cls}` : ""}`);
+  input.type = "search";
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  input.value = value;
+  let timer = null;
+  const cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const run = () => {
+    cancel();
+    onSearch(input.value);
+  };
+  input.addEventListener("input", () => {
+    cancel();
+    timer = setTimeout(run, SEARCH_MS);
+  });
+  input.addEventListener("search", run);
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || input.value === "") return;
+    input.value = "";
+    run();
+  });
+  return { el: input, cancel };
+}
+
+// table builds a table in its frame. columns are { text, cls, sr }: cls carries the column's
+// width and "r" for numbers; sr is a heading that is only read out. two gives rows of two lines.
+// It returns { el, head, body }.
+export function table({ label, columns, two = false, cls = "" }) {
+  const root = el("table", `t ${two ? "two" : "one"}${cls ? ` ${cls}` : ""}`);
+  root.setAttribute("aria-label", label);
+  const tr = el("tr");
+  for (const c of columns) {
+    const th = el("th", c.cls || "", c.sr ? undefined : c.text);
+    if (c.sr) th.append(el("span", "sr-only", c.text));
+    th.scope = "col";
+    tr.append(th);
+  }
+  const head = el("thead");
+  head.append(tr);
+  const body = el("tbody");
+  root.append(head, body);
+  return { el: root, head, body };
+}
+
+// cell is one table cell: text (cut when too long, so its hover holds all of it) or a node.
+export function cell(value, cls = "", title = undefined) {
+  const td = el("td", cls);
+  if (value && typeof value === "object") td.append(value);
+  else td.textContent = value === null || value === undefined ? "—" : String(value);
+  const hover = title === undefined && value !== null && typeof value !== "object" ? String(value ?? "") : title;
+  if (hover) td.title = hover;
+  return td;
+}
+
+// twoLines is a cell's two lines: the first is what it is, the second quiet.
+export function twoLines(first, second) {
+  const box = el("div");
+  const line = (cls, v) => {
+    if (v && typeof v === "object") {
+      v.className = `${v.className} ${cls}`.trim();
+      return v;
+    }
+    return el("span", cls, v);
+  };
+  box.append(line("l1", first), line("l2", second));
+  return box;
+}
+
+// pathNode is a path with its file name whole and its folder cut; all of it on hover.
+export function pathNode(path, full = path) {
+  const p = String(path || "");
+  const i = p.replace(/\/$/, "").lastIndexOf("/");
+  const box = el("span", "path");
+  if (i >= 0) box.append(el("span", "dir", p.slice(0, i + 1)));
+  box.append(el("span", "name", p.slice(i + 1)));
+  box.title = full;
+  return box;
+}
+
+// pager ends a page's main list: Previous, "Page N of M", Next and the count. go(delta) is asked
+// for -1 or 1. set({ page, pages, count, busy }) draws it; pages null means not known yet.
+export function pager({ go, label = "Pages" }) {
+  const root = el("nav", "pager");
+  root.setAttribute("aria-label", label);
+  const prev = button("btn sm", "‹ Previous", () => go(-1));
+  const next = button("btn sm", "Next ›", () => go(1));
+  const at = el("span", "pg-label");
+  at.setAttribute("role", "status");
+  const total = el("span", "pg-count");
+  root.append(prev, at, next, total);
+  return {
+    el: root,
+    prev,
+    next,
+    set({ page, pages = null, more = false, count = "", busy = false }) {
+      const text = pages === null ? `Page ${page}` : `Page ${page} of ${pages}`;
+      if (at.textContent !== text) at.textContent = text;
+      if (total.textContent !== count) total.textContent = count;
+      const last = pages === null ? !more : page >= pages;
+      for (const [b, off] of [[prev, page <= 1], [next, last]]) {
+        b.disabled = off;
+        if (busy && !off) b.setAttribute("aria-disabled", "true");
+        else b.removeAttribute("aria-disabled");
+      }
+    },
+  };
+}
+
+// FIRST_ROWS is how many rows a list inside a page shows before "Show all N"; TOOL_ROWS is the
+// same for the tools.
+export const FIRST_ROWS = 10;
+export const TOOL_ROWS = 5;
+
+// showAll shows the first rows of a list inside a page, and the rest on a click. nodes are the
+// rows; draw(nodes) puts them on screen. It returns the button, or null when all rows fit.
+// open is { has(), add() }: where "shown all" is kept, so a live update does not fold it again.
+export function showAll(nodes, draw, { first = FIRST_ROWS, what = "", open = null } = {}) {
+  if (nodes.length <= first || (open && open.has())) {
+    draw(nodes);
+    return null;
+  }
+  draw(nodes.slice(0, first));
+  const b = button("linkish show-all", `Show all ${nodes.length}${what ? ` ${what}` : ""}`, () => {
+    if (open) open.add();
+    draw(nodes);
+    // the focus goes on to the first row that was hidden, where the reader was going
+    const target = focusable(nodes[first]);
+    if (target) target.focus({ preventScroll: true });
+    b.remove();
+  });
+  return b;
+}
+
+// focusable is the first link or button in a node, or null.
+export function focusable(node) {
+  if (!node) return null;
+  const tag = String(node.tagName || "").toLowerCase();
+  if ((tag === "a" && node.href) || (tag === "button" && !node.disabled)) return node;
+  for (const c of node.children || []) {
+    const f = focusable(c);
+    if (f) return f;
+  }
+  return null;
+}
+
+// strip is a page's numbers. set(items) draws them and keeps each fact's node, so a live update
+// moves nothing and keeps the focus. An item is { key, value, label, title, loading, onClick,
+// expanded, controls, cls }: value is text or a node, loading shows a grey bar, never a 0, and
+// onClick makes the fact a button.
+export function strip(label) {
+  const root = el("section", "strip");
+  root.setAttribute("aria-label", label);
+  const made = new Map(); // key -> { node, value, name, click, sig }
+  return {
+    el: root,
+    fact: (key) => (made.get(key) || {}).node,
+    set(items) {
+      const keep = new Set(items.map((i) => `${i.key}|${Boolean(i.onClick)}`));
+      for (const k of [...made.keys()]) if (!keep.has(`${k}|${made.get(k).clicks}`)) made.delete(k);
+      const nodes = items.map((i) => {
+        let m = made.get(i.key);
+        if (!m) {
+          m = { clicks: Boolean(i.onClick), sig: "" };
+          m.node = i.onClick ? button("fact", undefined, () => m.click()) : el("div", "fact");
+          m.value = el("b");
+          m.name = el("span");
+          m.node.append(m.value, m.name);
+          made.set(i.key, m);
+        }
+        m.click = i.onClick;
+        if (i.cls) m.node.className = `fact ${i.cls}`;
+        const text = typeof i.value === "object" && i.value !== null ? null : String(i.value ?? "—");
+        const sig = i.loading ? "loading" : text;
+        if (text === null || sig !== m.sig) {
+          m.sig = sig;
+          if (i.loading) m.value.replaceChildren(barNode());
+          else if (text === null) m.value.replaceChildren(i.value);
+          else m.value.textContent = text;
+        }
+        if (typeof i.label === "object") m.name.replaceChildren(i.label);
+        else if (m.name.textContent !== i.label) m.name.textContent = i.label;
+        m.node.title = i.title || "";
+        if (i.expanded !== undefined) m.node.setAttribute("aria-expanded", String(i.expanded));
+        if (i.controls) m.node.setAttribute("aria-controls", i.controls);
+        return m.node;
+      });
+      if (nodes.length !== root.children.length || nodes.some((n, k) => root.children[k] !== n)) root.replaceChildren(...nodes);
+    },
+  };
+}
+
+// barNode is the grey bar in a number's place while the number is on its way.
+export function barNode() {
+  const s = el("span", "skel num");
+  s.setAttribute("aria-hidden", "true");
+  return s;
+}
+
+// stateBox stands in the content's own place when there is nothing yet, or it failed: what
+// happened, in plain words, and one next step. text may hold nodes (a link, a command). action
+// is { text, onClick } or { text, href }.
+export function stateBox({ title, text = "", action = null, failed = false }) {
+  const box = el("div", failed ? "state failed" : "state");
+  box.setAttribute("role", failed ? "alert" : "status");
+  box.append(el("b", "", failed ? `✕ ${title}` : title));
+  if (text) {
+    const p = el("p");
+    p.append(...(Array.isArray(text) ? text : [text]));
+    box.append(p);
+  }
+  if (action) {
+    if (action.href) {
+      const a = el("a", "btn sm", action.text);
+      a.href = action.href;
+      box.append(a);
+    } else {
+      box.append(button("btn sm", action.text, action.onClick));
+    }
+  }
+  return box;
+}
+
+// loadingBox is the same part while the content is on its way: a line that says what is coming
+// and grey bars.
+export function loadingBox(title, bars = 3) {
+  const box = el("div", "state loading-box");
+  box.setAttribute("role", "status");
+  box.append(el("b", "", title));
+  for (let i = 0; i < bars; i++) {
+    const bar = el("div", "skel");
+    bar.setAttribute("aria-hidden", "true");
+    box.append(bar);
+  }
+  return box;
+}
+
+// failedBox is a read that failed, with the way to try it again. what is what did not load
+// ("the sessions"); err is the error, whose words follow when the gateway did answer.
+export function failedBox(what, err, retry) {
+  const code = el("code", "", "gateway doctor");
+  const text = err && err.status ? [`${err.message}.`.replace(/\.\.$/, ".")] : ["The gateway did not answer. Is it running? ", code, " tells you."];
+  return stateBox({ title: `Could not load ${what}`, text, failed: true, action: retry ? { text: "Try again", onClick: retry } : null });
+}
+
+// dialogFrame is the one frame of every dialog: a title with ✕ at the top right, a body that
+// scrolls and, when foot is given, a footer with its buttons on the right, the main one last.
+// close is what every way out runs; canClose and name are closable's (modal.js). lead goes
+// before the title (a Back button). It returns { el, head, title, sub, body, foot, x }.
+export function dialogFrame({ id, title = "", narrow = false, cls = "", close, canClose = null, name = "Close", lead = null, foot = null }) {
+  const root = el("dialog", ["details", narrow ? "narrow" : "", cls].filter(Boolean).join(" "));
+  root.setAttribute("aria-labelledby", id);
+  const head = el("header", "mh");
+  const tx = el("div", "tx");
+  const h = el("h2", "", title);
+  h.id = id;
+  h.tabIndex = -1;
+  const sub = el("span", "subt");
+  sub.hidden = true;
+  tx.append(h, sub);
+  const { x } = closable(root, { close, canClose, name });
+  head.append(...(lead ? [lead] : []), tx, x);
+  const body = el("div", "mb");
+  root.append(head, body);
+  let footer = null;
+  if (foot) {
+    footer = el("footer", "mf");
+    footer.append(...foot);
+    root.append(footer);
+  }
+  return {
+    el: root,
+    head,
+    title: h,
+    sub,
+    body,
+    foot: footer,
+    x,
+    // setSub writes the quiet line under the title; "" hides it
+    setSub(text) {
+      sub.textContent = text;
+      sub.hidden = !text;
+    },
+  };
+}
+
+// openModal shows a dialog as the browser's modal one, or marks it open where there is none.
+export function openModal(dlg) {
+  if (typeof dlg.showModal === "function" && dlg.isConnected !== false) {
+    try {
+      dlg.showModal();
+      return;
+    } catch {
+      // not in the document: marked open below
+    }
+  }
+  dlg.open = true;
+}

@@ -703,7 +703,7 @@ export function createSessionsPage(handlers) {
   // The account filter (spec 064) is always shown, and the stylesheet fixes its width, so
   // nothing moves when its options arrive.
   const accountBox = document.createElement("label");
-  accountBox.className = "sp-account";
+  accountBox.className = "sp-account pick";
   const accountSel = document.createElement("select");
   accountSel.addEventListener("change", () => handlers.onAccount && handlers.onAccount(accountSel.value));
   accountBox.append(span("", "Account"), accountSel);
