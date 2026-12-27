@@ -52,7 +52,7 @@ func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 }
 
 // TestWorkflowNames checks what the workflows, the retry script and branch protection must
-// agree on: the two required check names, a fixed macOS version, and the retry workflow
+// agree on: the names of the two checks, a fixed macOS version, and the retry workflow
 // following the workflow named verify (AC1, AC4).
 func TestWorkflowNames(t *testing.T) {
 	verify := readFile(t, repoFile(t, ".github", "workflows", "verify.yml"))
@@ -109,25 +109,20 @@ func TestJobsPerEvent(t *testing.T) {
 		git("commit", "-q", "-m", path)
 		return git("rev-parse", "HEAD")
 	}
-	base := commit("start.txt")
+	commit("start.txt")
 	goFile := commit("main.go")
 	page := commit("page.js")
 	doc := commit("notes.md")
 
-	const none = "0000000000000000000000000000000000000000"
 	for _, tc := range []struct {
-		name, event, before, head string
-		want                      string
+		name, event, head string
+		want              string
 	}{
-		{"pr with a go file", "pull_request", "", goFile, "code=true\nmacos=true\n"},
-		{"pr with a page file", "pull_request", "", page, "code=true\nmacos=false\n"},
-		{"pr with a doc", "pull_request", "", doc, "code=false\nmacos=false\n"},
-		{"push with a page file", "push", goFile, page, "code=true\nmacos=false\n"},
-		{"push with a doc", "push", page, doc, "code=true\nmacos=false\n"},
-		{"push of several commits, go in the first", "push", base, doc, "code=true\nmacos=true\n"},
-		{"push with no earlier commit", "push", none, doc, "code=true\nmacos=true\n"},
-		{"nightly", "schedule", "", doc, "code=false\nmacos=true\n"},
-		{"by hand", "workflow_dispatch", "", doc, "code=true\nmacos=true\n"},
+		{"pr with a go file", "pull_request", goFile, "code=true\nmacos=true\n"},
+		{"pr with a page file", "pull_request", page, "code=true\nmacos=false\n"},
+		{"pr with a doc", "pull_request", doc, "code=false\nmacos=false\n"},
+		{"nightly", "schedule", doc, "code=true\nmacos=true\n"},
+		{"by hand", "workflow_dispatch", doc, "code=true\nmacos=true\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// As actions/checkout does it: two commits deep, on a detached head.
@@ -144,7 +139,7 @@ func TestJobsPerEvent(t *testing.T) {
 					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
 				}
 			}
-			cmd := exec.Command(repoFile(t, ".github", "scripts", "ci-jobs.sh"), tc.event, tc.before)
+			cmd := exec.Command(repoFile(t, ".github", "scripts", "ci-jobs.sh"), tc.event)
 			cmd.Dir = work
 			cmd.Env = env
 			out, err := cmd.Output()

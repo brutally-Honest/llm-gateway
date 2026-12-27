@@ -191,8 +191,9 @@ The skill gets the message right when it is written. The repo assumes it wasn't:
   made with `--no-verify` can't get through, and blocks the push unless the pushed sha is
   HEAD, tracked files are clean and `make verify` passes (ADR 0001). It also rejects any
   push of `refs/notes/*`, deletions included.
-- CI runs the `verify` workflow on every PR and every push to main, on Linux and macOS as the
-  changed files need, and on macOS once a night. A macOS job that got no machine is restarted
+- CI runs the `verify` workflow on every PR, on Linux and macOS as the changed files need, and
+  on both once a night on main. A merge to main starts no run. Only the Linux check is required
+  to merge; when the macOS one fails, fix it in a new PR. A macOS job that got no machine is restarted
   automatically; never do it by hand (ADR 0019, which supersedes ADR 0001's "no CI";
   `docs/release-checklist.md`, "Which jobs CI runs").
 - Neither hook is ever bypassed ("Pushes and pull requests").

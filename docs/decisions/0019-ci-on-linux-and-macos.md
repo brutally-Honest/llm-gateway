@@ -56,6 +56,13 @@ night on main. The macOS version is fixed (`macos-26`). A second workflow,
 `verify-retry.yml`, restarts a macOS job that GitHub had no machine for; it is the only one
 with a write permission, `actions: write` (067 D1-D10).
 
+2026-12-27: A merge to main starts no run, and the nightly run on main runs Linux as well as
+macOS. Branch protection requires the Linux check only, and a branch that is up to date with
+main, so a PR never waits for a Mac that GitHub does not have. What is lost: a failure that only
+macOS shows can reach main, and is seen when the PR's macOS job ends or in the nightly run. The
+release checklist still asks for both on the release commit. The nightly Linux run also keeps the
+Go cache on main, the only one every PR can read.
+
 2026-12-25: `-race` no longer covers `modernc.org/sqlite/lib`, the SQLite code itself (C
 translated to Go), and no code of `modernc.org` has its unsafe pointer conversions checked
 (`checkptr`, which `-race` turns on). The two took most of the test time. What is lost: a data
