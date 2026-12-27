@@ -1,13 +1,14 @@
-// Makes the README's moving picture: the sessions list, one session, one of its turns and the
-// diff of a file it changed, in about 13 seconds. It drives headless Chrome over the DevTools
-// protocol, draws a pointer of its own (a headless page has none), takes a picture ten times a
-// second and lets ffmpeg make one GIF of them. It needs node 22.12+, Chrome or Chromium and
-// ffmpeg, and no packages. Run it through docs/manual-checks/demo-screenshots.sh, which seeds a
-// throwaway gateway first.
+// Makes the README's moving picture: the sessions list with its chart and two tables, one
+// session, one of its turns and the diff of a file it changed, in about 20 seconds. It drives
+// headless Chrome over the DevTools protocol, draws a pointer of its own (a headless page has
+// none), takes a picture ten times a second and lets ffmpeg make one GIF of them. It needs node
+// 22.12+, Chrome or Chromium and ffmpeg, and no packages. Run it through
+// docs/manual-checks/demo-gif.sh, which seeds a throwaway gateway first. The window is 1440
+// pixels wide, because the tables stand beside the list only from 1400.
 //
 //   node docs/manual-checks/demo-gif.mjs --out docs/images/demo.gif --ui http://127.0.0.1:PORT
 //        --session ID --turn N --file NAME [--home DIR] [--chrome PATH] [--theme dark]
-//        [--width 1200] [--height 750]
+//        [--width 1440] [--height 810]
 //
 // --home is the demo's home folder: the page shows it as /home/you, so that the picture does not
 // name the folder of whoever made it.
@@ -27,8 +28,8 @@ const { values: args } = parseArgs({
     home: { type: "string", default: "" },
     chrome: { type: "string", default: "" },
     theme: { type: "string", default: "dark" },
-    width: { type: "string", default: "1200" },
-    height: { type: "string", default: "750" },
+    width: { type: "string", default: "1440" },
+    height: { type: "string", default: "810" },
   },
 });
 for (const k of ["ui", "session", "file"]) if (!args[k]) throw new Error(`--${k} is needed`);
@@ -148,11 +149,18 @@ try {
     await sleep(rest);
   };
   const byText = (sel, text) => `[...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}))`;
-  await sleep(1800);
-  await click("the session's row", row, 2000);
-  await click("the turn", `[...document.querySelectorAll(".toc-item")].find((b) => b.querySelector(".n").textContent === ${JSON.stringify(args.turn)})`, 2200);
+  const show = async (el, rest) => {
+    await pointAt(el);
+    await sleep(500 + rest);
+  };
+  await sleep(2200);
+  await show(`document.querySelector(".time-chart .tc-bar")`, 1000);
+  await show(`document.querySelector(".sp-costs tbody tr")`, 1200);
+  await show(`document.querySelectorAll(".sp-tools tbody tr")[1]`, 1200);
+  await click("the session's row", row, 2600);
+  await click("the turn", `[...document.querySelectorAll(".toc-item")].find((b) => b.querySelector(".n").textContent === ${JSON.stringify(args.turn)})`, 2600);
   await click("the Files tab", byText('.tabs [role="tab"]', "Files"), 1300);
-  await click("the file", `[...document.querySelectorAll(".files-t tbody tr")].filter((r) => r.textContent.includes(${JSON.stringify(args.file)})).map((r) => [...r.querySelectorAll("button")].at(-1))[0]`, 3200);
+  await click("the file", `[...document.querySelectorAll(".files-t tbody tr")].filter((r) => r.textContent.includes(${JSON.stringify(args.file)})).map((r) => [...r.querySelectorAll("button")].at(-1))[0]`, 4000);
   await until("a diff", `document.querySelector("dialog[open] .diff")`);
   filming = false;
   await film;

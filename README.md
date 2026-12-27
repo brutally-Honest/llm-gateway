@@ -8,7 +8,7 @@ passes every call on unchanged. It is not tied to one agent or one provider: eac
 adapter. Claude Code with Anthropic is supported today. File changes come from checkpoints of the
 project folder, and network connections from what goes through the gateway's own proxy.
 
-![The sessions list, one session, its third turn, and the diff of a file that turn changed (made-up data)](docs/images/demo.gif)
+![The sessions list with its cost and tool tables, then a session where the agent says that all tests pass, and the diff that shows it changed a test to expect(true).toBe(true) (made-up data)](docs/images/demo.gif)
 
 ## Why it is useful
 

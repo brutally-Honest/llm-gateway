@@ -6,7 +6,10 @@
 // docs/release-checklist.md "README screenshots".
 //
 //   node docs/manual-checks/seed-demo.mjs --home DIR --sessions NAME[,NAME…] [--gateway URL]
-//        [--http-proxy HOST:PORT] [--stub-port N] [--model ID]
+//        [--http-proxy HOST:PORT] [--stub-port N] [--model ID] [--stories FILE]
+//
+// --stories takes the sessions from another file: demo-gif-stories.mjs holds the ones of the
+// README's GIF. Without it they are the ones below.
 //
 // Sessions: notes-app (finished, clean), billing-service (finished: file changes and a
 // site), queue-worker (finished, read only), export-cli (still running: no Stop and no
@@ -23,7 +26,8 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
@@ -34,6 +38,7 @@ const { values: args } = parseArgs({
     "http-proxy": { type: "string", default: "127.0.0.1:7198" },
     "stub-port": { type: "string", default: "7196" },
     model: { type: "string", default: "claude-sonnet-5-5" },
+    stories: { type: "string" },
   },
 });
 if (!args.home) throw new Error("--home DIR is required");
@@ -188,6 +193,8 @@ function session(name, folder = name) {
   const agentId = () => randomBytes(8).toString("hex");
 
   return {
+    // edit is a change made by hand: no tool runs around it.
+    async edit(rel, body) { write(rel, body); await pause(); },
     sid, dir, thread, ask, toolCall, prompt, notice, bang, agentId,
     stop: () => hook({ ...base("Stop"), stop_hook_active: false }),
     // start is a session that starts in a folder that already holds a repo: no files change.
@@ -216,8 +223,10 @@ function session(name, folder = name) {
         if (s.write) for (const [rel, body] of s.write) write(rel, body);
         if (s.fetch) await fetchViaProxy(s.fetch.host, s.fetch.path);
         await sleep(s.ms ?? 400);
-        await hook({ ...base("PostToolUse"), tool_use_id: t.id, tool_name: t.name, tool_input: t.input, tool_response: s.response ?? {} });
-        messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: t.id, content: s.result ?? "ok" }] });
+        const done = { tool_use_id: t.id, tool_name: t.name, tool_input: t.input };
+        if (s.fail) await hook({ ...base("PostToolUseFailure"), ...done, error: s.fail });
+        else await hook({ ...base("PostToolUse"), ...done, tool_response: s.response ?? {} });
+        messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: t.id, content: s.fail ?? s.result ?? "ok", ...(s.fail ? { is_error: true } : {}) }] });
         await pause();
       }
       if (answer) await call([text(answer)]);
@@ -235,7 +244,7 @@ function session(name, folder = name) {
 const p = (rel) => (s) => join(s.dir, rel);
 
 // ---- the sessions ----
-const stories = {
+const own = {
   async "notes-app"(s) {
     await s.init({
       "package.json": '{\n  "name": "notes-app",\n  "scripts": { "test": "vitest run" }\n}\n',
@@ -399,7 +408,9 @@ const stories = {
 
 // Some sessions share a folder: agents-demo changes notes-app's files, so its file has a history
 // across two sessions.
-const folders = { "agents-demo": "notes-app" };
+const { stories, folders } = args.stories
+  ? await import(pathToFileURL(resolve(args.stories)))
+  : { stories: own, folders: { "agents-demo": "notes-app" } };
 
 const names = args.sessions.split(",").filter(Boolean);
 for (const n of names) if (!stories[n]) throw new Error(`unknown session ${n}; known: ${Object.keys(stories).join(", ")}`);
