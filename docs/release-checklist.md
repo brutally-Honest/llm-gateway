@@ -18,8 +18,8 @@ gh run list --workflow verify.yml --commit "$(git rev-parse HEAD)"
 - [ ] Both `verify` jobs (`ubuntu-latest` and `macos-latest`) passed on that commit, in a run
       on main, not only the PR's run.
 
-A push that changes no Go, install or service code skips macOS, and the last commit before a
-release is often one. Then start a full run on main and wait for it:
+A merge to main starts no run, so unless the nightly run tested this very commit, start a full
+run on main and wait for it:
 
 ```sh
 gh workflow run verify.yml --ref main
@@ -27,28 +27,30 @@ gh workflow run verify.yml --ref main
 
 ### Which jobs CI runs
 
-A PR and a push to main run only what the changed files need (specs 054, 067), except that a
-push to main always runs Linux. The `changes` job reads the diff, using
+A PR runs only what its changed files need (specs 054, 067). A merge to main runs nothing. The
+`changes` job reads the diff, using
 `.github/scripts/ci-jobs.sh` and `ci-changes.sh`:
 
 | The change | Linux verify | macOS verify |
 |---|---|---|
-| Only docs: `*.md`, `docs/`, `specs/` | skipped on a PR | skipped |
+| Only docs: `*.md`, `docs/`, `specs/` | skipped | skipped |
 | Anything else | runs | skipped |
 | `*.go`, `go.mod`, `go.sum`, `install.sh`, `Makefile`, any `testdata/`, `.github/` | runs | runs |
 
 Docs that a test reads count as code: `docs/install.md` and every file under a `testdata`
 directory. A doc file that a new test starts reading belongs in that script's list. A
-skipped job still reports its required check (`verify (ubuntu-latest)`, `verify
-(macos-latest)`) as skipped, which branch protection accepts. If the `changes` job fails,
-both jobs run. A newer push to a PR cancels its older run; runs on main never cancel or wait
+skipped job still reports its check (`verify (ubuntu-latest)`, `verify (macos-latest)`) as
+skipped, which branch protection accepts. If the `changes` job fails, both jobs run. A newer push to a PR cancels its older run; runs on main never cancel or wait
 for each other. Dependabot PRs follow the same rules.
 
-macOS also runs once a night on main, on its own. GitHub stops the schedule after 60 days
+Branch protection requires the Linux check only, and a branch that is up to date with main. A PR
+can merge before its macOS job ends, so look at that result too.
+
+Both also run once a night on main. That run saves the Go caches PRs read. GitHub stops the schedule after 60 days
 without a commit; the Actions page then has a button to turn it on again.
 
 The macOS job runs on `macos-26`; its check is still called `verify (macos-latest)`, the name
-branch protection requires.
+the `verify-retry` workflow looks for.
 
 **No Mac available.** GitHub cancels a macOS job that got no machine in 15 minutes. Nobody has
 to restart it: the `verify-retry` workflow does, up to 12 times, and fails if there is still

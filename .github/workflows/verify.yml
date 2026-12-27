@@ -1,21 +1,21 @@
-# Every PR, every push to main, and once a night on main (specs 026, 067, ADR 0019). Linux
+# Every PR, and once a night on main (specs 026, 067, ADR 0019). A merge to main starts
+# nothing: the PR was tested with main as it was, and must be up to date with it. Linux
 # runs the vulnerability scan (spec 050), lint, the Go tests (through
 # .github/scripts/go-test-ci.sh) and the web tests; macOS runs the Go tests (same script)
 # and the web tests. Lint is Linux-only (spec 031).
 # The changes job decides which of the two run, from the event and the changed files (specs
 # 054, 067; .github/scripts/ci-jobs.sh): docs only runs neither, other code runs Linux, and
-# Go, go.mod, go.sum, install.sh, the Makefile, testdata or .github/ also runs macOS. A push
-# to main always runs Linux. The nightly run is macOS only, a run started by hand is both.
-# The two verify jobs are named "verify (ubuntu-latest)" and "verify (macos-latest)",
-# the checks main's branch protection requires. A job skipped by its if still reports
-# under that name, as skipped, which the protection accepts.
+# Go, go.mod, go.sum, install.sh, the Makefile, testdata or .github/ also runs macOS. The
+# nightly run and a run started by hand run both. The nightly run also saves the Go caches
+# that PRs read: a PR can use main's caches, not those of another PR.
+# The two verify jobs are named "verify (ubuntu-latest)" and "verify (macos-latest)".
+# main's branch protection requires the Linux one only, so a PR never waits for a Mac. A job
+# skipped by its if still reports under its name, as skipped, which the protection accepts.
 # A macOS job that GitHub finds no machine for is restarted by verify-retry.yml.
 name: verify
 
 on:
   pull_request:
-  push:
-    branches: [main]
   schedule:
     # UTC. In the runs of December 2026 no macOS job queued at 00:00-02:00 was left without a
     # machine; from 02:00 to 18:00 some were (spec 067).
@@ -46,12 +46,10 @@ jobs:
           fetch-depth: 2
 
       - id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
         # Not piped straight into tee: that would hide a failure of the script, and with no
         # outputs both verify jobs would be skipped, which counts as passed.
         run: |
-          jobs=$(.github/scripts/ci-jobs.sh "$GITHUB_EVENT_NAME" "$BEFORE")
+          jobs=$(.github/scripts/ci-jobs.sh "$GITHUB_EVENT_NAME")
           printf '%s\n' "$jobs" | tee -a "$GITHUB_OUTPUT"
 
   # The verify jobs also run when changes did not succeed, so a broken diff never
@@ -132,7 +130,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos == 'true') }}
     # A fixed version, so GitHub moving macos-latest never changes what is tested; the name
-    # above stays, branch protection requires it. Arm64, like macos-latest.
+    # above stays, verify-retry.yml looks for it. Arm64, like macos-latest.
     runs-on: macos-26
     # Counts from the moment a machine starts the job. The wait for one is not in it: GitHub
     # ends that after 15 minutes, which no setting changes (spec 067).
