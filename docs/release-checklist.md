@@ -305,17 +305,17 @@ data only, never from a real store. Retake them when the sessions list or the se
 changes how it looks:
 
 ```sh
-docs/manual-checks/demo-screenshots.sh
+docs/manual-checks/demo-screenshots.sh   # the pictures, about six minutes
+docs/manual-checks/demo-gif.sh           # demo.gif, about seven minutes
 ```
 
-It makes the sessions list (`sessions-*`), a session (`session-*`), one of its turns in full
-(`session-turn-*`) and the Subagents view (`session-agents-*`), each in light and dark, and
-`demo.gif`. It needs go, git, node 22.12+, Chrome or Chromium (`CHROME=/path/to/chrome` picks
-one) and, for the GIF, `ffmpeg`, and takes about six minutes. It
-builds the gateway and starts a throwaway one on ports the system picks, with a temp config
-copied from `config.example.yaml` and a fresh store in a temp folder. Everything goes to a
-local stub upstream (port 17396; `DEMO_PORT_BASE` moves it), so nothing reaches a provider or
-the internet. It seeds six sessions:
+The first makes the sessions list (`sessions-*`), a session (`session-*`), one of its turns in
+full (`session-turn-*`) and the Subagents view (`session-agents-*`), each in light and dark. Both
+need go, git, node 22.12+ and Chrome or Chromium (`CHROME=/path/to/chrome` picks one), and
+`demo-gif.sh` needs `ffmpeg` too. Each builds the gateway and starts a throwaway one on ports the
+system picks, with a temp config copied from `config.example.yaml` and a fresh store in a temp
+folder. Everything goes to a local stub upstream (port 17396; `DEMO_PORT_BASE` moves it), so
+nothing reaches a provider or the internet. `demo-screenshots.sh` seeds six sessions:
 
 - `~/shop-api` with `docs/manual-checks/seed-session.mjs --offline --no-unassigned --model
   claude-sonnet-5-5`: eight turns, with "Needs a look" items;
@@ -329,11 +329,16 @@ the internet. It seeds six sessions:
 Then `docs/manual-checks/screenshots.mjs` (headless Chrome over the DevTools protocol, no
 packages) takes the sessions list and the shop-api page at 1440×900, billing-service's
 turn at 1440×1480 with its steps opened, and agents-demo's Subagents view at 1440×920, each in
-light and dark. `docs/manual-checks/demo-gif.mjs` then films the way from the list to shop-api's
-page, its third turn and the diff of the file that turn changed: 10 to 15 seconds, 10 pictures a
-second, put together by ffmpeg. Last, it stops that gateway and deletes its store and the demo
-home. The seeds' scratch repos live in `data/demo-home` (git-ignored;
-the gateway never watches a temp folder), and the gateway runs with `HOME` set there, so the
-pages show `~/shop-api` and no real path. Your real config, store, ports and service are
-never touched. Each PNG must stay under 300 KB and the GIF under 3 MB
-(`ls -l docs/images`).
+light and dark.
+
+`demo-gif.sh` seeds eight silly sessions of its own, from `docs/manual-checks/demo-gif-stories.mjs`.
+`docs/manual-checks/demo-gif.mjs` then films them at 1440×810, where the two tables stand beside
+the list: the list, the chart, both tables, the session "make the tests pass", its third turn
+and the diff of the test that turn changed. That is about 20 seconds, 10 pictures a second, put
+together by ffmpeg.
+
+Last, each script stops its gateway and deletes its store and the demo home. The seeds' scratch
+repos live in `data/demo-home` (git-ignored; the gateway never watches a temp folder), and the
+gateway runs with `HOME` set there, so the pages show `~/shop-api` and no real path. Your real
+config, store, ports and service are never touched. Each PNG must stay under 300 KB and
+the GIF under 3 MB (`ls -l docs/images`).
