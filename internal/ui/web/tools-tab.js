@@ -1,6 +1,6 @@
 import { dur, el, num, skeleton } from "./fmt.js";
 import { TOOL_ROWS, cell, failedBox, keepFocus, part, showAll, someParts, table } from "./parts.js";
-import { agentName } from "./terms.js";
+import { agentName, toolLabel } from "./terms.js";
 
 // The Tools tab of a session (spec 070): each tool's calls and times, then the same split by
 // agent. The figures are the server's (GET /api/sessions/{id}/tools), loaded when the tab is
@@ -15,9 +15,9 @@ function toolTable(items, label, shown) {
   const t = table({ label, columns: COLUMNS, cls: "list tools-t" });
   const rows = items.map((it) => {
     const tr = el("tr");
-    const name = el("th", "c-main", it.name);
+    const name = el("th", "c-main", toolLabel(it.name));
     name.setAttribute("scope", "row");
-    name.title = it.name;
+    name.title = toolLabel(it.name);
     // ≈ marks a time taken from the gap between two hooks, not from the tool's own figure
     const time = (ms) => cell(ms === null || ms === undefined ? "—" : `${it.approx ? "≈" : ""}${dur(ms)}`, "c-num r");
     tr.append(name, cell(num(it.calls), "c-num r"), cell(num(it.failed), it.failed ? "c-num r bad" : "c-num r"), time(it.median_ms), time(it.longest_ms), time(it.total_ms));

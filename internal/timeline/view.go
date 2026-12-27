@@ -159,7 +159,10 @@ type Overview struct {
 	// hold back while the last turn runs (051 D39). The sessions list's memo is built that
 	// way and takes them off while the session is active. Not sent to the page.
 	HeldLook []LookKind `json:"-"`
-	Tokens   TokenLine  `json:"tokens"`
+	// ModelsByOwner is every known model of the session, side calls' included: the main agent's
+	// most used first, then the others by use. For the sessions list; not sent to the page.
+	ModelsByOwner []string  `json:"-"`
+	Tokens        TokenLine `json:"tokens"`
 	// Empty is the empty-state line of a session with no turns; "" otherwise.
 	Empty string `json:"empty,omitempty"`
 }
@@ -325,7 +328,12 @@ type Turn struct {
 	ModelMS        int64    `json:"model_ms"`
 	ToolMS         int64    `json:"tool_ms"`
 	WaitMS         int64    `json:"wait_ms"`
-	HooksOnly      bool     `json:"hooks_only,omitempty"`
+	// StartNS is At as unix nanoseconds, and ToolOnlyMS the time a tool ran and no model call
+	// did, so that ModelMS, ToolOnlyMS and WaitMS add up to ClockMS (074). Both are 0 in a turn
+	// without times, and neither is a part of the view as it is served, exported or hashed.
+	StartNS    int64 `json:"-"`
+	ToolOnlyMS int64 `json:"-"`
+	HooksOnly  bool  `json:"hooks_only,omitempty"`
 	// Background marks a turn the client started itself to hand the model a finished
 	// background task's result: its prompt is that notice, not text the user typed (018).
 	Background bool         `json:"background,omitempty"`
@@ -499,6 +507,7 @@ type Step struct {
 	Tools        []ToolLine   `json:"tools,omitempty"`
 	Several      []EffectLine `json:"several,omitempty"`
 	SeveralNames []string     `json:"several_names,omitempty"`
+	ownErr       bool         // the gateway made the error, so countTurn counts it
 }
 
 // ToolLine is one tool call as a line (AC5).

@@ -1,9 +1,30 @@
 // The one source of the words on screen (073 AC9, AC25): the Help page, every tooltip that
 // explains a word or a mark, and the labels of the marks read this file, so they cannot drift.
 // Each sentence says what the code does; docs/ui.md and docs/clients/ hold the details. No client
-// is named here (internal/core/purity_test.go): a client's name comes with the data, clientName.
+// is named here (internal/core/purity_test.go): a client's name comes from the server, setClients.
 
 import { AT_LEAST_SAMPLE } from "./cost.js";
+
+// clients are the clients that say what they are called: { id, name, command, tool_labels } of
+// GET /api/clients.
+let clients = [];
+export function setClients(items) {
+  clients = items || [];
+}
+
+// theClient is the one client there is to name, null when the server named none or several.
+export const theClient = () => (clients.length === 1 ? clients[0] : null);
+
+// toolLabel is what a table of tools calls a tool: a client's own word for it ("Subagent" for the
+// tool that starts one), else its name.
+export const toolLabel = (name) => clients.map((c) => (c.tool_labels || {})[name]).find(Boolean) || name;
+
+// named says a sentence about "your coding agent" with the client's name, and leaves it as it is
+// when there is no one name to say.
+export function named(text) {
+  const c = theClient();
+  return c ? text.replace(/\b[Yy]our coding agent\b/g, () => c.name) : text;
+}
 
 // The words of the Help page's "Words", in its order.
 const WORDS = {
@@ -36,6 +57,13 @@ const COST = {
   approx: { label: "≈0.4s", text: "The agent did not report how long it ran, so this was measured from outside. Waiting for your approval can be included." },
 };
 
+// The parts of "Where the time went", in the order the chart draws them.
+const TIME = {
+  "time-model": { label: "Model", text: "A model call was running." },
+  "time-tools": { label: "Tools", text: "A tool was running and no model call was." },
+  "time-waiting": { label: "Waiting", text: "The rest of the turn: approvals, hooks and your coding agent's own work." },
+};
+
 // Words that only a tooltip explains.
 const HOVERS = {
   "tools-only-hooks": { label: "Reported only by the hooks", text: "Tool calls that the hooks reported and no recorded model call asked for." },
@@ -45,7 +73,7 @@ const HOVERS = {
   "not-reported": { label: "not reported", text: "The agent does not say when a ! command started, how long it ran or how it ended." },
 };
 
-export const TERMS = { ...WORDS, ...MARKS, ...COST, ...HOVERS };
+export const TERMS = { ...WORDS, ...MARKS, ...COST, ...TIME, ...HOVERS };
 
 // LOOK is the kinds of the server's "Needs a look" items (internal/timeline, LookKind): the word
 // for one and for several, and which chip counts it: "bad" is a failure, "secret" says so by
@@ -70,13 +98,14 @@ export const HELP = [
   { id: "words", title: "Words", terms: terms(WORDS) },
   { id: "marks", title: "Marks and colors", terms: terms(MARKS) },
   { id: "cost", title: "Cost and tokens", terms: terms(COST) },
+  { id: "time", title: "Where the time went", text: ["The bar on the Sessions page splits the time inside the turns that started in the range into three parts, which add up to all of it. Sessions that run side by side each count. The time between turns is not counted."], terms: terms(TIME) },
   { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE, or started while the gateway was not running. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
   { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box, on Sessions and Files."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["↑ ↓", "Previous and next call, while a call is open."], ["Esc", "Close a dialog or an open call, or leave a search box."], ["Backspace", "Go to Sessions, from any page but Sessions and a session."], ["?", "Open this page."]] },
   { id: "commands", title: "Commands", text: ["Is something missing? Run `gateway doctor` in a terminal. It checks the setup and says how to fix it.", "Most of what these pages show is also there as a command: run `gateway help`."] },
 ];
 
 // termHelp is a term's explanation; "" for a key with none.
-export const termHelp = (key) => (TERMS[key] ? TERMS[key].text : "");
+export const termHelp = (key) => (TERMS[key] ? named(TERMS[key].text) : "");
 
 // shownTitle is a session's title in the page's words: the server names a session that only the
 // hooks reported "Hooks only · <folder>".
@@ -118,8 +147,9 @@ export function ownTraffic(label) {
 // worded puts a fixed sentence or label of the server's in the page's words.
 export const worded = (text) => SERVER_WORDS.reduce((s, [from, to]) => s.replace(from, to), String(text || ""));
 
-// clientName is a client's id as people write a name: "some-client" is "Some Client".
-export const clientName = (id) => String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+// clientName is a client's name; of one the server does not name, its id as people write a name:
+// "some-client" is "Some Client".
+export const clientName = (id) => (clients.find((c) => c.id === id) || {}).name || String(id || "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 // chipTitle is the hover for a tool call's state mark: its word and, for the marks that need
 // it (? unmatched, – no hooks), the explanation. "" for a mark with no help.

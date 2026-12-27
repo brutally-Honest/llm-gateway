@@ -57,7 +57,7 @@ an agent that has no terminal:
 - **Machine-readable.** `--json` writes one JSON document on stdout for every outcome, the
   plan of a dry run, the result of a real run, and every error with a stable `code`. The
   schema and the exit codes are documented (`docs/capture.md`, section 6).
-- **Listed.** `docs/ui.md` lists each UI write and its command. A new UI write ships with its
+- **Listed.** `docs/reference.md` lists each UI write and its command. A new UI write ships with its
   command, or it does not ship.
 
 **Every UI feature has a command** (amended 2026-12-25, spec 070). The rule above covers reads
@@ -65,7 +65,7 @@ too. Every feature the UI shows or changes has a command with `--json`, reads in
 files`, `tools`, `costs`, `sessions`, `turns` and `agents`, beside `prune` and `export`. The same
 checks apply. A read command opens the store read-only, so it works with the gateway running or
 stopped, and it never reads stdin. Its `--json` document carries `format` and `version`, and a
-failure is one error document with a stable `code`. `docs/ui.md` lists each feature and its
+failure is one error document with a stable `code`. `docs/reference.md` lists each feature and its
 command.
 
 Today the one write is the cleanup: `POST /api/prune` and `gateway prune`. `gateway export`

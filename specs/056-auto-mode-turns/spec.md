@@ -47,7 +47,7 @@ Two more problems found while preparing v1.0.0:
 
 ### What the Linux reproduction found (item 1)
 A throwaway gateway (ports 17495–17499, temp config, temp store) and Claude Code 2.1.340
-on this Linux machine, using the owner's login, `--permission-mode auto` (every
+on this Linux machine, using this account's login, `--permission-mode auto` (every
 hook payload said `"permission_mode":"auto"`), and `claude` run by its full path, never
 through the installed `claude` function. Four prompts were tried: a curl GET and a curl
 POST with `-p`, then the same POST and a "write a file outside the folder, then POST it"

@@ -37,8 +37,10 @@ const (
 	// message_omitted_bytes in place of prompt_truncated). 3: sessions regroup around the
 	// newer title-call format and empty tools lists (spec 056 item 9, AC30). 4: a view lists
 	// the secrets the session touched (spec 063). 5: a session's account (spec 064). 6: a view
-	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070).
-	diskFormat = 6
+	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070). 7: a
+	// call that ended in a gateway error counts as failed, and a memo holds the session's models
+	// in the list's order (074). 8: a memo holds where the time of each turn went (074).
+	diskFormat = 8
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
@@ -946,6 +948,8 @@ type rowFactsDTO struct {
 	LookKinds  []timeline.LookKind `json:"look_kinds"`
 	HeldLook   []timeline.LookKind `json:"held_look,omitempty"`
 	Account    timeline.Account    `json:"account"`
+	Models     []string            `json:"models,omitempty"`
+	Turns      [][4]int64          `json:"turns,omitempty"` // start (unix ns), model, tools, waiting (ms)
 }
 
 func encodeMemo(m digestMemo) ([]byte, error) {
@@ -954,9 +958,13 @@ func encodeMemo(m digestMemo) ([]byte, error) {
 		seen = append(seen, g.Cost.Seen())
 	}
 	r := m.row
+	var turns [][4]int64
+	for _, t := range r.turns {
+		turns = append(turns, [4]int64{t.start, t.model, t.tools, t.waiting})
+	}
 	return json.Marshal(memoDTO{Digest: m.digest, Stats: m.stats, Seen: seen, Row: rowFactsDTO{
 		Title: r.title, Folder: r.folder, FolderFull: r.folderFull, Prompts: r.prompts, Ran: r.ran, Agents: r.agents, MainCalls: r.mainCalls,
-		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook, Account: r.account}})
+		SideCalls: r.sideCalls, Commands: r.commands, ClockMS: r.clockMS, Look: r.look, LookKinds: r.lookKinds, HeldLook: r.heldLook, Account: r.account, Models: r.models, Turns: turns}})
 }
 
 func decodeMemo(b []byte) (digestMemo, error) {
@@ -972,7 +980,11 @@ func decodeMemo(b []byte) (digestMemo, error) {
 		d.Stats.Usage.Models[i].Cost.SetSeen(d.Seen[1+i])
 	}
 	r := d.Row
+	var turns []turnTime
+	for _, t := range r.Turns {
+		turns = append(turns, turnTime{start: t[0], model: t[1], tools: t[2], waiting: t[3]})
+	}
 	return digestMemo{digest: d.Digest, stats: d.Stats, row: rowFacts{
 		title: r.Title, folder: r.Folder, folderFull: r.FolderFull, prompts: r.Prompts, ran: r.Ran, agents: r.Agents, mainCalls: r.MainCalls,
-		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook, account: r.Account}}, nil
+		sideCalls: r.SideCalls, commands: r.Commands, clockMS: r.ClockMS, look: r.Look, lookKinds: r.LookKinds, heldLook: r.HeldLook, account: r.Account, models: r.Models, turns: turns}}, nil
 }

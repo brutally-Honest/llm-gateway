@@ -43,6 +43,12 @@ func splitEnv(t *testing.T) *digestEnv {
 // usage event of in input tokens (none when in is 0) and the events extra.
 func (e *digestEnv) agentCall(id, key, agent, model string, at, in int, extra ...core.StoredEvent) {
 	e.t.Helper()
+	e.agentCallWith(id, key, agent, model, at, in, nil, extra...)
+}
+
+// agentCallWith is agentCall with the texts that extra's events refer to.
+func (e *digestEnv) agentCallWith(id, key, agent, model string, at, in int, texts []string, extra ...core.StoredEvent) {
+	e.t.Helper()
 	ex := &core.Exchange{
 		RequestID: id, PrincipalID: core.PrincipalLocal, Protocol: "test", Client: "cc",
 		Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/x", Status: 200, SessionKey: key,
@@ -65,8 +71,11 @@ func (e *digestEnv) agentCall(id, key, agent, model string, at, in int, extra ..
 	for i := range evs {
 		evs[i].Seq = i
 	}
-	if err := e.s.SaveParse(e.t.Context(), id, core.PrincipalLocal, core.ParseOK, evs,
-		[]core.Content{{Hash: sha("message of " + id), Bytes: []byte("{}")}}); err != nil {
+	contents := []core.Content{{Hash: sha("message of " + id), Bytes: []byte("{}")}}
+	for _, s := range texts {
+		contents = append(contents, core.Content{Hash: sha(s), Bytes: []byte(s)})
+	}
+	if err := e.s.SaveParse(e.t.Context(), id, core.PrincipalLocal, core.ParseOK, evs, contents); err != nil {
 		e.t.Fatal(err)
 	}
 }

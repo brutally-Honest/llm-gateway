@@ -27,7 +27,7 @@ function fixedWidths(src) {
       const width = m[2].match(/(?:^|[;\s])width:\s*(\d+)px/);
       if (!width) continue;
       for (const sel of m[1].split(",")) {
-        const c = sel.trim().match(/^\.sessions-page > \.sp-list th\.(\w+)$/);
+        const c = sel.trim().match(/^\.sl-screen > \.sp-list th\.(\w+)$/);
         if (c) w[c[1]] = Number(width[1]);
       }
     }
@@ -61,6 +61,30 @@ test("sessionPageIsOneScrollWithContentsInView", () => {
   assert.equal(story["max-height"], undefined);
   assert.equal(rule(".sesstabs > .tabs-row").position, "sticky");
   assert.ok(!/\.story::after/.test(css), "no empty space under the last turn");
+});
+
+// A cut folder keeps room for a letter and its "…", the slash is never cut, and a name longer
+// than its cell leaves room for both.
+test("aCutFolderNeverShowsALooseLetter", () => {
+  const dir = rule(".path .dir");
+  assert.deepEqual([dir.flex, dir["min-width"], dir["text-overflow"]], ["0 1 auto", "1.5em", "ellipsis"]);
+  assert.equal(rule(".path .dir.whole").flex, "none");
+  assert.equal(rule(".path .sep").flex, "none");
+  assert.equal(rule(".path .sep + .name")["max-width"], "calc(100% - 2em)");
+});
+
+// Under 1280 px the session's tables give the file's name the room: at 960 px, beside the turns,
+// the other four columns leave it at least 11rem of the 36.
+test("aSessionsTablesGiveTheNameTheRoomInANarrowWindow", () => {
+  const narrow = media("max-width: 1279px");
+  const width = (c) => Number(narrow.match(new RegExp(`\\.t\\.list \\.${c} \\{ width: ([\\d.]+)rem; \\}`))[1]);
+  assert.ok(36 - ["c-what", "c-num", "c-turn", "c-act"].reduce((sum, c) => sum + width(c), 0) >= 11);
+});
+
+// The count under a list stands beside Next on every page, not at the far right on some.
+test("theCountUnderAListStandsBesideNext", () => {
+  assert.equal(rule(".pager .pg-count")["margin-left"], undefined);
+  assert.doesNotMatch(css, /pg-count \{[^}]*margin-left: auto/);
 });
 
 // media is every block of rules for one width query, joined.
@@ -178,19 +202,23 @@ function ownWidths(below) {
   };
   take(css.replace(/@media[^{]*\{[\s\S]*?\n\}\n/g, ""));
   if (below <= 1279) take(media("max-width: 1279px"));
+  if (below >= 1400) take(media("min-width: 1400px"));
   return out;
 }
 
 // spec 017 AC1, 073 AC2: the Session column has no width of its own and takes what the set
-// columns leave, which is never a sliver: 20rem at 1440px, 11rem at 960px and 900px.
-test("sessionColumnKeepsItsMinimumAt1440", () => {
+// columns leave, which is never a sliver: 20rem at 1280px, 11rem at 960px and 900px. From 1400px
+// the two tables and the gap take 24.5rem beside the list (074), and it keeps 14rem.
+test("sessionColumnKeepsItsMinimumAtEveryWidth", () => {
   const left = (width) => {
     const w = ownWidths(width);
     const hidden = width <= 959 ? ["did", "dur"] : [];
-    return width - 48 - Object.entries(w).filter(([k]) => !hidden.includes(k)).reduce((a, [, v]) => a + v, 0);
+    return width - 48 - (width >= 1400 ? 376 : 0) - Object.entries(w).filter(([k]) => !hidden.includes(k)).reduce((a, [, v]) => a + v, 0);
   };
   for (const c of ["sel", "look", "did", "cost", "dur", "last"]) assert.ok(ownWidths(1440)[c] > 0, `a set width for th.${c}`);
-  assert.ok(left(1440) >= 20 * 16, `${left(1440)}px at 1440`);
+  assert.ok(left(1280) >= 20 * 16, `${left(1280)}px at 1280`);
+  assert.ok(left(1400) >= 14 * 16, `${left(1400)}px at 1400`);
+  assert.ok(left(1512) >= 20 * 16, `${left(1512)}px at 1512`);
   assert.ok(left(960) >= 11 * 16, `${left(960)}px at 960`);
   assert.ok(left(900) >= 11 * 16, `${left(900)}px at 900`);
   assert.match(media("max-width: 959px"), /\.sl-table \.hide-m \{ display: none; \}/);
@@ -202,7 +230,7 @@ test("noTextLeavesAFixedColumnAtAnyWidth", () => {
   const cells = rule(".t th, .t td");
   assert.equal(cells.overflow, "hidden");
   assert.equal(cells["text-overflow"], "ellipsis");
-  for (const sel of [".l1, .l2", ".swork", ".swhere", ".smodel"]) assert.equal(rule(sel).overflow, "hidden", sel);
+  for (const sel of [".l1, .l2", ".swork", ".srest", ".swhere, .smodel"]) assert.equal(rule(sel).overflow, "hidden", sel);
   assert.equal(rule(".sl-table td.look")["white-space"], "normal");
   assert.doesNotMatch(css, /\.sl-table td[^{,]*\{[^}]*overflow: visible/);
 });

@@ -46,5 +46,7 @@ test("theUncapturedLineSaysSoOnlyWhenThereAreRunsAndKeepsItsPlace", () => {
   const [, body] = css.match(/\n\.sl-missed \{([^}]*)\}/);
   assert.match(body, /flex: 1 1 0; min-width: 0/, "it takes what the row has left, never a new line");
   assert.match(body, /white-space: nowrap/);
-  assert.match(css, /\.sl-missed \{ order: 3; flex-basis: 100%; min-height: 18px; \}/, "in a narrow window its line is kept while empty");
+  // in a narrow window it shares the second line with the account, which keeps its place while unseen
+  assert.match(css, /\.sl-missed \{ order: 3; flex-basis: calc\(100% - 12rem\); \}\n\.sl-account \{ order: 4; \}/);
+  assert.match(css, /\n\.sl-account\.off \{ visibility: hidden; \}/, "so its line is there while both are away");
 });

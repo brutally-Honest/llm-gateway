@@ -45,7 +45,7 @@ test("theAccountSelectIsNamedAndShownOnlyWithMoreThanOneAccount", () => {
   assert.doesNotMatch(textOf(withClass(p.page.el, "splace")[0]), /account/);
   p.page.update({ accounts: ["personal", "work", "unknown"] });
   assert.equal(unseen(), false);
-  assert.match(textOf(withClass(p.page.el, "splace")[0]), /account work/, "rows name theirs once there are two");
+  assert.match(textOf(withClass(p.page.el, "splace")[0]), /^\s*work /, "rows name theirs once there are two");
   assert.deepEqual(p.options().map((o) => o[0]), ["", "personal", "work", "unknown"]);
   assert.equal(p.select().value, "");
 });
@@ -118,16 +118,56 @@ test("theAccountSelectHasItsOwnArrow", () => {
   assert.match(rule(":focus-visible").outline, /2px solid/);
 });
 
-// AC5: a row names the account after the folder; the organisation is in the hover only.
-test("aRowShowsTheAccountAfterTheFolder", () => {
+// AC5, 074: a row names the account first, by its name alone; the organisation is in the hover only.
+test("aRowShowsTheAccountBeforeTheFolder", () => {
   const p = listPage();
   p.page.update({ items: [row()], accounts: ["personal", "work"] });
   const place = withClass(p.page.el, "splace")[0];
-  assert.equal(place.children.map((c) => c.textContent).join(""), "~/shop-api · account work · m1");
-  assert.equal(place.title, "~/shop-api · account work · m1\n/home/u/shop-api\norg 3fa2c1", "the whole line, then the full folder and the org");
+  assert.equal(textOf(place).replace(/\s+/g, " ").trim(), "work · ~/shop-api · m1");
+  assert.equal(place.title, "work · ~/shop-api · m1\n/home/u/shop-api\norg 3fa2c1", "the whole line, then the full folder and the org");
   assert.doesNotMatch(textOf(p.page.el), /org 3fa2c1/);
-  assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "account ~/.agent");
+  assert.equal(rowCells(row({ list: { account: account({ label: "~/.agent" }) } })).account, "~/.agent");
   assert.equal(rowCells(row({ list: { account: unknown } })).account, "account unknown");
+});
+
+// 074: what the row's column cuts is the folder. A very long account name ends after 16 letters,
+// with all of it in the hover, and with an account picked the rows do not repeat it.
+test("aLongAccountIsCutAndAPickedOneIsNotNamed", () => {
+  const p = listPage();
+  const place = () => withClass(p.page.el, "splace")[0];
+  const said = () => textOf(place()).replace(/\s+/g, " ").trim();
+  p.page.update({ items: [row({ list: { folder: "~/shop-api", account: account({ label: "customer-project-northwind-2026" }) } })], accounts: ["customer-project-northwind-2026", "work"] });
+  assert.equal(said(), "customer-project… · ~/shop-api · m1");
+  assert.match(place().title, /^customer-project-northwind-2026 · ~\/shop-api · m1/);
+  p.page.update({ items: [row({ list: { account: unknown } })] });
+  assert.equal(said(), "account unknown · m1", "and nothing before it when there is no folder");
+  p.page.update({ items: [row()], account: "work" });
+  assert.equal(said(), "~/shop-api · m1");
+  assert.doesNotMatch(place().title, /work|org/);
+  const css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
+  assert.match(css, /\n\.sacct \{ flex: none; \}\n\.srest \{ display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; [^}]*height: 1lh; overflow: hidden;/);
+  assert.match(css, /\n\.swhere \{ order: 1; flex: 1 1 2\.5rem; max-width: max-content; \}/, "a folder shows some letters or nothing");
+});
+
+// 074: the account stands in the title row, before the range, and says all of a cut name on hover.
+test("theAccountStandsInTheTitleRow", () => {
+  const p = listPage();
+  p.page.update({ items: [row()], accounts: ["personal", "work"], account: "work" });
+  const right = withClass(p.page.el, "title-right")[0];
+  assert.deepEqual(right.children.map((c) => c.attrs["aria-label"] || c.children[0].attrs["aria-label"]), ["Account", "Totals range"]);
+  assert.equal(p.select().title, "work");
+  p.page.update({ account: "" });
+  assert.equal(p.select().title, "");
+});
+
+// 074: what has no session has no account, so with one picked the last line says what it counts.
+test("theLastLineSaysAllAccountsWhileOneIsPicked", () => {
+  const p = listPage();
+  const untied = () => textOf(withClass(p.page.el, "sl-untied")[0]).replace(/\s+/g, " ").trim();
+  p.page.update({ items: [row()], accounts: ["personal", "work"], ungrouped: { items: [{}, {}], next_after: null } });
+  assert.equal(untied(), "Not tied to a session: 2 model calls");
+  p.page.update({ account: "work" });
+  assert.equal(untied(), "Not tied to a session, all accounts: 2 model calls");
 });
 
 test("aPendingRowShowsNoAccount", () => {

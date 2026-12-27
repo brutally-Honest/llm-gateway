@@ -14,12 +14,13 @@ var gateSlots = max(2, runtime.GOMAXPROCS(0)/4)
 
 const (
 	classBackground = iota // the background pass
+	classRange             // the sessions of a range, for its numbers (074)
 	classList              // a list request or a stream snapshot
 )
 
-// gatePrio is where a gated run ranks: list work above the background pass; among list
-// work the newest request first, and within a request the earlier row first; then the
-// order they were queued.
+// gatePrio is where a gated run ranks: list work above a range's numbers, and those above the
+// background pass; within a class the newest request first, and within a request the earlier row
+// first; then the order they were queued.
 type gatePrio struct {
 	class int
 	tick  uint64 // the list request's number; larger is newer
@@ -137,13 +138,13 @@ func (h *runHeap) Pop() any {
 func (c *DigestCache) newListTick() uint64 { return c.ticks.Add(1) }
 
 // queue asks for the memo at ver without waiting: it joins or creates the run for it,
-// ranked by gp in the build gate, and returns. A run already queued is raised to gp when
+// ranked by gp in the build gate, and returns it. A run already queued is raised to gp when
 // gp ranks above it.
 func (c *DigestCache) queue(id store.SessionIdent, ver store.Version, gp gatePrio,
-	compute func(context.Context) (digestMemo, error)) {
+	compute func(context.Context) (digestMemo, error)) *digestRun {
 	c.fmu.Lock()
-	c.joinLocked(id, ver, &gp, compute)
-	c.fmu.Unlock()
+	defer c.fmu.Unlock()
+	return c.joinLocked(id, ver, &gp, compute)
 }
 
 // getBackground is get for the background pass: the run it starts or joins ranks last in

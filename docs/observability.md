@@ -71,6 +71,27 @@ The body endpoint answers 404 `body_not_stored` and logs `body unavailable` with
 The rest of the session is unaffected. A call whose body blob could not be written is still
 listed with its metadata.
 
+## What the gateway adds to one call
+The README names two times: for a small call and for one that carries 500 KB. They vary with the
+machine. To measure them on yours, from the repo root:
+
+```sh
+go test -run '^$' -bench ProxyHotPath/one -count 6 ./internal/observability
+```
+
+- **What is compared.** One streamed model call after the other, sent straight to a local stand-in
+  for the provider (`…_direct`) and sent through the gateway to the same stand-in (`…_gateway`).
+  Each is run six times. The median through the gateway less the median without it is what the
+  gateway adds.
+- **What is counted.** The whole call, from sending the request to reading the last byte of the
+  answer, with capture and metrics on.
+- **What is left out.** Writing to disk: the benchmark's store keeps nothing. The network and the
+  provider's own time: everything runs on loopback, and the stand-in answers at once. Tracing, the
+  rate limiter and the network proxy are not in it.
+
+`gateway_proxy_overhead_seconds` is smaller, because it stops when the call is handed on to the
+provider.
+
 ## Traces: off by default
 Turn tracing on in the config file or the environment:
 

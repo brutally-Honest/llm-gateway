@@ -21,10 +21,12 @@ func toolsCommand(ctx context.Context, d deps) int {
 	var since, session string
 	var from time.Time
 	bySession := false
-	x, code, done := startRead(ctx, d, "tools", "tools [--since 7d | --session <id>] [--json] [--config <path>]",
+	var account accountFlag
+	x, code, done := startRead(ctx, d, "tools", "tools [--since 7d] [--account <name>] | [--session <id>] [--json] [--config <path>]",
 		func(f *flag.FlagSet) {
 			f.StringVar(&since, "since", "7d", "whole days (7d) or an RFC 3339 time")
 			f.StringVar(&session, "session", "", "one session's id")
+			account.define(f)
 		},
 		func(x *readRun) string {
 			sinceSet := false
@@ -37,12 +39,14 @@ func toolsCommand(ctx context.Context, d deps) int {
 				return "takes no arguments; a session is --session <id>"
 			case sinceSet && bySession:
 				return "--since and --session cannot be used together"
+			case account.name != "" && bySession:
+				return "--account and --session cannot be used together"
 			}
 			var err error
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return ""
+			return account.check(x)
 		})
 	if done {
 		return code
@@ -53,36 +57,37 @@ func toolsCommand(ctx context.Context, d deps) int {
 		if err != nil {
 			return x.failRead(err)
 		}
-		return x.write("llm-gateway.tools", page, func(w io.Writer) { sessionToolsText(w, page) })
+		return x.write("llm-gateway.tools", page, func(w io.Writer) { sessionToolsText(w, page, x.ui.ToolLabel) })
 	}
-	page, err := x.ui.Tools(ctx, ui.ToolsQuery{Since: from})
+	page, err := x.ui.Tools(ctx, ui.ToolsQuery{Since: from, Account: account.name})
 	if err != nil {
 		return x.failRead(err)
 	}
 	return x.write("llm-gateway.tools", page, func(w io.Writer) {
-		_, _ = fmt.Fprintf(w, "Tools since %s\n\n", page.Since)
-		toolTable(w, page.Items)
+		_, _ = fmt.Fprintf(w, "Tools since %s%s\n\n", page.Since, account.words())
+		toolTable(w, page.Items, x.ui.ToolLabel)
 		if n := page.SessionsWithoutHooks; n > 0 {
 			_, _ = fmt.Fprintf(w, "\nSessions without hooks, their tool calls not counted: %d of %d\n", n, page.Sessions)
 		}
 	})
 }
 
-func sessionToolsText(w io.Writer, page ui.SessionToolsPage) {
+func sessionToolsText(w io.Writer, page ui.SessionToolsPage, label func(string) string) {
 	if !page.HasHooks {
 		_, _ = fmt.Fprint(w, "This session had no hooks: the tool calls its requests hold, with no times.\n\n")
 	}
-	toolTable(w, page.Items)
+	toolTable(w, page.Items, label)
 	if len(page.Agents) < 2 {
 		return
 	}
 	for _, a := range page.Agents {
 		_, _ = fmt.Fprintf(w, "\n%s\n", termText(a.Name))
-		toolTable(w, a.Items)
+		toolTable(w, a.Items, label)
 	}
 }
 
-func toolTable(w io.Writer, items []ui.ToolStat) {
+// toolTable prints the tools under the page's words for them, label; --json has the client's names.
+func toolTable(w io.Writer, items []ui.ToolStat, label func(string) string) {
 	if len(items) == 0 {
 		_, _ = fmt.Fprintln(w, "No tool calls.")
 		return
@@ -102,7 +107,7 @@ func toolTable(w io.Writer, items []ui.ToolStat) {
 	approx := false
 	for _, s := range items {
 		approx = approx || s.Approx > 0
-		_, _ = fmt.Fprintf(t, "%s\t%d\t%d\t%s\t%s\t%s\n", termText(s.Name), s.Calls, s.Failed,
+		_, _ = fmt.Fprintf(t, "%s\t%d\t%d\t%s\t%s\t%s\n", termText(label(s.Name)), s.Calls, s.Failed,
 			ms(s.MedianMS, s.Approx), ms(s.LongestMS, s.Approx), ms(s.TotalMS, s.Approx))
 	}
 	_ = t.Flush()

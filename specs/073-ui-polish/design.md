@@ -1,11 +1,11 @@
 # Design 073 and 074: UI redesign, then README, docs and small fixes
 
-Status: APPROVED by Karthik 2026-12-26, all of it. Not built yet. Ships in v1.2.0. Base: main at 49f72e3 or later (071 is merged as #117).
+Status: APPROVED by the owner 2026-12-26, all of it. Not built yet. Ships in v1.2.0. Base: main at 49f72e3 or later (071 is merged as #117).
 Mockups: https://claude.ai/artifact/SoKCK4yrFjUe8CCP4dyaRP (pages: Sessions list, Session page, Files, Settings, Help and first run, Rules). `ui.css` in that canvas holds the proposed tokens and parts for all four themes.
-Split by Karthik 2026-12-26: PR 073 is only the UI (sections 2 to 4 and 6). PR 074 is README, docs and small fixes (section 5, audit item 20, the bug below). Both ship in v1.2.0; 074 starts after 073 is merged.
+Split by the owner 2026-12-26: PR 073 is only the UI (sections 2 to 4 and 6). PR 074 is README, docs and small fixes (section 5, audit item 20, the bug below). Both ship in v1.2.0; 074 starts after 073 is merged.
 No new features. JSON export, `--json` output and the store do not change.
 
-## 1. Karthik's answers (2026-12-26)
+## 1. The owner's answers (2026-12-26)
 - Who: a general user and a power user. Simple first, depth one click away.
 - Looks at most: what a session did, cost and tokens, what is running, what went wrong. All four.
 - Annoys most: hard to find, too many numbers, pages don't match, text cut or hard to read. All four.
@@ -51,18 +51,7 @@ Already fine: no page scrolls sideways at any size; text contrast is 4.5:1 or be
 A call that never reached the provider (gateway answers 502 `upstream_unreachable`) is not counted as failed. Outside a session it shows "✓ ok". In a session made of one such call: no turn, no "Needs a look", no error. Tested with hand-made requests, not with the real Claude Code. The body of such a request is not stored, which may be why. DECIDED: its own PR, 074, before the release.
 
 ## 3. Rules
-- **Type:** 20 page title and main number; 16 section, dialog title, number; 14 prompts, answers, row titles; 13 everything else; 12 second line, labels, code. Weights 400, 500, 600.
-- **Space:** 4, 8, 12, 16, 24, 32. Rows 56 px (two lines) or 36 px (one). Controls 32 px, small 28 px.
-- **Breakpoints:** 640, 960, 1280.
-- **Color:** green = live, active, ok, added. Red = failed, delete, removed. Amber = needs a look. Ink (black, white in dark) = main button, link, what is picked; in Stark that is violet. The logo stays green in Lean. Token bars and charts are grey. DECIDED: ink, not green, for links and tabs in Lean (the board "Option: keep green links and tabs" is rejected).
-- **Buttons:** main, normal, small, link, danger; each with hover, focus, disabled, loading.
-- **Pick one:** switch for 2 to 4 choices, dropdown (own arrow, as #116) for more, tabs for parts of one page.
-- **Lists:** main list: 50 rows, Previous / Page N of M / Next, and the count. List inside a page: first 10 rows (tools: 5), then "Show all N". Very long inner lists (over 200) link to their own page.
-- **Dialogs:** for a decision or one item's detail only: export, delete, diff, tool and call details. Title 16, ✕ top right, footer right-aligned, main action last, body scrolls, the frame does not. All through modal.js.
-- **States:** nothing yet, loading and failed sit in the content's own place, with plain words and one action.
-- **Long text:** titles: one line, cut, full on hover and on their own page. Paths: file name whole, folder cut, full on hover. Commands: one line in lists, whole when opened. Model names: never cut; "X and 1 more", where X is the main agent's model. Numbers: never cut or wrapped, right-aligned in tables. Prompts, answers, output: wrap, long ones scroll in their box.
-- **Words:** session, turn, prompt, model call, tool call, step, side call, main agent, subagent, needs a look, no model calls (was hooks only), not tied to a session (was ungrouped, unassigned), Claude Code's own traffic (was harness), Formatted / Raw (was Preview / Raw).
-- **Formats:** 24-hour time; today 04:39, this year 25 Dec 18:20, older 25 Dec 2025; seconds only on hover. Tokens 7.3k, exact on hover. Cost $0.08, "< $0.01", "≥ $0.12". Duration 0.4s, 25s, 4m 10s. "—" means not known, never 0.
+Moved to [docs/ui-design.md](../../docs/ui-design.md) in 074, which owns them now. The rules as approved for 073 are in this file's git history.
 
 ## 4. Each page, and what each number answers
 ### Top bar
@@ -105,7 +94,7 @@ How it works, Words, Marks and colors, Cost and tokens, What is not here, Keyboa
 Only the next steps, copy buttons for `claude` and `gateway doctor`, the recording state, and where the data is kept. No tiles, no filters.
 
 ## 5. README and docs (PR 074)
-- README, about 100 lines (Karthik's brief of 2026-12-26, folded in here so the README is rewritten once). In this order: what is different in one sentence (it shows what the agent did to files and network, not only what the model asked for); a short GIF; why it is useful; install; check it works; how it compares with Langfuse, LiteLLM and ccusage; privacy; limits; three decisions and why; docs links; license.
+- README, about 100 lines (the owner's brief of 2026-12-26, folded in here so the README is rewritten once). In this order: what is different in one sentence (it shows what the agent did to files and network, not only what the model asked for); a short GIF; why it is useful; install; check it works; how it compares with Langfuse, LiteLLM and ccusage; privacy; limits; three decisions and why; docs links; license.
 - The sentence must stay true: file changes come from checkpoints, network only from what goes through the gateway's proxy (all Bash traffic only with the sandbox on). The limits section says so.
 - The "33 µs" figure is not in the repo: spec 021 has a mean of 35 to 36 µs, and p50 about 50 µs, p99 about 230 µs on the dashboard. It is measured again and the README gives the measured number with how it was measured.
 - Three decisions: no root needed to see files and network (ADR 0014); capture never slows or breaks a call, it drops and counts (ADR 0004); a change that cannot be tied to one tool call says so instead of guessing (ADR 0015).
@@ -126,7 +115,7 @@ Rows as cards on a phone; call details at 390 px; Stark fine-tuning beyond color
 - Sort the sessions list by cost or time.
 - Added and removed lines on the Files list.
 
-## 9. PRs after this one (Karthik's list, 2026-12-26)
+## 9. PRs after this one (the owner's list, 2026-12-26)
 Before v1.2.0:
 - **074, README, docs and small fixes, one PR, one commit each:** the README and docs of section 5; calls that never reach the provider count as failed; the right model in the sessions list; `/api/today` answers 504 on the first 7 and 30 day load of a big store; AGENTS.md says plainly which changes need no spec folder.
 After v1.2.0 and the Reddit post:

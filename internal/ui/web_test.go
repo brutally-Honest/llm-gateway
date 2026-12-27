@@ -229,7 +229,8 @@ func TestWeb_ComponentsCallTheTestedHelpers(t *testing.T) {
 }
 
 // TestWeb_NoContextPercentAndMoneyOnlyFromCost: no view shows a share of a context window
-// (013 AC35). Money, which 013 AC35 kept off every view, is shown since spec 020 only as the
+// (013 AC35). The one percentage on a page is a part's share of the time in turns, on the hover of
+// the time chart (074), so time-chart.js alone may write one and says nothing of a context. Money, which 013 AC35 kept off every view, is shown since spec 020 only as the
 // API-equivalent cost: cost.js is the one file that writes an amount, and it labels every
 // amount as what the tokens would cost, not what was charged (020 AC8, research D12).
 func TestWeb_NoContextPercentAndMoneyOnlyFromCost(t *testing.T) {
@@ -245,12 +246,15 @@ func TestWeb_NoContextPercentAndMoneyOnlyFromCost(t *testing.T) {
 			continue
 		}
 		src = comment.ReplaceAllString(src, "")
-		if m := percent.FindString(src); m != "" {
+		if m := percent.FindString(src); m != "" && name != "time-chart.js" {
 			t.Errorf("%s shows a percentage: %q", name, m)
 		}
 		if m := money.FindString(src); m != "" && name != "cost.js" {
 			t.Errorf("%s writes money itself (only cost.js may): %q", name, m)
 		}
+	}
+	if m := regexp.MustCompile("(?i)context|token").FindString(comment.ReplaceAllString(files["time-chart.js"], "")); m != "" {
+		t.Errorf("time-chart.js, the one file with a percentage, speaks of %q", m)
 	}
 	c := files["cost.js"]
 	for _, want := range []string{"API-equivalent", "not what was charged"} {

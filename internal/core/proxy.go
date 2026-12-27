@@ -95,6 +95,13 @@ const (
 	GatewayErrorUpstreamUnreachable = reasonUpstreamUnreachable
 )
 
+// EndedBeforeProvider reports whether a call that ended with reason, a stored exchange's
+// gateway_error, got no work from the provider: it was not reached, or the client's own body
+// was broken. After a timeout or a cut at shutdown the provider may have worked on it.
+func EndedBeforeProvider(reason string) bool {
+	return reason == reasonUpstreamUnreachable || reason == reasonClientBody
+}
+
 // ErrShutdown is the cause the gateway cancels in-flight requests with when its
 // shutdown grace period ends (spec 019). A request whose context carries it is recorded
 // as cut by the gateway, not as a client that left.

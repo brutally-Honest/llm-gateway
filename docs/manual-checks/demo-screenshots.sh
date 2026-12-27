@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the README screenshots (docs/images/*.png) from seeded demo data only. It builds the
+# Makes the README's pictures (docs/images/*.png and demo.gif) from seeded demo data only. It builds the
 # gateway, starts a throwaway one on port 0 with a fresh store in a temp folder and a temp
 # config, and seeds six sessions through it, all against a local stub upstream, so nothing
 # reaches a provider or leaves the machine:
@@ -12,13 +12,16 @@
 #   - export-cli (seed-demo.mjs): seeded last, after the others have passed the sessions
 #     list's 5-minute active window, so it is the one active session.
 # It then takes the sessions list, the shop-api session page, billing-service's turn and
-# agents-demo's Agents view in light and dark with screenshots.mjs, stops that gateway and
-# removes the store and the demo home. It never reads or writes your real config, store, ports
-# or service. It takes about six minutes, most of it the wait for the active window.
+# agents-demo's Subagents view in light and dark with screenshots.mjs, and films the sessions
+# list, shop-api's page, its third turn and the diff of a file it changed with demo-gif.mjs.
+# Then it stops that gateway and removes the store and the demo home. It never reads or writes
+# your real config, store, ports or service. It takes about six minutes, most of it the wait for
+# the active window.
 #
 #   docs/manual-checks/demo-screenshots.sh [OUT_DIR]      # default docs/images
 #
-# Needs: go, git, node 22.12+, Chrome or Chromium (CHROME=<path> to pick one).
+# Needs: go, git, node 22.12+, Chrome or Chromium (CHROME=<path> to pick one), and ffmpeg for
+# demo.gif, which is left as it is without it.
 #
 # Every gateway listener and proxy listens on 127.0.0.1:0; the addresses are read from the
 # gateway's log. The one fixed port is the stub upstream's: the gateway reads its upstream
@@ -137,3 +140,10 @@ node docs/manual-checks/screenshots.mjs --out "$out" --width 1440 --height 900 \
 	${CHROME:+--chrome "$CHROME"} \
 	"sessions=http://$ui/" "session=$shop" "session-turn=http://$ui/#/sessions/$billing" \
 	"session-agents=http://$ui/#/sessions/$agents"
+
+if command -v ffmpeg >/dev/null; then
+	node docs/manual-checks/demo-gif.mjs --out "$out/demo.gif" --ui "http://$ui" --home "$demo_home" \
+		--session "${shop##*/}" --turn 3 --file retry.js ${CHROME:+--chrome "$CHROME"}
+else
+	echo "demo-screenshots: no ffmpeg, so demo.gif is not made" >&2
+fi

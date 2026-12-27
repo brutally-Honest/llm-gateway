@@ -1,7 +1,8 @@
 package timeline
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,21 @@ import (
 
 // maxLook is how many "Needs a look" items show before "and N more".
 const maxLook = 8
+
+// byUse lists the models of the last count, the most used first: by the first count, then by
+// the next where that one says the same, then by name.
+func byUse(counts ...map[string]int) []string {
+	names := slices.Collect(maps.Keys(counts[len(counts)-1]))
+	slices.SortFunc(names, func(a, b string) int {
+		for _, n := range counts {
+			if n[a] != n[b] {
+				return n[b] - n[a]
+			}
+		}
+		return strings.Compare(a, b)
+	})
+	return names
+}
 
 // titleRunes is the longest title taken from a prompt.
 const titleRunes = 120
@@ -28,25 +44,26 @@ func (b *builder) overview(v *View) {
 
 	from, to := b.sessionRange()
 	o.From, o.To = rfc(from), rfc(to)
-	models := map[string]int{}
+	models, main, all := map[string]int{}, map[string]int{}, map[string]int{}
 	var usages []CallUsage
 	for _, c := range b.calls {
-		if c.usage != nil {
-			usages = append(usages, *c.usage)
-			if !c.side && c.usage.Model != UnknownModel {
-				models[c.usage.Model]++
+		if c.usage == nil {
+			continue
+		}
+		usages = append(usages, *c.usage)
+		if c.usage.Model == UnknownModel {
+			continue
+		}
+		all[c.usage.Model]++
+		if !c.side {
+			models[c.usage.Model]++
+			if c.owner == nil {
+				main[c.usage.Model]++
 			}
 		}
 	}
-	for m := range models {
-		o.Models = append(o.Models, m)
-	}
-	sort.Slice(o.Models, func(i, j int) bool {
-		if models[o.Models[i]] != models[o.Models[j]] {
-			return models[o.Models[i]] > models[o.Models[j]]
-		}
-		return o.Models[i] < o.Models[j]
-	})
+	o.Models = append(o.Models, byUse(models)...)
+	o.ModelsByOwner = byUse(main, all)
 	o.Calls, o.Split = len(b.calls), b.split
 	var inTurns int64 // the clock the turns cover
 	for _, t := range v.Turns {

@@ -55,7 +55,7 @@ func (e *digestEnv) referenceToday(since time.Time) []byte {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	hourly, err := e.d.hourlyBuckets(c, since, stubs) // the hourly logic is unchanged and has its own tests
+	hourly, err := e.d.hourlyBuckets(c, since, stubs, nil) // the hourly logic is unchanged and has its own tests
 	if err != nil {
 		e.t.Fatal(err)
 	}

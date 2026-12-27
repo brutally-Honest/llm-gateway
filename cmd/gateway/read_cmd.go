@@ -22,7 +22,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/ui"
 )
 
-// The read commands of spec 070: files, tools, costs, sessions, turns and agents. Each only
+// The read commands of spec 070: files, tools, costs, time, sessions, turns and agents. Each only
 // reads: it opens the store read-only, so it works while the gateway runs or is stopped, never
 // reads stdin, and calls the same method of ui.Deps as its API route. With --json it writes one
 // document with "format" and "version" in front of the API's answer, or one error document.
@@ -38,6 +38,8 @@ func readCommand(name string) readCmd {
 		return runTools
 	case "costs":
 		return runCosts
+	case "time":
+		return runTime
 	case "sessions":
 		return runSessions
 	case "turns":

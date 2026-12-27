@@ -25,11 +25,13 @@ func sessionsCommand(ctx context.Context, d deps) int {
 	var since string
 	var limit int
 	var from time.Time
-	usage := fmt.Sprintf("sessions [--since 7d] [--limit N, up to %d] [--json] [--config <path>]", ui.MaxSessions)
+	var account accountFlag
+	usage := fmt.Sprintf("sessions [--since 7d] [--limit N, up to %d] [--account <name>] [--json] [--config <path>]", ui.MaxSessions)
 	x, code, done := startRead(ctx, d, "sessions", usage,
 		func(f *flag.FlagSet) {
 			f.StringVar(&since, "since", "7d", "whole days (7d) or an RFC 3339 time")
 			f.IntVar(&limit, "limit", sessionsDefaultLimit, "the most sessions to list")
+			account.define(f)
 		},
 		func(x *readRun) string {
 			switch {
@@ -42,23 +44,23 @@ func sessionsCommand(ctx context.Context, d deps) int {
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return ""
+			return account.check(x)
 		})
 	if done {
 		return code
 	}
 	defer x.close()
-	list, err := x.ui.Sessions(ctx, ui.SessionsQuery{Since: from, Limit: limit})
+	list, err := x.ui.Sessions(ctx, ui.SessionsQuery{Since: from, Limit: limit, Account: account.name})
 	if err != nil {
 		return x.failRead(err)
 	}
-	return x.write("llm-gateway.sessions", list, func(w io.Writer) { sessionsText(w, list) })
+	return x.write("llm-gateway.sessions", list, func(w io.Writer) { sessionsText(w, list, &account) })
 }
 
 // sessionsText is the table of the sessions list, its states and figures as the page's rows
 // show them. A row whose facts cannot be read says so and shows no figure.
-func sessionsText(w io.Writer, list ui.SessionsList) {
-	_, _ = fmt.Fprintf(w, "Sessions since %s: %d of %d\n\n", localTime(list.Since), len(list.Items), list.Total)
+func sessionsText(w io.Writer, list ui.SessionsList, account *accountFlag) {
+	_, _ = fmt.Fprintf(w, "Sessions since %s%s: %d of %d\n\n", localTime(list.Since), account.words(), len(list.Items), list.Total)
 	if len(list.Items) == 0 {
 		_, _ = fmt.Fprintln(w, "No sessions.")
 		return

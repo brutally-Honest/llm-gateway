@@ -1,10 +1,12 @@
 import { FILTERS } from "./filters.js";
 import { button, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
-import { shownTitle, termHelp } from "./terms.js";
+import { named, shownTitle, termHelp, theClient } from "./terms.js";
 import { chip, dropdown, failedBox, lookChips, pager, searchBox, segment, stateBox, strip, table, titleRow } from "./parts.js";
 import { createExportDialog, EXPORT_MAX } from "./export-dialog.js";
-import { RANGES, RANGE_BUTTONS, RANGE_WORDS } from "./range.js";
+import { RANGES, RANGE_BUTTONS, RANGE_TITLES, RANGE_WORDS } from "./range.js";
+import { ofQuery } from "./range-read.js";
+import { createTimeChart } from "./time-chart.js";
 import { createToolsCard } from "./tools-card.js";
 import { createCostsCard } from "./costs-card.js";
 
@@ -50,8 +52,8 @@ export function rowCells(s) {
   const calls = hooksOnly
     ? [termHelp("no-model-calls"), toolLine]
     : [nonZero(l.main_calls ?? s.model_calls ?? 0, "model call"), toolLine, nonZero(l.side_calls ?? 0, "side call")];
-  // the account comes with the row's facts, so a pending row has none (spec 064); a name or a
-  // folder alone would not say that it is the account
+  // the account comes with the row's facts, so a pending row has none (spec 064). It comes first
+  // and as its name alone (074); "unknown" alone would not say what is not known
   const acct = (!pending && l.account) || {};
   const cost = hooksOnly ? { text: DASH, title: "" } : totalCost(u.cost);
   // the exact counts; a count no call reported is "—", never 0 (AC1)
@@ -72,7 +74,7 @@ export function rowCells(s) {
     folderFull: l.folder_full || l.folder || "",
     model: models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] || "",
     models: models.join(", "),
-    account: acct.label ? `account ${acct.label}` : "",
+    account: acct.label === "unknown" ? "account unknown" : acct.label || "",
     orgs: (acct.orgs || []).join(", "),
     looks: pending ? [] : l.look_kinds || [],
     work: work || DASH,
@@ -108,33 +110,6 @@ export function todayCells(t) {
 export function uncapturedText(u) {
   if (!u || !u.known || !(u.count > 0)) return "";
   return `${u.count} ${u.count === 1 ? "run" : "runs"} not captured: the gateway was down`;
-}
-
-// sparkCounts is the server's per-hour counts (per-day for a range over two days, spec 051)
-// and peak for one tile ("sessions" or "calls"), or null when there is nothing to draw: no
-// buckets, or a peak of 0.
-export function sparkCounts(t, name) {
-  const h = (t && (t.daily || t.hourly)) || {};
-  const counts = h[name];
-  const peak = h[`peak_${name}`];
-  if (!Array.isArray(counts) || counts.length === 0 || !(peak > 0)) return null;
-  return { counts, peak };
-}
-
-// sparkline is a row of thin bars, one per hour (one per day for a range over two days). Heights are set by CSS from --v and
-// --peak, both the server's numbers; nothing is computed here. Null when empty.
-export function sparkline(spec) {
-  if (!spec) return null;
-  const el = document.createElement("span");
-  el.className = "spark";
-  el.setAttribute("aria-hidden", "true");
-  el.style.setProperty("--peak", String(spec.peak));
-  for (const n of spec.counts) {
-    const bar = document.createElement("i");
-    bar.style.setProperty("--v", String(n));
-    el.append(bar);
-  }
-  return el;
 }
 
 // recordingState is the first run's recording card (073 AC26): what /api/health said. health is
@@ -199,8 +174,8 @@ export function pageCount(total) {
   return Math.max(1, Math.ceil((total || 0) / PAGE_SIZE));
 }
 
-// the list's columns (073): the select box, then what design.md section 4 names. "hide-m" goes
-// below 960px, where the session page still has its facts.
+// the list's columns: the select box, then what specs/073-ui-polish/design.md section 4 names.
+// "hide-m" goes below 960px, where the session page still has its facts.
 const COLUMNS = [
   { text: "Select sessions", cls: "sel", sr: true },
   { text: "Session", cls: "title" },
@@ -250,9 +225,12 @@ function rowNode(id) {
     return link;
   };
   parts.place = cover("splace l2");
+  parts.account = el("span", "sacct");
   parts.where = el("span", "swhere");
   parts.model = el("span", "smodel");
-  parts.place.append(parts.where, parts.model);
+  const rest = el("span", "srest");
+  rest.append(parts.where, parts.model);
+  parts.place.append(parts.account, rest);
   parts.titleCell.append(parts.a, parts.place);
   parts.lookCell = cover();
   td("look").append(parts.lookCell);
@@ -318,8 +296,13 @@ function drawLast(cell, c) {
   cell.replaceChildren(t);
 }
 
-// fillRow writes a row's values; accounts says whether more than one account is known, the
-// only case where a row names its account (073 AC16).
+// ACCOUNT_MAX is how many letters of an account a row shows; the hover has all of them.
+const ACCOUNT_MAX = 16;
+const cutName = (name) => ([...name].length > ACCOUNT_MAX ? `${[...name].slice(0, ACCOUNT_MAX).join("")}…` : name);
+
+// fillRow writes a row's values; accounts says whether the row names its account: only when more
+// than one is known (073 AC16) and none is picked (074). The account comes first and is never
+// what the column cuts; the folder is.
 function fillRow(parts, s, selected, accounts) {
   // the same session object, selection and account rule: nothing to write (spec 042 AC3)
   if (parts.lastS === s && parts.lastSel === selected && parts.lastAccounts === accounts) return;
@@ -355,10 +338,12 @@ function fillRow(parts, s, selected, accounts) {
   // both lines are cut where the column is narrow, so their hover text starts with all of the
   // line (spec 068); a pending row's title is a placeholder and is not repeated
   setTitle(a, [c.pending ? "" : c.title, c.key ? `session key ${c.key}` : ""].filter(Boolean).join("\n"));
-  const where = [c.folder, accounts ? c.account : ""].filter(Boolean).join(" · ");
-  setText(parts.where, where);
-  setText(parts.model, c.model ? `${where ? " · " : ""}${c.model}` : "");
-  setTitle(parts.place, [[where, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
+  const account = accounts ? c.account : "";
+  const after = (before, text) => (before && text ? ` · ${text}` : text);
+  setText(parts.account, cutName(account));
+  setText(parts.where, after(account, c.folder));
+  setText(parts.model, after(account || c.folder, c.model));
+  setTitle(parts.place, [[account, c.folder, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
   const looks = `${c.pending}|${c.hooksOnly}|${JSON.stringify(c.looks)}`;
   if (key.looks !== looks) {
     key.looks = looks;
@@ -376,9 +361,9 @@ function fillRow(parts, s, selected, accounts) {
 }
 
 // loader is what the list's box holds until a page arrives: grey rows the size of real ones,
-// with what is coming said for screen readers.
-function loader() {
-  const box = el("div", "sl-loading");
+// with what is coming said for screen readers. late ones are not drawn for a fast answer.
+function loader(late) {
+  const box = el("div", late ? "sl-loading late" : "sl-loading");
   box.setAttribute("role", "status");
   box.append(el("p", "sr-only", "Loading sessions…"), el("div", "sl-ghost-head"));
   for (let i = 0; i < GHOST_ROWS; i++) {
@@ -393,26 +378,12 @@ function loader() {
   return box;
 }
 
-// chartNode is the strip's one small chart, one bar per hour or per day.
-function chartNode(spec, by) {
-  const box = el("span", "sl-chart");
-  const bars = sparkline(spec);
-  if (bars) {
-    box.append(bars);
-    box.title = `Model calls by ${by}, at most ${num(spec.peak)}`;
-  }
-  return box;
-}
-
-const RANGE_TITLES = { today: "since local midnight", "7d": "since local midnight 6 days ago", "30d": "since local midnight 29 days ago" };
-
 // totalsFacts is the strip's items for the totals t of a range, or grey bars while there are
 // none. A count that is not known reads "—".
 export function totalsFacts(t, range) {
   const loading = !t;
   const x = todayCells(t);
   const exactOf = (v) => (v === DASH ? "not reported" : num(Number(v)));
-  const by = t && t.daily ? "day" : "hour";
   const since = RANGE_TITLES[range];
   const fact = (key, value, label, title = "") => ({ key, value, label, title: loading ? "" : [title, since].filter(Boolean).join("\n"), loading });
   return [
@@ -422,8 +393,6 @@ export function totalsFacts(t, range) {
     fact("changed", x.changed, x.changed === "1" ? "file changed" : "files changed"),
     fact("input", tokens(x.input), "tokens in", `Tokens in: ${exactOf(x.input)}`),
     fact("output", tokens(x.output), "tokens out", `Tokens out: ${exactOf(x.output)}`),
-    // the chart's place is empty until its numbers are here: a grey bar of another width would move
-    { key: "chart", value: chartNode(sparkCounts(t, "calls"), by), label: `model calls by ${by}`, cls: "end hide-m" },
   ];
 }
 
@@ -449,9 +418,10 @@ function commandLine(command) {
 // accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
 // todayError, todayErrorStatus, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
 // page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
-// are shown as given: the server filtered them.
-// handlers = { onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
-// onRetry(), onRetryTotals(), readHealth(), getJSON }.
+// are shown as given: the server filtered them. switching: the rows are still those of the page
+// or query before; they, the pager and the notes stay until the answer changes them together.
+// handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
+// onRetry(), onRetryTotals(), readHealth(), getJSON, together (range-read.js) }.
 export function createSessionsPage(handlers) {
   const root = el("section", "sessions-page");
 
@@ -463,7 +433,19 @@ export function createSessionsPage(handlers) {
     value: "today",
     onPick: (r) => handlers.onRange && handlers.onRange(r),
   });
-  const title = titleRow({ title: "Sessions", right: range.el });
+  // The account (spec 064) stands beside the range, because like it it is for the whole page (074).
+  // It is there only when there is more than one to pick (AC16), and keeps its place while unseen,
+  // so nothing moves when it comes.
+  const accounts = dropdown({
+    label: "Account",
+    onPick: (v) => {
+      search.cancel();
+      if (handlers.onAccount) handlers.onAccount(v);
+    },
+  });
+  accounts.el.classList.add("sl-account");
+  accounts.el.classList.add("off");
+  const title = titleRow({ title: "Sessions", right: [accounts.el, range.el] });
   // empty, it keeps its place, so nothing moves when it arrives (spec 066 AC10)
   const missed = el("p", "sl-missed");
   title.el.insertBefore(missed, title.el.children[title.el.children.length - 1]);
@@ -486,29 +468,26 @@ export function createSessionsPage(handlers) {
     value: "all",
     // the URL owns the kind: the app sets the hash, and the new kind comes back in update()
     onPick: (k) => {
-      kinds.set(kind);
       search.cancel();
       if (handlers.onKind) handlers.onKind(k);
     },
   });
-  // The account filter (spec 064) is there only when there is more than one to pick (AC16). It
-  // stands last on the left and keeps its place while unseen, so nothing moves when it comes.
-  const accounts = dropdown({
-    label: "Account",
-    onPick: (v) => {
-      search.cancel();
-      if (handlers.onAccount) handlers.onAccount(v);
-    },
-  });
-  accounts.el.classList.add("sl-account");
-  accounts.el.classList.add("off");
-  bar.append(input, kinds.el, accounts.el);
+  bar.append(input, kinds.el);
 
   const list = el("div", "sp-list");
   list.tabIndex = -1;
 
   const foot = el("div", "sl-foot");
-  const pages = pager({ go: (d) => handlers.onPage && handlers.onPage((state.page || 1) + d), rest: () => list });
+  // a click while the next rows are on their way counts from the page asked for, within the pages
+  // there are; the pager of the query before turns no page of the new one
+  const pages = pager({
+    go: (d) => {
+      const to = (state.page || 1) + d;
+      if (query() !== shownQuery || to < 1 || (!narrowed() && state.total > 0 && to > pageCount(state.total))) return;
+      if (handlers.onPage) handlers.onPage(to);
+    },
+    rest: () => list,
+  });
   pages.el.hidden = true;
   // The list's status line sits beside the pager, below the fixed-height box, so it never
   // moves the rows: how many rows a filter is still checking (spec 043 AC6), or that the
@@ -522,10 +501,12 @@ export function createSessionsPage(handlers) {
   status.append(checkingMsg, stalledMsg, stalledRetry);
   foot.append(pages.el, status);
 
-  // the cost and tool tables of the range (spec 070), under the rows they load after; they are
-  // not seen until the rows are here
-  const cards = [createCostsCard(handlers.getJSON), createToolsCard(handlers.getJSON)];
-  const cardBox = el("div", "sp-cards off");
+  // the chart in the totals, and the cost and tool tables of the range (spec 070): beside the list
+  // in a wide window, under the pager in others (074). Their places are there from the start, and
+  // they are read once the rows are here
+  const chart = createTimeChart(handlers);
+  const cards = [createCostsCard(handlers.getJSON, handlers.together), createToolsCard(handlers.getJSON, handlers.together)];
+  const cardBox = el("div", "sp-cards");
   cardBox.append(...cards.map((c) => c.el));
   const untied = el("p", "sl-untied");
   // firstRun is the page of a store with no session yet (073 AC26): three steps and whether the
@@ -535,17 +516,29 @@ export function createSessionsPage(handlers) {
     const box = el("div", "sl-first");
     box.hidden = true;
     const steps = el("ol", "sl-steps");
-    for (const [head, text, command] of [
-      ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
-      ["Start your coding agent and ask it something", "", ""],
-      ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
-    ]) {
-      const step = el("li");
-      step.append(el("h2", "", head));
-      if (text) step.append(el("p", "", text));
-      if (command) step.append(commandLine(command));
-      steps.append(step);
+    const lead = el("p", "sl-lead");
+    // word writes the parts that name the client and the command that starts it, which come from
+    // the server; until then, and when it names none, they say "your coding agent"
+    let wordedAs = null;
+    function word() {
+      const c = theClient();
+      const key = c ? `${c.name}|${c.command}` : "";
+      if (key === wordedAs) return;
+      wordedAs = key;
+      lead.textContent = named("The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself.");
+      steps.replaceChildren(...[
+        ["Open a new terminal", "Terminals that were open before the install do not go through the gateway.", ""],
+        [named("Start your coding agent and ask it something"), "", c ? c.command : ""],
+        ["Nothing here after a minute? Check the setup", "It names what is wrong and how to fix it.", "gateway doctor"],
+      ].map(([head, text, command]) => {
+        const step = el("li");
+        step.append(el("h2", "", head));
+        if (text) step.append(el("p", "", text));
+        if (command) step.append(commandLine(command));
+        return step;
+      }));
     }
+    word();
     const card = el("div", "sl-recording");
     const mark = el("span", "sl-state");
     mark.setAttribute("aria-live", "polite");
@@ -558,7 +551,7 @@ export function createSessionsPage(handlers) {
     const runs = el("p", "sl-first-missed");
     box.append(
       el("h1", "", "Waiting for your first session"),
-      el("p", "sl-lead", "The gateway is running. Use your coding agent as you always do, and each session shows up here with its prompts, commands, changed files and cost. This page updates by itself."),
+      lead,
       steps,
       card,
       runs,
@@ -576,6 +569,7 @@ export function createSessionsPage(handlers) {
       setText(up, r.up);
     };
     function show(on, missed) {
+      word();
       setText(runs, missed);
       setHidden(runs, !missed);
       if (on === shownNow) return;
@@ -598,7 +592,10 @@ export function createSessionsPage(handlers) {
   }
   // the first run takes the place of everything but the line for what has no session
   const first = firstRun();
-  root.append(title.el, totalsBox, bar, list, foot, cardBox, first.el, untied);
+  // what fills the window: the list takes the height that the rest of it leaves
+  const screen = el("div", "sl-screen");
+  screen.append(title.el, totalsBox, bar, list, foot);
+  root.append(screen, cardBox, first.el, untied);
   let fed = false; // update() has given the page its state
 
   let kind = "all";
@@ -607,6 +604,8 @@ export function createSessionsPage(handlers) {
 
   // narrowed says whether a filter or the search is on
   const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
+  const query = () => JSON.stringify([kind, state.q || "", state.account || ""]);
+  let shownQuery = query(); // the query of the rows on screen
 
   // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
   // as an option.
@@ -617,6 +616,7 @@ export function createSessionsPage(handlers) {
     const names = [...(state.accounts || [])];
     if (value && !names.includes(value)) names.push(value);
     accounts.set([{ value: "", text: "All accounts" }, ...names.map((n) => ({ value: n, text: n }))], value);
+    setTitle(accounts.select, value); // a long name is cut
     const off = !manyAccounts() && !value;
     if (off) accounts.el.classList.add("off");
     else accounts.el.classList.remove("off");
@@ -733,7 +733,7 @@ export function createSessionsPage(handlers) {
     const focused = document.activeElement;
     const want = [];
     const keep = new Set();
-    const many = manyAccounts();
+    const many = manyAccounts() && !state.account; // with one picked they are all of it
     for (const s of shown) {
       let parts = rows.get(s.id);
       if (!parts) {
@@ -769,6 +769,7 @@ export function createSessionsPage(handlers) {
   let builtUntied = "";
   let builtError = null;
   let errorBox = null;
+  let ghosts = null; // the grey rows on screen while a page loads
   // The no-match box names the filter and the search, with one next step (spec 046 U8). It is
   // built when its text changes and otherwise left in place, so a button with focus survives a
   // redraw.
@@ -830,24 +831,24 @@ export function createSessionsPage(handlers) {
     if (key === builtToday) return;
     builtToday = key;
     totals.el.setAttribute("aria-label", `Totals, ${RANGE_WORDS[of]}`);
-    totals.set(totalsFacts(t, of));
+    totals.set([...totalsFacts(t, of), { key: "chart", node: chart.el }]);
     const runs = uncapturedText(t && t.uncaptured);
     setText(missed, runs);
-    setTitle(missed, runs && "Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too.");
+    setTitle(missed, runs && named("Runs of your coding agent while the gateway was down went straight to the provider, so nothing was recorded. gateway doctor lists them too."));
   }
 
   // drawUntied writes the last line: what is not tied to a session, each part a link to it.
   function drawUntied() {
     const own = state.unassignedGroups ? state.unassignedGroups.harness || 0 : 0;
     const parts = untiedParts(state.ungrouped, state.unassigned, own);
-    const key = JSON.stringify(parts);
+    const key = JSON.stringify([Boolean(state.account), parts]);
     if (key === builtUntied) return;
     builtUntied = key;
     const nodes = [];
     parts.forEach((p, i) => {
       const a = el("a", "", p.text);
       a.href = p.href;
-      nodes.push(i ? " and " : "Not tied to a session: ", a);
+      nodes.push(i ? " and " : `Not tied to a session${state.account ? ", all accounts" : ""}: `, a);
       if (p.after) nodes.push(p.after);
     });
     untied.title = nodes.length ? termHelp("not-tied") : "";
@@ -868,18 +869,22 @@ export function createSessionsPage(handlers) {
     setHidden(stalledRetry, !stalled);
   }
 
-  let switching = false; // another account was picked and its rows are not here yet
+  let switching = false; // another page or query was picked and its rows are not here yet
 
   // drawFirstRun shows the first run while no session was ever recorded and no filter is on, and
   // only once the list is known. Health is read each time it comes to be shown.
   function drawFirstRun() {
     const on = fed && state.loaded && !state.error && state.items.length === 0 && !(state.total > 0) && !narrowed();
+    const was = root.className;
     root.className = on ? "sessions-page first" : "sessions-page";
+    // the first session is here: the cards, read while there was none, are read again now
+    if (cardQuery && !on && was !== root.className) readCards();
     first.show(on, uncapturedText(state.today && state.today.uncaptured));
   }
 
   function redraw() {
     drawAccounts();
+    kinds.set(kind);
     if (Boolean(state.switching) !== switching) {
       switching = Boolean(state.switching);
       list.setAttribute("aria-busy", String(switching));
@@ -891,7 +896,7 @@ export function createSessionsPage(handlers) {
     }
     drawFirstRun();
     drawStatus();
-    kinds.set(kind);
+    shownQuery = query();
     drawTotals();
     // a page change starts at the top of the box
     if ((state.page || 1) !== lastPage) {
@@ -918,12 +923,18 @@ export function createSessionsPage(handlers) {
       }
       return;
     }
+    const afterError = builtError !== null;
     builtError = null;
     errorBox = null;
     if (!state.loaded) {
       shown = [];
       selected = "";
-      list.replaceChildren(loader());
+      // grey at once on the first page seen and after an error; a page come back to waits a
+      // moment, as its rows are mostly here before the eye takes in the grey
+      if (!ghosts || list.children[0] !== ghosts) {
+        ghosts = loader(Boolean(handlers.revisit) && !afterError);
+        list.replaceChildren(ghosts);
+      }
       return;
     }
     // the server has filtered and searched: every row held is a row shown
@@ -939,11 +950,12 @@ export function createSessionsPage(handlers) {
     }
   }
 
-  // loadCards reads the cards once the rows are here and at once for another range. Each new
-  // totals object is a session event the app has seen, a hook event with no new call too, so
-  // the cards are read again, at most once per CARDS_EVERY_MS with one trailing read.
-  let cardRange = "";
-  let cardTotals = null; // the last totals of cardRange seen
+  // loadCards reads the chart and the cards once the rows, or what went wrong with them, are here,
+  // and at once for another range or account. Each new totals object is a session event the app has
+  // seen, a hook event with no new call too, so they are read again, at most once per
+  // CARDS_EVERY_MS with one trailing read.
+  let cardQuery = null; // the range and account they were last read for
+  let cardTotals = null; // the last totals of them seen
   let cardRead = 0; // when the cards were last read
   let cardTimer = null;
   let cardHidden = 0; // timesHidden at the last read
@@ -953,15 +965,16 @@ export function createSessionsPage(handlers) {
     cardTimer = null;
     cardHidden = timesHidden;
     cardRead = Date.now();
-    cardBox.className = "sp-cards";
-    for (const c of cards) c.load(cardRange);
+    for (const c of [chart, ...cards]) c.load(cardQuery);
   }
   function loadCards() {
-    if (!state.loaded) return;
+    if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
-    const t = state.today && (state.today.range ?? range) === range ? state.today : null;
-    if (range !== cardRange) {
-      cardRange = range;
+    const account = state.account || "";
+    const of = ofQuery(range, account);
+    const t = state.today && ofQuery(state.today.range ?? range, state.today.account ?? account) === of ? state.today : null;
+    if (!cardQuery || of !== ofQuery(cardQuery.range, cardQuery.account)) {
+      cardQuery = { range, account };
       cardTotals = t;
       readCards();
       return;

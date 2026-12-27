@@ -17,7 +17,7 @@ const (
 	FormatJSON     = "json"
 )
 
-// JSONFormat and JSONVersion identify the JSON document (docs/ui.md, "Session export").
+// JSONFormat and JSONVersion identify the JSON document (docs/reference.md, "JSON format, version 1").
 // The version changes when a field is removed or changes meaning; adding a field does not.
 const (
 	JSONFormat  = "llm-gateway.session-export"

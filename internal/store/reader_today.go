@@ -20,6 +20,9 @@ type ExchangeStub struct {
 	StartedAt   int64  // unix nanoseconds
 	TTFBNS      *int64 // nil: no response headers
 	Parsed      bool   // a parse landed, so its events are stored (one transaction, SaveParse)
+	Parse       string // its status; "" when not Parsed
+	// GatewayError is the reason of an error the gateway made itself; "" for none.
+	GatewayError string
 }
 
 // ExchangeStubsSince lists the exchanges that started at or after since (unix ns), in
@@ -36,12 +39,15 @@ func (c *CtxReader) ExchangeStubsSince(since int64) ([]ExchangeStub, error) {
 			s    ExchangeStub
 			ttfb sql.NullInt64
 			key  sql.NullString
+
+			parse, gatewayError sql.NullString
 		)
 		if err := rows.Scan(&s.RequestID, &s.PrincipalID, &s.Protocol, &s.Client, &key,
-			&s.Status, &s.StartedAt, &ttfb, &s.Parsed); err != nil {
+			&s.Status, &s.StartedAt, &ttfb, &parse, &gatewayError); err != nil {
 			return nil, fmt.Errorf("store %s: exchange stubs: %w", c.r.path, err)
 		}
-		s.SessionKey = key.String
+		s.SessionKey, s.GatewayError = key.String, gatewayError.String
+		s.Parse, s.Parsed = parse.String, parse.Valid
 		if ttfb.Valid {
 			v := ttfb.Int64
 			s.TTFBNS = &v
@@ -55,7 +61,7 @@ func (c *CtxReader) ExchangeStubsSince(since int64) ([]ExchangeStub, error) {
 }
 
 var exchangeStubsSinceSQL = `SELECT request_id, principal_id, protocol, client, session_key, status,
-	started_at, ttfb_ns, parse IS NOT NULL
+	started_at, ttfb_ns, parse, gateway_error
 	FROM exchanges WHERE started_at >= ? AND ` + liveExchange("exchanges") + ` ORDER BY started_at, request_id`
 
 // CallEvents reads an exchange's request and usage events, in order: all that a call's

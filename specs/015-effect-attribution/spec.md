@@ -152,11 +152,11 @@ This changes earlier features:
 
 ## Changelog
 - v1 (2026-11-10) — first draft
-- v1 (2026-11-10) — approved by Karthik with his answers folded in: `named` beats `harness`
+- v1 (2026-11-10) — approved by the owner with his answers folded in: `named` beats `harness`
   (AC5/AC6 swapped), Bash paths count as `named` only as whole words inside the call's
   window (research.md, answers 2026-11-10)
 - v1 (2026-11-10) — AC3: only a span's start is widened by the skew, not its end
   (research.md L1, found by the seed during the build)
 - v1 (2026-11-10) — AC9–AC12: an unassigned connection is `harness` when any registered
   profile lists its host, naming that client; AC10 covers sessions only (research.md Q5,
-  answered by Karthik)
+  answered by the owner)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -18,7 +19,7 @@ import (
 // query and returns the documented shape; its route and its command both call that method.
 func ReadDeps(ctx context.Context, r *store.Reader, vs ViewSettings) Deps {
 	return Deps{Ctx: ctx, Reader: r, Rules: vs.Rules, AttributionSkew: vs.Skew, Secrets: vs.Secrets,
-		Accounts: vs.Accounts, OrgLabel: vs.OrgLabel}.withCaches()
+		Accounts: vs.Accounts, OrgLabel: vs.OrgLabel, waitRuns: true}.withCaches()
 }
 
 // ParseSince reads the RFC 3339 time a range starts at. A time the store cannot compare,
@@ -41,10 +42,11 @@ func sinceText(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 const MaxSessions = 500
 
 // SessionsQuery asks for the sessions whose last activity is at or after Since, newest first,
-// at most Limit of them, and never more than MaxSessions.
+// at most Limit of them, and never more than MaxSessions; with Account, only that account's.
 type SessionsQuery struct {
-	Since time.Time
-	Limit int
+	Since   time.Time
+	Limit   int
+	Account string
 }
 
 // SessionsList is the answer of Sessions: the rows as GET /api/sessions gives them, and how
@@ -65,9 +67,16 @@ func (d Deps) Sessions(ctx context.Context, q SessionsQuery) (SessionsList, erro
 		return SessionsList{}, err
 	}
 	since := q.Since.UnixNano()
-	inRange := sort.Search(len(rows), func(i int) bool { return rows[i].Last < since })
-	out := SessionsList{Since: sinceText(q.Since), Total: inRange, Items: []sessionSummary{}}
-	rows = rows[:min(inRange, max(q.Limit, 0), MaxSessions)]
+	rows = rows[:sort.Search(len(rows), func(i int) bool { return rows[i].Last < since })]
+	in, err := d.inAccount(ctx, c, since, q.Account)
+	if err != nil {
+		return SessionsList{}, err
+	}
+	if in != nil {
+		rows = slices.DeleteFunc(rows, func(r store.SessionRow) bool { return !in.has(sessionIdent(r)) })
+	}
+	out := SessionsList{Since: sinceText(q.Since), Total: len(rows), Items: []sessionSummary{}}
+	rows = rows[:min(len(rows), max(q.Limit, 0), MaxSessions)]
 	ids, idents := make([]string, len(rows)), make([]store.SessionIdent, len(rows))
 	for i, r := range rows {
 		ids[i], idents[i] = sessionID(r), sessionIdent(r)
@@ -93,6 +102,9 @@ func (d Deps) Sessions(ctx context.Context, q SessionsQuery) (SessionsList, erro
 	items, _, err := d.summarizeRowsNoWait(ctx, c, ids, rows, now, d.newListRank())
 	if err != nil {
 		return SessionsList{}, err
+	}
+	for i := range items { // this output lists the models by name
+		slices.SortFunc(items[i].Models, timeline.CompareModels)
 	}
 	out.Items = append(out.Items, items...)
 	return out, nil

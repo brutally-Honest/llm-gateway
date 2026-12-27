@@ -419,7 +419,11 @@ func callHealth(ex store.ExchangeRow, side bool) CallHealth {
 		if side {
 			tone = "warn"
 		}
-		add(tone, "The provider answered "+h.Status+".")
+		who := "The provider"
+		if ex.GatewayError != "" && ex.TTFBNS == nil { // no answer came: this one is the gateway's own
+			who = "The gateway itself"
+		}
+		add(tone, who+" answered "+h.Status+".")
 	}
 	if ex.GatewayError != "" {
 		add("bad", "Gateway error: "+ex.GatewayError+".")

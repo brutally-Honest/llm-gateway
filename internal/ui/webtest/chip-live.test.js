@@ -78,3 +78,13 @@ test("aMarkInATurnsHeadChangesItsWordWhateverItWasBuiltFrom", async () => {
   updateTurn(box, turn({ hooks_only: true }), ctx);
   assert.deepEqual(chips(), ["No model calls"]);
 });
+
+// The server counts a model call the gateway could not complete among a turn's failures, and
+// leaves out one the provider answered with an error: the page counts each once.
+test("aFailedModelCallIsCountedOnceWhateverTheServerCounted", async () => {
+  const { failedCount } = await import("../web/story.js");
+  const bad = (n) => ({ ...step(n, []), errored: true, status: "502 Bad Gateway" });
+  const steps = [step(1, [failedTool("t1", 1, "npm test", "Error: one")]), bad(2)];
+  assert.equal(failedCount({ counts: { failed: 2 }, steps }), 2);
+  assert.equal(failedCount({ counts: { failed: 1 }, steps }), 2);
+});

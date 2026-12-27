@@ -110,6 +110,17 @@ func (c *CtxReader) SessionPage(after *SessionAfter, limit int) ([]SessionRow, e
 	return c.r.sessionsOn(c.q(), c.ctx, q, args...)
 }
 
+// SessionsSince lists the sessions with anything at or after since (unix ns), in SessionPage's
+// order. A row's last is that of its calls when it has any, so what came after them, a tool's
+// hooks or a changed file, is looked up beside it.
+func (c *CtxReader) SessionsSince(since int64) ([]SessionRow, error) {
+	return c.r.sessionsOn(c.q(), c.ctx, sessionSelect+` AND (last >= ? OR (principal_id, client, session_key) IN (
+		SELECT principal_id, client, session_key FROM hook_events h
+		WHERE session_key IS NOT NULL AND received_at >= ? AND `+liveHookH+`
+		UNION SELECT principal_id, client, session_key FROM effects
+		WHERE session_key IS NOT NULL AND at >= ? AND `+liveEffect("effects")+`))`+sessionOrder, since, since, since)
+}
+
 // SessionPageAt lists up to limit sessions in SessionRows order after skipping offset
 // rows, the same order SessionPage walks. offset must not be negative and limit must be
 // positive; an offset at or past the last row gives no rows.

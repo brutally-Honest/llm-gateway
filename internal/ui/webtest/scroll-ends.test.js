@@ -37,9 +37,9 @@ const FADED = [
   ".chapter .tx > .tx-b", // a turn's PROMPT and FINAL ANSWER
   ".call-reply.is-capped .tx-b", // a call's reply, capped until "Show all"
   ".diff",
-  ".sessions-page > .sp-list",
+  ".sl-screen > .sp-list",
   ".files-box", // the Files page's list and one file's history (spec 070)
-  ".sp-costs > .sp-card-body", // the cost by model table under the sessions list
+  ".sp-card-body", // the Sessions page's cost by model and Tools tables
 ];
 // Scrolling areas that are not inside a card: the turn list beside the story and a
 // dialog's own body, which scroll like a page.
@@ -97,6 +97,16 @@ test("eachScrollBoxKeepsItsPaddingAndNamesIt", () => {
   }
 });
 
+// the closing row of the cost table stays at the box's lower edge: the band stands over it
+test("theBandLeavesTheClosingRowInView", () => {
+  assert.equal(decl(".sp-costs > .sp-card-body::after").bottom, "var(--row)");
+  assert.equal(decl(".card-t tfoot td").position, "sticky");
+  assert.equal(decl(".card-t tfoot td").bottom, "0");
+  assert.equal(decl(".card-t thead th").position, "sticky");
+  assert.equal(decl(".card-t thead th").top, "0");
+  assert.equal(decl(".card-t").overflow, "visible", "the box scrolls, not the table");
+});
+
 // the band must fade to the colour the box is painted with, in light and dark alike: each
 // box that paints its own background names the same variable for the band
 test("theBandFadesToTheBoxBackground", () => {
@@ -111,4 +121,32 @@ test("uncappedBoxesHaveNoBand", () => {
     assert.equal(decl(sel)["max-height"], "none", `${sel} has no cap`);
     assert.equal(decl(`${sel}::after`).content, "none", `${sel}: no band`);
   }
+});
+
+// 074: a word that is only read out is position: absolute. In a box that scrolls and is not
+// positioned it is placed on the page, below everything, and the page scrolls into empty space.
+test("everyBoxThatScrollsHoldsItsHiddenWords", () => {
+  const boxes = new Set([".toc .scroll", ".tbox"]);
+  for (const [sels, d] of rules()) {
+    if (!/auto|scroll/.test([d.overflow, d["overflow-y"], d["overflow-x"]].join(" "))) continue;
+    for (const s of sels) if (!s.includes("::")) boxes.add(s);
+  }
+  // text of a call or a file, never a word of ours
+  const text = /(^|[\s>])pre(\.[\w-]+)*$|^\.diff$|\.tx-b$|^\.md |> \.diff$/;
+  assert.ok(boxes.size > 8, `found ${boxes.size}`);
+  for (const s of boxes) {
+    if (text.test(s)) continue;
+    const last = s.split(/[\s>]+/).at(-1);
+    assert.ok([s, last].some((x) => /relative|sticky|absolute|fixed/.test(decl(x).position ?? "")), `${s} scrolls inside and is not positioned`);
+  }
+});
+
+// 074: on every tab but the story the turn list does not make the page longer than the window.
+test("theTurnListAddsNoHeightBesideAShortTab", () => {
+  const short = (sel) => decl(`.session-page:has(#tp-story[hidden])${sel}`);
+  assert.equal(short("")["min-height"], "calc(100vh - var(--head-h) - var(--s4) - var(--s5))", "the window less the bar and the page's padding");
+  assert.deepEqual([short(" .toc").contain, short(" .toc").height], ["size", "100%"]);
+  assert.equal(short(" .cols").flex, "1 0 auto");
+  assert.equal(decl("main#app").padding, "var(--s4) var(--s5) var(--s5)");
+  assert.match(decl(".toc")["max-height"], /100vh/, "and beside the story it is a window high at most");
 });

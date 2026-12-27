@@ -34,7 +34,7 @@ function homeOf(node) {
 }
 
 // titleRow is a page's first row: the links back, the h1, and what stands at its right (the
-// range switch, Export). It returns { el, h1, setTrail }.
+// range switch, Export), one node or several. It returns { el, h1, setTrail }.
 export function titleRow({ title = "", trail = [], right = null } = {}) {
   const row = el("div", "title-row");
   const back = el("span", "title-trail");
@@ -50,7 +50,7 @@ export function titleRow({ title = "", trail = [], right = null } = {}) {
   row.append(back, h1);
   if (right) {
     const r = el("div", "title-right");
-    r.append(right);
+    r.append(...[right].flat());
     row.append(r);
   }
   return { el: row, h1, setTrail };
@@ -235,12 +235,14 @@ export function twoLines(first, second) {
   return box;
 }
 
-// pathNode is a path with its file name whole and its folder cut; all of it on hover.
+// pathNode is a path with its file name whole and its folder cut to "…/" when there is no room for
+// it; all of it on hover. The slash is a part of its own, so no cut takes it.
 export function pathNode(path, full = path) {
   const p = String(path || "");
   const i = p.replace(/\/$/, "").lastIndexOf("/");
   const box = el("span", "path");
-  if (i >= 0) box.append(el("span", "dir", p.slice(0, i + 1)));
+  // a folder no longer than its "…" would only lose by a cut
+  if (i >= 0) box.append(el("span", i > 2 ? "dir" : "dir whole", p.slice(0, i)), el("span", "sep", "/"));
   box.append(el("span", "name", p.slice(i + 1)));
   box.title = full;
   return box;
@@ -363,7 +365,7 @@ export function focusable(node) {
 // strip is a page's numbers. set(items) draws them and keeps each fact's node, so a live update
 // moves nothing and keeps the focus. An item is { key, value, label, title, loading, onClick,
 // expanded, controls, cls }: value is text or a node, loading shows a grey bar, never a 0, and
-// onClick makes the fact a button.
+// onClick makes the fact a button. An item with a node is that node, which draws itself.
 export function strip(label) {
   const root = el("section", "strip");
   root.setAttribute("aria-label", label);
@@ -375,6 +377,7 @@ export function strip(label) {
       const keep = new Set(items.map((i) => `${i.key}|${Boolean(i.onClick)}`));
       for (const k of [...made.keys()]) if (!keep.has(`${k}|${made.get(k).clicks}`)) made.delete(k);
       const nodes = items.map((i) => {
+        if (i.node) return i.node;
         let m = made.get(i.key);
         if (!m) {
           m = { clicks: Boolean(i.onClick), sig: "" };
@@ -440,6 +443,16 @@ export function factRow(items, cls = "") {
     dl.append(box);
   }
   return dl;
+}
+
+// BUSY_MS is how long an answer may take before a button shows that it waits for it. Under that a
+// spinner and its words would only flash.
+export const BUSY_MS = 400;
+
+// whenSlow runs show once a wait has lasted ms; the function it returns ends the wait.
+export function whenSlow(show, ms = BUSY_MS) {
+  const timer = setTimeout(show, ms);
+  return () => clearTimeout(timer);
 }
 
 // barNode is the grey bar in a number's place while the number is on its way.

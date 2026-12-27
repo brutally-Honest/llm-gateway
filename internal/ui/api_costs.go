@@ -40,8 +40,11 @@ type ModelCost struct {
 	CostSplit
 }
 
-// CostsQuery asks for the cost by model since a time.
-type CostsQuery struct{ Since time.Time }
+// CostsQuery asks for the cost by model since a time, of every call or of one account's sessions.
+type CostsQuery struct {
+	Since   time.Time
+	Account string
+}
 
 // CostsPage is the cost by model of a range (GET /api/costs). Total.Total is what
 // GET /api/today says for the same time.
@@ -92,13 +95,21 @@ func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 	if err != nil {
 		return CostsPage{}, err
 	}
+	in, err := d.inAccount(ctx, c, q.Since.UnixNano(), q.Account)
+	if err != nil {
+		return CostsPage{}, err
+	}
+	exs = stubsIn(exs, in)
 	var usages []*timeline.CallUsage
 	var subs map[string]bool
 	var usagesErr, subsErr error
 	var wg sync.WaitGroup
-	wg.Go(func() { usages, usagesErr = d.callUsages(ctx, c, exs) })
+	wg.Go(func() { usages, usagesErr = d.callUsages(ctx, exs) })
 	wg.Go(func() { subs, subsErr = d.subagentCalls(c, exs) })
 	wg.Wait()
+	if errors.Is(usagesErr, errReading) {
+		return CostsPage{}, errReading // whatever the headers say, asking again is the way on
+	}
 	if err := errors.Join(usagesErr, subsErr); err != nil {
 		return CostsPage{}, err
 	}
@@ -179,16 +190,15 @@ func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub) (map[s
 func mountCosts(api chi.Router, d Deps) { api.Get("/costs", d.getCosts) }
 
 func (d Deps) getCosts(w http.ResponseWriter, r *http.Request) {
-	since, err := ParseSince(r.URL.Query().Get("since"))
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
+	since, account, ok := rangeQuery(w, r)
+	if !ok {
 		return
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	page, err := d.Costs(ctx, CostsQuery{Since: since})
+	page, err := d.Costs(ctx, CostsQuery{Since: since, Account: account})
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, d.whileReading(err))
 		return
 	}
 	writeJSON(w, page)

@@ -13,7 +13,7 @@ const decls = rules.flatMap(({ sel, body }) => body.split(";").map((d) => ({ sel
 
 // offScale are the lengths in a value that are not a token, zero or a hairline.
 export function offScale(value) {
-  const plain = value.replace(/var\(--(s[1-6]|depth|head-h)(, *0)?\)/g, "").replace(/\bvar\(--pad-b\)/g, "");
+  const plain = value.replace(/var\(--(s[1-6]|head-h)(, *0)?\)/g, "").replace(/\bvar\(--pad-b\)/g, "");
   return [...plain.matchAll(/-?[\d.]+(px|rem|em|ch|lh|vh|vw|%)/g)].map((m) => m[0]).filter((l) => !/^-?(0|1|2|1\.5)px$/.test(l));
 }
 
@@ -35,11 +35,13 @@ test("everyGapAndPaddingIsOnTheSixSteps", () => {
   assert.deepEqual(offScale("10px 2px"), ["10px"], "the check sees a length off the scale");
 });
 
-test("everyBreakpointIsOneOfTheThree", () => {
+// 1400 is the sessions page's own: from there its two tables stand beside the list (074)
+test("everyBreakpointIsOneOfTheFour", () => {
   const seen = [...css.matchAll(/@media \(((?:min|max)-width): (\d+)px\)/g)];
   assert.equal(seen.length, (css.match(/@media[^{]*width/g) || []).length, "every width query has the plain form");
   assert.ok(seen.length > 3);
-  for (const [, side, px] of seen) assert.ok([640, 960, 1280].includes(Number(px) + (side === "max-width" ? 1 : 0)), `${side}: ${px}px`);
+  for (const [, side, px] of seen) assert.ok([640, 960, 1280, 1400].includes(Number(px) + (side === "max-width" ? 1 : 0)), `${side}: ${px}px`);
+  assert.equal(seen.filter(([, , px]) => px === "1400").length, 1);
 });
 
 test("everyColourIsAThemeToken", () => {
@@ -54,6 +56,6 @@ test("everyColourIsAThemeToken", () => {
 test("everyTokenThatIsUsedExists", () => {
   const defined = new Set([...css.matchAll(/(--[a-z0-9-]+):/g)].map((m) => m[1]));
   // set from the page's code, per element
-  for (const n of ["--v", "--peak", "--p", "--at", "--len", "--all", "--depth"]) defined.add(n);
+  for (const n of ["--v", "--peak", "--p", "--at", "--len", "--all"]) defined.add(n);
   for (const [, n] of css.matchAll(/var\((--[a-z0-9-]+)/g)) assert.ok(defined.has(n), `${n} is not defined`);
 });

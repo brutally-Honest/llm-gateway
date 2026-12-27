@@ -8,6 +8,7 @@ import { all, installDom, textOf, withClass } from "./dom-stub.js";
 
 installDom();
 const { createSessionPage, mergeView } = await import("../web/session-page.js");
+const { agentTree } = await import("../web/agents-view.js");
 
 const samples = new URL("../../../specs/070-agents-files-tools/samples/", import.meta.url);
 const sample = (name) => JSON.parse(readFileSync(new URL(name, samples), "utf8"));
@@ -75,7 +76,9 @@ test("theSwitchChangesTheListAndTheStory", () => {
   assert.equal(story(page).className, "story on-agents");
   assert.equal(sw.children[1].attrs["aria-pressed"], "true");
   assert.deepEqual(rail(page).map((b) => withClass(b, "p")[0].textContent), ["Map the API routes", "Check the docs", "Run the slow tests"]);
-  assert.equal(rail(page)[1].styleProps["--depth"], "1", "a nested agent is indented");
+  assert.deepEqual(rail(page).map((b) => withClass(b, "by").map((n) => n.textContent)), [[], ["Started by Map the API routes"], []], "a quiet second line says who started it");
+  assert.deepEqual(rail(page).map((b) => b.className), ["toc-item", "toc-item two", "toc-item"], "with the height of two lines");
+  assert.deepEqual(rail(page).map((b) => b.styleProps["--depth"]), [undefined, undefined, undefined], "nothing is indented");
   press(sw, 0);
   assert.equal(story(page).className, "story");
   assert.equal(rail(page).length, 5);
@@ -116,7 +119,12 @@ test("aGroupHasItsRunsBarsAndAWayBack", () => {
   const bars = withClass(group, "bar-run");
   assert.deepEqual(bars.map((b) => [b.styleProps["--at"], b.styleProps["--len"]]), [["60000", "120000"], ["330000", "30000"]]);
   assert.equal(withClass(page.el, "agents")[0].styleProps["--all"], "600000");
-  assert.equal(byId(page, "agent-a4c9e8b7").styleProps["--depth"], "1");
+  // one that another subagent started links to that one's card instead of the turn
+  const child = byId(page, "agent-a4c9e8b7");
+  assert.equal(child.styleProps["--depth"], undefined);
+  assert.doesNotMatch(textOf(child), /nested|Started in turn/);
+  withClass(child, "linkish").find((b) => b.textContent === "Started by Map the API routes").fire("click");
+  assert.equal(globalThis.document.activeElement, withClass(group, "fold")[0], "the focus is on that card");
   withClass(byId(page, "agent-a7b1d5e6"), "fold")[0].fire("click");
   assert.match(textOf(byId(page, "agent-a7b1d5e6")), /guessed .*did not name their agent/s);
   withClass(group, "linkish").find((b) => b.textContent === "Started in turn 1").fire("click");
@@ -351,6 +359,14 @@ test("aRedrawnStepKeepsTheFocus", () => {
   assert.deepEqual(step().focusOptions, { preventScroll: true });
 });
 
+// 074: the order of the export (AgentTree), and no subagent is ever left out
+test("eachSubagentIsFollowedByTheOnesItStarted", () => {
+  const order = (list) => agentTree(list.map(([id, parent]) => ({ id, parent }))).map(({ agent, starter }) => (starter ? `${agent.id}<${starter.id}` : agent.id));
+  assert.deepEqual(order([["review"], ["count"], ["hook", "review"], ["deep", "hook"], ["late", "review"]]), ["review", "hook<review", "deep<hook", "late<review", "count"]);
+  assert.deepEqual(order([["a", "gone"], ["b", "b"]]), ["a", "b"], "one whose starter is not listed stands with the main agent's");
+  assert.deepEqual(order([["a", "b"], ["b", "a"], ["c"]]), ["c", "a<b", "b<a"], "two that name each other still show");
+});
+
 test("anAgentThatMovesVanishesOrChangesParent", () => {
   const page = mount();
   press(headSwitch(page), 1);
@@ -367,8 +383,12 @@ test("anAgentThatMovesVanishesOrChangesParent", () => {
   v.agents[2] = { ...v.agents[2], hash: "moved", parent: "a7b1d5e6", depth: 6 };
   page.applyEvent(event(v, [v.agents[2]]));
   const child = byId(page, "agent-a4c9e8b7");
-  assert.equal(child.styleProps["--depth"], "4", "indented no further than four levels");
-  assert.match(textOf(child), /nested 6 deep/);
+  assert.match(textOf(child), /Started by Run the slow tests/);
+  assert.deepEqual(ids(), ["agent-a7b1d5e6", "agent-a4c9e8b7", "agent-a1f0c2d3"], "right after the one that started it");
+  // its words follow the other's name, whose change is not in its own hash
+  v.agents[0] = { ...v.agents[0], hash: "renamed", name: "Run them all" };
+  page.applyEvent(event(v, [v.agents[0]]));
+  assert.match(textOf(child), /Started by Run them all/);
 
   v.agents = v.agents.filter((a) => a.id !== "a1f0c2d3");
   page.applyEvent(event(v));

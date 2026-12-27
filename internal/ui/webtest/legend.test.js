@@ -17,7 +17,7 @@ const { HELP } = await import("../web/terms.js");
 const KEYS = Object.keys(TERMS);
 
 test("oneMapHoldsEveryTermWithAOneLineExplanation", () => {
-  // the words of design.md section 3 are all explained
+  // the words of docs/ui-design.md are all explained
   for (const k of ["session", "prompt", "turn", "model-call", "tool-call", "step", "side-call", "subagent", "context", "active", "failed", "check", "no-model-calls", "unmatched", "no-hooks", "api-cost", "at-least", "approx"]) assert.ok(TERMS[k], k);
   for (const k of KEYS) {
     assert.ok(TERMS[k].label && TERMS[k].text, k);
@@ -115,4 +115,22 @@ test("theContentsScrollAndMoveTheFocusWithoutChangingTheAddress", () => {
   assert.equal(document.activeElement.textContent, HELP[2].title);
   assert.deepEqual(links.map((a) => a.attrs["aria-current"]).filter(Boolean), ["true"]);
   assert.equal(links[2].attrs["aria-current"], "true");
+});
+
+// Help says the client's name where it says "your coding agent", also when the name comes after the
+// page; the tooltips read the same sentences.
+test("helpNamesTheClientTheServerNames", async (t) => {
+  const { setClients, termHelp } = await import("../web/terms.js");
+  t.after(() => setClients([]));
+  const help = createHelpPage();
+  const said = () => textOf(help.el).replace(/\s+/g, " ");
+  assert.match(said(), /Your coding agent talks to the model/);
+  const h2 = byTag(help.el, "h2");
+  setClients([{ id: "client-a", name: "Client A", command: "client-a" }]);
+  help.draw();
+  assert.match(said(), /Client A talks to the model through the gateway/);
+  assert.doesNotMatch(said(), /your coding agent/i);
+  assert.equal(termHelp("session"), "One conversation with Client A, from its start to its end.");
+  assert.equal(byTag(help.el, "h2").length, h2.length);
+  assert.ok(byTag(help.el, "h2").every((h, i) => h === h2[i]), "the headings stay, so a focus on one stays");
 });

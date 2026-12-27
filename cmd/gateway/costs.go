@@ -20,8 +20,12 @@ var runCosts readCmd = costsCommand
 func costsCommand(ctx context.Context, d deps) int {
 	var since string
 	var from time.Time
-	x, code, done := startRead(ctx, d, "costs", "costs [--since 30d] [--json] [--config <path>]",
-		func(f *flag.FlagSet) { f.StringVar(&since, "since", "30d", "whole days (30d) or an RFC 3339 time") },
+	var account accountFlag
+	x, code, done := startRead(ctx, d, "costs", "costs [--since 30d] [--account <name>] [--json] [--config <path>]",
+		func(f *flag.FlagSet) {
+			f.StringVar(&since, "since", "30d", "whole days (30d) or an RFC 3339 time")
+			account.define(f)
+		},
 		func(x *readRun) string {
 			if len(x.args) != 0 {
 				return "takes no arguments"
@@ -30,17 +34,17 @@ func costsCommand(ctx context.Context, d deps) int {
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return ""
+			return account.check(x)
 		})
 	if done {
 		return code
 	}
 	defer x.close()
-	page, err := x.ui.Costs(ctx, ui.CostsQuery{Since: from})
+	page, err := x.ui.Costs(ctx, ui.CostsQuery{Since: from, Account: account.name})
 	if err != nil {
 		return x.failRead(err)
 	}
-	return x.write("llm-gateway.costs", page, func(w io.Writer) { costsText(w, page) })
+	return x.write("llm-gateway.costs", page, func(w io.Writer) { costsText(w, page, &account) })
 }
 
 // costText is an amount as the page words it: "-" when no call of it has a price, and a
@@ -55,8 +59,8 @@ func costText(t cost.TotalJSON) string {
 	return "$" + t.USD
 }
 
-func costsText(w io.Writer, page ui.CostsPage) {
-	_, _ = fmt.Fprintf(w, "API-equivalent cost by model since %s\n\n", page.Since)
+func costsText(w io.Writer, page ui.CostsPage, account *accountFlag) {
+	_, _ = fmt.Fprintf(w, "API-equivalent cost by model since %s%s\n\n", page.Since, account.words())
 	if len(page.Items) == 0 {
 		_, _ = fmt.Fprintln(w, "No model calls.")
 		return

@@ -6,7 +6,7 @@ import { agentName, chipTitle, ownTraffic, subagentNamed, worded } from "./terms
 // story. Every row, count and sentence comes from the view; rows open the details dialog, and
 // a model call opens the call details dialog (spec 017 AC5).
 // ctx: { open(key, opener), callHref(exchangeId), noteOpener(node), showTurn(n),
-// place(elementId), tools, end }.
+// place(elementId), onSelect(tab), tools, end }.
 // ctx.tools is the Tools tab (tools-tab.js), which loads its own figures (spec 070).
 
 const TABS = [
@@ -281,7 +281,7 @@ const LABELS = 24;
 
 // chart is the main thread's context as one bar per turn (Karthik 2026-11-13, replacing
 // one bar per call): the bar is the context at the turn's last call over the peak, its
-// darker cap what the turn added since its first call. A bar shows that turn's calls in
+// cap what the turn added since its first call. A bar shows that turn's calls in
 // the list below.
 function chart(c, pick) {
   const box = el("div", "ctxchart");
@@ -425,6 +425,7 @@ export function createSideCard(ctx = {}) {
     }
     if (ctx.end) ctx.end.classList[lead && id === lead.id ? "remove" : "add"]("off");
     if (tools) tools.setOpen(id === "tools");
+    if (ctx.onSelect) ctx.onSelect(id);
   }
 
   specs.forEach((spec, i) => {

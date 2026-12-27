@@ -65,8 +65,13 @@ type rowFacts struct {
 	lookKinds  []timeline.LookKind
 	// heldLook is what a live view holds back while the last turn runs (051 D39)
 	heldLook []timeline.LookKind
+	// models are the session's known models, the main agent's most used first, then by use
+	models []string
 	// account is not named: a row gets the user's name for it when it is served (spec 064)
 	account timeline.Account
+	// turns are when each turn started and where its time went, for a range's time chart (074).
+	// Like the stats they are never changed, so they are shared, not copied.
+	turns []turnTime
 }
 
 // rowFactsOf reads a row's facts off a session view.
@@ -80,7 +85,7 @@ func rowFactsOf(v timeline.View) rowFacts {
 		prompts: o.Prompts, ran: o.UserCommands, agents: agents, mainCalls: o.Calls - len(v.SideCalls), sideCalls: len(v.SideCalls),
 		commands: o.Commands.Count, clockMS: o.Time.ClockMS,
 		look: len(o.NeedsLook) + o.MoreLook, lookKinds: o.LookKinds, heldLook: o.HeldLook,
-		account: o.Account,
+		account: o.Account, models: o.ModelsByOwner, turns: turnTimesOf(v),
 	}
 }
 
@@ -136,6 +141,9 @@ type DigestCache struct {
 	// accounts are the accounts of the memos seen since the start, by folder ("" is
 	// unknown): what the list's account filter offers (spec 064).
 	accounts map[string]timeline.Account
+	// facts are what a range's numbers need of each session, whether or not its memo is still in
+	// items (range_facts.go).
+	facts map[store.SessionIdent]sessionFacts
 
 	base context.Context
 	log  *zap.Logger
@@ -202,7 +210,7 @@ func cloneMemo(m digestMemo) digestMemo {
 	m.digest = cloneDigest(m.digest)
 	m.row.lookKinds = append([]timeline.LookKind(nil), m.row.lookKinds...)
 	m.row.heldLook = append([]timeline.LookKind(nil), m.row.heldLook...)
-	m.row.account.Orgs = slices.Clone(m.row.account.Orgs)
+	m.row.account.Orgs, m.row.models = slices.Clone(m.row.account.Orgs), slices.Clone(m.row.models)
 	return m
 }
 
@@ -251,6 +259,7 @@ func (c *DigestCache) store(e *digestEntry) {
 	if e.ver.Gen < c.minGen {
 		return
 	}
+	c.keepFactsLocked(e.id, factsFrom(e))
 	if a := e.memo.row.account; a.Label != "" && len(c.accounts) < maxSeenAccounts {
 		if c.accounts == nil {
 			c.accounts = map[string]timeline.Account{}
@@ -454,6 +463,13 @@ func (c *DigestCache) abandon(id store.SessionIdent, r *digestRun) {
 	}
 }
 
+// busy reports whether a session is being read or waits for its turn.
+func (c *DigestCache) busy() bool {
+	c.fmu.Lock()
+	defer c.fmu.Unlock()
+	return len(c.active) > 0
+}
+
 // run computes r, stores the result, and starts the queued follow-up if one was asked for.
 func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 	func() {
@@ -466,6 +482,9 @@ func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 			}
 		}()
 		if e, ok := c.lookup(id, r.ver); ok { // computed meanwhile
+			c.mu.Lock()
+			c.keepFactsLocked(id, factsFrom(e))
+			c.mu.Unlock()
 			r.res = e
 			return
 		}
@@ -475,13 +494,14 @@ func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 			c.computes.Add(-1) // read from disk, not computed
 		}
 		if err != nil {
-			// A recompute behind a stale read has nobody waiting, so this is its only trace.
+			// A recompute behind a stale read has nobody waiting, so this is its only trace. A
+			// range's numbers fail with this session, so it says which one it is.
 			// A cancel at shutdown, or a compute past buildTimeout, is not a failure of the
 			// compute, so it logs at Debug.
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				c.log.Debug("ui digest compute failed", zap.Error(err))
+				c.log.Debug("ui digest compute failed", zap.String("session", id.Key), zap.Error(err))
 			} else {
-				c.log.Warn("ui digest compute failed", zap.Error(err))
+				c.log.Warn("ui digest compute failed", zap.String("session", id.Key), zap.Error(err))
 			}
 			r.err = err
 			return
@@ -495,6 +515,9 @@ func (c *DigestCache) run(id store.SessionIdent, r *digestRun) {
 			c.disk.PutMemo(id, r.ver, m.eff, m)
 		}
 	}()
+	if r.err != nil && !errors.Is(r.err, context.Canceled) {
+		c.failFacts(id, r.ver)
+	}
 	c.fmu.Lock()
 	rs := c.active[id]
 	close(r.done)
@@ -526,5 +549,6 @@ func (c *DigestCache) purge(gen int64) {
 	defer c.mu.Unlock()
 	c.minGen = gen
 	c.ll.Init()
+	c.facts = nil
 	c.items = map[store.SessionIdent]*list.Element{}
 }

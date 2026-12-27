@@ -7,7 +7,7 @@ feature: 018-side-call-turns
 <!-- Answer by changing "(open)" to "(answered)" and writing the answer underneath. -->
 
 ## Decisions
-- D1 (2026-11-15) — Karthik: a fix branch built by hand, no agent-loop kit (no /al-*
+- D1 (2026-11-15) — the owner: a fix branch built by hand, no agent-loop kit (no /al-*
   commands), so spec.md stays a draft with no approval stamps and there is no tasks.md.
 - D2 (2026-11-15) — Evidence (below): both kinds send the same body as a real main-thread
   call (system prompt, 28 tools, max_tokens, thinking, metadata keys, output_config,
@@ -41,7 +41,7 @@ feature: 018-side-call-turns
   summary that followed each notification used to absorb its hook and hide this. Simplest
   reading kept: the side-call fix stands; the notification turn is its own follow-up on
   the roadmap (a profile rule naming a system-role task notification as a turn's prompt).
-- D7 (2026-11-15) — Karthik: fix D6 on this branch (AC7–AC11). Evidence, the real store
+- D7 (2026-11-15) — the owner: fix D6 on this branch (AC7–AC11). Evidence, the real store
   (read-only): 21 prompt hooks whose prompt starts `<task-notification>`, in 4 sessions
   (9980399c 3, b9a0bc1b 3, f478826f 3, 2fff4047 12). Every one:
   - came 0–7 s after the session's last main call ended, and that call had asked for 1–4
@@ -69,7 +69,7 @@ feature: 018-side-call-turns
   as a background hooks-only turn. A call now takes every notice in its one-second window
   (a background turn's text is their notices, in order); the gateway test sends two at once.
   If an answering call ever starts outside the one-second window, the notice falls back to
-  a background turn with no needs-a-look, which is the accepted failure mode (Karthik,
+  a background turn with no needs-a-look, which is the accepted failure mode (the owner,
   2026-11-15).
 
 ## Notes
@@ -105,7 +105,7 @@ Found by the content hash of each marker's user message:
 - Effect today, session 9980399c (121 calls): 13 turns, of which turns 3, 8, 10 and 13 are
   away summaries and turn 12 a suggestion; its row counts 13 prompts, 119 main calls and 2
   side calls (quota probe, title generation).
-- Wrap-up (2026-11-15). Karthik accepted both fixes after the real-store checks in Chrome,
+- Wrap-up (2026-11-15). The owner accepted both fixes after the real-store checks in Chrome,
   light and dark (the old build 3b41bf7 on a copy of the store beside the fixed build on
   the real gateway). Built by hand, no agent-loop kit (D1); spec.md stays a draft.
   - Side calls (AC1–AC6): 30 away summaries and 11 prompt suggestions in 10 sessions are

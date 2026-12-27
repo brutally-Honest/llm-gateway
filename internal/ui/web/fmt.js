@@ -61,6 +61,15 @@ export function dur(ms) {
   return `${Math.floor(m / 60)}h ${two(m % 60)}m`;
 }
 
+// durShort is dur where little room is: whole minutes from ten on (49m), hours with minutes
+// (1h 52m), and whole hours from a hundred (312h).
+export function durShort(ms) {
+  if (ms === null || ms === undefined || ms < 599500) return dur(ms);
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m}m`;
+  return m < 6000 ? `${Math.floor(m / 60)}h ${two(m % 60)}m` : `${num(Math.round(m / 60))}h`;
+}
+
 // num renders a count with digit grouping; "—" when unknown, never 0.
 export const num = (n) => (n === null || n === undefined ? DASH : Number(n).toLocaleString("en-US"));
 

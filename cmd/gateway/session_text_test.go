@@ -80,7 +80,7 @@ func TestSessionsText_Rows(t *testing.T) {
 	}
 	list.Items[5].Pending = true
 	var b bytes.Buffer
-	sessionsText(&b, list)
+	sessionsText(&b, list, &accountFlag{})
 	at := shownAt(t)
 	check(t, b.String(), "Sessions since "+at+": 6 of 9\n\n"+
 		"LAST ACTIVITY STATE PROMPTS COMMANDS ! COMMANDS SUBAGENTS COST ID TITLE\n"+
@@ -187,7 +187,7 @@ func TestSessionsCommand_DefaultsAndCap(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != exitOK || len(doc.Items) != sessionsDefaultLimit {
 		t.Errorf("default limit: exit %d, %d rows, %v", code, len(doc.Items), err)
 	}
-	want := "Usage: gateway sessions [--since 7d] [--limit N, up to 500] [--json] [--config <path>]\n"
+	want := "Usage: gateway sessions [--since 7d] [--limit N, up to 500] [--account <name>] [--json] [--config <path>]\n"
 	if code, out := run("--help"); code != exitOK || out != want {
 		t.Errorf("help: exit %d, %q", code, out)
 	}

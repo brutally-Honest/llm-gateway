@@ -61,7 +61,7 @@ test("noOtherModuleFormatsATimeOrANumber", () => {
 });
 
 test("noPageUsesAWordTheDesignReplaced", () => {
-  // the words of design.md section 3. Names in code, addresses and API fields keep the old ones;
+  // the words of docs/ui-design.md. Names in code, addresses and API fields keep the old ones;
   // text on screen is a string with a space or a capital in it
   const old = /\b(hooks only|hooks-only|ungrouped|unassigned|harness|exchanges?|sub-agents?|preview or raw)\b/i;
   const seen = [];
@@ -97,7 +97,7 @@ test("theHelpPageNamesOnlyTermsThatExistAndLeavesNoneOfItsWordsOut", () => {
   const keys = T.HELP.flatMap((s) => s.terms || []);
   assert.equal(new Set(keys).size, keys.length);
   for (const k of keys) assert.ok(T.TERMS[k], k);
-  assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "What is not here", "Keyboard", "Commands"]);
+  assert.deepEqual(T.HELP.map((s) => s.title), ["How it works", "Words", "Marks and colors", "Cost and tokens", "Where the time went", "What is not here", "Keyboard", "Commands"]);
 });
 
 // the server's fixed phrases are said in the page's words; the same letters in a name, a path or an

@@ -71,11 +71,11 @@ macOS from here. The macOS job is the first check there (AC7).
   (`docs/install.md` "Releases"). It still runs the install.sh that the curl line
   serves from main. "Upgrade over it once" is read as running the same install again
   over the running gateway (024 B2's path), then doctor.
-  Update (2026-11-21, Karthik's review): the draft and `gh release download` smoke test
+  Update (2026-11-21, the owner's review): the draft and `gh release download` smoke test
   is replaced by a release candidate. Tag `vX.Y.Z-rc.N` and publish it as a pre-release.
   Smoke-test it with the real curl line, pinned to the rc, with no gh and no
   `LLM_GATEWAY_BASE_URL`. On a failure, fix and make rc.N+1. When it is clean, tag
-  `vX.Y.Z` on the same commit and make a draft that Karthik publishes. D8 and D9 hold
+  `vX.Y.Z` on the same commit and make a draft that the owner publishes. D8 and D9 hold
   the checks behind this.
 - D8 (2026-11-21) — install.sh and release candidates:
   - **"latest" ignores pre-releases.** With no version argument, install.sh downloads
@@ -139,7 +139,7 @@ macOS from here. The macOS job is the first check there (AC7).
     `sent[...] == Hash` dedup is removed. The timer firing on its own stays covered by
     the other hook-window tests in `hub_hook_test.go`.
 - D12 (2026-11-21) — The macOS job tested on Node 24, not 22. Found on the green run
-  44864079366, through Karthik's question about why the Linux log was longer (web-test:
+  44864079366, through the owner's question about why the Linux log was longer (web-test:
   697 lines against 123). Node 22 prints TAP when not on a terminal, about 6 lines a
   test, while Node 24 printed the spec format, one line a test.
   - Cause: setup-node put 22.23.4 on PATH ("Found in cache"). The macOS step then put
@@ -147,7 +147,7 @@ macOS from here. The macOS job is the first check there (AC7).
     own Node 24. The job's version step printed `v24.22.2`. The run was still valid
     (24 meets ADR 0013's 22.12 floor), but the two OSes tested different Node versions,
     against D3.
-  - Fix (Karthik chose C of A: reorder the steps, B: a bash-only temp folder,
+  - Fix (the owner chose C of A: reorder the steps, B: a bash-only temp folder,
     C: Homebrew's bash folder): put only `$(brew --prefix bash)/bin` first, which holds
     bash and bashbug. jq and shellcheck are still found through `/opt/homebrew/bin`,
     which the runner already has on PATH.

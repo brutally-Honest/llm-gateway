@@ -102,14 +102,14 @@ The same loopback rule existed three times, with different coverage:
   section, so each got a short one (`### Known limits` under README's Install,
   `## Known limits` before docs/install.md's Troubleshooting). AGENTS.md is unchanged:
   its only line on this is the rule itself, which now holds.
-- D9 (2026-11-20) — Karthik, at the real-check accept: docs/install.md, the Claude Code
+- D9 (2026-11-20) — the owner, at the real-check accept: docs/install.md, the Claude Code
   client page and docker-compose.yml now say the native install is the supported path,
   and that the compose gateway is limited. It sees file effects only for folders
   mounted at the same path as on the host (ADR 0014: the gateway must run on the host
   for the sensors), and on macOS it needs Docker Desktop's "Enable host networking" (D3).
 
 ## Notes
-- Real check (2026-11-20, build 45a4309, accepted by Karthik). `gateway install --yes`
+- Real check (2026-11-20, build 45a4309, accepted by the owner). `gateway install --yes`
   upgraded a8807a7 → 45a4309, and `gateway doctor` passed every required check. A copy of
   the real config with line 9 changed to `listen_addr: 0.0.0.0:7197` was refused three
   times with the same text, `listen_addr "0.0.0.0:7197": not loopback: v1 has no auth,
