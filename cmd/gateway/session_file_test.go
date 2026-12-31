@@ -1,0 +1,179 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/appsession"
+	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/hooks"
+)
+
+// sessionView is what the tests read of /api/sessions/{id}/view.
+type sessionView struct {
+	Overview struct {
+		Title   string
+		Calls   int
+		Source  string
+		Version string `json:"client_version"`
+		Note    string `json:"source_note"`
+		Trouble string `json:"source_trouble"`
+		Look    []any  `json:"needs_look"`
+		Tokens  json.RawMessage
+	}
+	Turns []struct {
+		Prompt, Answer string
+		AnswerSource   string `json:"answer_source"`
+		AnswerCall     int    `json:"answer_call"`
+		End            *struct{ Word string }
+		HookTools      []struct{ Chip string } `json:"hook_tools"`
+		Steps          []struct {
+			Tools []struct{ Chip string }
+		}
+	}
+	Agents []struct{ ID string }
+}
+
+func postAppHook(t *testing.T, api string, payload map[string]any) {
+	t.Helper()
+	b, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, api+claudecode.HooksPath(), strings.NewReader(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(hooks.SourceHeader, core.SourceApp)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+}
+
+func fetch(t *testing.T, u string, into any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %d %s", u, res.StatusCode, b)
+	}
+	if err := json.Unmarshal(b, into); err != nil {
+		t.Fatalf("GET %s: %v: %s", u, err, b)
+	}
+}
+
+// Spec 076 AC8, AC10, AC13, AC15, AC21, AC22 through the running gateway: an app session has its
+// prompt, tools and the Stop event's text at once, and its calls, tokens and subagent once the
+// session file has them.
+func TestRun_AppSession(t *testing.T) {
+	home := t.TempDir()
+	config := filepath.Join(home, "claude-config")
+	g, api := startCapturing(t, captureEnv(t.TempDir(), jsonUpstream(t), map[string]string{
+		"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", claudecode.ConfigDirEnv: config,
+	}), nil)
+	defer g.stop()
+	page := "http://" + uiAddr(g)
+
+	const key = "11111111-1111-4111-8111-111111111111"
+	path := filepath.Join(config, "projects", "shop", key+".jsonl")
+	sub := filepath.Join(config, "projects", "shop", key, "subagents", "agent-a1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(sub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hook := func(name string, more map[string]any) {
+		p := map[string]any{"hook_event_name": name, "session_id": key, "transcript_path": path, "cwd": "/home/ada/shop"}
+		for k, v := range more {
+			p[k] = v
+		}
+		postAppHook(t, api, p)
+	}
+	view := func(ok func(v sessionView) bool) (v sessionView) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			v = sessionView{}
+			fetch(t, page+"/api/sessions/"+url.PathEscape(sessionIDOf(t, page, key))+"/view", &v)
+			if ok(v) || time.Now().After(deadline) {
+				return v
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	start := time.Now()
+	hook("UserPromptSubmit", map[string]any{"prompt": "Tidy the shop"})
+	hook("PreToolUse", map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}})
+	hook("PostToolUse", map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}, "duration_ms": 5})
+	hook("SubagentStop", map[string]any{"agent_id": "a1", "agent_type": "Explore", "agent_transcript_path": sub, "last_assistant_message": "Found it."})
+	hook("Stop", map[string]any{"last_assistant_message": "All tidy."})
+
+	v := view(func(v sessionView) bool { return len(v.Turns) == 1 && v.Turns[0].Answer != "" })
+	if len(v.Turns) != 1 {
+		t.Fatalf("turns = %+v", v.Turns)
+	}
+	turn := v.Turns[0]
+	if turn.Answer != "All tidy." || turn.AnswerSource != "hook" || turn.End != nil || len(turn.HookTools) != 1 || turn.HookTools[0].Chip != "ok" {
+		t.Errorf("turn before the file = %+v", turn)
+	}
+	if v.Overview.Source != "app" || v.Overview.Note == "" || v.Overview.Trouble != "" || len(v.Overview.Look) != 0 || v.Overview.Title != "Tidy the shop" {
+		t.Errorf("overview before the file = %+v", v.Overview)
+	}
+
+	f := appsession.New(key, "", start.Add(10*time.Millisecond))
+	f.Prompt("Tidy the shop")
+	f.Call(appsession.Call{ID: "msg_1", Tools: []appsession.Tool{{ID: "tu1", Name: "Bash", Input: map[string]any{"command": "true"}, Result: "ok"}},
+		Usage: appsession.Usage{Input: 100, Output: 10}})
+	f.Call(appsession.Call{ID: "msg_2", Text: "All tidy.", Usage: appsession.Usage{Input: 7, Output: 3}})
+	s := appsession.New(key, "a1", start.Add(20*time.Millisecond))
+	s.Prompt("Look around")
+	s.Call(appsession.Call{ID: "msg_s", Text: "Found it.", Usage: appsession.Usage{Input: 1, Output: 1}})
+	for p, b := range map[string][]byte{sub: s.Bytes(), path: f.Bytes()} {
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook("Stop", map[string]any{"last_assistant_message": "All tidy."})
+	v = view(func(v sessionView) bool { return v.Overview.Calls == 3 && v.Overview.Version != "" })
+	if v.Overview.Calls != 3 || v.Overview.Version != appsession.Version || len(v.Overview.Look) != 0 || len(v.Agents) != 1 || v.Agents[0].ID != "a1" {
+		t.Errorf("overview with the file = %+v, agents %+v", v.Overview, v.Agents)
+	}
+	if len(v.Turns) != 1 || v.Turns[0].AnswerSource != "" || v.Turns[0].AnswerCall == 0 || len(v.Turns[0].HookTools) != 0 {
+		t.Errorf("turns with the file = %+v", v.Turns)
+	}
+}
+
+// sessionIDOf is the page's id of the session with that key.
+func sessionIDOf(t *testing.T, page, key string) string {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var list struct {
+			Items []struct{ ID string }
+		}
+		fetch(t, page+"/api/sessions", &list)
+		for _, s := range list.Items {
+			if b, err := base64.RawURLEncoding.DecodeString(s.ID); err == nil && strings.Contains(string(b), key) {
+				return s.ID
+			}
+		}
+	}
+	t.Fatal("the session is not in the list")
+	return ""
+}
