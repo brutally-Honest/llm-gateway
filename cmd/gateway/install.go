@@ -41,6 +41,8 @@ Usage:
   gateway time [flags]         where the time in turns went (--since 7d, --account <name>, --source terminal|app, --json)
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
+  gateway keep-days [N|forever]
+                               show or set how many days data is kept (asks first; --json)
   gateway help                 this text (also -h, --help)
   gateway --version            print the version
 
