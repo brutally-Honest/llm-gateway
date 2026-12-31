@@ -28,5 +28,13 @@
   is saved and the answer says so; when saving fails, the reservation is given back.
 - **D12** (2026-12-31) — `/healthz` carries `keep_days`, its source and the next cleanup, so the command and doctor
   can ask a running gateway also when the UI is off.
+- **D13** (2026-12-31) — An attribute a tag may carry is `name="value"` on the tag's own line. Words without
+  quotes after a tag's name are a person's text about the tag, so they are left as typed.
+- **D14** (2026-12-31) — The title of a message sent "while you were working:" is now "(system) message from another
+  session" in the JSON export too, with the turn's hash. Two golden files changed in those two lines
+  only; turns, calls and their order are the same, so the export stays version 1.
+- **D15** (2026-12-31) — `upgrade-check.py` finds a session with a prompt by the prompt hook in the copy, never by asking
+  the new gateway: a gateway that showed no turns at all would else be skipped, not failed.
 
 ## Notes
+- The full race run over the touched packages found D14; the related tests alone had not.
