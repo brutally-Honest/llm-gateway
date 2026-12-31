@@ -36,6 +36,9 @@ const WORDS = {
   step: { label: "Step", text: "One model call of a turn, with the tool calls it asked for." },
   subagent: { label: "Subagent", text: "A helper that an agent started for one task. Its calls are kept apart from the main agent's." },
   "side-call": { label: "Side call", text: "A call the agent makes for itself, such as naming the session or shortening a long conversation. It counts in the cost." },
+  terminal: { label: "Terminal", text: "A session in a terminal or an editor. Its calls pass through the gateway." },
+  app: { label: "App", text: "A session in a desktop app's code tab. Its calls do not pass through the gateway: answers and tokens are read from the session file the agent writes, and network connections are not recorded." },
+  rebuilt: { label: "Rebuilt", text: "A request of an app session, put together from the session file. It says what was sent, but is not the exact bytes: headers are not in it." },
   context: { label: "Context", text: "What the model was sent in a call, in tokens. It usually grows during a session." },
 };
 
@@ -99,7 +102,7 @@ export const HELP = [
   { id: "marks", title: "Marks and colors", terms: terms(MARKS) },
   { id: "cost", title: "Cost and tokens", terms: terms(COST) },
   { id: "time", title: "Where the time went", text: ["The bar on the Sessions page splits the time inside the turns that started in the range into three parts, which add up to all of it. Sessions that run side by side each count. The time between turns is not counted."], terms: terms(TIME) },
-  { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in a desktop app or in an IDE, or started while the gateway was not running. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
+  { id: "missing", title: "What is not here", text: ["Sessions that do not go through the gateway are not recorded: those in a terminal opened before the install, in an IDE, or started while the gateway was not running. A desktop app's code sessions are recorded only if that was turned on at install. Secrets inside prompts and files are stored as they were sent. Nothing is uploaded."] },
   { id: "keyboard", title: "Keyboard", keys: [["/", "Jump to the search box, on Sessions and Files."], ["↑ ↓ then Enter", "Pick a session and open it."], ["j k", "Next and previous turn on a session page."], ["↑ ↓", "Previous and next call, while a call is open."], ["Esc", "Close a dialog or an open call, or leave a search box."], ["Backspace", "Go to Sessions, from any page but Sessions and a session."], ["?", "Open this page."]] },
   { id: "commands", title: "Commands", text: ["Is something missing? Run `gateway doctor` in a terminal. It checks the setup and says how to fix it.", "Most of what these pages show is also there as a command: run `gateway help`."] },
 ];
