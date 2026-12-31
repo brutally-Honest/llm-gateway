@@ -1,0 +1,32 @@
+"""Made-up test upstream (test/container): every POST gets one fixed reply of the model it asked for."""
+import http.server
+import itertools
+import json
+import sys
+
+number = itertools.count(1)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        body = json.dumps({
+            "id": f"msg_made_up_{next(number)}", "type": "message", "role": "assistant",
+            "model": asked.get("model", "claude-fake-1"),
+            "content": [{"type": "text", "text": "A made-up reply from the test upstream."}],
+            "stop_reason": "end_turn", "stop_sequence": None,
+            "usage": {"input_tokens": 12, "output_tokens": 9},
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
