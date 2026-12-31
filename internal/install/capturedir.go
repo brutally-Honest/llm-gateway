@@ -5,12 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/configedit"
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 )
 
@@ -195,68 +194,6 @@ func captureNote(p Paths, dir, shell string) string {
 		p.tilde(dir) + ", so that one is left as it is, not moved or deleted."
 }
 
-// captureLine is the line that sets capture.dir, double-quoted.
-func captureLine(dir string) string { return "dir: " + strconv.Quote(dir) }
-
-var (
-	topCapture = regexp.MustCompile(`^capture[ ]*:[ ]*(#.*)?$`)
-	anyCapture = regexp.MustCompile(`^["']?capture["']?[ ]*:`)
-	anchorish  = regexp.MustCompile(`(^|[\s:\[{,-])[&*][A-Za-z0-9_]|<<[ ]*:|(^|\s)![^\s]`)
-)
-
-// withCaptureDir returns text with capture.dir set to dir, keeping every other line, or
-// why it cannot do that safely (spec 052 D4). Block style only: a top-level capture:
-// mapping gets dir as its first child; no capture: at all gets a block appended.
-func withCaptureDir(text, dir string) (string, string) {
-	if strings.Contains(text, "\r") {
-		return "", "it has Windows line endings"
-	}
-	lines := strings.Split(text, "\n")
-	at := -1
-	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "#") {
-			continue
-		}
-		if anchorish.MatchString(l) {
-			return "", "it uses anchors, aliases or tags"
-		}
-		if strings.HasPrefix(l, "\t") || strings.HasPrefix(l, "---") || strings.HasPrefix(l, "...") {
-			return "", "it uses tabs or several documents"
-		}
-		if anyCapture.MatchString(l) {
-			if at >= 0 {
-				return "", "it names capture twice"
-			}
-			at = i
-		}
-	}
-	if at < 0 {
-		out := strings.TrimRight(text, "\n")
-		if out != "" {
-			out += "\n\n"
-		}
-		return out + "# Where captures are stored, written by `gateway install` (docs/install.md).\ncapture:\n  " + captureLine(dir) + "\n", ""
-	}
-	if !topCapture.MatchString(lines[at]) {
-		return "", "its capture: is not a plain block mapping"
-	}
-	for j := at + 1; j < len(lines); j++ {
-		t := strings.TrimSpace(lines[j])
-		if t == "" || strings.HasPrefix(t, "#") {
-			continue
-		}
-		indent := lines[j][:len(lines[j])-len(strings.TrimLeft(lines[j], " "))]
-		if indent == "" || strings.HasPrefix(t, "-") || strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
-			return "", "its capture: is not a block mapping"
-		}
-		out := append([]string{}, lines[:at+1]...)
-		out = append(out, indent+captureLine(dir))
-		out = append(out, lines[at+1:]...)
-		return strings.Join(out, "\n"), ""
-	}
-	return "", "its capture: is empty"
-}
-
 // captureEdit plans the write of capture.dir into the existing config at path, whose
 // loaded form is cfg. It returns the new text, or "" and why not. The edit is loaded
 // back with the same loader and must differ from cfg in capture.dir only.
@@ -264,7 +201,7 @@ func captureEdit(e *Env, path string, old []byte, cfg config.Config, dir string)
 	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
 		return "", "it is a symlink"
 	}
-	text, why := withCaptureDir(string(old), dir)
+	text, why := configedit.AddCaptureDir(string(old), dir)
 	if why != "" {
 		return "", why
 	}
@@ -296,5 +233,5 @@ func handEdit(p Paths, dir, why string) string {
 		"    Add this line under capture: yourself,\n"+
 		"    so the service and purge use one folder:\n"+
 		"        %s",
-		p.tilde(p.Config), why, captureLine(dir))
+		p.tilde(p.Config), why, configedit.CaptureDirLine(dir))
 }

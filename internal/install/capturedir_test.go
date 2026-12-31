@@ -207,27 +207,6 @@ func TestInstallLeavesFlowStyleCapture(t *testing.T) {
 	}
 }
 
-// Anchors, tabs and a non-mapping capture are refused too.
-func TestWithCaptureDirRefusals(t *testing.T) {
-	for name, text := range map[string]string{
-		"anchor":      "base: &b\n  x: 1\ncapture:\n  workers: 1\n",
-		"empty":       "capture:\nlog_level: debug\n",
-		"list":        "capture:\n  - a\n",
-		"quoted key":  "\"capture\": {}\n",
-		"inline":      "capture: null\n",
-		"two":         "capture:\n  workers: 1\ncapture:\n  workers: 2\n",
-		"crlf":        "listen_addr: 127.0.0.1:1\r\n",
-		"tab":         "capture:\n\tworkers: 1\n",
-		"doc marker":  "---\nlisten_addr: 127.0.0.1:1\n",
-		"anchor tag":  "capture: &c\n  workers: 1\n",
-		"alias value": "a: *x\n",
-	} {
-		if out, why := withCaptureDir(text, "/d"); why == "" {
-			t.Errorf("%s: edited to %q", name, out)
-		}
-	}
-}
-
 // AC4: a capture.dir the user set is left alone: no write, no .bak.
 func TestInstallLeavesSetCaptureDir(t *testing.T) {
 	f := newFake(t, "linux")

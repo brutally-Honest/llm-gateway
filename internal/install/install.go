@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/configedit"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 )
 
@@ -326,7 +327,7 @@ effects:
 capture:
   %s
 `, d.ListenAddr, d.UI.ListenAddr, d.Effects.Network.HTTPProxyAddr, d.Effects.Network.SocksProxyAddr,
-		sandbox, captureLine(dir))
+		sandbox, configedit.CaptureDirLine(dir))
 }
 
 func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, app appChoice, aside string, stateErr error) (plan, config.Config, error) {
