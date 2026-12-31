@@ -125,16 +125,18 @@ func (p *Pruner) ClearResult() {
 	}
 }
 
-// begin reserves the one run for source; false if one is running.
-func (p *Pruner) begin(source string) bool {
+// begin reserves the one run for source and returns the status it replaces; false if one
+// is running.
+func (p *Pruner) begin(source string) (before PruneStatus, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.st.State == PruneRunning {
-		return false
+		return PruneStatus{}, false
 	}
+	before = p.st
 	p.st = PruneStatus{State: PruneRunning, Source: source, Phase: store.PhasePrepare,
 		StartedAt: p.now().UTC().Format(time.RFC3339)}
-	return true
+	return before, true
 }
 
 // progress records where the running cleanup is. The loose and free phases have no
@@ -176,9 +178,45 @@ func (p *Pruner) end(res store.PruneResult, err error) {
 // when base is cancelled: the server's shutdown. limit bounds it. after, when set, runs when
 // it ends.
 func (p *Pruner) Start(base context.Context, cutoff time.Time, limit time.Duration, after func()) error {
-	if !p.begin(SourcePage) {
-		return store.ErrPruneRunning
+	r, err := p.Reserve(SourcePage)
+	if err != nil {
+		return err
 	}
+	r.Start(base, cutoff, limit, after)
+	return nil
+}
+
+// Reservation is the one cleanup, held for a caller that has something to do before it
+// starts (spec 075 D11). It must end with Start, Run or Release.
+type Reservation struct {
+	p      *Pruner
+	before PruneStatus
+}
+
+// Reserve holds the one cleanup for source; store.ErrPruneRunning if one is running.
+func (p *Pruner) Reserve(source string) (*Reservation, error) {
+	before, ok := p.begin(source)
+	if !ok {
+		return nil, store.ErrPruneRunning
+	}
+	return &Reservation{p: p, before: before}, nil
+}
+
+// Release gives the reservation back: no cleanup ran, and the status is what it was.
+func (r *Reservation) Release() {
+	r.p.mu.Lock()
+	r.p.st = r.before
+	r.p.mu.Unlock()
+}
+
+// Run is Pruner.Run on the reservation.
+func (r *Reservation) Run(ctx context.Context, cutoff time.Time) (store.PruneResult, error) {
+	return r.p.run(ctx, cutoff)
+}
+
+// Start is Pruner.Start on the reservation.
+func (r *Reservation) Start(base context.Context, cutoff time.Time, limit time.Duration, after func()) {
+	p := r.p
 	if base == nil {
 		base = context.Background()
 	}
@@ -201,7 +239,6 @@ func (p *Pruner) Start(base context.Context, cutoff time.Time, limit time.Durati
 		}
 		return nil
 	})
-	return nil
 }
 
 // Wait waits up to d for the runs Start began; it reports whether they ended.
@@ -234,7 +271,7 @@ func (p *Pruner) Plan(ctx context.Context, cutoff time.Time) (store.PrunePlan, e
 // source says who asks (SourceSchedule, SourceCLI); it shows in Status. A run while another
 // is running gets store.ErrPruneRunning and leaves the status alone.
 func (p *Pruner) Run(ctx context.Context, cutoff time.Time, source string) (store.PruneResult, error) {
-	if !p.begin(source) {
+	if _, ok := p.begin(source); !ok {
 		return store.PruneResult{Cutoff: cutoff}, store.ErrPruneRunning
 	}
 	return p.run(ctx, cutoff)

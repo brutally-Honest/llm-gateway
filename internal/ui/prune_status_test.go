@@ -98,7 +98,7 @@ func TestPruneStatusResultStaysUntilPreview(t *testing.T) {
 	g := newGate(store.PhaseHide)
 	at := g.at
 	e.p.onProgress = g.hook
-	if !e.p.begin(SourceSchedule) {
+	if _, ok := e.p.begin(SourceSchedule); !ok {
 		t.Fatal("reserve")
 	}
 	go func() { _, _ = e.p.run(context.Background(), cutoff30(t, e)) }()

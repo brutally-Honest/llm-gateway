@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/secretscan"
 	"github.com/brutally-honest/llm-gateway/internal/store"
@@ -90,6 +91,8 @@ type Deps struct {
 	// Pruner runs cleanups by age (spec 061, ADR 0028); nil leaves the cleanup routes
 	// unmounted. The server passes the one it also gives the schedule.
 	Pruner *Pruner
+	// Keep is how long data is kept (spec 075); nil, or no Pruner, leaves its routes unmounted.
+	Keep *keepdays.Setting
 }
 
 // ClientRules is the client-specific knowledge the UI needs, implemented by a client
@@ -194,6 +197,7 @@ func newRouter(d Deps, extra ...func(chi.Router)) chi.Router {
 			mountTime(api, d)
 		}
 		mountPrune(api, d)
+		mountKeep(api, d)
 		if d.Hub != nil {
 			mountStreams(api, d)
 		}
