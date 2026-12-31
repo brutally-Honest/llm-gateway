@@ -97,9 +97,10 @@ export function lookChips(kinds) {
 
 // segment is the switch: one of two to four choices. options are { value, text, title }; onPick
 // runs for a choice that is not the current one. set(value) shows a choice, setText(value, text)
-// changes a label (a count in it), option(value) is its button.
-export function segment({ label, options, value, onPick, small = false }) {
-  const root = el("div", small ? "seg-group sm" : "seg-group");
+// changes a label (a count in it), option(value) is its button. equal gives every choice the
+// width of the widest, picked or not.
+export function segment({ label, options, value, onPick, small = false, equal = false }) {
+  const root = el("div", ["seg-group", small ? "sm" : "", equal ? "eq" : ""].filter(Boolean).join(" "));
   root.setAttribute("role", "group");
   root.setAttribute("aria-label", label);
   const buttons = new Map();
@@ -115,6 +116,7 @@ export function segment({ label, options, value, onPick, small = false }) {
       if (onPick) onPick(o.value);
     });
     if (o.title) b.title = o.title;
+    if (equal) b.dataset.t = o.text; // the style sheet keeps the picked label's room under it
     buttons.set(o.value, b);
     root.append(b);
   }

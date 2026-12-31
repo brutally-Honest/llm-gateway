@@ -1,5 +1,5 @@
-import { button, bytes, el, exact, num, plural, when } from "./fmt.js";
-import { dialogFrame, failedBox, openModal, table, whenSlow } from "./parts.js";
+import { button, bytes, dayWhen, el, exact, num, plural, when } from "./fmt.js";
+import { dialogFrame, failedBox, openModal, segment, table, whenSlow } from "./parts.js";
 
 // Storage and cleanup by age (spec 061, ADR 0028): the disk usage, "Delete data older than N
 // days" and its preview, the Storage and Clean up sections of the Settings page. Preview opens a
@@ -9,6 +9,9 @@ import { dialogFrame, failedBox, openModal, table, whenSlow } from "./parts.js";
 // also reports a run capture.keep_days started, and shows it on every page and after a reload.
 // While one runs, a small ring takes the live dot's place in the header and the bar says how far
 // it is. The pure parts are exported for tests.
+//
+// Clean up also shows and sets how long data is kept (spec 075): GET /api/keep-days, then Save
+// asks for a preview and posts its token back, after the same dialog when something would go.
 
 export const DEFAULT_DAYS = 30;
 export const MAX_DAYS = 36500;
@@ -51,11 +54,12 @@ export function unindexedText(n) {
   return ` The space estimate leaves out ${plural(n, "call")} stored before the upgrade and not indexed yet.`;
 }
 
-// previewText says what a cleanup at the preview's cutoff would delete.
-export function previewText(p) {
+// previewText says what a cleanup at the preview's cutoff would delete. act is what the button
+// that does it is called.
+export function previewText(p, act = "Delete") {
   const none = `Nothing is older than ${plural(p.days, "day")}.`;
   if (nothingToDelete(p)) return none;
-  if (!(p.sessions || p.calls || p.hook_events || p.effects)) return `${none} ${INTERRUPTED}; Delete finishes it.`;
+  if (!(p.sessions || p.calls || p.hook_events || p.effects)) return `${none} ${INTERRUPTED}; ${act} finishes it.`;
   const what = `${plural(p.sessions, "session")} and ${plural(p.calls, "call")} would go`;
   const back = `about ${bytes(p.blob_bytes)} back to the disk`;
   const inline = p.inline_bytes > 0 ? `, and about ${bytes(p.inline_bytes)} freed inside the database for reuse` : "";
@@ -149,6 +153,52 @@ export function errorText(err) {
   return (err && err.message) || "The cleanup failed.";
 }
 
+// scheduleText says what is deleted by itself, from /api/keep-days' answer.
+export function scheduleText(k, now = new Date()) {
+  if (!k.days) return "Nothing is deleted by itself.";
+  const head = "Older sessions are deleted once a day.";
+  return k.next_cleanup ? `${head} Next cleanup: ${dayWhen(k.next_cleanup, now)}.` : head;
+}
+
+const sentence = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? "" : "."}`;
+
+// keepWhy says why the number is not the file's, or cannot be changed from the page: its words
+// and, when a person has to write the line by hand, the line and where. null when all is well.
+export function keepWhy(k) {
+  const words = [];
+  if (k.problem) words.push(sentence(k.problem), k.days ? `${plural(k.days, "day")} stays in use.` : "Data is still kept forever.");
+  const byHand = !k.editable && (k.code === "no_config_file" || k.code === "config_not_editable");
+  // a problem with the file has said already why it cannot be changed
+  if (!k.editable && !(k.problem && k.code === "config_not_editable") && k.reason) words.push(k.reason);
+  if (!words.length && !byHand) return null;
+  return { text: words.join(" "), byHand: byHand ? { line: k.line, under: k.under, file: k.file || "the config file" } : null };
+}
+
+const NONE_SAVED = " Nothing was saved or deleted.";
+
+// keepErrorText is the page's words for a preview or a save that failed. posted says the save
+// itself was asked: only then can a lost answer leave it unknown what happened.
+export function keepErrorText(err, posted) {
+  const code = err && err.code;
+  const words = {
+    bad_token: "The preview has expired or was already used. Save again.",
+    confirmation_required: "This number deletes data now. Save again to see what would go.",
+    prune_running: "A cleanup is already running. Save again when it has ended.",
+    config_changed: "The config file changed in the meantime, so the setting was read again.",
+    config_busy: "Something else is writing the config file. Save again in a moment.",
+    environment_set: "GATEWAY_CAPTURE_KEEP_DAYS is set, and it wins over the config file.",
+    no_config_file: "The gateway runs without a config file.",
+    config_not_editable: "The config file cannot be changed safely.",
+  }[code];
+  if (words) return words + NONE_SAVED;
+  if (!err || !err.status) {
+    return posted ? "The gateway did not answer, so it is not known whether the number was saved. Open Settings again to check." : `The gateway did not answer.${NONE_SAVED}`;
+  }
+  if (code === "save_failed") return `Saving failed: ${String(err.message).replace(/; nothing was saved and nothing was deleted$/, "")}.${NONE_SAVED}`;
+  if (err.status === 403) return `The gateway refused the request.${NONE_SAVED}`;
+  return `${sentence(err.message || "Saving failed")}${NONE_SAVED}`;
+}
+
 // section is one of the page's parts: its name and what it is for at the left, what it holds at
 // the right.
 function section(id, title, about, body) {
@@ -208,28 +258,58 @@ export function createStorage(deps) {
 
   const storageSection = section("storage-title", "Storage", "Everything is kept on this computer. It grows with every session.", usage);
 
-  // Clean up: the number of days, Preview and the line that says what a run is doing.
+  // Clean up: two rows in one grid. How long data is kept, with what is deleted by itself under
+  // it; then "delete now" with its Preview, and the line that says what a run is doing.
   const clean = el("div");
-  const form = el("div", "set-form");
-  const label = el("label", "", "Delete data older than");
-  const input = el("input", "field set-days");
-  input.type = "number";
-  input.min = "1";
-  input.max = String(MAX_DAYS);
-  input.step = "1";
-  input.value = String(DEFAULT_DAYS);
-  input.id = "sp-days";
-  label.htmlFor = "sp-days";
-  const previewBtn = button("btn", "Preview", () => preview());
-  form.append(label, input, el("span", "", "days"), previewBtn);
-  const schedule = el("p", "muted");
-  schedule.append("To do this on a schedule, set ", el("code", "", "capture.keep_days"), " in the config file.");
+  const daysBox = (id, value) => {
+    const i = el("input", "field");
+    i.type = "number";
+    i.min = "1";
+    i.max = String(MAX_DAYS);
+    i.step = "1";
+    i.value = value;
+    i.id = id;
+    return i;
+  };
+  const rowLabel = (cls, text, id) => {
+    const l = el("label", cls, text);
+    l.htmlFor = id;
+    return l;
+  };
+  // empty and off until the setting is read, so no number passes for the saved one
+  const keepSwitch = segment({
+    label: "Keep data",
+    options: [{ value: "forever", text: "Forever" }, { value: "time", text: "For a time" }],
+    value: "",
+    equal: true,
+    onPick: () => edited(),
+  });
+  const keepInput = daysBox("sp-keep", "");
+  keepInput.setAttribute("aria-describedby", "sp-keep-note");
+  const saveBtn = button("btn set-save", "Save", () => save());
+  const keepNote = el("div", "set-note muted");
+  keepNote.id = "sp-keep-note";
+  const schedule = el("p", "set-schedule");
+  const why = el("p", "set-why");
+  why.hidden = true;
+  const result = el("p", "set-result");
+  result.setAttribute("aria-live", "polite");
+  keepNote.append(schedule, why, result);
+  const input = daysBox("sp-days", String(DEFAULT_DAYS));
+  input.className = "field set-days";
+  const previewBtn = button("btn set-preview", "Preview", () => preview());
   const out = el("div", "set-status");
   out.setAttribute("aria-live", "polite");
   const msg = el("span", "set-msg", "");
   out.append(msg);
-  clean.append(form, schedule, out);
-  const cleanSection = section("cleanup-head", "Clean up", "Delete old sessions with all their data. You see what would go before anything is deleted.", clean);
+  clean.append(
+    rowLabel("set-keep-label", "Keep data", "sp-keep"), keepSwitch.el, keepInput, el("span", "", "days"), saveBtn,
+    keepNote,
+    rowLabel("set-now-label", "Delete now, older than", "sp-days"), input, el("span", "set-now-days", "days"), previewBtn,
+    out,
+  );
+  const cleanSection = section("cleanup-head", "Clean up", "Choose how long data stays. You see what would go before anything is deleted.", clean);
+  clean.className = "set-body set-keep";
   const heading = cleanSection.h2; // the focus lands here when Preview cannot take it
   root.append(storageSection.el, cleanSection.el);
 
@@ -304,12 +384,15 @@ export function createStorage(deps) {
   frame.body.append(dMsg, dCut, slot);
 
   let p = null; // the preview on offer
-  let looking = false; // a preview is on its way
-  let sending = false; // the POST is on its way
+  let looking = ""; // a preview is on its way: "delete" or "save", the button that asked
+  let sending = ""; // the POST is on its way, "delete" or "save"
+  let keep = null; // /api/keep-days' last answer
+  let keepReads = 0; // a read that another read or a save has overtaken is dropped
   let slow = false; // one of the two takes long enough to say so
   let waited = () => {}; // ends that wait
   let running = false; // a cleanup runs, from this page, another tab or the schedule
   let shown = false; // the dialog is open
+  let opener = null; // what opened it, and takes the focus back
   let closings = 0; // counts the times the page was left: a preview that lands after one is dropped
   let timer = null;
   let timerMs = 0;
@@ -322,18 +405,50 @@ export function createStorage(deps) {
     msg.textContent = text;
     msg.className = bad ? "set-msg bad" : "set-msg";
   };
+  const tell = (text, bad = false) => {
+    result.textContent = text;
+    result.className = bad ? "set-result bad" : "set-result";
+  };
   const mark = (b, name, on) => (on ? b.setAttribute(name, "true") : b.removeAttribute(name));
+  const forever = () => keepSwitch.value() === "forever";
+  // choice is what the first row says: days, 0 for forever, null while the number is not one.
+  const choice = () => (forever() ? 0 : parseDays(keepInput.value) || null);
+  const changed = () => Boolean(keep) && choice() !== null && choice() !== keep.days;
+  const invalid = () => Boolean(keep && keep.editable) && !forever() && !parseDays(keepInput.value);
+  // drawNote writes what is under the first row: what is deleted by itself, or what is wrong
+  // with the number in the box, and why the row is not the file's.
+  function drawNote() {
+    if (!keep) return;
+    const bad = invalid();
+    schedule.textContent = bad ? `Enter a whole number of days, 1 to ${num(MAX_DAYS)}.` : scheduleText(keep);
+    schedule.className = bad ? "set-schedule bad" : "set-schedule";
+    mark(keepInput, "aria-invalid", bad);
+    const w = keepWhy(keep);
+    why.hidden = !w;
+    why.textContent = "";
+    if (!w) return;
+    if (w.text) why.append(w.byHand ? `${w.text} ` : w.text);
+    if (w.byHand) why.append("To set it, add ", el("code", "", w.byHand.line), " under ", el("code", "", w.byHand.under), " in ", el("code", "", w.byHand.file), ".");
+  }
   // sync shows what the buttons wait for. Preview waits while a preview is on its way, the POST is,
-  // or a cleanup runs. A button that waits for its own answer keeps its label and the focus, so it
-  // is marked aria-disabled (a disabled button would drop the focus), and turns a spinner; it shows
-  // that only once the answer is slow, and does nothing from the click on.
+  // or a cleanup runs; Save also while nothing has changed. A button that waits for its own answer
+  // keeps its label and the focus, so it is marked aria-disabled (a disabled button would drop the
+  // focus), and turns a spinner; it shows that only once the answer is slow, and does nothing from
+  // the click on.
   const sync = () => {
-    previewBtn.disabled = running || (sending && slow);
-    mark(previewBtn, "aria-busy", looking && slow);
-    mark(previewBtn, "aria-disabled", looking && slow);
-    for (const b of [cancel, confirm, frame.x]) mark(b, "aria-disabled", sending && slow);
-    mark(confirm, "aria-busy", sending && slow);
-    note.textContent = sending && slow ? "Starting the cleanup…" : "";
+    const usable = Boolean(keep && keep.editable);
+    for (const v of ["forever", "time"]) keepSwitch.option(v).disabled = !usable;
+    keepInput.disabled = !usable || forever();
+    const saving = looking === "save" || (sending === "save" && !shown);
+    saveBtn.disabled = !saving && (!usable || running || !changed() || (sending !== "" && slow));
+    mark(saveBtn, "aria-busy", saving && slow);
+    mark(saveBtn, "aria-disabled", saving && slow);
+    previewBtn.disabled = running || (sending !== "" && slow);
+    mark(previewBtn, "aria-busy", looking === "delete" && slow);
+    mark(previewBtn, "aria-disabled", looking === "delete" && slow);
+    for (const b of [cancel, confirm, frame.x]) mark(b, "aria-disabled", sending !== "" && slow);
+    mark(confirm, "aria-busy", sending !== "" && slow);
+    note.textContent = sending && slow ? (sending === "save" ? "Saving…" : "Starting the cleanup…") : "";
   };
   // wait starts or ends a wait for an answer.
   const wait = (on) => {
@@ -341,11 +456,52 @@ export function createStorage(deps) {
     slow = false;
     waited = on ? whenSlow(() => {
       slow = true;
-      if (looking && !running) say("Looking…");
+      if (looking === "delete" && !running) say("Looking…");
+      if (looking === "save" && !running) tell("Looking…");
       sync();
     }, deps.busyMs) : () => {};
     sync();
   };
+  // edited is every change of the first row by a person: the last Save's answer is old then.
+  function edited() {
+    tell("");
+    drawNote();
+    sync();
+  }
+
+  // take puts an answer of /api/keep-days on screen. The switch and the box follow it when the
+  // saved number is another one, or the row cannot be used; else what a person typed stays.
+  function take(k) {
+    const follow = !keep || keep.days !== k.days || !k.editable;
+    keep = k;
+    if (follow) {
+      keepSwitch.set(k.days ? "time" : "forever");
+      if (k.days) keepInput.value = String(k.days);
+      else if (!parseDays(keepInput.value)) keepInput.value = String(DEFAULT_DAYS);
+    }
+    drawNote();
+    sync();
+  }
+
+  // readKeep reads how long data is kept: each time the Settings page is shown, after a save
+  // that failed and after a cleanup.
+  async function readKeep() {
+    const at = ++keepReads;
+    let k;
+    try {
+      k = await deps.getJSON("keep-days");
+    } catch {
+      if (at !== keepReads || keep) return; // what is shown stays; a later read brings it up to date
+      schedule.textContent = "Could not read how long data is kept. ";
+      schedule.append(button("linkish", "Try again", () => {
+        schedule.textContent = "";
+        heading.focus();
+        readKeep();
+      }));
+      return;
+    }
+    if (at === keepReads) take(k);
+  }
 
   // refresh reads the disk usage. The sizes on screen stay until the new ones are here.
   async function refresh() {
@@ -393,6 +549,7 @@ export function createStorage(deps) {
     if (text || was) say(text, !!st && st.state === "failed");
     if (was) {
       refresh();
+      readKeep(); // the next cleanup has another time
       if (deps.reload) deps.reload();
     }
     poll();
@@ -447,6 +604,76 @@ export function createStorage(deps) {
     }
   });
 
+  keepInput.addEventListener("input", () => edited());
+  keepInput.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (invalid()) wrongNumber();
+    else save();
+  });
+  const wrongNumber = () => openStep("error", { title: "Check the number of days", text: `Enter a whole number of days, 1 to ${num(MAX_DAYS)}.` });
+
+  // save asks what the chosen number would delete. When something would go, the dialog asks
+  // first; else it is saved at once.
+  async function save() {
+    if (looking || sending || running || shown || !keep || !keep.editable || !changed()) return;
+    const days = choice();
+    p = null;
+    tell("");
+    looking = "save";
+    wait(true);
+    const at = closings;
+    let got = null;
+    let err = null;
+    try {
+      got = await deps.getJSON("keep-days/preview", { days: days ? String(days) : "forever", rev: keep.rev });
+    } catch (e) {
+      err = e;
+    }
+    looking = "";
+    if (!running) say("");
+    tell("");
+    wait(false);
+    // a run started, the page was left or the row was changed meanwhile: nothing is saved
+    if (running || at !== closings || choice() !== days) return;
+    if (err) {
+      tell(keepErrorText(err, false), true);
+      readKeep();
+      return;
+    }
+    // only a plain "nothing goes" saves without asking
+    if (got.deletes === false) return post(got, false);
+    p = { ...got, save: true };
+    openStep("offer", { title: `Keep data for ${plural(got.days, "day")}?`, text: previewText(got, "Save and delete") });
+  }
+
+  // post saves the number of a preview; remove is "Save and delete".
+  async function post(got, remove) {
+    setSending("save");
+    const held = document.activeElement === saveBtn;
+    let res;
+    try {
+      res = await deps.postJSON("keep-days", { days: got.forever ? "forever" : String(got.days), cutoff: got.cutoff, token: got.token, delete: remove });
+    } catch (e) {
+      setSending("");
+      const text = keepErrorText(e, true);
+      if (shown) refuse(text);
+      else tell(text, true);
+      readKeep();
+      return;
+    }
+    setSending("");
+    keepReads++; // a read still on its way has the old number
+    take(res.keep);
+    tell("Saved");
+    if (res.cleanup) {
+      seq++;
+      show(res.cleanup); // the run shows first, so the buttons wait when the focus moves
+    }
+    if (shown) dismiss();
+    else if (held && saveBtn.disabled) focus(heading); // Save is off now and cannot hold it
+  }
+
   // preview asks the server what a cleanup would delete, then opens the dialog with the
   // answer, once, with its final content. When the count is slow the status line says "Looking…"
   // and Preview shows that it waits.
@@ -458,7 +685,7 @@ export function createStorage(deps) {
       openStep("error", { title: "Check the number of days", text: `Enter a whole number of days, 1 to ${num(MAX_DAYS)}.` });
       return;
     }
-    looking = true;
+    looking = "delete";
     wait(true);
     const at = closings;
     let got = null;
@@ -468,7 +695,7 @@ export function createStorage(deps) {
     } catch (e) {
       err = e;
     }
-    looking = false;
+    looking = "";
     if (!running) say(""); // the preview replaces the last result
     wait(false);
     if (running) return; // a run started meanwhile: the line says so, and nothing is offered
@@ -492,7 +719,8 @@ export function createStorage(deps) {
     dMsg.textContent = text;
     dMsg.className = kind === "error" ? "cleanup-err" : "";
     dCut.hidden = !offer;
-    dCut.textContent = offer ? `Everything last active before ${cutoffText(p)} (${plural(p.days, "day")} ago) goes. This cannot be undone.` : "";
+    const goes = offer && p.save ? "goes now, and from then on older sessions go once a day" : "goes";
+    dCut.textContent = offer ? `Everything last active before ${cutoffText(p)} (${plural(p.days, "day")} ago) ${goes}. This cannot be undone.` : "";
     dCut.title = offer ? exact(p.cutoff_time) : "";
     slot.hidden = !offer;
     dStays.hidden = false;
@@ -500,6 +728,8 @@ export function createStorage(deps) {
     dErr.textContent = "";
     cancel.textContent = offer ? "Cancel" : "Close";
     confirm.hidden = !offer;
+    confirm.textContent = offer && p.save ? "Save and delete" : "Delete";
+    opener = offer && p.save ? saveBtn : kind === "error" && document.activeElement === keepInput ? keepInput : previewBtn;
     confirm.disabled = false;
     confirm.removeAttribute("aria-disabled");
     note.textContent = "";
@@ -522,9 +752,9 @@ export function createStorage(deps) {
     confirm.removeAttribute("aria-disabled");
   }
 
-  function setSending(on) {
-    sending = on;
-    wait(on);
+  function setSending(kind) {
+    sending = kind;
+    wait(Boolean(kind));
   }
 
   // hide takes the dialog off screen and drops the offer: its token is never sent.
@@ -535,12 +765,13 @@ export function createStorage(deps) {
     else dialog.open = false;
   }
 
-  // dismiss is what every way out of the dialog does. The focus goes back to Preview, or while a
-  // cleanup runs (Preview waits) to the section's heading.
+  // dismiss is what every way out of the dialog does. The focus goes back to what opened it, or,
+  // when that waits (a cleanup runs) or is off, to the section's heading.
   function dismiss() {
     if (sending || !shown) return;
     hide();
-    if (!previewBtn.disabled) focus(previewBtn);
+    sync();
+    if (!opener.disabled) focus(opener);
     else focus(heading);
   }
 
@@ -548,6 +779,7 @@ export function createStorage(deps) {
   // an open offer is dropped. A request on its way keeps its dialog until the answer.
   function reset() {
     closings++;
+    tell("");
     if (shown && !sending) hide();
   }
 
@@ -555,17 +787,18 @@ export function createStorage(deps) {
     if (!p || sending) return;
     const sent = p;
     p = null; // the token is single use whatever the answer
-    setSending(true);
+    if (sent.save) return post(sent, true);
+    setSending("delete");
     try {
       // 202: the cleanup runs in the background; the answer is its status
       const st = await deps.postJSON("prune", { cutoff: sent.cutoff, token: sent.token });
-      setSending(false);
+      setSending("");
       seq++;
       // the run shows first, so Preview already waits when the page gets the focus back
       show(st && st.state ? st : { state: "running", source: "page", phase: "prepare" });
       dismiss();
     } catch (e) {
-      setSending(false);
+      setSending("");
       // the dialog stays so the message is read; its preview is used up: close, then preview again
       refuse(errorText(e));
     }
@@ -577,10 +810,11 @@ export function createStorage(deps) {
     indicator,
     refresh,
     status,
+    readKeep,
     // dialogOpen is true while the confirm dialog is on screen: the page takes no keys
     dialogOpen: () => shown,
     // busy is true while Delete's request is on its way: nothing closes the dialog meanwhile
-    busy: () => sending,
+    busy: () => sending !== "",
     reset,
     // stop ends the status reads (tests)
     stop() {
@@ -589,6 +823,7 @@ export function createStorage(deps) {
       timer = null;
     },
   };
+  sync();
   status();
   return api;
 }

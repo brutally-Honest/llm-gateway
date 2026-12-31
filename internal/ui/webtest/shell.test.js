@@ -32,9 +32,11 @@ test("settingsPagePicksThemeAndStyle", async () => {
   const m = {};
   const storage = { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; } };
   let reads = 0;
-  const storageArea = { el: new StubElement("div"), refresh: () => reads++, status: () => reads++ };
+  let keepReads = 0;
+  const storageArea = { el: new StubElement("div"), refresh: () => reads++, status: () => reads++, readKeep: () => keepReads++ };
   const page = createSettingsPage({ storage, root, storageArea });
   assert.equal(reads, 2, "the sizes and a cleanup's status are read each time the page shows");
+  assert.equal(keepReads, 1, "and so is how long data is kept (spec 075)");
   assert.equal(all(page.el).includes(storageArea.el), true, "Storage and Clean up are on the page");
   assert.match(textOf(page.el), /Settings.*Look.*Saved in this browser\..*Theme.*Style.*Lean is soft and rounded\. Stark is square, with capital labels\./s);
   const button = (text) => all(page.el).find((e) => e.tagName === "button" && e.textContent === text);

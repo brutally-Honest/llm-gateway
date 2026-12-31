@@ -1166,6 +1166,7 @@ function showSettings() {
   keepStream(() => {
     storageArea.refresh();
     storageArea.status();
+    storageArea.readKeep();
   });
 }
 

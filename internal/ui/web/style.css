@@ -139,6 +139,12 @@ body, header#shell-head, .card, .t, dialog { transition: background-color .2s ea
 .seg-group .seg:focus-visible { outline-offset: 0; }
 .seg-group.sm { height: var(--ctl-sm); padding-block: 1px; }
 .seg-group.sm .seg { padding: 0 var(--s2); font-size: var(--fs-xs); }
+/* equal choices: each as wide as the widest, with the picked (bold) label's room always kept, so
+   no pick moves an edge */
+.seg-group.eq { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.seg-group.eq .seg { display: grid; align-content: center; justify-items: center; }
+.seg-group.eq .seg::after { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.seg-group .seg:disabled, .seg-group .seg:disabled:hover { color: var(--muted); }
 /* the dropdown: one of more than four, with our own arrow (#116), as macOS draws the native one
    against the edge; a click goes through it to the list */
 .pick { position: relative; display: inline-flex; align-items: center; flex: none; max-width: 100%; }
@@ -1147,7 +1153,11 @@ dialog.export-dialog a.btn { text-decoration: none;
 .set-body { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .set-body p { margin: 0; }
 .set-opt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--ctl); }
-.set-name { width: 4.5rem; font-weight: 500; color: var(--hi); }
+.set-name { grid-column: 1; font-weight: 500; color: var(--hi); }
+/* Look: both switches stand in one column, so they are equally wide, and it starts where the
+   "Keep data" switch does: a name's width and --s4 from the left, in both grids */
+.set-look { display: grid; grid-template-columns: 4.5rem max-content minmax(0, 1fr); grid-auto-rows: minmax(var(--ctl), auto); align-items: center; column-gap: var(--s4); }
+.set-look .set-opt { display: contents; }
 /* the sizes' places are there before the sizes, and a failed read stands in the same room */
 .set-storage > .set:first-child .set-body { min-height: calc(3 * var(--row) + 4rem); }
 .set-total { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s3) !important; }
@@ -1155,9 +1165,15 @@ dialog.export-dialog a.btn { text-decoration: none;
 .set-usage { max-width: 28rem; table-layout: auto; }
 .set-usage tbody th { padding-block: var(--s1); white-space: normal; }
 .set-usage td { width: 7rem; }
-.set-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
-.set-days { width: 5rem; font-variant-numeric: tabular-nums; }
-.set-status { min-height: 3lh; color: var(--text); overflow-wrap: anywhere; }
+/* Clean up: the two rows share the columns name, switch, number, "days" and button */
+.set-keep { display: grid; grid-template-columns: calc(4.5rem + var(--s2)) max-content 5rem max-content max-content minmax(0, 1fr); align-items: center; column-gap: var(--s2); }
+.set-keep > label { grid-column: 1; }
+.set-keep > .set-now-label { grid-column: 1 / span 2; }
+.set-keep .field { width: 100%; font-variant-numeric: tabular-nums; }
+.set-keep > .btn { justify-self: stretch; min-width: 5.5rem; }
+/* room for the schedule and a two-line answer, so the row under it stays where it is */
+.set-note { grid-column: 1 / -1; min-height: 3lh; overflow-wrap: anywhere; }
+.set-status { grid-column: 1 / -1; min-height: 3lh; color: var(--text); overflow-wrap: anywhere; }
 /* the confirm dialog */
 .cleanup-dialog .mb { gap: var(--s2); padding-top: var(--s4); }
 .cleanup-dialog .mb p { margin: 0; overflow-wrap: anywhere; }
@@ -1167,6 +1183,10 @@ dialog.export-dialog a.btn { text-decoration: none;
 .cleanup-err { color: var(--bad); }
 @media (max-width: 639px) {
   .set { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .set-look > .set-opt > .muted { grid-column: 1 / -1; }
+  /* a name and the switch get a line of their own; numbers, "days" and buttons still line up */
+  .set-keep { grid-template-columns: 5rem max-content max-content minmax(0, 1fr); }
+  .set-keep > label, .set-keep > .set-now-label, .set-keep > .seg-group { grid-column: 1 / -1; justify-self: start; }
 }
 /* ==== end: settings ==== */
 
