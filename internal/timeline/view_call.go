@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/cost"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
@@ -62,8 +63,12 @@ type CallRaw struct {
 	RequestMissing  string `json:"request_missing,omitempty"`
 	Response        string `json:"response,omitempty"`
 	ResponseMissing string `json:"response_missing,omitempty"`
-	Headers         string `json:"headers"`
+	Headers         string `json:"headers,omitempty"` // "" for a call that has none
 	Page            string `json:"page"`
+	// Origin is where the call comes from (core.Origin), and Note says in words what that
+	// means for the bodies: "" for a call the proxy captured.
+	Origin string `json:"origin"`
+	Note   string `json:"note,omitempty"`
 }
 
 // UnavailableReason is the code for why an exchange's events hold nothing to show for one
@@ -174,6 +179,7 @@ type CallInput struct {
 	Usage    *CallUsage
 	Fact     *CallFact
 	Detail   *Detail
+	Rules    any // the client's rules, for what they say of a call's origin
 }
 
 // callPlace is where a call sits in the view.
@@ -307,7 +313,7 @@ func CallDetailsOf(v View, id string, in CallInput) (CallDetails, bool) {
 		d.Thinking = p.step.Thinking
 		d.Tools = append(d.Tools, p.step.Tools...)
 	}
-	d.Raw = callRaw(in.Exchange)
+	d.Raw = callRaw(in.Exchange, in.Rules)
 	return d, true
 }
 
@@ -407,6 +413,14 @@ func sumCtx(parts ...*int64) *int64 {
 	return &n
 }
 
+// requestMissing says why a call has no request body.
+func requestMissing(ex store.ExchangeRow) string {
+	if ex.RequestMissing != "" {
+		return "The request is not recorded: " + ex.RequestMissing + "."
+	}
+	return reasonWords("request_body_not_stored")
+}
+
 // callHealth words the call's health; a side call's error status is a warning, not bad (E2).
 func callHealth(ex store.ExchangeRow, side bool) CallHealth {
 	h := CallHealth{Status: "—", Items: []HealthItem{}}
@@ -462,6 +476,9 @@ func callSaw(in CallInput) CallSaw {
 	}
 	if in.Detail == nil || len(in.Detail.Messages) == 0 {
 		s.Unavailable = reasonWords(UnavailableReason(ex, "request", ex.RequestBody != "", ex.RequestTruncated))
+		if ex.RequestMissing != "" {
+			s.Unavailable = requestMissing(ex)
+		}
 		return s
 	}
 	msgs := in.Detail.Messages
@@ -493,14 +510,17 @@ func callReply(in CallInput) CallReply {
 	return CallReply{Text: text, Truncated: in.Detail.ResponseTruncated, StopReason: words(in.Detail.StopReason)}
 }
 
-func callRaw(ex store.ExchangeRow) CallRaw {
+func callRaw(ex store.ExchangeRow, rules any) CallRaw {
 	id := url.PathEscape(ex.RequestID)
-	// the Headers link lands on the full exchange page's headers (research D43)
-	r := CallRaw{Headers: "#/exchanges/" + id + "/headers", Page: "#/exchanges/" + id}
+	r := CallRaw{Page: "#/exchanges/" + id, Origin: ex.Origin, Note: OriginNote(rules, ex)}
+	if len(ex.RequestHeaders)+len(ex.ResponseHeaders) > 0 || ex.Origin != string(core.OriginSessionFile) {
+		// the Headers link lands on the full exchange page's headers (research D43)
+		r.Headers = r.Page + "/headers"
+	}
 	if ex.RequestBody != "" {
 		r.Request = "/api/exchanges/" + id + "/body?part=request"
 	} else {
-		r.RequestMissing = reasonWords("request_body_not_stored")
+		r.RequestMissing = requestMissing(ex)
 	}
 	if ex.ResponseBody != "" {
 		r.Response = "/api/exchanges/" + id + "/body?part=response"

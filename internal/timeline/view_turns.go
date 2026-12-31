@@ -95,12 +95,13 @@ func (b *builder) renderTurn(vt *vturn) {
 		t.Models = turnModels(mains)
 	}
 	b.turnTimes(vt, mains)
+	b.hookReply(vt)
 	if t.Command != nil && !t.Command.Waited {
 		t.Command.Replied = t.AnswerCall != 0
 	}
 	// 051 #31: a hook can reach the gateway before the capture worker stores the call that
 	// asked for the tool, so while the turn runs a hook-only tool is pending, not unmatched
-	t.Running = b.in.Active && t.AnswerCall == 0 && len(b.turns) > 0 && b.turns[len(b.turns)-1] == vt
+	t.Running = b.in.Active && t.AnswerCall == 0 && t.AnswerSource == "" && len(b.turns) > 0 && b.turns[len(b.turns)-1] == vt
 	if t.Running {
 		for i := range t.HookTools {
 			if t.HookTools[i].Chip == ChipUnmatched {

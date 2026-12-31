@@ -78,6 +78,7 @@ func (vd ViewSettings) orgLabels(bs builtSession) []string {
 // viewReader is what a session view reads beyond its timeline build. *store.CtxReader
 // satisfies it.
 type viewReader interface {
+	SessionSource(store.SessionIdent) (store.SessionSource, bool, error)
 	SessionEffects(store.SessionIdent) ([]store.EffectRow, error)
 	Content(hash string) ([]byte, error)
 	UnassignedConnsBetween(from, to int64, limit int) ([]store.EffectRow, error)
@@ -109,6 +110,10 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 	if err != nil {
 		return timeline.View{}, false, false, err
 	}
+	source, _, err := c.SessionSource(ident)
+	if err != nil {
+		return timeline.View{}, false, false, err
+	}
 	var failed, absent atomic.Bool
 	content := func(hash string) []byte {
 		b, err := c.Content(hash)
@@ -132,6 +137,7 @@ func (vd ViewSettings) sessionViewPartial(c viewReader, who sessIdent, bs builtS
 
 	in := timeline.ViewInput{
 		Session:   store.SessionRow{PrincipalID: who.principal, Client: who.client, SessionKey: who.name},
+		Source:    source,
 		Entries:   bs.entries,
 		Facts:     bs.calls,
 		Exchanges: bs.byID,

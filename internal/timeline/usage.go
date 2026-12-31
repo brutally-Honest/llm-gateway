@@ -65,6 +65,7 @@ func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 		call    CallUsage
 		isCall  bool
 		usageEv *store.EventRow
+		failed  bool
 	)
 	for i := range evs {
 		switch evs[i].Kind {
@@ -77,6 +78,8 @@ func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 				_ = json.Unmarshal(evs[i].Payload, &p) // malformed: model unknown
 				call.Model = p.Model
 			}
+		case "error":
+			failed = true
 		case "usage":
 			usageEv = &evs[i] // a second one is not expected; the last wins
 		}
@@ -107,8 +110,10 @@ func callUsage(ex store.ExchangeRow, evs []store.EventRow) (CallUsage, bool) {
 	// Without a recorded upstream response (TTFBNS nil) the stored status is the
 	// gateway's own fallback, which can look like a 4xx/5xx; only a recorded
 	// error response, and a call the provider never worked on, count as errored.
+	// A session file has no first byte time: there an error event is the provider's or the
+	// network's own word.
 	call.NoUsage = NoUsageMissing
-	if ex.TTFBNS != nil && ex.Status >= 400 && ex.Status <= 599 || core.EndedBeforeProvider(ex.GatewayError) {
+	if ex.Origin == string(core.OriginSessionFile) && failed || ex.TTFBNS != nil && ex.Status >= 400 && ex.Status <= 599 || core.EndedBeforeProvider(ex.GatewayError) {
 		call.NoUsage = NoUsageErrored
 	}
 	call.Cost = cost.NoUsage(call.NoUsage == NoUsageErrored, NoUsageReason(call.NoUsage))

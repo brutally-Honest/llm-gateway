@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/contentcoding"
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
@@ -29,6 +30,13 @@ type exchangeJSON struct {
 	// TTFBMS is nil when no response headers were recorded.
 	TTFBMS     *float64 `json:"ttfb_ms"`
 	DurationMS float64  `json:"duration_ms"`
+
+	// Origin is where the exchange comes from, OriginNote says what that means for its bodies
+	// (both "" for one the proxy captured, which has all it needs) and RequestMissing why it
+	// has no request.
+	Origin         string `json:"origin"`
+	OriginNote     string `json:"origin_note,omitempty"`
+	RequestMissing string `json:"request_missing,omitempty"`
 
 	Model string         `json:"model,omitempty"`
 	Usage *callUsageJSON `json:"usage"`
@@ -86,13 +94,16 @@ func (d Deps) getExchange(w http.ResponseWriter, r *http.Request) {
 		RequestBodyStored: ex.RequestBody != "", ResponseBodyStored: ex.ResponseBody != "",
 		RequestHeaders: nonNil(ex.RequestHeaders), ResponseHeaders: nonNil(ex.ResponseHeaders),
 	}
+	out.Origin, out.OriginNote, out.RequestMissing = ex.Origin, timeline.OriginNote(d.Rules[ex.Client], ex), ex.RequestMissing
 	if ex.TTFBNS != nil {
 		out.TTFBMS = ptr(ms(*ex.TTFBNS))
 	}
 	if call := timeline.CallOf(ex, evs); call != nil {
 		out.Model, out.Usage = call.Model, callToJSON(call)
 	}
-	out.StatusWord = timeline.StatusWord(ex.Status)
+	if out.StatusWord = timeline.StatusWord(ex.Status); ex.Status == 0 && ex.Origin == string(core.OriginSessionFile) {
+		out.StatusWord = "" // the session file does not say one
+	}
 	if ex.SessionKey != "" {
 		out.SessionID = sessionID(store.SessionRow{PrincipalID: ex.PrincipalID, Client: ex.Client, SessionKey: ex.SessionKey})
 		d.placeInSession(ctx, ex, &out)

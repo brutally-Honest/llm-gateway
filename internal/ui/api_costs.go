@@ -163,7 +163,9 @@ func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub) (map[s
 		if !ex.Parsed {
 			continue // no usage yet, and it is read again then
 		}
-		if sub, known := d.Calls.owner(ex.RequestID); known {
+		if ex.Origin == string(core.OriginSessionFile) {
+			out[ex.RequestID] = ex.CallerAgent != ""
+		} else if sub, known := d.Calls.owner(ex.RequestID); known {
 			out[ex.RequestID] = sub
 		} else if r, ok := d.Rules[ex.Client].(core.CallAgentReader); ok {
 			readers[ex.RequestID] = r

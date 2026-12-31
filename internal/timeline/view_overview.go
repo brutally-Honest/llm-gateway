@@ -35,6 +35,7 @@ const titleRunes = 120
 // client, the five cards, "Needs a look", tokens and the side calls.
 func (b *builder) overview(v *View) {
 	o := Overview{Client: b.in.Session.Client, Key: b.in.Session.SessionKey, Models: []string{}, NeedsLook: []LookItem{}}
+	o.SessionOrigin = b.origin()
 	o.Status = Mark{"■", "ended"}
 	if b.in.Active {
 		o.Status = Mark{"●", "active"}
@@ -361,7 +362,7 @@ func (b *builder) needsLook(v *View) []LookItem {
 	hooksItem := map[int]int{} // a hooks-only turn's number -> its item's index in out
 	for _, t := range v.Turns {
 		// a running turn's first call may not be stored yet (051 #31)
-		if t.HooksOnly && !t.Background && !hooksSession && !t.Running { // a lone notice is no lost turn (018)
+		if t.HooksOnly && !t.Background && !hooksSession && !t.Running && !b.fromFile() { // a lone notice is no lost turn (018)
 			hooksItem[t.N] = len(out)
 			out = append(out, LookItem{Kind: LookHooksOnly, Tone: "info", Glyph: "◇", Title: "Turn " + strconv.Itoa(t.N) + " has no model calls captured",
 				Sub: "only the hooks saw it: its tool calls show, the conversation does not", Go: "Show turn " + strconv.Itoa(t.N),

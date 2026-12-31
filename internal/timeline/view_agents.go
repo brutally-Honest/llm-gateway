@@ -114,7 +114,7 @@ func (b *builder) own() {
 	// captured before the client sent one
 	named := map[int]bool{}
 	for i, c := range b.calls {
-		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id].RequestHeaders, c.fact)
+		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id], c.fact)
 		if owners[i].id != "" && c.fact.Thread >= 0 {
 			named[c.fact.Thread] = true
 			if c.fact.Asked && threadID[c.fact.Thread] == "" {
