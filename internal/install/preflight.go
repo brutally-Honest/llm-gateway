@@ -597,7 +597,8 @@ func (p *Preflight) printManual(deps []Dep, pl *plan) {
 	}
 	start := pl != nil && !pl.service
 	lines := pl != nil && pl.manual != ""
-	if len(rows) == 0 && !start && !lines {
+	appLines := pl != nil && pl.appManual != ""
+	if len(rows) == 0 && !start && !lines && !appLines {
 		return
 	}
 	e.heading("Do by hand")
@@ -619,6 +620,10 @@ func (p *Preflight) printManual(deps []Dep, pl *plan) {
 	if lines {
 		e.item(2, markTodo, "Add these lines to "+pl.manualTo+":")
 		e.code("      ", pl.manual)
+	}
+	if appLines {
+		e.item(2, markTodo, "Add these lines to "+pl.appManualTo+":")
+		e.code("      ", pl.appManual)
 	}
 	e.printf("\n")
 }

@@ -264,6 +264,9 @@ func Diagnose(e *Env, c Client) []Result {
 		add("hooks", "Hooks", Pass, hooks+" reachable", "")
 	}
 
+	// The desktop app's sessions (spec 076 AC7).
+	out = append(out, appChecks(e, c, p, st, cfg, cfgOK)...)
+
 	// Runs that missed the gateway (spec 051 AC20).
 	if r, found := uncapturedCheck(e, cfg, cfgOK, st); found {
 		out = append(out, r)

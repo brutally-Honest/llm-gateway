@@ -1,0 +1,9 @@
+Claude app sessions
+  Claude Code in the Claude desktop app (the Code tab) does not send its model
+  calls through the gateway. To record those sessions, install adds hooks to
+  your Claude settings file (~/.claude/settings.json). Each runs a small
+  command, gateway app-hook, which does nothing outside the app. Answers and
+  token counts are then read from the session files Claude Code writes itself.
+  Not recorded: the network connections of app sessions, normal chats, Cowork,
+  SSH, WSL and cloud sessions, and sessions from before this.
+Also record Claude Code sessions in the Claude desktop app? [y/N] 

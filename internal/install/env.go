@@ -133,6 +133,11 @@ type Client struct {
 	// that turn its sandbox on whatever the gateway's own settings say (spec 065 AC16). Nil
 	// for a client without one.
 	SandboxOn func(e *Env) []UserSetting
+	// App sets up recording of the client's desktop app sessions; nil for a client without.
+	App *AppSessions
+	// AppVersions are the client version last seen in an app session, "" for none, and the
+	// last one tested. Nil: doctor has no line about it.
+	AppVersions func() (lastSeen, lastTested string)
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which
@@ -271,6 +276,13 @@ func (e *Env) answers() *bufio.Reader {
 // ask asks a yes/no question. With no terminal to read from it answers no and says so
 // (research D14).
 func (e *Env) ask(question string, def bool) bool {
+	yes, _ := e.answer(question, def)
+	return yes
+}
+
+// answer is ask that also says whether anyone answered: false with no terminal or at the
+// end of the input.
+func (e *Env) answer(question string, def bool) (yes, answered bool) {
 	hint := "[y/N]"
 	if def {
 		hint = "[Y/n]"
@@ -279,20 +291,20 @@ func (e *Env) ask(question string, def bool) bool {
 	in := e.answers()
 	if in == nil {
 		e.printf("(no terminal: no)\n")
-		return false
+		return false, false
 	}
 	line, err := in.ReadString('\n')
 	if err != nil && line == "" {
 		e.printf("\n")
-		return false
+		return false, false
 	}
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "":
-		return def
+		return def, true
 	case "y", "yes":
-		return true
+		return true, true
 	default:
-		return false
+		return false, true
 	}
 }
 
