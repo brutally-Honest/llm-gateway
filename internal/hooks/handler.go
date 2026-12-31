@@ -15,6 +15,10 @@ import (
 // Route is the ingest path; {client} names the profile the delivery belongs to.
 const Route = "/_gateway/hooks/{client}"
 
+// SourceHeader says where the session of a delivery ran: core.SourceApp for the client's
+// desktop app. Any other value, or none, is a session in a terminal.
+const SourceHeader = "X-Llm-Gateway-Session-Source"
+
 // Handler answers hook deliveries. Whatever the sink does with a body, the answer is
 // 200 with an empty body, which a harness reads as "no decision".
 type Handler struct {

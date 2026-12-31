@@ -24,6 +24,10 @@ type HarnessEvent struct {
 	Duration *time.Duration
 }
 
+// SourceApp marks a session that ran in the client's desktop app, whose model calls do not
+// come through the proxy. A session with no source ran in a terminal.
+const SourceApp = "app"
+
 // HarnessPhase is what a harness event means, in words no client owns.
 type HarnessPhase string
 
