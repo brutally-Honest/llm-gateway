@@ -3,7 +3,7 @@ feature: 076-code-tab
 kind: feat
 created: 2026-12-31
 branch: feat/076-code-tab
-status: draft
+status: done
 ---
 
 ## Problem
