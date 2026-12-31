@@ -74,9 +74,20 @@ The gateway only sees what is sent through it.
   interactive shells. A script, a cron job or any shell that does not read that file
   never defines the function. For fish, ksh and other shells the installer does not edit
   a file; it prints the lines for you to add.
-- **The Claude desktop app and IDE extensions.** The installer adds only the shell
-  function. Nothing in this repository configures those clients, so their sessions are
-  not captured. This follows from how the gateway is installed; it was not tested for
+- **The Claude desktop app.** Sessions in its **Code** tab are recorded, if you turn that
+  on when you install (or later, with `gateway install --app-sessions`). The app does not
+  send its model calls through the gateway, so the gateway works another way: small hook
+  commands tell it what happens, and the answers and token counts are read from the session
+  file that Claude Code writes. How this works, and what it still misses, is in
+  [install.md](install.md#claude-app-sessions) and
+  [architecture.md](architecture.md#a-claude-app-session). Nothing else in the app is
+  recorded: its normal chats, Cowork, and SSH, WSL and cloud sessions are not recorded.
+  The network connections of app sessions are not recorded either.
+- **Sessions from before the app recording was turned on.** Only what happens after
+  that is recorded. Calls made while the gateway is stopped are read from the session
+  file when it starts again.
+- **IDE extensions.** The installer adds only the shell function, and nothing else
+  configures these clients, so their sessions are not captured. This was not tested for
   every client version.
 - **Inherent client limits.** Some Claude Code traffic goes straight to Anthropic by
   design of the client: fast-mode checks, the WebFetch domain check, and claude.ai
@@ -210,6 +221,12 @@ The data lives in `capture.dir`. By default that is `$XDG_DATA_HOME/llm-gateway`
 size, run `du -sh` on that folder. The folder also holds a disposable `view-cache` the UI
 trims itself. Where the store lives and what is in it:
 [capture.md](capture.md#1-where-the-store-lives).
+
+## Upgrading to store schema 9
+
+Version 9 of the store records where each call came from, so that calls read from the app's
+session files are kept apart. Back up the store before you upgrade, as for version 8 below. The
+steps are in [capture.md](capture.md#2-what-is-in-it) and [Back up the store](capture.md#7-back-up-the-store).
 
 ## Upgrading to store schema 8
 

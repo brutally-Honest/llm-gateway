@@ -172,7 +172,9 @@ func turn(b *strings.Builder, t timeline.Turn) {
 	if t.Kind == timeline.TurnMessage {
 		meta = append(meta, "a message from a separate session")
 	}
-	if t.HooksOnly {
+	if t.CallsUnread {
+		meta = append(meta, "model calls not read")
+	} else if t.HooksOnly {
 		meta = append(meta, "hooks only: no model call captured")
 	}
 	if len(meta) > 0 {

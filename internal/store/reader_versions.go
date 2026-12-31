@@ -25,6 +25,9 @@ type Version struct {
 	HookCount int
 	HookMaxID int64
 	Gen       int64
+	// SourceRev is the revision of the session's row in session_sources, 0 without one: how
+	// far its own file was read, and whether it was understood.
+	SourceRev int64
 }
 
 // The version queries, shared with the query-plan test. Each is versionPrefix,
@@ -42,6 +45,9 @@ GROUP BY e.principal_id, e.client, e.session_key`
 FROM l JOIN hook_events h ON h.principal_id = l.p AND h.client = l.c AND h.session_key = l.k
 WHERE ` + liveHookH + `
 GROUP BY h.principal_id, h.client, h.session_key`
+
+	sourceVersionTail = `) SELECT s.principal_id, s.client, s.session_key, s.rev
+FROM l JOIN session_sources s ON s.principal_id = l.p AND s.client = l.c AND s.session_key = l.k`
 )
 
 func versionSQL(tail string, n int) string {
@@ -114,6 +120,26 @@ func (c *CtxReader) SessionVersions(ids []SessionIdent) (map[SessionIdent]Versio
 		out[id] = v
 	}
 	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
+	}
+	_ = rows.Close()
+
+	revs, err := tx.QueryContext(c.ctx, versionSQL(sourceVersionTail, len(ids)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
+	}
+	defer func() { _ = revs.Close() }()
+	for revs.Next() {
+		var id SessionIdent
+		var rev int64
+		if err := revs.Scan(&id.Principal, &id.Client, &id.Key, &rev); err != nil {
+			return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
+		}
+		v := out[id]
+		v.SourceRev = rev
+		out[id] = v
+	}
+	if err := revs.Err(); err != nil {
 		return nil, fmt.Errorf("store %s: session versions: %w", c.r.path, err)
 	}
 	return out, nil

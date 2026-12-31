@@ -267,7 +267,7 @@ func (d Deps) readRound(ctx context.Context, exs []store.ExchangeStub) error {
 		store.InParallel(len(read), func(n int) {
 			s := exs[read[n]]
 			usages[n] = timeline.CallOf(store.ExchangeRow{Protocol: s.Protocol, StartedAt: s.StartedAt,
-				TTFBNS: s.TTFBNS, Status: s.Status, Parse: s.Parse, GatewayError: s.GatewayError}, evs[s.RequestID])
+				TTFBNS: s.TTFBNS, Status: s.Status, Parse: s.Parse, GatewayError: s.GatewayError, Origin: s.Origin}, evs[s.RequestID])
 		})
 		d.Calls.landed(exs, read, usages)
 		return nil

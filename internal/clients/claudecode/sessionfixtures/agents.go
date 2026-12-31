@@ -264,6 +264,42 @@ func SubagentMessage(t testing.TB, s *store.Store) string {
 	return ss.id()
 }
 
+// InIDReminder is text in the form of the reminder tag that has an id.
+func InIDReminder(text string) string {
+	const id = ` id="5c1e0a9b7d3f2468"`
+	return "<system-reminder" + id + ">\n" + text + "\n</system-reminder" + id + ">"
+}
+
+// ReportInIDReminder: one prompt, two tools and a background subagent at once, a last tool, and
+// then the subagent's report in a reminder tag with an id, before the answer. It is one turn.
+func ReportInIDReminder(t testing.TB, s *store.Store) string {
+	t.Helper()
+	ss := newSession(t, s, "fx-id-reminder")
+	m := ss.main()
+	const ask = "Write a note, list the folder and have the routes counted."
+	ss.prompt(0, ask)
+	m.say(ask)
+	note := obj{"file_path": WorkDir + "/note.txt", "content": "hello\n"}
+	list := obj{"command": "ls"}
+	count := agentInput("Count the routes", "Explore", "How many routes are there?")
+	t1, t2, t3, t4 := ss.tid("t1"), ss.tid("t2"), ss.tid("t3"), ss.tid("t4")
+	m.call(1, 2, use(t1, "Write", note), use(t2, "Bash", list), use(t3, "Agent", count))
+	m.tool(3, 0.1, t1, "Write", note)
+	m.tool(3.2, 0.1, t2, "Bash", list)
+	started := m.spawn(3.4, t3, AgentRoutes, count)
+	a := ss.sub(AgentRoutes, "", "Explore", sonnet)
+	a.say("How many routes are there?")
+	a.call(4, 1, text("There are 3 routes."))
+	m.user(result(t1, "ok"), result(t2, "api.go\nnote.txt"), started)
+	wrap := obj{"command": "git status --short"}
+	m.call(5, 1, use(t4, "Bash", wrap))
+	m.tool(6, 0.1, t4, "Bash", wrap)
+	m.user(result(t4, "?? note.txt"), text(InIDReminder(AgentMessageWhileWorking(AgentRoutes, "There are 3 routes."))))
+	m.call(7, 2, text("All done: 3 routes."))
+	ss.hook(9, "Stop", nil)
+	return ss.id()
+}
+
 // FinishNotices: background tasks' notices in every form: bare after the system line,
 // inside <system-reminder> with its prompt hook, with typed text after it, in the system
 // role, two in one block, and one for a background command, which is no agent.

@@ -363,6 +363,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-screen > .title-row > .title-right > .seg-group { margin-left: auto; }
 .sl-missed { order: 3; flex-basis: calc(100% - 12rem); }
 .sl-account { order: 4; }
+.sl-source { order: 4; }
 }
 /* the totals: the strip, and over it, in its place, what happened when they could not be read */
 .sl-totals { position: relative; }
@@ -414,6 +415,7 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .sl-filters > .seg-group .seg { padding: 0 var(--s2); }
 }
 .sl-account.off { visibility: hidden; }
+.sl-source.off { visibility: hidden; }
 .sl-account select { text-overflow: ellipsis; }
 .sl-export { display: grid; align-items: center; justify-items: end; margin-left: auto; min-height: var(--ctl); }
 .sl-export > * { grid-area: 1 / 1; }
@@ -593,6 +595,8 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 /* the account starts on the right column's left edge, the range ends on its right one */
 .sl-screen > .title-row > .title-right { justify-content: space-between; width: 22rem; }
 .sl-account { flex: 0 1 auto; min-width: 0; }
+/* the source switch ends on the list's right edge: the row's gap and this make up the columns' */
+.sl-screen > .title-row > .sl-source { margin-right: calc(var(--s5) - var(--s3)); }
 .sl-screen > .sl-filters { grid-area: 3 / 1; flex-wrap: nowrap; }
 .sl-screen > .sp-list { grid-area: 4 / 1; contain: size; }
 .sl-screen > .sl-foot { grid-area: 5 / 1; padding-right: calc(6 * var(--s6)); }
@@ -666,6 +670,8 @@ a.brand::before { content: ""; position: absolute; inset: 4px; background: var(-
 .session-page .title-trail, .title-marks { display: flex; flex: none; align-items: center; gap: var(--s2); min-height: var(--ctl); }
 .loading-word { font-size: var(--fs-md); font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .qline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s4); min-height: 20px; color: var(--muted); }
+.source-note, .source-trouble { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.source-trouble { color: var(--warn); }
 .qline .fact { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-body, .sp-wait, .sp-failed { display: flex; flex-direction: column; gap: var(--s3); }
 .sp-failed .state { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -1060,6 +1066,7 @@ dialog.call-details > .call-scrim, dialog.call-details > .call-scrim:hover { top
 .call-health .tone-bad { color: var(--bad); }
 .call-health .tone-warn { color: var(--warn); }
 .call-raw { display: flex; gap: var(--s3); flex-wrap: wrap; font-size: var(--fs-sm); }
+.call-raw > p { flex-basis: 100%; }
 .call-thinking { display: flex; flex-direction: column; gap: var(--s1); }
 .ms > .btn { align-self: flex-start; }
 .call-tools { margin: 0; padding: 0; list-style: none; }

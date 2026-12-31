@@ -8,12 +8,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/server"
 )
 
 // Route is the ingest path; {client} names the profile the delivery belongs to.
 const Route = "/_gateway/hooks/{client}"
+
+// SourceHeader says where the session of a delivery ran: core.SourceApp for the client's
+// desktop app. Any other value, or none, is a session in a terminal.
+const SourceHeader = "X-Llm-Gateway-Session-Source"
 
 // Handler answers hook deliveries. Whatever the sink does with a body, the answer is
 // 200 with an empty body, which a harness reads as "no decision".
@@ -85,7 +90,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !launch.Valid(id) {
 			id = ""
 		}
-		h.sink.SubmitFrom(client, id, seq, at, body)
+		from := From{Launch: id}
+		if r.Header.Get(SourceHeader) == core.SourceApp {
+			from.Source = core.SourceApp
+		}
+		h.sink.SubmitFrom(client, from, seq, at, body)
 	}
 	w.WriteHeader(http.StatusOK)
 }

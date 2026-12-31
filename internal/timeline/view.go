@@ -55,7 +55,9 @@ type UnassignedConn struct {
 // ViewInput is everything BuildView reads. Entries, Facts and Exchanges are one timeline
 // build; Hooks are the session's hook rows; Labels[i] is Effects[i]'s attribution.
 type ViewInput struct {
-	Session    store.SessionRow
+	Session store.SessionRow
+	// Source is where the session ran when that was not a terminal.
+	Source     store.SessionSource
 	Entries    []Entry
 	Facts      map[string]*CallFact
 	Exchanges  map[string]store.ExchangeRow
@@ -96,6 +98,9 @@ type ViewInput struct {
 
 // PromptFromHook is Turn.PromptSource for a prompt read from the turn's prompt hook.
 const PromptFromHook = "hook"
+
+// AnswerFromHook is Turn.AnswerSource for an answer read from the turn's end hook.
+const AnswerFromHook = "hook"
 
 // Mark is a status as glyph and word; the colour only ever repeats it.
 type Mark struct {
@@ -139,6 +144,7 @@ type Overview struct {
 	Models      []string `json:"models"`
 	Client      string   `json:"client"`
 	Key         string   `json:"key"`
+	SessionOrigin
 	// Turns counts what the user typed: prompts and "!" commands together.
 	Turns        int        `json:"turns"`
 	Prompts      int        `json:"prompts,omitempty"`
@@ -293,6 +299,8 @@ type SideCall struct {
 	DurMS      int64  `json:"dur_ms"`
 	Status     string `json:"status"`
 	Agent      string `json:"agent,omitempty"` // the sub-agent it was made for, by name
+	// Origin is where the call comes from, "" for one the proxy captured.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Turn is one prompt and what followed it (AC4).
@@ -334,6 +342,9 @@ type Turn struct {
 	StartNS    int64 `json:"-"`
 	ToolOnlyMS int64 `json:"-"`
 	HooksOnly  bool  `json:"hooks_only,omitempty"`
+	// CallsUnread marks a HooksOnly turn of a session whose calls come from its file: they were
+	// not read yet, or could not be, which is not the same as none.
+	CallsUnread bool `json:"calls_unread,omitempty"`
 	// Background marks a turn the client started itself to hand the model a finished
 	// background task's result: its prompt is that notice, not text the user typed (018).
 	Background bool         `json:"background,omitempty"`
@@ -343,6 +354,9 @@ type Turn struct {
 	Loose      []EffectLine `json:"loose,omitempty"`
 	Answer     string       `json:"answer,omitempty"`
 	AnswerCall int          `json:"answer_call,omitempty"`
+	// AnswerSource is AnswerFromHook when no stored call has the answer and its text is the
+	// turn-end hook's, without tokens; "" otherwise.
+	AnswerSource string `json:"answer_source,omitempty"`
 	// Figure is how the turn's work is drawn between its prompt and answer (027 C4b):
 	// FigureBoxes, one column per model call with its tool calls under it, for a short
 	// turn; FigureList, one line per call in the All panel, for a long one; empty when
@@ -507,7 +521,9 @@ type Step struct {
 	Tools        []ToolLine   `json:"tools,omitempty"`
 	Several      []EffectLine `json:"several,omitempty"`
 	SeveralNames []string     `json:"several_names,omitempty"`
-	ownErr       bool         // the gateway made the error, so countTurn counts it
+	// Origin is where the call comes from, "" for one the proxy captured.
+	Origin string `json:"origin,omitempty"`
+	ownErr bool   // the gateway made the error, so countTurn counts it
 }
 
 // ToolLine is one tool call as a line (AC5).

@@ -119,7 +119,7 @@ func SessionDigest(src Source, session store.SessionRow, rules DigestRules) (Dig
 			return Digest{}, err
 		}
 		allShapes[ex.RequestID] = shape
-		owner := ownerByShape(rules, ex.RequestHeaders, shape)
+		owner := ownerByShape(rules, ex, shape)
 		if owner.id != "" {
 			agentCalls[ex.RequestID] = true
 		}

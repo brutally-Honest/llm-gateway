@@ -27,6 +27,8 @@ const (
 // InstallOptions are `gateway install`'s flags.
 type InstallOptions struct {
 	Yes, InstallDeps, NoShell, NoService, Check, DryRun bool
+	// AppSessions and NoAppSessions answer the question about recording app sessions.
+	AppSessions, NoAppSessions bool
 }
 
 // change is one file the plan writes.
@@ -49,12 +51,18 @@ type change struct {
 	// viaLink says the file may be the user's symlink: it is written through the link,
 	// which stays.
 	viaLink bool
+	// afterState says the change is made once the state is written: a run that is stopped
+	// between the two then has the record of what it was about to add.
+	afterState bool
 	// view, when set, reduces old and data to what may be printed before they are diffed.
 	view func([]byte) []byte
 	// blockOf, when set, is the client's binary: the file is a shell startup file, and its
 	// diff shows no context line outside the managed block, so none of the user's own lines
 	// is printed as context (spec 053 F9).
 	blockOf string
+	// userFile is a file of the user's own: it is written only while it is what the plan
+	// was made from, a new one is 0600, and remove deletes it.
+	userFile, remove bool
 }
 
 // diff is the unified diff shown for the change, "" when there is nothing to show.
@@ -98,7 +106,7 @@ func (c change) changed() bool {
 	if c.copyFrom != "" {
 		return true
 	}
-	return !c.exists || !bytes.Equal(c.old, c.data) || c.modeFix
+	return c.remove || !c.exists || !bytes.Equal(c.old, c.data) || c.modeFix
 }
 
 // modeOnly says only the modes of an existing file change, not its content.
@@ -125,8 +133,13 @@ type plan struct {
 	shellHadBlock bool
 	manual        string // lines to add by hand for an unsupported shell
 	manualTo      string // where they go
-	paths         Paths  // for the manual start command
-	service       bool
+	// appManual are the lines for the user's settings file, which install could not edit.
+	appManual, appManualTo string
+	// recordApp writes when recording app sessions was turned on or off; nil when the
+	// client has no app. It runs once the user's settings file is written.
+	recordApp func() error
+	paths     Paths // for the manual start command
+	service   bool
 	// unservice is the service install made earlier, taken away by --no-service (spec 053
 	// #13); nil when there is none or its file is already gone.
 	unservice *serviceRemoval
@@ -190,7 +203,8 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	if o.DryRun {
 		e.printf("Dry run: nothing is written or run.\n")
 	}
-	pl, cfg, err := buildPlan(e, c, pre, prev, o, aside, stateErr)
+	app := chooseApp(e, c, p, prev, o)
+	pl, cfg, err := buildPlan(e, c, pre, prev, o, app, aside, stateErr)
 	if err != nil {
 		e.hang("", fmt.Sprintf("Stopped: %v. Nothing was written.", err))
 		return ExitStopped
@@ -200,7 +214,7 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		// The hand-start command the real run prints (spec 053 #14); the lines to add are
 		// already under "== lines to add".
 		q := pl
-		q.manual = ""
+		q.manual, q.appManual = "", ""
 		pre.printManual(nil, &q)
 		return ExitOK
 	}
@@ -315,7 +329,7 @@ capture:
 		sandbox, captureLine(dir))
 }
 
-func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, aside string, stateErr error) (plan, config.Config, error) {
+func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, app appChoice, aside string, stateErr error) (plan, config.Config, error) {
 	p := pre.Paths
 	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured, Token: p.Token}, paths: p}
 	if aside != "" {
@@ -495,6 +509,8 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		pl.off = append(pl.off, "observability stack: Docker not found")
 	}
 
+	planApp(e, c, p, prev, o, app, cfg, &pl)
+
 	if prev != nil {
 		for k, v := range prev.Backups {
 			if o.NoService && prev.Service != nil && k == prev.Service.File {
@@ -513,6 +529,15 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	if !pl.rebuild { // the broken file is moved away, so the new state replaces nothing
 		last.old, last.exists, _ = readMaybe(p.State)
 	}
+	slices.SortStableFunc(pl.changes, func(a, b change) int {
+		switch {
+		case a.afterState == b.afterState:
+			return 0
+		case a.afterState:
+			return 1
+		}
+		return -1
+	})
 	return pl, cfg, nil
 }
 
@@ -709,6 +734,8 @@ func printPlan(e *Env, p Paths, pl plan) {
 			continue
 		case !ch.changed():
 			mark, state = markOff, "keep"
+		case ch.remove:
+			state = "remove"
 		case ch.exists:
 			state = "update"
 		}
@@ -731,6 +758,12 @@ func printPlan(e *Env, p Paths, pl plan) {
 		}
 		if ch.label == "settings" && ch.exists && ch.changed() {
 			if d := ch.diff(p); d != "" {
+				e.code("      ", d)
+			}
+		}
+		if ch.label == appLabel && ch.changed() {
+			if d := ch.diff(p); d != "" {
+				e.more("only the gateway's hooks are shown; the rest of the file stays as it is")
 				e.code("      ", d)
 			}
 		}
@@ -790,6 +823,8 @@ func printDryRun(e *Env, p Paths, pl plan) {
 				p.tilde(ch.path), ch.label, p.tilde(backupPath(ch.path)))
 		case !ch.changed():
 			e.printf("\n== %s (%s): unchanged\n", p.tilde(ch.path), ch.label)
+		case ch.remove:
+			e.printf("\n== %s (%s): removed; a copy is kept as %s\n", p.tilde(ch.path), ch.label, p.tilde(backupPath(ch.path)))
 		case !ch.exists:
 			e.printf("\n== %s (%s): new file\n", p.tilde(ch.path), ch.label)
 			e.code("   ", string(ch.data))
@@ -823,10 +858,22 @@ func printDryRun(e *Env, p Paths, pl plan) {
 		e.printf("\n== lines to add to %s\n", pl.manualTo)
 		e.code("   ", pl.manual)
 	}
+	if pl.appManual != "" {
+		e.printf("\n== lines to add to %s\n", pl.appManualTo)
+		e.code("   ", pl.appManual)
+	}
 	e.printf("\n")
 }
 
 func apply(e *Env, p Paths, pl plan) error {
+	// Before anything is written: a file of the user's that changed since the plan stops all.
+	for _, ch := range pl.changes {
+		if ch.userFile && ch.changed() {
+			if err := unchangedSince(ch.path, ch.old, ch.exists); err != nil {
+				return fmt.Errorf("%w; nothing was written, run gateway install again", err)
+			}
+		}
+	}
 	if pl.moveAside != "" {
 		if err := os.Rename(p.State, pl.moveAside); err != nil {
 			return fmt.Errorf("moving %s aside: %w", p.State, err)
@@ -866,6 +913,10 @@ func apply(e *Env, p Paths, pl plan) error {
 		}
 		var err error
 		switch {
+		case ch.userFile:
+			if err = unchangedSince(ch.path, ch.old, ch.exists); err == nil {
+				err = writeUserFile(ch.path, ch.data, ch.remove)
+			}
 		case ch.copyFrom != "":
 			err = copyAtomic(ch.copyFrom, ch.path)
 		case ch.private:
@@ -877,6 +928,11 @@ func apply(e *Env, p Paths, pl plan) error {
 		}
 		if err != nil {
 			return fmt.Errorf("writing %s: %w", ch.path, err)
+		}
+	}
+	if pl.recordApp != nil {
+		if err := pl.recordApp(); err != nil {
+			return fmt.Errorf("recording when app sessions are recorded: %w", err)
 		}
 	}
 	if pl.service {
@@ -1018,6 +1074,8 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 			what = "copied"
 		case !ch.exists:
 			what = "new"
+		case ch.remove:
+			what = "removed"
 		case ch.changed():
 			what = "updated"
 		default:

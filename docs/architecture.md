@@ -42,14 +42,15 @@ live in their own pages and are linked, not repeated: the design rules are in
 | Config | `internal/config` | Defaults, file and environment values, and the loopback-only check on every listener (`listen.go`). |
 | Core proxy | `internal/core` | One `httputil.ReverseProxy` per protocol adapter. `Rewrite` builds the upstream request, and tees copy the request body and the response as they pass. It knows no provider and no client. |
 | Protocol adapter | `internal/protocols/anthropic` | Provider-specific parts: the URL prefix (`/anthropic`), the parser from raw bodies to canonical events, usage and cost rules. |
-| Client profile | `internal/clients/claudecode` | Client-specific parts: how a session is recognised, turn titles, hook mapping, the installer's settings file and shell function. |
+| Client profile | `internal/clients/claudecode` | Client-specific parts: how a session is recognised, turn titles, hook mapping, the installer's settings file and shell function. It also knows the format of Claude Code's session file, which the reader does not. |
 | Capture pipeline | `internal/capture` | A bounded channel and a fixed number of workers. A worker stores the raw exchange, parses it, and stores the canonical events. |
 | Store | `internal/store` | SQLite plus blob files. Writes go through one writer connection; the UI uses a separate read-only reader. |
 | Timeline | `internal/timeline` | Turns stored events into turns, tool calls, effects, "Needs a look" items and per-call views. Used only on the read side. |
 | Secret rules | `internal/secretscan` | Which paths are secret files and which texts hold a known key format. The timeline asks it and shows names, never a value. |
 | Cost | `internal/cost` | API-equivalent cost from captured usage and a price table shipped with the adapter. |
 | Effects | `internal/effects`, `internal/netproxy` | File changes at checkpoints, files the agent's own tools read, and network connections made through the gateway's own HTTP and SOCKS proxies. |
-| Hooks endpoint | `internal/hooks` | Takes a client's hook events (Claude Code's today) and hands them to their own queue and sink. |
+| Hooks endpoint | `internal/hooks` | Takes a client's hook events (Claude Code's today) and hands them to their own queue and sink. It also takes the events of Claude app sessions, sent by `gateway app-hook`, which name the session file to read. |
+| Session file reader | `internal/sessionfile` | Reads the session files that Claude app sessions write, from where the hooks say, with the limits and the marks of how far each file was read. It knows no client. |
 | Launches | `internal/launch` | The launch id, the settings file of each launch, and the map in memory from launch to session that gives a connection its session ([ADR 0030](decisions/0030-launch-tags.md)). |
 | Rate limiter | `internal/ratelimit` | Per gateway key, fixed window, counts in memory. It is mounted only when `ratelimit.enabled` is true. |
 | UI | `internal/ui` (`web/` is the page) | JSON API (GET only, except the cleanup route `POST /api/prune`, ADR 0028), live streams, the view cache, and the static page. |
@@ -77,6 +78,32 @@ knows a provider or a client sits in `internal/protocols/<name>/` or
 `internal/clients/<name>/`. The reasoning is in
 [PLAN.md section 2](../PLAN.md#2-agnosticism-the-central-design-principle), and the checks
 are in [AGENTS.md](../AGENTS.md).
+
+## A Claude app session
+
+The Claude desktop app's Code tab does not send its model calls through the gateway, so the
+path is different. The decision is in [ADR 0032](decisions/0032-command-hooks-for-the-desktop-app.md)
+and [ADR 0031](decisions/0031-read-the-clients-session-file.md).
+
+1. The app runs a hook at each event, such as before and after a tool, and at each stop. The hook
+   runs `gateway app-hook`, which does nothing unless the session is in the app and not already
+   going through the gateway.
+2. `gateway app-hook` checks that the gateway is the real one, then sends the event to the hooks
+   endpoint, marked as coming from the app. It gives up within about a second and never writes
+   anything to the app.
+3. The hooks endpoint stores the event as it does for a terminal session, and names the session
+   file to read.
+4. The session file reader (`internal/sessionfile`) reads what is new in that file. It reads only
+   files in the folders it is allowed to, and it keeps how far it has read, so a restart goes on
+   from there.
+5. The Claude Code profile (`internal/clients/claudecode`) knows what each line of the file means.
+   Each model call goes through the same protocol parser and into the same store as a call that
+   came through the proxy. The only difference is its origin: `session_file`, not `proxy`.
+
+The reader does not know which client wrote the file, and the core does not know the file format.
+The store and the pages read calls from both origins the same way; see
+[capture.md](capture.md#2-what-is-in-it) for the origin and [install.md](install.md#claude-app-sessions)
+for what is recorded.
 
 ## Ports and routes
 

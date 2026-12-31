@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/cost"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // Who made each call (spec 070): the main agent, or one named sub-agent. The rules, first
@@ -114,7 +116,7 @@ func (b *builder) own() {
 	// captured before the client sent one
 	named := map[int]bool{}
 	for i, c := range b.calls {
-		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id].RequestHeaders, c.fact)
+		owners[i] = ownerOf(b.in.Rules, b.in.Exchanges[c.id], c.fact)
 		if owners[i].id != "" && c.fact.Thread >= 0 {
 			named[c.fact.Thread] = true
 			if c.fact.Asked && threadID[c.fact.Thread] == "" {
@@ -145,7 +147,9 @@ func (b *builder) own() {
 				a.work = append(a.work, c)
 			}
 		}
-		c.main = c.owner == nil && !c.side && c.fact.Prompted
+		// A call whose request the session file does not have cannot be told by it, but the file says
+		// which subagent made it, so without one it is the main agent's.
+		c.main = c.owner == nil && !c.side && (c.fact.Prompted || c.noRequest)
 	}
 	for _, t := range b.toolOrder {
 		switch {
@@ -549,10 +553,11 @@ func (b *builder) promptTurns() {
 		t.t.N = i + 1
 	}
 	b.turns = turns
-	// A call that failed with nothing of its request stored cannot say which prompt it was
+	// A call that failed with nothing of its request stored, or whose session file does not have
+	// the request, cannot say which prompt it was
 	// for: a prompt that no other call answered, and that came just before it, was its own.
 	for _, c := range mains {
-		if !c.errored || c.fact.Thread >= 0 {
+		if !c.noRequest && (!c.errored || c.fact.Thread >= 0) {
 			continue
 		}
 		if t := b.turnAt(c.start); alone[t] && t.at <= c.start {
@@ -840,6 +845,12 @@ func (b *builder) totalsOf(calls []*vcall, tools []*vtool) Totals {
 	return t
 }
 
+// UnknownTokens is the total of a session whose file is no longer understood: a sum of only the
+// calls read before that would look like the session's.
+func UnknownTokens(calls int) TokenLine {
+	return TokenLine{Incomplete: true, Cost: cost.Total{NoUsage: max(1, calls)}.JSON()}
+}
+
 func tokenLine(usages []CallUsage) TokenLine {
 	sum := Summarize(usages).Total
 	return TokenLine{Input: sum.Input.Value, Output: sum.Output.Value, CacheWrite: sum.CacheWrite.Value,
@@ -873,6 +884,9 @@ func (b *builder) splitTotals() {
 		s.Subagents.RunMS += a.totals.RunMS
 		s.Subagents.ModelMS += a.totals.ModelMS
 		s.Subagents.ToolMS += a.totals.ToolMS
+	}
+	if b.in.Source.ReadState == store.ReadUnknown {
+		s.Main.Tokens, s.Subagents.Tokens = UnknownTokens(len(mainCalls)), UnknownTokens(len(subCalls))
 	}
 	b.split = s
 }

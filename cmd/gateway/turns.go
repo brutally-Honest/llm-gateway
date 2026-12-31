@@ -26,10 +26,21 @@ type turnRow struct {
 	Running bool                `json:"running,omitempty"`
 }
 
+// sessionFrom is where a session ran, left out for a terminal.
+type sessionFrom struct {
+	Source        string `json:"source,omitempty"`
+	ClientVersion string `json:"client_version,omitempty"`
+}
+
+func fromOf(o timeline.Overview) sessionFrom {
+	return sessionFrom{Source: o.Source, ClientVersion: o.ClientVersion}
+}
+
 type turnsDoc struct {
-	SessionID string    `json:"session_id"`
-	Title     string    `json:"title"`
-	Items     []turnRow `json:"items"`
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	sessionFrom
+	Items []turnRow `json:"items"`
 }
 
 // runTurns is `gateway turns`: one session's turns (spec 070).
@@ -45,7 +56,7 @@ func turnsCommand(ctx context.Context, d deps) int {
 	if err != nil {
 		return x.failRead(err)
 	}
-	doc := turnsDoc{SessionID: x.args[0], Title: v.Overview.Title, Items: []turnRow{}}
+	doc := turnsDoc{SessionID: x.args[0], Title: v.Overview.Title, sessionFrom: fromOf(v.Overview), Items: []turnRow{}}
 	for _, t := range v.Turns {
 		doc.Items = append(doc.Items, turnRow{N: t.N, Kind: t.Kind, Title: t.Title, At: t.At, ClockMS: t.ClockMS,
 			ModelMS: t.ModelMS, ToolMS: t.ToolMS, WaitMS: t.WaitMS, Counts: t.Counts, Agents: t.Agents, Running: t.Running})

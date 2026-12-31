@@ -26,14 +26,15 @@ Usage:
   gateway hooks print          print the Claude Code settings document
   gateway probe                check that the real gateway answers (the claude function runs it)
   gateway launch-settings      write the settings file of one launch (the claude function runs it)
+  gateway app-hook             hand over one event of a Claude app session (its hooks run it)
   gateway dump                 read the capture store
-  gateway sessions [flags]     list sessions (--since 7d, --limit N, --account <name>, --json)
+  gateway sessions [flags]     list sessions (--since 7d, --limit N, --account <name>, --source terminal|app, --json)
   gateway turns <session-id>   one session's turns (--json)
   gateway agents <session-id>  who did what in one session (--json)
   gateway files [<path>]       files changed in a range, or one file's history (--json)
-  gateway tools [flags]        tool run times (--since 7d, --account <name> or --session <id>, --json)
-  gateway costs [flags]        cost by model and agent (--since 30d, --account <name>, --json)
-  gateway time [flags]         where the time in turns went (--since 7d, --account <name>, --json)
+  gateway tools [flags]        tool run times (--since 7d, --account <name>, --source terminal|app or --session <id>, --json)
+  gateway costs [flags]        cost by model and agent (--since 30d, --account <name>, --source terminal|app, --json)
+  gateway time [flags]         where the time in turns went (--since 7d, --account <name>, --source terminal|app, --json)
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
   gateway help                 this text (also -h, --help)
@@ -44,10 +45,12 @@ Install guide: ` + install.DocsURL + `
 `
 
 const installHelp = `Usage: gateway install [--yes] [--install-deps] [--no-shell] [--no-service] [--check] [--dry-run]
+                       [--app-sessions | --no-app-sessions]
 
 Checks what the gateway needs (the preflight table), offers to install what is missing,
 shows the plan, asks, then writes the config (only if none exists), the Claude Code
 settings file, the login service and the claude function, and waits for /healthz.
+It asks once whether to also record Claude Code sessions in the Claude desktop app.
 Running it again upgrades: config and data are kept, managed files rewritten.
 
   --check         preflight only: no offers, nothing written or run
@@ -58,6 +61,10 @@ Running it again upgrades: config and data are kept, managed files rewritten.
   --install-deps  answer yes to every offer to install a missing dependency
   --no-shell      do not add the claude function to your shell's startup file
   --no-service    no login service: the gateway won't start at login
+  --app-sessions  record Claude Code sessions in the desktop app: add hooks to your
+                  ~/.claude/settings.json (or $CLAUDE_CONFIG_DIR/settings.json)
+  --no-app-sessions
+                  do not record them, and take those hooks out again
 
 Guide: ` + install.DocsURL + `
 `
@@ -66,8 +73,9 @@ const uninstallHelp = `Usage: gateway uninstall [--yes] [--force] [--purge]
 
 Shows what will be removed and kept, asks, then stops and removes the login service,
 removes the claude function's marker block (putting back a function it replaced) and the
-settings file. The config, the captured data and the gateway binary are kept (see
---purge). No dependency is ever uninstalled.
+settings file, and takes its own hooks out of your Claude settings file. The config,
+the captured data and the gateway binary are kept (see --purge). No dependency is
+ever uninstalled.
 
   --yes    do not ask; run from a session routed through this gateway it still asks
            before stopping the service, since that cuts the session off
@@ -87,8 +95,8 @@ const doctorHelp = `Usage: gateway doctor [--json]
 
 Checks the dependencies and the live install: the binary, the login service, each
 listener, the config, the Claude Code settings file, the claude function, hooks, the
-store and leftovers of an older install. Each is pass, warn or fail with a fix and a
-link. Exits 1 on any fail.
+recording of Claude app sessions, the store and leftovers of an older install. Each
+is pass, warn or fail with a fix and a link. Exits 1 on any fail.
 
   --json  print the checks as one JSON document
 
@@ -129,8 +137,14 @@ func runInstall(d deps) int {
 		fs.BoolVar(&o.NoService, "no-service", false, "")
 		fs.BoolVar(&o.Check, "check", false, "")
 		fs.BoolVar(&o.DryRun, "dry-run", false, "")
+		fs.BoolVar(&o.AppSessions, "app-sessions", false, "")
+		fs.BoolVar(&o.NoAppSessions, "no-app-sessions", false, "")
 	}); !ok {
 		return code
+	}
+	if o.AppSessions && o.NoAppSessions {
+		_, _ = fmt.Fprintf(d.stdout, "gateway install: --app-sessions and --no-app-sessions cannot go together\n\n%s", installHelp)
+		return install.ExitUsage
 	}
 	return install.Install(installEnv(d), claudeClient(), o)
 }
@@ -228,6 +242,23 @@ func claudeClient() install.Client {
 		},
 		NetworkNote: claudecode.NodeNote,
 		HooksPath:   claudecode.HooksPath(),
+		App: &install.AppSessions{
+			Explain:  claudecode.AppHooksExplain,
+			Question: claudecode.AppHooksQuestion,
+			File: func(e *install.Env) string {
+				return claudecode.AppSettingsFile(e.Home, e.Getenv("CLAUDE_CONFIG_DIR"))
+			},
+			Command: claudecode.AppHookLine,
+			Add:     claudecode.AddAppHooks,
+			Remove:  claudecode.RemoveAppHooks,
+			Has:     claudecode.HasAppHooks,
+			Owned:   claudecode.AppHooksView,
+			Lines:   claudecode.AppHooksSnippet,
+			Check:   claudecode.CheckAppHooks,
+		},
+		AppVersions: func(dir string) (lastSeen, lastTested string) {
+			return lastAppVersion(dir), claudecode.TestedVersion
+		},
 		Routed: func(getenv func(string) string, cfg config.Config) string {
 			return claudecode.Routed(getenv, baseURL(cfg))
 		},

@@ -724,9 +724,11 @@ function bodySlots(st, t, ctx) {
     });
   }
   // the steps show everything but the header's and the text blocks' own fields
-  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, title, ...rest } = t;
+  const { hash, at, clock_ms, model_ms, tool_ms, wait_ms, end, models, background, prompt, prompt_source, reminders, reminders_omitted_bytes, message_omitted_bytes, answer, answer_source, title, ...rest } = t;
   slot("chips", JSON.stringify(rest), () => chipsNode(t, { ...ctx, state: st }));
-  if (t.answer) slot("answer", t.answer, () => textBlock("answer", "Answer", t.answer, [], null, { shared: true }));
+  // an answer that only the turn's end hook has: its call, with the tokens, is not read yet (076)
+  const noTokens = () => (answer_source === "hook" ? [el("p", "muted small", "Tokens not known yet")] : []);
+  if (t.answer) slot("answer", JSON.stringify([t.answer, answer_source]), () => textBlock("answer", "Answer", t.answer, noTokens(), null, { shared: true }));
   else st.slots.delete("answer");
   return want;
 }
@@ -749,7 +751,7 @@ function turnHead(t, ctx, st) {
   if (t.kind === "command") head.append(el("span", "chip cmd-mark", "! your command"));
   if (t.kind === "message") head.append(el("span", "chip bg", "another session"));
   if (t.end) head.append(el("span", `chip ${t.end.word === "ended by error" ? "bad" : "ok"} end`, markText(t.end)));
-  if (t.hooks_only) head.append(statusChip("", "No model calls", { title: termHelp("no-model-calls") }));
+  if (t.hooks_only && !t.calls_unread) head.append(statusChip("", "No model calls", { title: termHelp("no-model-calls") }));
   // the models are named here only when they are not the same on every turn
   const models = t.models || [];
   if (models.length && (models.length > 1 || (ctx && ctx.severalModels && ctx.severalModels()))) {

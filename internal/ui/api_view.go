@@ -220,7 +220,7 @@ func (d Deps) getCall(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
-	in := timeline.CallInput{Exchange: ex, Usage: timeline.CallOf(ex, evs), Fact: bs.calls[ex.RequestID]}
+	in := timeline.CallInput{Exchange: ex, Usage: timeline.CallOf(ex, evs), Fact: bs.calls[ex.RequestID], Rules: d.Rules[client]}
 	if det, err := timeline.ExchangeDetail(c, ex, entryCut); err == nil {
 		in.Detail = &det
 	}
@@ -254,7 +254,7 @@ func (d Deps) cachedView(ctx context.Context, who sessIdent, fresh bool) (timeli
 // buildKey is the part of a view's key that names its timeline build version, up to and
 // including the "/" before the effect version.
 func buildKey(b store.Version) string {
-	return fmt.Sprintf("%d.%d.%d.%d.%d.g%d/", b.ExCount, b.ExMaxRow, b.Parsed, b.HookCount, b.HookMaxID, b.Gen)
+	return fmt.Sprintf("%d.%d.%d.%d.%d.s%d.g%d/", b.ExCount, b.ExMaxRow, b.Parsed, b.HookCount, b.HookMaxID, b.SourceRev, b.Gen)
 }
 
 // viewHit looks for a view at exactly ver and ev: first in memory, then (when disk is true) on disk. Either way no

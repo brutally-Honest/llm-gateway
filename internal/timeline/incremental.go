@@ -100,7 +100,7 @@ func (r *exchangeRec) measure() {
 func rowSize(r *store.ExchangeRow) int64 {
 	n := int64(unsafe.Sizeof(*r))
 	for _, s := range []string{r.RequestID, r.PrincipalID, r.Protocol, r.Client, r.Auth, r.Method, r.Path, r.Query,
-		r.GatewayError, r.RequestBody, r.ResponseBody, r.Parse, r.SessionKey} {
+		r.GatewayError, r.RequestBody, r.ResponseBody, r.Parse, r.SessionKey, r.CallerAgent, r.CallerParent, r.RequestMissing} {
 		n += int64(len(s))
 	}
 	for _, h := range []http.Header{r.RequestHeaders, r.ResponseHeaders} {
@@ -388,7 +388,8 @@ func rowsEqual(a, b *store.ExchangeRow) bool {
 		a.RequestIncomplete != b.RequestIncomplete || a.Truncated != b.Truncated ||
 		a.ClientDisconnected != b.ClientDisconnected || a.UpstreamAborted != b.UpstreamAborted ||
 		a.GatewayError != b.GatewayError || a.RequestBody != b.RequestBody || a.ResponseBody != b.ResponseBody ||
-		a.Parse != b.Parse || a.SessionKey != b.SessionKey {
+		a.Parse != b.Parse || a.SessionKey != b.SessionKey || a.Origin != b.Origin ||
+		a.CallerAgent != b.CallerAgent || a.CallerParent != b.CallerParent || a.RequestMissing != b.RequestMissing {
 		return false
 	}
 	if (a.TTFBNS == nil) != (b.TTFBNS == nil) || (a.TTFBNS != nil && *a.TTFBNS != *b.TTFBNS) {

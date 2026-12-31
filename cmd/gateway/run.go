@@ -34,6 +34,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/protocols/anthropic"
 	"github.com/brutally-honest/llm-gateway/internal/ratelimit"
 	"github.com/brutally-honest/llm-gateway/internal/server"
+	"github.com/brutally-honest/llm-gateway/internal/sessionfile"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 	"github.com/brutally-honest/llm-gateway/internal/ui"
@@ -173,6 +174,10 @@ func captureDir(c config.Capture, lookupEnv func(string) (string, bool), log *za
 
 // run starts the gateway and serves until ctx is cancelled. It returns the exit code.
 func run(ctx context.Context, d deps) int {
+	// Before anything else: a hook runs it for every event and waits for it.
+	if len(d.args) > 0 && d.args[0] == claudecode.AppHookCommand {
+		return runAppHook(d)
+	}
 	registerCostBooks()
 
 	if len(d.args) > 0 && d.args[0] == "dump" {
@@ -253,7 +258,7 @@ func serve(ctx context.Context, d deps) int {
 	var capt *captureRun
 	if cfg.Capture.Enabled {
 		var code int
-		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), profiles, d, log, metrics); capt == nil {
+		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), flags.tokenFile, profiles, d, log, metrics); capt == nil {
 			return code
 		}
 	} else if cfg.UI.Enabled {
@@ -659,6 +664,9 @@ type captureRun struct {
 	disk *ui.DiskCache
 	// effects is the effect sensors; nil when effects are off (spec 014, E15).
 	effects *effectsRun
+	// files reads the session files of sessions whose calls do not come through the proxy; nil
+	// when the store is not a *store.Store.
+	files *sessionfile.Reader
 	// unwatched reads the checkpoint runner's folders marked too big to watch (spec 052).
 	unwatched *runnerRef
 	// view is what session views are built with, for the UI and its caches.
@@ -857,11 +865,11 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 // startCapture resolves capture.dir, opens the store and starts the sink. On failure
 // it logs one line and returns nil and the exit code.
 func startCapture(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, profiles []core.Profile, d deps, log *zap.Logger) (*captureRun, int) {
-	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, viewSettings(config.Config{}), profiles, d, log, nil)
+	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, viewSettings(config.Config{}), "", profiles, d, log, nil)
 }
 
 // startCaptureWith is startCapture with the effect sensors of e hanging off the hook sink.
-func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, view ui.ViewSettings, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
+func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, view ui.ViewSettings, tokenFile string, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
 	dir, ok := captureDir(c, d.lookupEnv, log)
 	if !ok {
 		return nil, exitConfig
@@ -918,6 +926,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	sink := capture.NewSink(cfg, st, log)
 	var hookSink *hooks.Sink
 	var eff *effectsRun
+	var files *sessionfile.Reader
 	if hs, ok := st.(hooks.Store); ok {
 		hcfg := hookConfig(h, profiles)
 		var onStored []func(hooks.HookStored)
@@ -930,6 +939,12 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 			ref.runner.Store(eff.runner)
 		}
 		onStored = append(onStored, eff.callbacks()...)
+		if real, ok := st.(*store.Store); ok {
+			rec := newAppRecording(tokenFile, log)
+			hcfg.Wanted = func(string) (time.Time, bool) { return rec.wanted() }
+			files = startSessionFiles(real, sessionRoots(view.Accounts, d.lookupEnv), rec, cfg.OnCommit, log)
+			onStored = append(onStored, readSessionFile(files))
+		}
 		if len(onStored) > 0 {
 			hcfg.OnStored = func(s hooks.HookStored) {
 				for _, f := range onStored {
@@ -950,7 +965,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	run := &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
-		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
+		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, files: files, unwatched: ref,
 		view: view, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
 	run.startPrune(ctx, c.KeepDays, log)
@@ -1315,6 +1330,9 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	}
 	if c.hooks != nil {
 		c.hooks.Close(ctx)
+	}
+	if c.files != nil {
+		c.files.Close() // what it did not get to is read after the next start
 	}
 	// After the hook sink: its last events may still signal a checkpoint.
 	c.effects.close(ctx)

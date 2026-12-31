@@ -9,6 +9,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/export"
 	"github.com/brutally-honest/llm-gateway/internal/ui"
 )
@@ -25,13 +26,13 @@ func sessionsCommand(ctx context.Context, d deps) int {
 	var since string
 	var limit int
 	var from time.Time
-	var account accountFlag
-	usage := fmt.Sprintf("sessions [--since 7d] [--limit N, up to %d] [--account <name>] [--json] [--config <path>]", ui.MaxSessions)
+	var pick accountFlag
+	usage := fmt.Sprintf("sessions [--since 7d] [--limit N, up to %d] [--account <name>] [--source terminal|app] [--json] [--config <path>]", ui.MaxSessions)
 	x, code, done := startRead(ctx, d, "sessions", usage,
 		func(f *flag.FlagSet) {
 			f.StringVar(&since, "since", "7d", "whole days (7d) or an RFC 3339 time")
 			f.IntVar(&limit, "limit", sessionsDefaultLimit, "the most sessions to list")
-			account.define(f)
+			pick.define(f)
 		},
 		func(x *readRun) string {
 			switch {
@@ -44,23 +45,23 @@ func sessionsCommand(ctx context.Context, d deps) int {
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return account.check(x)
+			return pick.check(x)
 		})
 	if done {
 		return code
 	}
 	defer x.close()
-	list, err := x.ui.Sessions(ctx, ui.SessionsQuery{Since: from, Limit: limit, Account: account.name})
+	list, err := x.ui.Sessions(ctx, ui.SessionsQuery{Since: from, Limit: limit, Account: pick.name, Source: pick.source})
 	if err != nil {
 		return x.failRead(err)
 	}
-	return x.write("llm-gateway.sessions", list, func(w io.Writer) { sessionsText(w, list, &account) })
+	return x.write("llm-gateway.sessions", list, func(w io.Writer) { sessionsText(w, list, &pick) })
 }
 
 // sessionsText is the table of the sessions list, its states and figures as the page's rows
 // show them. A row whose facts cannot be read says so and shows no figure.
-func sessionsText(w io.Writer, list ui.SessionsList, account *accountFlag) {
-	_, _ = fmt.Fprintf(w, "Sessions since %s%s: %d of %d\n\n", localTime(list.Since), account.words(), len(list.Items), list.Total)
+func sessionsText(w io.Writer, list ui.SessionsList, pick *accountFlag) {
+	_, _ = fmt.Fprintf(w, "Sessions since %s%s: %d of %d\n\n", localTime(list.Since), pick.words(), len(list.Items), list.Total)
 	if len(list.Items) == 0 {
 		_, _ = fmt.Fprintln(w, "No sessions.")
 		return
@@ -84,6 +85,9 @@ func sessionsText(w io.Writer, list ui.SessionsList, account *accountFlag) {
 			prompts, commands = strconv.Itoa(l.Prompts), strconv.Itoa(l.Commands)
 			yours, subagents = strconv.Itoa(l.UserCmds), strconv.Itoa(l.Subagents)
 			title = termText(s.Title)
+			if s.Source == core.SourceApp && pick.source == "" {
+				title = "App · " + title
+			}
 			if !s.HooksOnly {
 				cost = export.Cost(s.Usage.Cost)
 			}

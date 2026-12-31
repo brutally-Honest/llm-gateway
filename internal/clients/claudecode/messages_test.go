@@ -31,6 +31,11 @@ const (
 	order     = "The coordinator sent a message while you were working:\nLook at api.go too.\n\nAddress this before completing your current task."
 )
 
+// withID is text in the form of the reminder tag that has an id.
+func withID(text string) string {
+	return `<system-reminder id="9f3a77c1">` + text + `</system-reminder id="9f3a77c1">`
+}
+
 // 070 AC7 to AC9, E7, E8: what each text Claude Code writes into a message reads as.
 func TestReadMessage(t *testing.T) {
 	for _, tc := range []struct {
@@ -42,6 +47,12 @@ func TestReadMessage(t *testing.T) {
 		{"a reminder alone", "user", "<system-reminder>\nbe brief\n</system-reminder>", []string{"note <system-reminder>\nbe brief\n</system-reminder>"}},
 		{"a notice in a reminder", "user", "<system-reminder>\n" + noticeTop + notice("a1", "t1", "completed", "Done.") + "\n</system-reminder>", []string{"report a1 t1 completed"}},
 		{"a notice, then typed text", "user", "<system-reminder>\n" + noticeTop + notice("a1", "t1", "failed", "x") + "\n</system-reminder>\nTry again", []string{"report a1 t1 failed", "typed Try again"}},
+		{"a report in a reminder with an id", "user", withID("\n" + strings.Replace(fromAgent, "message:", "message while you were working:", 1) + underIt + "\n"), []string{"message a1 The build is green."}},
+		{"a report in a reminder with an id, then typed text", "user", withID("\n"+fromAgent+underIt+"\n") + "\nGood. Stop here.", []string{"message a1 The build is green.", "typed Good. Stop here."}},
+		{"a report that quotes a reminder", "user", withID("\n"+strings.Replace(fromAgent, "green", "<system-reminder>red</system-reminder>", 1)+"\n") + "\nGo on", []string{"message a1 The build is <system-reminder>red</system-reminder>.", "typed Go on"}},
+		{"a notice in a reminder with an id", "user", withID("\n" + noticeTop + notice("a1", "t1", "completed", "Done.") + "\n"), []string{"report a1 t1 completed"}},
+		{"a reminder with an id alone", "user", withID("be brief"), []string{"note " + withID("be brief")}},
+		{"typed after a reminder with an id", "user", withID("be brief") + "\nFix it", []string{"typed " + withID("be brief") + "\nFix it"}},
 		{"a bare notice", "user", notice("b7", "", "completed", "ok"), []string{"report b7  completed"}},
 		{"two notices in a system message", "system", noticeTop + notice("a1", "t1", "completed", "x") + "\n\n" + noticeTop + notice("a2", "t2", "stopped", "y") + "\nMore for the model.", []string{"report a1 t1 completed", "report a2 t2 stopped"}},
 		{"a report that quotes a notice's end", "system", noticeTop + notice("a1", "t1", "completed", "it prints </task-notification> last"), []string{"report a1 t1 completed"}},
@@ -121,6 +132,7 @@ func TestReadMessage_MemoryGrowsWithTheText(t *testing.T) {
 		"commands, no stderr":  "<bash-input>ls</bash-input><bash-stdout></bash-stdout>\n",
 		"images":               sized + "\n",
 		"caveats":              caveat,
+		"reminders with an id": withID("\n"+fromAgent+"\n") + "\n",
 		"notices in reminders": "<system-reminder>\n" + notice("a1", "t1", "completed", "x") + "\n</system-reminder>\n",
 	} {
 		const size = 64 << 10

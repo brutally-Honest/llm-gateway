@@ -55,6 +55,12 @@ type ExchangeRow struct {
 	ResponseBody       string      `json:"response_body"`         // "": no body
 	Parse              string      `json:"parse"`                 // "": not parsed yet
 	SessionKey         string      `json:"session_key,omitempty"` // "": ungrouped
+	// Origin is where the call comes from (core.Origin). CallerAgent, CallerParent and
+	// RequestMissing are set only for one that did not come through the proxy.
+	Origin         string `json:"origin"`
+	CallerAgent    string `json:"caller_agent,omitempty"`
+	CallerParent   string `json:"caller_parent,omitempty"`
+	RequestMissing string `json:"request_missing,omitempty"`
 }
 
 // EventRow is one stored canonical event. A NULL column reads as "".
@@ -143,7 +149,8 @@ func (r *Reader) Close() error {
 const exchangeColumns = `request_id, principal_id, protocol, client, auth, method, path, query,
 	request_headers, response_headers, status, started_at, ttfb_ns, ended_at, stream,
 	request_truncated, response_truncated, request_incomplete, truncated,
-	client_disconnected, upstream_aborted, gateway_error, request_body, response_body, parse, session_key`
+	client_disconnected, upstream_aborted, gateway_error, request_body, response_body, parse, session_key,
+	origin, COALESCE(caller_agent, ''), COALESCE(caller_parent, ''), COALESCE(request_missing, '')`
 
 // Exchange reads the exchange with request ID id, or ErrNotFound.
 func (r *Reader) Exchange(id string) (ExchangeRow, error) {
@@ -186,7 +193,8 @@ func scanExchange(row rowScanner) (ExchangeRow, error) {
 		&ex.Method, &ex.Path, &ex.Query, &reqH, &resH, &ex.Status, &ex.StartedAt, &ttfb,
 		&ex.EndedAt, &ex.Stream, &ex.RequestTruncated, &ex.ResponseTruncated,
 		&ex.RequestIncomplete, &ex.Truncated, &ex.ClientDisconnected, &ex.UpstreamAborted,
-		&gwErr, &reqB, &resB, &parseSt, &sessionKey)
+		&gwErr, &reqB, &resB, &parseSt, &sessionKey,
+		&ex.Origin, &ex.CallerAgent, &ex.CallerParent, &ex.RequestMissing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ExchangeRow{}, ErrNotFound
 	}

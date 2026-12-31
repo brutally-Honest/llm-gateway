@@ -985,6 +985,10 @@ func TestSessionView_DegradedOnlyForRealContentErrors(t *testing.T) {
 
 type fakeViewReader struct{ err error }
 
+func (f fakeViewReader) SessionSource(store.SessionIdent) (store.SessionSource, bool, error) {
+	return store.SessionSource{}, false, nil
+}
+
 func (f fakeViewReader) SessionEffects(store.SessionIdent) ([]store.EffectRow, error) {
 	return []store.EffectRow{{Kind: string(core.EffectFileChange), Change: string(core.FileCreated), Path: "/w/a",
 		AfterHash: strings.Repeat("a", 64), At: 1}}, nil

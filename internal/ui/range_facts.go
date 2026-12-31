@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 )
@@ -192,20 +193,54 @@ type sessionSet func(store.SessionIdent) bool
 // has reports whether the set counts what is tied to id, whose Key is "" for no session.
 func (s sessionSet) has(id store.SessionIdent) bool { return s == nil || id.Key != "" && s(id) }
 
-// inAccount is the set of the sessions with anything since a time (unix ns) whose account is the one
-// GET /api/sessions means by the same words; "" is every one. A session has one account at a time,
-// the one its memo says, so it is counted once whatever it had before.
-func (d Deps) inAccount(ctx context.Context, c *store.CtxReader, since int64, account string) (sessionSet, error) {
-	if account == "" {
+// picked narrows a read to the sessions of one account, of one source, or both; the zero value is
+// every one, what is tied to no session included.
+type picked struct{ account, source string }
+
+// SourceTerminal is the source a read takes for the sessions that ran in a terminal; the store
+// keeps no row for them. The other one is core.SourceApp.
+const SourceTerminal = "terminal"
+
+// inPicked is the set of the sessions with anything since a time (unix ns) that p takes; nil when p
+// takes everything. Only an account needs the sessions themselves.
+func (d Deps) inPicked(ctx context.Context, c *store.CtxReader, since int64, p picked) (sessionSet, error) {
+	if p == (picked{}) {
 		return nil, nil
 	}
-	facts, err := d.rangeFacts(ctx, c, since)
-	if err != nil {
-		return nil, err
+	var facts map[store.SessionIdent]sessionFacts
+	if p.account != "" {
+		var err error
+		if facts, err = d.rangeFacts(ctx, c, since); err != nil {
+			return nil, err
+		}
+	}
+	return d.pickedSet(c, facts, p)
+}
+
+// pickedSet is the set p takes, given the facts of the range's sessions, which only an account
+// reads. Both picks are by the words GET /api/sessions takes. A session has one account at a time,
+// the one its memo says, and one source, so it is counted once, and the two sources add up to all
+// sessions.
+func (d Deps) pickedSet(c *store.CtxReader, facts map[store.SessionIdent]sessionFacts, p picked) (sessionSet, error) {
+	if p == (picked{}) {
+		return nil, nil
+	}
+	var sources map[store.SessionIdent]store.SessionSource
+	if p.source != "" {
+		var err error
+		if sources, err = c.SessionSources(); err != nil {
+			return nil, err
+		}
 	}
 	return func(id store.SessionIdent) bool {
+		if p.source != "" && (sources[id].Source == core.SourceApp) != (p.source == core.SourceApp) {
+			return false
+		}
+		if p.account == "" {
+			return true
+		}
 		f, ok := facts[id]
-		return ok && f.account.Named(d.Accounts).Is(account)
+		return ok && f.account.Named(d.Accounts).Is(p.account)
 	}, nil
 }
 
@@ -223,25 +258,39 @@ func stubsIn(exs []store.ExchangeStub, s sessionSet) []store.ExchangeStub {
 	return out
 }
 
-// rangeQuery reads a range read's since and account; with ok false the answer is written.
-func rangeQuery(w http.ResponseWriter, r *http.Request) (since time.Time, account string, ok bool) {
+// rangeQuery reads a range read's since and picks; with ok false the answer is written.
+func rangeQuery(w http.ResponseWriter, r *http.Request) (since time.Time, p picked, ok bool) {
 	since, err := ParseSince(r.URL.Query().Get("since"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_request", "since must be "+err.Error())
-		return time.Time{}, "", false
+		return time.Time{}, picked{}, false
 	}
-	account, ok = accountQuery(w, r)
-	return since, account, ok
+	p, ok = pickedQuery(w, r)
+	return since, p, ok
 }
 
-// accountQuery reads the account a read is narrowed to; with ok false the answer is written.
-func accountQuery(w http.ResponseWriter, r *http.Request) (account string, ok bool) {
-	account = strings.TrimSpace(r.URL.Query().Get("account"))
-	if bad := CheckAccount(account); account != "" && bad != "" {
+// pickedQuery reads the account and the source a read is narrowed to; with ok false the answer is
+// written.
+func pickedQuery(w http.ResponseWriter, r *http.Request) (p picked, ok bool) {
+	p.account = strings.TrimSpace(r.URL.Query().Get("account"))
+	if bad := CheckAccount(p.account); p.account != "" && bad != "" {
 		writeErr(w, http.StatusBadRequest, "bad_request", "account "+bad)
-		return "", false
+		return picked{}, false
 	}
-	return account, true
+	p.source = strings.TrimSpace(r.URL.Query().Get("source"))
+	if bad := CheckSource(p.source); p.source != "" && bad != "" {
+		writeErr(w, http.StatusBadRequest, "bad_request", "source "+bad)
+		return picked{}, false
+	}
+	return p, true
+}
+
+// CheckSource says what is wrong with a picked source, "" for nothing.
+func CheckSource(v string) string {
+	if v == SourceTerminal || v == core.SourceApp {
+		return ""
+	}
+	return "must be terminal or app"
 }
 
 // CheckAccount says what is wrong with the name or folder of a picked account, "" for nothing.

@@ -372,6 +372,8 @@ export function createCallDialog(ctx = {}) {
     box.append(raw.response ? link(raw.response, "Raw response stream", true) : el("span", "muted-note", raw.response_missing || "Response body: not stored"));
     // Headers opened the same page as the full exchange page, scrolled down (027 C4)
     box.append(link(raw.page, "Everything about this call"));
+    // what it means that the bodies did not pass through the proxy (076)
+    if (raw.note) box.append(el("p", "muted-note", raw.note));
     return section("Raw", "", box);
   }
 

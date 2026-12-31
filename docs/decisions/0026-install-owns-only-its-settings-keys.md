@@ -11,6 +11,14 @@ Unlike the other owned keys, a missing or changed value is a doctor warning, not
 doctor's `settings-hint` check names it: it only improves what is recorded, so one gap must not
 turn doctor red. The rest of this record stands.
 
+Amended 2026-12-31 (spec 076): when the user says yes to recording app sessions, install also edits
+a second file, the user's own `~/.claude/settings.json` (or the one in `CLAUDE_CONFIG_DIR`). There it
+owns only the hook entries whose command is a gateway binary's `app-hook`. Since that file is the
+user's and not the gateway's, it is edited as text, not decoded and written again: key order,
+formatting, link and mode stay, and uninstall gives back the same bytes. A file that is not valid
+JSON, or changed since the plan was shown, is left alone and the lines are printed. "Sorted keys"
+and "install replaces it" below are about the gateway's own file only.
+
 ## Context
 `gateway install` wrote `claude-settings.json` from the config on every run. Keys the user
 added were dropped without a word, including `sandbox.network.allowAllUnixSockets`, which

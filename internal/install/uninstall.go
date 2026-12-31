@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,6 +28,11 @@ type removal struct {
 	restore string // a .bak to move back into place after the removal
 	rewrite []byte // instead of removing: the file's new content (the shell file)
 	remove  bool
+	// old, for a file of the user's own, is what the plan was made from; bak is where it
+	// is copied first, and view what of it may be printed.
+	old     []byte
+	bak     string
+	view    func([]byte) []byte
 	folder  bool // path is the launches folder: removed with the files in it
 	viaLink bool // the file may be the user's symlink: written through it, never removed
 	// blockLines is the marker block's length, for the shell row (spec 053 F4); putBack says
@@ -74,6 +80,8 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	u.planShell()
 	u.planToken()
 	u.planLaunches()
+	u.planRecording()
+	u.planApp() // before planSettings, whose last step removes the state
 	u.planSettings()
 	u.planKeep()
 
@@ -92,6 +100,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	failed := u.apply()
 	restored := u.restoreService(&failed)
 	u.dropShellBackup()
+	u.dropAppBackup()
 	if purge {
 		failed = append(failed, u.purgeFolders()...)
 	}
@@ -200,6 +209,20 @@ func (u *uninstaller) planToken() {
 	u.steps = append(u.steps, removal{label: "token", path: tok, remove: true})
 }
 
+// planRecording queues the removal of the record of when app sessions are recorded: with the
+// hooks gone, the next install starts a new one.
+func (u *uninstaller) planRecording() {
+	if u.stateDir == "" {
+		return
+	}
+	if fi, err := os.Lstat(u.stateDir); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	if rec := filepath.Join(u.stateDir, recordingName); pathExists(rec) {
+		u.steps = append(u.steps, removal{label: "recording", path: rec, remove: true})
+	}
+}
+
 // planLaunches queues the removal of the folder of the launches' settings files, copies of the
 // settings file uninstall removes. It stays, and is named, when it holds anything else.
 func (u *uninstaller) planLaunches() {
@@ -302,6 +325,57 @@ func (u *uninstaller) planSettings() {
 	}
 }
 
+// planApp queues taking the app hooks out of the user's settings file: the file the state
+// recorded, else the one this environment names. With no state, only the hooks go.
+func (u *uninstaller) planApp() {
+	a, p, st := u.c.App, u.p, u.st
+	if a == nil {
+		return
+	}
+	files := []string{a.File(u.e)}
+	var was *AppState
+	if st != nil && st.AppSessions != nil {
+		was = st.AppSessions
+		if was.File != "" && was.File != files[0] {
+			files = append(files, was.File)
+		}
+	}
+	for _, file := range files {
+		var made json.RawMessage
+		if was != nil && was.File == file {
+			made = was.Made
+		}
+		pl := plan{state: State{Backups: map[string]string{}}}
+		removeApp(u.c, p, file, made, &pl)
+		for _, n := range pl.notes {
+			if was != nil && (was.On || was.File != "") {
+				u.keep = append(u.keep, n)
+			}
+		}
+		for _, ch := range pl.changes {
+			u.steps = append(u.steps, removal{label: appLabel, path: ch.path, rewrite: ch.data, remove: ch.remove,
+				old: ch.old, bak: pl.state.Backups[ch.path], view: ch.view, viaLink: true})
+			u.keep = append(u.keep, p.tilde(pl.state.Backups[ch.path])+" (the copy of "+p.tilde(ch.path)+" with the app hooks)")
+		}
+	}
+}
+
+// dropAppBackup removes the copy install made of the user's settings file, when the file is
+// byte for byte that copy again.
+func (u *uninstaller) dropAppBackup() {
+	st := u.st
+	if st == nil || st.AppSessions == nil {
+		return
+	}
+	file := st.AppSessions.File
+	if b := st.backup(file); b != "" {
+		now, ok, _ := readMaybe(file)
+		if orig, there, _ := readMaybe(b); ok && there && bytes.Equal(now, orig) {
+			_ = os.Remove(b)
+		}
+	}
+}
+
 // planKeep lists what uninstall leaves in place.
 func (u *uninstaller) planKeep() {
 	e, c, o, p := u.e, u.c, u.o, u.p
@@ -363,6 +437,17 @@ func (u *uninstaller) printPlan() {
 			e.hangWith(indent, "see the lines: "+unbreakable("sed -n '/>>> llm-gateway/,/<<< llm-gateway/p' "+shellArg(p.tilde(s.path))), e.dim)
 		default:
 			e.hang(row(s.label), p.tilde(s.path))
+		}
+		if s.label == appLabel {
+			what := "removes the gateway's hooks; the rest of the file stays as it is"
+			if s.remove {
+				what = "removes the file, which install made and holds only the gateway's hooks"
+			}
+			e.hang(indent, what)
+			ch := change{path: s.path, old: s.old, data: s.rewrite, view: s.view}
+			if d := ch.diff(p); d != "" {
+				e.code(indent, d)
+			}
 		}
 		if s.restore != "" {
 			e.hang(indent, "and put back the original from "+p.tilde(s.restore))
@@ -470,8 +555,14 @@ func (u *uninstaller) apply() []string {
 	e, p := u.e, u.p
 	runStop(e, u.stop)
 	var failed []string
+	appFailed := false
 	for _, s := range u.steps {
+		// The state holds what install made in the user's file; it stays until that is done.
+		if s.label == "state" && appFailed {
+			continue
+		}
 		if err := doRemoval(s); err != nil {
+			appFailed = appFailed || s.label == appLabel
 			failed = append(failed, fmt.Sprintf("%s: %v", p.tilde(s.path), err))
 		}
 	}
@@ -613,6 +704,15 @@ func existingBackup(st *State, path string) string {
 }
 
 func doRemoval(s removal) error {
+	if s.label == appLabel {
+		if err := unchangedSince(s.path, s.old, true); err != nil {
+			return fmt.Errorf("%w; run gateway uninstall again", err)
+		}
+		if err := writeAtomic(s.bak, s.old, 0o600); err != nil {
+			return err
+		}
+		return writeUserFile(s.path, s.rewrite, s.remove)
+	}
 	if s.rewrite != nil {
 		if s.viaLink {
 			return writeThrough(s.path, s.rewrite, 0o644)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -74,6 +75,35 @@ func TestRules_SplitReminders(t *testing.T) {
 	body, rs = (Profile{}).SplitReminders("hi <system-reminder>cut")
 	if body != "hi" || len(rs) != 1 || rs[0] != "<system-reminder>cut" {
 		t.Fatalf("unclosed: %q %q", body, rs)
+	}
+}
+
+// Both forms of the tag (076): a block ends only at the closing tag with its own id.
+func TestRules_SplitRemindersWithID(t *testing.T) {
+	const open, end, plain = `<system-reminder id="ab12">`, `</system-reminder id="ab12">`, "<system-reminder>b</system-reminder>"
+	for _, c := range []struct {
+		name, text, body string
+		reminders        []string
+	}{
+		{"alone", open + "a" + end, "", []string{open + "a" + end}},
+		{"both forms", open + "a" + end + "hello " + plain + "world", "hello world", []string{open + "a" + end, plain}},
+		{"quotes the plain form", open + "see " + plain + " there" + end + "hello", "hello", []string{open + "see " + plain + " there" + end}},
+		{"quotes a plain end", open + "x </system-reminder> y" + end + "hello", "hello", []string{open + "x </system-reminder> y" + end}},
+		{"quotes another id", open + `x </system-reminder id="cd34"> y` + end + "hello", "hello", []string{open + `x </system-reminder id="cd34"> y` + end}},
+		{"plain quotes an id's end", "<system-reminder>x " + end + " y</system-reminder>hello", "hello", []string{"<system-reminder>x " + end + " y</system-reminder>"}},
+		{"wrong id", "hi " + open + `a</system-reminder id="cd34"> b`, "hi", []string{open + `a</system-reminder id="cd34"> b`}},
+		{"end without the id", "hi " + open + "a</system-reminder> b", "hi", []string{open + "a</system-reminder> b"}},
+		{"not closed", "hi " + open + "cut", "hi", []string{open + "cut"}},
+		{"no such tag", `<system-reminders> <system-reminder id=> <system-reminder id=""> <system-reminder id="a`, `<system-reminders> <system-reminder id=> <system-reminder id=""> <system-reminder id="a`, nil},
+		{"no tag, then one", "<system-reminder-x>" + plain + "hello", "<system-reminder-x>hello", []string{plain}},
+	} {
+		body, rs := (Profile{}).SplitReminders(c.text)
+		if body != c.body || !slices.Equal(rs, c.reminders) {
+			t.Errorf("%s: %q %q", c.name, body, rs)
+		}
+		if got := (Profile{}).StripReminders(c.text); got != c.body {
+			t.Errorf("%s: stripped %q", c.name, got)
+		}
 	}
 }
 

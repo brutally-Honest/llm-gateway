@@ -216,10 +216,10 @@ the same code as the pages, so the numbers match.
 |---|---|---|
 | `gateway files [--since 30d] [--match text] [--limit N]` | The changed files in the range, 30 days by default. `--match` keeps the paths that hold the text. `--limit` is 100 by default, at most 500. | `llm-gateway.files` |
 | `gateway files <path> [--since …] [--limit N] [--diffs]` | One file's history, all time unless `--since`. `--limit` counts changes, 100 by default, at most 500. `--diffs` adds each change's diff. `--match` is not allowed with a path. | `llm-gateway.file-history` |
-| `gateway tools [--since 7d] [--account <name>]` or `gateway tools --session <id>` | Tool stats of the range, 7 days by default, or of one session. `--session` cannot be combined with the other two. | `llm-gateway.tools` |
-| `gateway costs [--since 30d] [--account <name>]` | Cost by model, split into main agent and subagents, 30 days by default. | `llm-gateway.costs` |
-| `gateway time [--since 7d] [--account <name>]` | Where the time inside turns went: model, tools and waiting, 7 days by default. | `llm-gateway.time` |
-| `gateway sessions [--since 7d] [--limit N] [--account <name>]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
+| `gateway tools [--since 7d] [--account <name>] [--source terminal\|app]` or `gateway tools --session <id>` | Tool stats of the range, 7 days by default, or of one session. `--session` cannot be combined with the other two. | `llm-gateway.tools` |
+| `gateway costs [--since 30d] [--account <name>] [--source terminal\|app]` | Cost by model, split into main agent and subagents, 30 days by default. | `llm-gateway.costs` |
+| `gateway time [--since 7d] [--account <name>] [--source terminal\|app]` | Where the time inside turns went: model, tools and waiting, 7 days by default. | `llm-gateway.time` |
+| `gateway sessions [--since 7d] [--limit N] [--account <name>] [--source terminal\|app]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
 | `gateway turns <session-id>` | One session's turns. | `llm-gateway.turns` |
 | `gateway agents <session-id>` | Who did what in one session: the main agent and each subagent. | `llm-gateway.agents` |
 
@@ -236,6 +236,11 @@ Every command also takes `--config <path>`, and `--json`, which is described bel
   is also accepted.
 - **`--account`** keeps the sessions of one account: its name in `ui.accounts`, its folder, or
   `unknown`. A name that no session has gives an empty answer, not an error.
+- **`--source terminal|app`** keeps the sessions that ran in a terminal, or those that ran in the
+  Claude desktop app (see [Claude app sessions](install.md#claude-app-sessions)). A session that ran
+  in both counts as `app`. Without it, the answer covers both, as before. The four commands above
+  that take `--account` take it too. Terminal and app together add up to the answer without it,
+  except for what is tied to no session. The `--json` format stays version 1.
 - **`--json`** writes one document on stdout. It starts with `format` and `version`, then the
   answer. Every version is 1. Its rows have the fields of the page's own API answers. Without
   `--json`, the output is text for reading. Scripts should use `--json`.
@@ -280,6 +285,34 @@ Codes are never renamed. Exit 0 means success.
   agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
   lists and hashes are left out: the steps are on the session page.
 
+## The app hook command and the install flags
+
+`gateway app-hook` is run by the hooks of a Claude desktop app session, not by hand. It reads one
+hook event from stdin and passes it to the gateway's hooks endpoint, marked as coming from the app.
+It proves that the gateway is the real one first. It does nothing when the session is not in the
+app or already goes through the gateway.
+
+```sh
+gateway app-hook [-url <api url>] [-token-file <abs path>]
+```
+
+- `-url` is the API listener's address. The default is the one in the config.
+- `-token-file` is the identity token file, given as an absolute path.
+
+It writes nothing to stdout or stderr, whatever happens, and always exits 0, because its output
+could reach the model or the user. It has one second in all. It never logs or stores the event
+itself. Install writes the hooks that run it; see [Claude app sessions](install.md#claude-app-sessions).
+
+`gateway install` has two flags for this:
+
+- `--app-sessions` records Claude Code sessions in the desktop app, and adds the hooks to your
+  Claude settings file.
+- `--no-app-sessions` does not record them, and takes the hooks out again.
+
+Without either, install asks once. With `--yes` alone, it leaves recording off the first time, and
+keeps the earlier answer after that. The two flags
+cannot be used together.
+
 ## Every UI feature and its command
 
 Every feature the UI shows or changes is meant to have a command with `--json`, and the rule is
@@ -294,6 +327,7 @@ says where no command exists yet. A new feature is added here with its command.
 | Theme and style | Settings → Look | None: kept in the browser only (local storage, keys `theme` and `style`) |
 | The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] [--account <name>] --json`. It has no search and no flags for the other filters; filter its `items` |
 | One account's numbers | Sessions page: the account list | `--account <name>` with `gateway sessions`, `gateway tools`, `gateway costs` and `gateway time` |
+| Terminal, App or All sessions | Sessions page: the All / Terminal / App switch in the title row, shown when an app session exists (kept in the address) | `--source terminal` or `--source app` with `gateway sessions`, `gateway tools`, `gateway costs` and `gateway time`, with `--json`. Without it, All |
 | Where the time went | Sessions page: the chart in the strip (`GET /api/time`) | `gateway time [--since 7d] [--account <name>] --json` |
 | The totals of a range | Sessions page: the strip | No command of its own. `gateway sessions --json`, `gateway costs --json` and `gateway files --json` give parts of it |
 | Runs not captured | Sessions page: beside the title | `gateway doctor --json` (the Uncaptured runs check counts since the gateway started) |

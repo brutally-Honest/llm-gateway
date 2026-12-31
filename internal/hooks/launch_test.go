@@ -37,3 +37,28 @@ func TestHandler_LaunchHeader(t *testing.T) {
 		t.Errorf("the header was kept: %s", all)
 	}
 }
+
+// Spec 076 AC1: only the app's exact source value marks a delivery; anything else is a terminal,
+// and is kept nowhere.
+func TestHandler_SourceHeader(t *testing.T) {
+	st := &fakeStore{}
+	log, buf, _ := logger()
+	c := cfg(8, 1, 1<<20, findMapper("c", toolMapper))
+	got := make(chan string, 8)
+	c.OnStored = func(h hooks.HookStored) { got <- h.Source }
+	s := hooks.NewSink(c, st, log)
+	t.Cleanup(func() { closeSink(t, s) })
+	r := chi.NewRouter()
+	hooks.NewHandler(s, 1024, true).Mount(r)
+	for header, want := range map[string]string{"app": "app", "": "", "App": "", "my secret": ""} {
+		if w := post(r, "127.0.0.1", `{"a":1}`, map[string]string{hooks.SourceHeader: header}); w.Code != 200 || w.Body.Len() != 0 {
+			t.Fatalf("answer %d %q", w.Code, w.Body)
+		}
+		if g := <-got; g != want {
+			t.Errorf("header %q gave %q, want %q", header, g, want)
+		}
+	}
+	if all := fmt.Sprintf("%+v", st.records()) + buf.String(); strings.Contains(all, "my secret") {
+		t.Errorf("the header was kept: %s", all)
+	}
+}

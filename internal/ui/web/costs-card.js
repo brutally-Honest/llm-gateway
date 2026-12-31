@@ -35,7 +35,7 @@ export function noPriceText(data) {
   return models.length ? `No price for ${models.join(", ")}: not in the amounts.` : "";
 }
 
-// createCostsCard builds the part; load({ range, account }) reads it.
+// createCostsCard builds the part; load({ range, account, source }) reads it.
 export function createCostsCard(getJSON, together) {
   return createRangeCard({
     cls: "sp-costs",

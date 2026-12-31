@@ -1,9 +1,8 @@
 package timeline
 
 import (
-	"net/http"
-
 	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // What a client writes into its messages beside the text the user typed (spec 070): commands
@@ -73,10 +72,22 @@ type callOwner struct {
 	sideName   string
 }
 
-func ownerOf(rules any, h http.Header, f *CallFact) callOwner {
+// CallerOf is who sent a stored call, as its request headers say it, or for a call that did
+// not come through the proxy, and so has none, as its origin says it. ok is false when nothing
+// can say it.
+func CallerOf(rules any, ex store.ExchangeRow) (a core.CallAgent, ok bool) {
+	if ex.Origin == string(core.OriginSessionFile) {
+		return core.CallAgent{ID: ex.CallerAgent, ParentID: ex.CallerParent}, true
+	}
+	if r, is := rules.(core.CallAgentReader); is && ex.RequestHeaders != nil {
+		return r.CallAgent(ex.RequestHeaders), true
+	}
+	return a, false
+}
+
+func ownerOf(rules any, ex store.ExchangeRow, f *CallFact) callOwner {
 	var o callOwner
-	if r, ok := rules.(core.CallAgentReader); ok && h != nil {
-		a := r.CallAgent(h)
+	if a, ok := CallerOf(rules, ex); ok {
 		o.id, o.parent = a.ID, a.ParentID
 		if a.Known {
 			o.side, o.sideName = a.Side, a.SideName
@@ -91,7 +102,7 @@ func ownerOf(rules any, h http.Header, f *CallFact) callOwner {
 }
 
 // ownerByShape is ownerOf before the call facts are known.
-func ownerByShape(rules DigestRules, h http.Header, s CallShape) callOwner {
+func ownerByShape(rules DigestRules, ex store.ExchangeRow, s CallShape) callOwner {
 	if rules == nil {
 		return callOwner{}
 	}
@@ -100,5 +111,5 @@ func ownerByShape(rules DigestRules, h http.Header, s CallShape) callOwner {
 	if hr, ok := rules.(HelperCaller); ok && !f.SideCall {
 		f.Helper, _ = hr.HelperCallOf(s)
 	}
-	return ownerOf(rules, h, &f)
+	return ownerOf(rules, ex, &f)
 }

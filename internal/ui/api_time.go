@@ -9,10 +9,11 @@ import (
 )
 
 // TimeQuery asks where the time of the turns since a time went, in every session or in those of
-// one account.
+// one account, one source, or both.
 type TimeQuery struct {
 	Since   time.Time
 	Account string
+	Source  string
 }
 
 // TimePage is where the time inside a range's turns went (GET /api/time). It counts the turns that
@@ -32,13 +33,18 @@ type TimePage struct {
 // for each turn, but for tool time beside a model call, which counts as the model's here.
 func (d Deps) Time(ctx context.Context, q TimeQuery) (TimePage, error) {
 	since := q.Since.UnixNano()
-	facts, err := d.rangeFacts(ctx, d.Reader.WithContext(ctx), since)
+	c := d.Reader.WithContext(ctx)
+	facts, err := d.rangeFacts(ctx, c, since)
+	if err != nil {
+		return TimePage{}, err
+	}
+	in, err := d.pickedSet(c, facts, picked{q.Account, q.Source})
 	if err != nil {
 		return TimePage{}, err
 	}
 	out := TimePage{Since: sinceText(q.Since)}
-	for _, f := range facts {
-		if q.Account != "" && !f.account.Named(d.Accounts).Is(q.Account) {
+	for id, f := range facts {
+		if !in.has(id) {
 			continue
 		}
 		before := out.Turns
@@ -62,13 +68,13 @@ func (d Deps) Time(ctx context.Context, q TimeQuery) (TimePage, error) {
 func mountTime(api chi.Router, d Deps) { api.Get("/time", d.getTime) }
 
 func (d Deps) getTime(w http.ResponseWriter, r *http.Request) {
-	since, account, ok := rangeQuery(w, r)
+	since, p, ok := rangeQuery(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	page, err := d.Time(ctx, TimeQuery{Since: since, Account: account})
+	page, err := d.Time(ctx, TimeQuery{Since: since, Account: p.account, Source: p.source})
 	if err != nil {
 		writeStoreErr(w, d.whileReading(err))
 		return

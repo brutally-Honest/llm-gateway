@@ -121,6 +121,15 @@ agent "Watch the build" type=general-purpose depth=0 turn=1 guessed=false done c
   run 1 task turn=1 at=5000 for=2000 "Watch the build and message me." => "The build is green."
     #2 reported back to the main agent
 
+=== report_in_id_reminder: "Write a note, list the folder and have the routes counted.", 1 prompts, 0 commands
+turn 1 "Write a note, list the folder and have the routes counted." starts 1
+  #1 wrote (Write ok) (Bash ok) (Agent ok -> Count the routes done 1/0)
+  #3 wrote (Bash ok)
+  #4 wrote the answer [Read a message from Count the routes]
+agent "Count the routes" type=Explore depth=0 turn=1 guessed=false done calls=1 tools=0 run=1000
+  run 1 task turn=1 at=4000 for=1000 "How many routes are there?" => "There are 3 routes."
+    #2 reported back to the main agent
+
 === finish_notices: "Start the checks.", 2 prompts, 0 commands
 turn 1 "Start the checks." starts 6
   #1 wrote (Agent ok -> Check routes done 1/0) (Agent ok -> Check tests done 1/0) (Agent ok -> Check docs done 1/0) (Agent ok -> Check lint done 1/0) (Agent ok -> Check style done 1/0) (Agent ok -> Check links done 1/0) (Bash ok)

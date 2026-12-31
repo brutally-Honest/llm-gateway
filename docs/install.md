@@ -86,6 +86,8 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | `--yes` | does not ask `Proceed?`, nor before replacing a hand-written setup; does **not** install dependencies: it skips every offer without asking (add `--install-deps` to run them) |
 | `--no-shell` | does not touch your shell's startup file |
 | `--no-service` | no login service; the summary prints how to start the gateway by hand. It won't start at login |
+| `--app-sessions` | also record Claude Code sessions in the Claude desktop app, without asking. See [Claude app sessions](#claude-app-sessions) |
+| `--no-app-sessions` | do not record them, and take the hooks out again. Cannot be combined with `--app-sessions` |
 
 To pin a release, put its version right after `sh -s --`, before any flag: `sh -s -- 1.0.0`
 installs release 1.0.0. A leading `v` is accepted. To build from source instead, see
@@ -120,6 +122,8 @@ What it writes:
   key, install's value wins. The keys are written in sorted order; the first time that
   reorders your file, install says so once. A file that is not valid JSON is replaced and
   kept as a `.bak`.
+- If you say yes to [Claude app sessions](#claude-app-sessions), hooks in your own Claude
+  settings file, `~/.claude/settings.json`. Nothing else in that file is changed.
 - The login service (see [Paths](#paths)), with a stop timeout that follows `shutdown_timeout` (35 s by default, see [Check: stop-limit](#check-stop-limit)).
 - A block between `# >>> llm-gateway >>>` and `# <<< llm-gateway <<<` in your shell's
   startup file: a guarded line that puts `~/.local/bin` on PATH, on every OS (it does
@@ -259,6 +263,73 @@ It takes the same flags as the table above, for example `./bin/gateway install -
 and writes the same files. The manual setup, step by step, is in
 [clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
 
+## Claude app sessions
+
+The Claude desktop app's **Code** tab does not send its model calls through the gateway, so
+install can record those sessions another way. Install asks once:
+
+> Also record Claude Code sessions in the Claude desktop app?
+
+Before it asks, install says what it changes. Answer yes, and it adds small hooks to your own
+Claude settings file, `~/.claude/settings.json` (or `CLAUDE_CONFIG_DIR/settings.json` if that
+variable is set in your shell). Each hook runs `gateway app-hook`, which does nothing outside the
+app. The answers and token counts are read from the session files that Claude Code writes, so
+those files are read too.
+
+Without a terminal, use a flag:
+
+- `gateway install --app-sessions` turns it on.
+- `gateway install --no-app-sessions` turns it off and takes the hooks out.
+- `--yes` alone never turns it on the first time. Install then leaves it off and prints the
+  flag to use. A later install keeps the answer you gave before.
+- `--dry-run` does not ask. It shows the change that `--app-sessions` would make.
+
+**What is added.** One hook for each event the gateway reads from Claude Code, such as before and
+after a tool, when a turn stops and when a session ends. Each hook runs the gateway's own
+`app-hook` command, with the gateway's address and the identity token file. Install owns only
+those entries; a hook of your own stays as it is. If you use
+`CLAUDE_CONFIG_DIR`, the app must run with the same one; that was not tested.
+
+**Changing the file.** Install shows the change first, keeps a backup beside the file
+(`settings.json.bak`, or `.bak.1` and so on when that name is taken), keeps the key order,
+formatting, file mode and any symlink, and writes the file in one step. If the file is not valid
+JSON, install changes nothing and prints the lines to add by hand.
+
+**Since when.** Install notes when recording was turned on or off in
+`~/.local/state/llm-gateway/app-recording.json`. Running install again does not move that time, and
+calls made while only the gateway was stopped are still taken. An install that leaves recording off
+notes that too, so no session file is read after it, also when recording was on before an uninstall.
+When you take the hooks out by hand, recording is off from the gateway's next start; use
+`--no-app-sessions` to turn it off at once. When you add them by hand after that, it is on from their
+first event. That works for the settings file install would use; with hooks in another file, such as a
+project's own, run `gateway install --app-sessions` too. With no note at all, as when the hooks were
+there before the gateway was installed, recording starts at the first event the store got. A gateway
+you start by hand reads the note only with the `-token-file` that install prints.
+
+**Uninstall.** `gateway uninstall` takes out exactly the entries that run `gateway app-hook`. It
+removes an empty hooks object or event list only when install made it. The file is then as it was
+before install.
+
+**What is read, and from where.** Session files are read only from `~/.claude`, from the folder
+`CLAUDE_CONFIG_DIR` names for the gateway's login service, and from the folders named in
+`ui.accounts` in your config. Nothing else is opened. Links are followed only to a file that lies
+inside one of those folders.
+
+**What is not recorded.**
+
+- The network connections of app sessions.
+- Normal chats, Cowork, and SSH, WSL and cloud sessions.
+- Sessions, and parts of sessions, from before recording was turned on, or from a time when it was
+  off. A call that began while it was off is left out even when it ended after it was on again.
+  While it is off, no session file is read.
+- The request as Claude Code sent it. The gateway rebuilds it from the session file, so headers
+  and the exact bytes are not known. The page of a call says that its request is rebuilt.
+
+The desktop app's behaviour and the Claude Code versions this was tested with are in
+[clients/claude-desktop.md](clients/claude-desktop.md). The decisions are in
+[ADR 0031](decisions/0031-read-the-clients-session-file.md) and
+[ADR 0032](decisions/0032-command-hooks-for-the-desktop-app.md).
+
 ## Upgrade
 
 Run the same curl line again. If you built from source, pull the repository and run
@@ -342,7 +413,8 @@ function's length and a `sed` command that prints its lines, as install's row do
 service, removes the marker block (putting back a function it replaced, in its place) and
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
-`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It removes the `gateway-token` file and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
+`rm ~/.local/bin/gateway`). It never uninstalls a dependency. It takes out the hooks that [Claude app sessions](#claude-app-sessions)
+added to your Claude settings file, and nothing else in it. It removes the `gateway-token` and `app-recording.json` files and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
@@ -371,7 +443,7 @@ the root, your home folder or a parent of it, and this holds when the path reach
 symlink or a differently cased name (the check compares the folders themselves, not their spelling).
 `--purge` also deletes the state folder (`~/.local/state/llm-gateway`, or the one install recorded),
 with the same checks: only when every entry in it is one the gateway makes (`gateway-token`,
-`uncaptured-runs`, `startup-error.json`, `launches` and `.gateway-token-*` temp files). A folder that holds
+`uncaptured-runs`, `startup-error.json`, `app-recording.json`, `launches`, and the temp files of the token and of that note). A folder that holds
 anything else is kept and listed with the reason, and a symlink is never followed.
 
 It keeps, on macOS, the logs in `~/Library/Logs/llm-gateway`, the `gateway` binary and every
@@ -621,6 +693,23 @@ Otherwise `gateway install` restarts it, and another program may hold the port.
 ### Check: hooks
 The hooks route answers on the API listener. **Fix:** start the gateway; a 404 means an old
 gateway, so upgrade.
+
+### Check: app-sessions
+Whether Claude app sessions are recorded, and if so, whether the hooks are in your Claude
+settings file and run the installed gateway. **Pass** and one plain line, not a warning, when
+recording is off: `not recorded (off); to record them: gateway install --app-sessions`. **Pass**
+when the hooks are there and point at the installed binary. **Fail** when the file is missing, is
+not a regular file, is a link to nothing, cannot be read, or lacks hooks, or when the binary they
+run is not there, and the detail says which. **Warn** when the config does not load, so the check
+is not made. **Fix:** `gateway install`; if the file is not valid JSON, fix it first. The
+settings file is described in [Claude app sessions](#claude-app-sessions).
+
+### Check: app-version
+The Claude Code version of the last app session the gateway saw, and the last version it was
+tested with. It always passes: a newer version is not an error, the gateway reads on as long as it
+understands the lines. Its detail says `none seen yet in an app session; last tested: <version>`
+until a session is seen. The tested versions are in
+[clients/claude-desktop.md](clients/claude-desktop.md).
 
 ### Check: store
 The capture store is writable, with its size and the free disk. **Warn** under 1 GiB free,

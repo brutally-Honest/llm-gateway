@@ -166,6 +166,15 @@ func TestAgentsView_FourRows(t *testing.T) {
 	}
 }
 
+// 076: a subagent's report in a reminder tag with an id is a step of the open turn, which keeps its
+// answer.
+func TestAgentsView_ReportInIDReminder(t *testing.T) {
+	v := fixtureView(t, sessionfixtures.ReportInIDReminder)
+	if len(v.Turns) != 1 || v.Turns[0].Answer != "All done: 3 routes." || v.Turns[0].End != nil || v.Overview.Prompts != 1 {
+		t.Errorf("turns = %+v, prompts %d", v.Turns, v.Overview.Prompts)
+	}
+}
+
 // 070 AC4: the main agent and all sub-agents together are the session, exactly, for calls,
 // tool calls, tokens and cost; and the sub-agents' part is the sum of the sub-agents.
 func TestAgentsView_TotalsAddUp(t *testing.T) {

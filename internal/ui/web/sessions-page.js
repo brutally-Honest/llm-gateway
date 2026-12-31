@@ -1,4 +1,4 @@
-import { FILTERS } from "./filters.js";
+import { FILTERS, SOURCES, SOURCE_LABELS } from "./filters.js";
 import { button, dur, el, exact, num, plural, reconcile, timeNode, tokens, when } from "./fmt.js";
 import { LABEL_LONG, totalCost } from "./cost.js";
 import { named, shownTitle, termHelp, theClient } from "./terms.js";
@@ -50,7 +50,7 @@ export function rowCells(s) {
   const changes = join([nonZero(e.changed ?? 0, "file"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")]);
   const toolLine = tools.total ? `${plural(tools.total, "tool call")}${tools.failed ? `, ${num(tools.failed)} failed` : ""}` : "";
   const calls = hooksOnly
-    ? [termHelp("no-model-calls"), toolLine]
+    ? [s.calls_unread ? "Its model calls are not read yet." : termHelp("no-model-calls"), toolLine]
     : [nonZero(l.main_calls ?? s.model_calls ?? 0, "model call"), toolLine, nonZero(l.side_calls ?? 0, "side call")];
   // the account comes with the row's facts, so a pending row has none (spec 064). It comes first
   // and as its name alone (074); "unknown" alone would not say what is not known
@@ -74,6 +74,9 @@ export function rowCells(s) {
     folderFull: l.folder_full || l.folder || "",
     model: models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] || "",
     models: models.join(", "),
+    app: s.source === "app",
+    // a session whose file was not read is not one with no model calls (076)
+    noCalls: hooksOnly && !s.calls_unread,
     account: acct.label === "unknown" ? "account unknown" : acct.label || "",
     orgs: (acct.orgs || []).join(", "),
     looks: pending ? [] : l.look_kinds || [],
@@ -277,7 +280,7 @@ function setHidden(e, hidden) {
 function lookNodes(c) {
   const out = [];
   if (c.pending) return out;
-  if (c.hooksOnly) out.push(chip("", "No model calls", { title: termHelp("no-model-calls") }));
+  if (c.noCalls) out.push(chip("", "No model calls", { title: termHelp("no-model-calls") }));
   const chips = lookChips(c.looks);
   if (chips) out.push(chips);
   return out;
@@ -301,11 +304,13 @@ const ACCOUNT_MAX = 16;
 const cutName = (name) => ([...name].length > ACCOUNT_MAX ? `${[...name].slice(0, ACCOUNT_MAX).join("")}…` : name);
 
 // fillRow writes a row's values; accounts says whether the row names its account: only when more
-// than one is known (073 AC16) and none is picked (074). The account comes first and is never
-// what the column cuts; the folder is.
-function fillRow(parts, s, selected, accounts) {
-  // the same session object, selection and account rule: nothing to write (spec 042 AC3)
-  if (parts.lastS === s && parts.lastSel === selected && parts.lastAccounts === accounts) return;
+// than one is known (073 AC16) and none is picked (074). apps says whether it names the app: not
+// when App is picked (076). The app and the account come first and are never what the column cuts;
+// the folder is.
+function fillRow(parts, s, selected, accounts, apps) {
+  // the same session object, selection and naming rules: nothing to write (spec 042 AC3)
+  if (parts.lastS === s && parts.lastSel === selected && parts.lastAccounts === accounts && parts.lastApps === apps) return;
+  parts.lastApps = apps;
   parts.lastS = s;
   parts.lastSel = selected;
   parts.lastAccounts = accounts;
@@ -339,12 +344,14 @@ function fillRow(parts, s, selected, accounts) {
   // line (spec 068); a pending row's title is a placeholder and is not repeated
   setTitle(a, [c.pending ? "" : c.title, c.key ? `session key ${c.key}` : ""].filter(Boolean).join("\n"));
   const account = accounts ? c.account : "";
+  const app = apps && c.app ? "App" : "";
+  const lead = [app, cutName(account)].filter(Boolean).join(" · ");
   const after = (before, text) => (before && text ? ` · ${text}` : text);
-  setText(parts.account, cutName(account));
-  setText(parts.where, after(account, c.folder));
-  setText(parts.model, after(account || c.folder, c.model));
-  setTitle(parts.place, [[account, c.folder, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
-  const looks = `${c.pending}|${c.hooksOnly}|${JSON.stringify(c.looks)}`;
+  setText(parts.account, lead);
+  setText(parts.where, after(lead, c.folder));
+  setText(parts.model, after(lead || c.folder, c.model));
+  setTitle(parts.place, [[app, account, c.folder, c.models].filter(Boolean).join(" · "), c.folderFull === c.folder ? "" : c.folderFull, accounts ? c.orgs : ""].filter(Boolean).join("\n"));
+  const looks = `${c.pending}|${c.noCalls}|${JSON.stringify(c.looks)}`;
   if (key.looks !== looks) {
     key.looks = looks;
     parts.lookCell.replaceChildren(...lookNodes(c));
@@ -415,12 +422,12 @@ function commandLine(command) {
 // createSessionsPage builds the landing page once; update(state) redraws the table, the
 // totals and the notes without touching the search box, so typing keeps its focus.
 // state = { items, next_after, error, errorStatus, loaded, switching, kind, q, account,
-// accounts, total, scanned, checking, want, stalled, page, today, range, todayLoading,
+// accounts, source, hasApp, total, scanned, checking, want, stalled, page, today, range, todayLoading,
 // todayError, todayErrorStatus, ungrouped: { items, next_after }, unassigned, unassignedGroups }; page is the
 // page shown (or being loaded). Until the page has loaded the box shows grey rows. The rows
 // are shown as given: the server filtered them. switching: the rows are still those of the page
 // or query before; they, the pager and the notes stay until the answer changes them together.
-// handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onQuery(text, now), onRange(r),
+// handlers = { revisit (this is not the first page on screen), onPage(n), onKind(kind), onAccount(label), onSource(v), onQuery(text, now), onRange(r),
 // onRetry(), onRetryTotals(), readHealth(), getJSON, together (range-read.js) }.
 export function createSessionsPage(handlers) {
   const root = el("section", "sessions-page");
@@ -445,10 +452,24 @@ export function createSessionsPage(handlers) {
   });
   accounts.el.classList.add("sl-account");
   accounts.el.classList.add("off");
+  // Where the sessions ran (076): for the whole page too. It is there only when an app session
+  // exists, or when one side is picked, and keeps its place while unseen.
+  const sources = segment({
+    label: "Sessions from",
+    options: SOURCES.map((v) => ({ value: v, text: SOURCE_LABELS[v], title: v ? termHelp(v) : "" })),
+    value: "",
+    onPick: (v) => {
+      search.cancel();
+      if (handlers.onSource) handlers.onSource(v);
+    },
+  });
+  sources.el.classList.add("sl-source");
+  sources.el.classList.add("off");
   const title = titleRow({ title: "Sessions", right: [accounts.el, range.el] });
   // empty, it keeps its place, so nothing moves when it arrives (spec 066 AC10)
   const missed = el("p", "sl-missed");
   title.el.insertBefore(missed, title.el.children[title.el.children.length - 1]);
+  title.el.insertBefore(sources.el, title.el.children[title.el.children.length - 1]);
 
   // the totals: the strip, and over it, in the same place, what happened when they failed
   const totals = strip("Totals");
@@ -603,8 +624,8 @@ export function createSessionsPage(handlers) {
   let state = { items: [], next_after: null, error: "", loaded: true, page: 1, today: null, ungrouped: { items: [], next_after: null }, unassigned: 0, unassignedGroups: null };
 
   // narrowed says whether a filter or the search is on
-  const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "";
-  const query = () => JSON.stringify([kind, state.q || "", state.account || ""]);
+  const narrowed = () => kind !== "all" || (state.q || "") !== "" || (state.account || "") !== "" || (state.source || "") !== "";
+  const query = () => JSON.stringify([kind, state.q || "", state.account || "", state.source || ""]);
   let shownQuery = query(); // the query of the rows on screen
 
   // drawAccounts offers the labels of the answer; a picked label it does not have (yet) stays
@@ -620,6 +641,16 @@ export function createSessionsPage(handlers) {
     const off = !manyAccounts() && !value;
     if (off) accounts.el.classList.add("off");
     else accounts.el.classList.remove("off");
+  }
+
+  function drawSources() {
+    const value = state.source || "";
+    sources.set(value);
+    const off = !state.hasApp && !value;
+    // a switch that goes unseen hands its focus on
+    if (off && sources.el.contains(document.activeElement)) range.option(range.value()).focus({ preventScroll: true });
+    if (off) sources.el.classList.add("off");
+    else sources.el.classList.remove("off");
   }
 
   // drawPager draws the pager: "Page N of M" ("Page N" when filtered: only each page's
@@ -746,7 +777,7 @@ export function createSessionsPage(handlers) {
           drawSelection();
         });
       }
-      fillRow(parts, s, s.id === selected, many);
+      fillRow(parts, s, s.id === selected, many, state.source !== "app");
       want.push(parts.tr);
       keep.add(s.id);
     }
@@ -780,10 +811,11 @@ export function createSessionsPage(handlers) {
     if (kind !== "all") parts.push(`the filter "${FILTER_LABELS[kind]}"`);
     if ((state.q || "") !== "") parts.push(`the search "${state.q}"`);
     if ((state.account || "") !== "") parts.push(`the account "${state.account}"`);
+    if (state.source) parts.push(`the pick "${SOURCE_LABELS[state.source]}"`);
     const text = `No sessions match ${parts.join(" and ")}.`;
     if (text !== builtEmpty) {
       builtEmpty = text;
-      const onlySearch = kind === "all" && !state.account;
+      const onlySearch = kind === "all" && !state.account && !state.source;
       emptyBox = stateBox({
         title: text,
         text: onlySearch ? "Try fewer words, or show all sessions." : "",
@@ -793,6 +825,7 @@ export function createSessionsPage(handlers) {
             search.cancel();
             input.value = "";
             accounts.select.value = "";
+            sources.set("");
             if (handlers.onKind) handlers.onKind("all");
             input.focus({ preventScroll: true }); // the redraw removes this button; keep focus in the list
           },
@@ -841,11 +874,13 @@ export function createSessionsPage(handlers) {
   function drawUntied() {
     const own = state.unassignedGroups ? state.unassignedGroups.harness || 0 : 0;
     const parts = untiedParts(state.ungrouped, state.unassigned, own);
-    const key = JSON.stringify([Boolean(state.account), parts]);
+    // what is tied to no session ran in no place, so it counts under All only (076)
+    const shownParts = state.source ? [] : parts;
+    const key = JSON.stringify([Boolean(state.account), shownParts]);
     if (key === builtUntied) return;
     builtUntied = key;
     const nodes = [];
-    parts.forEach((p, i) => {
+    shownParts.forEach((p, i) => {
       const a = el("a", "", p.text);
       a.href = p.href;
       nodes.push(i ? " and " : `Not tied to a session${state.account ? ", all accounts" : ""}: `, a);
@@ -884,6 +919,7 @@ export function createSessionsPage(handlers) {
 
   function redraw() {
     drawAccounts();
+    drawSources();
     kinds.set(kind);
     if (Boolean(state.switching) !== switching) {
       switching = Boolean(state.switching);
@@ -951,10 +987,10 @@ export function createSessionsPage(handlers) {
   }
 
   // loadCards reads the chart and the cards once the rows, or what went wrong with them, are here,
-  // and at once for another range or account. Each new totals object is a session event the app has
+  // and at once for another range, account or source. Each new totals object is a session event the app has
   // seen, a hook event with no new call too, so they are read again, at most once per
   // CARDS_EVERY_MS with one trailing read.
-  let cardQuery = null; // the range and account they were last read for
+  let cardQuery = null; // the range, account and source they were last read for
   let cardTotals = null; // the last totals of them seen
   let cardRead = 0; // when the cards were last read
   let cardTimer = null;
@@ -971,10 +1007,11 @@ export function createSessionsPage(handlers) {
     if (!state.loaded && !state.error) return;
     const range = RANGES.includes(state.range) ? state.range : "today";
     const account = state.account || "";
-    const of = ofQuery(range, account);
-    const t = state.today && ofQuery(state.today.range ?? range, state.today.account ?? account) === of ? state.today : null;
-    if (!cardQuery || of !== ofQuery(cardQuery.range, cardQuery.account)) {
-      cardQuery = { range, account };
+    const source = state.source || "";
+    const of = ofQuery(range, account, source);
+    const t = state.today && ofQuery(state.today.range ?? range, state.today.account ?? account, state.today.source ?? source) === of ? state.today : null;
+    if (!cardQuery || of !== ofQuery(cardQuery.range, cardQuery.account, cardQuery.source)) {
+      cardQuery = { range, account, source };
       cardTotals = t;
       readCards();
       return;
@@ -1020,6 +1057,7 @@ export function createSessionsPage(handlers) {
     },
     query: () => input.value.trim(),
     account: () => accounts.select.value,
+    source: () => sources.value(),
     // cancelSearch drops a search still settling: the page is left, or another pick wins.
     cancelSearch: () => search.cancel(),
     // position is the selected session's place among those shown, or null when nothing is selected.

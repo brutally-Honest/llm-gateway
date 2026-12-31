@@ -20,10 +20,11 @@ type agentRow struct {
 }
 
 type agentsDoc struct {
-	SessionID string          `json:"session_id"`
-	Title     string          `json:"title"`
-	Split     *timeline.Split `json:"split"` // null for a session with no sub-agents
-	Items     []agentRow      `json:"items"`
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	sessionFrom
+	Split *timeline.Split `json:"split"` // null for a session with no sub-agents
+	Items []agentRow      `json:"items"`
 }
 
 // runAgents is `gateway agents`: who did what in one session (spec 070).
@@ -39,7 +40,7 @@ func agentsCommand(ctx context.Context, d deps) int {
 	if err != nil {
 		return x.failRead(err)
 	}
-	doc := agentsDoc{SessionID: x.args[0], Title: v.Overview.Title, Split: v.Overview.Split, Items: []agentRow{}}
+	doc := agentsDoc{SessionID: x.args[0], Title: v.Overview.Title, sessionFrom: fromOf(v.Overview), Split: v.Overview.Split, Items: []agentRow{}}
 	for _, a := range v.Agents {
 		a.HookTools = nil
 		a.Runs = slices.Clone(a.Runs)

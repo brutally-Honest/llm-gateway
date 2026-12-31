@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/cost"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/store"
@@ -103,6 +104,7 @@ type sessionSummary struct {
 	// RowVersion is the store version the row's cheap fields were read at (spec 043 D10);
 	// Version is the one its facts were built at. Absent for an ungrouped exchange.
 	RowVersion *versionJSON `json:"row_version,omitempty"`
+	rowSource
 	// Pending marks a list row whose facts are not built yet: it marshals to its own shape,
 	// the cheap fields only (spec 043 AC1, D15).
 	Pending bool `json:"-"`
@@ -123,12 +125,45 @@ type pendingJSON struct {
 	Effects       *effectCountsJSON `json:"effects"`
 	List          pendingListJSON   `json:"list"`
 	RowVersion    *versionJSON      `json:"row_version"`
-	Pending       bool              `json:"pending"`
+	rowSource
+	Pending bool `json:"pending"`
 }
 
 type pendingListJSON struct {
 	Folder     string `json:"folder"`
 	FolderFull string `json:"folder_full"`
+}
+
+// rowSource is where a row's session ran. It is all left out for a terminal.
+type rowSource struct {
+	Source        string `json:"source,omitempty"` // core.SourceApp
+	ClientVersion string `json:"client_version,omitempty"`
+	// CallsUnread marks a session with no call whose file was not read, or not understood: it is
+	// not known to have made no model call.
+	CallsUnread bool `json:"calls_unread,omitempty"`
+	// notUnderstood says that calls of the session's file could not be read.
+	notUnderstood bool
+}
+
+// from sets where the row's session ran. The row then has no totals when its file was not
+// understood, as on the session's page: a sum of what was read would look like all of it.
+func (s *sessionSummary) from(v rowSource) {
+	s.rowSource = v
+	if v.notUnderstood {
+		u := usageJSON{Calls: s.Usage.Calls, Missing: s.Usage.Calls, Incomplete: true}
+		u.Cost = timeline.UnknownTokens(s.Usage.Calls).Cost
+		s.Usage = u
+	}
+}
+
+// rowSourceOf reads where a row's session ran.
+func rowSourceOf(c *store.CtxReader, row store.SessionRow) (rowSource, error) {
+	v, ok, err := c.SessionSource(sessionIdent(row))
+	if err != nil || !ok {
+		return rowSource{}, err
+	}
+	return rowSource{Source: v.Source, ClientVersion: v.ClientVersion,
+		CallsUnread: row.HooksOnly && v.ReadState != store.ReadOK, notUnderstood: v.ReadState == store.ReadUnknown}, nil
 }
 
 // plainSummary marshals as the struct's fields, without MarshalJSON.
@@ -141,7 +176,7 @@ func (s sessionSummary) MarshalJSON() ([]byte, error) {
 	}
 	p := pendingJSON{ID: s.ID, SessionKey: s.SessionKey, Client: s.Client, FirstAt: s.FirstAt, LastAt: s.LastAt,
 		ExchangeCount: s.ExchangeCount, Active: s.Active, HooksOnly: s.HooksOnly, HasCalls: s.HasCalls,
-		Effects: s.Effects, RowVersion: s.RowVersion, Pending: true}
+		Effects: s.Effects, RowVersion: s.RowVersion, rowSource: s.rowSource, Pending: true}
 	if s.List != nil {
 		p.List = pendingListJSON{Folder: s.List.Folder, FolderFull: s.List.FolderFull}
 	}
@@ -207,6 +242,9 @@ type sessionsPage struct {
 	// Accounts are the labels the account filter offers: the accounts named in the config
 	// and those of the sessions read since the start, sorted, "unknown" last (spec 064).
 	Accounts []string `json:"accounts"`
+	// AppSessions says whether any stored session ran in the app, so the page can offer the
+	// source switch whatever is picked; left out when none did.
+	AppSessions bool `json:"app_sessions,omitempty"`
 }
 
 func usageToJSON(s timeline.Summary) usageJSON {
@@ -494,6 +532,11 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 			return nil, nil, err
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
+		src, err := rowSourceOf(c, row)
+		if err != nil {
+			return nil, nil, err
+		}
+		sum.from(src)
 		sum.Models = inListOrder(sum.Models, memo.row.models)
 		// a session's title follows 016's rule, so a row never shows its key (017 AC1)
 		if memo.row.title != "" {
@@ -607,12 +650,19 @@ func (d Deps) summarizeRowsNoWait(ctx context.Context, c *store.CtxReader, ids [
 				stale = append(stale, id)
 			}
 		}
+		src, err := rowSourceOf(c, row)
+		if err != nil {
+			return nil, nil, err
+		}
 		if !ok {
 			d.Digests.queue(id, ver, gp, d.digestCompute(row, ver))
-			out = append(out, pendingSummary(ids[i], row, full, home, fx, rv, now))
+			p := pendingSummary(ids[i], row, full, home, fx, rv, now)
+			p.rowSource = src
+			out = append(out, p)
 			continue
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
+		sum.from(src)
 		sum.Models = inListOrder(sum.Models, memo.row.models)
 		if memo.row.title != "" {
 			sum.Title = memo.row.title
@@ -843,11 +893,12 @@ const (
 )
 
 // listFilter is what the sessions list is narrowed by: a kind ("" and "all" are every
-// session), search text (lowercased, trimmed; "" is none) and an account ("" is every one).
-type listFilter struct{ kind, q, account string }
+// session), search text (lowercased, trimmed; "" is none), an account and a source ("" is every
+// one of each).
+type listFilter struct{ kind, q, account, source string }
 
 func (f listFilter) none() bool {
-	return (f.kind == "" || f.kind == "all") && f.q == "" && f.account == ""
+	return (f.kind == "" || f.kind == "all") && f.q == "" && f.account == "" && f.source == ""
 }
 
 // sessionVerdict tests a summary, pending or built, against f. Active and hooks are decided from the cheap fields; look needs the facts; q
@@ -869,6 +920,9 @@ func sessionVerdict(s sessionSummary, f listFilter) verdict {
 			kv = verdictNo
 		}
 	case "hooks":
+		if s.CallsUnread {
+			kv = verdictNo
+		}
 		// the digest's HasCalls is "has an exchange", so a built row's rule is exactly
 		// the hooks-only rows (spec 043 D5), which a pending row has to go by
 		if !s.HooksOnly && (s.Pending || !s.HasHooks || s.HasCalls) {
@@ -886,6 +940,10 @@ func sessionVerdict(s sessionSummary, f listFilter) verdict {
 		av = verdictMaybe // the account is read from a hook payload, with the row's facts
 	case s.List == nil || !s.List.Account.Is(f.account):
 		av = verdictNo
+	}
+	// the source is one of the row's cheap fields
+	if f.source != "" && (s.Source == core.SourceApp) != (f.source == core.SourceApp) {
+		return verdictNo
 	}
 	switch {
 	case kv == verdictNo || qv == verdictNo || av == verdictNo:
@@ -1205,11 +1263,11 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", "q must be at most 200 bytes")
 		return
 	}
-	account, ok := accountQuery(w, r)
+	p, ok := pickedQuery(w, r)
 	if !ok {
 		return
 	}
-	filter := listFilter{kind: kind, q: strings.ToLower(q), account: account}
+	filter := listFilter{kind: kind, q: strings.ToLower(q), account: p.account, source: p.source}
 	var after *store.SessionAfter
 	if query.Has("after") {
 		t, ok := decodeAfter(query.Get("after"), listSessions)
@@ -1227,7 +1285,7 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if after != nil || !filter.none() {
-			writeErr(w, http.StatusBadRequest, "bad_request", "offset cannot be combined with after, kind, q or account")
+			writeErr(w, http.StatusBadRequest, "bad_request", "offset cannot be combined with after, kind, q, account or source")
 			return
 		}
 		offset = n
@@ -1288,8 +1346,18 @@ func (d Deps) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, err)
 		return
 	}
-	page.UnassignedConnections = unassigned
+	if filter.source == "" { // what is tied to no session is of no source
+		page.UnassignedConnections = unassigned
+	}
 	page.Accounts = d.accountLabels()
+	sources, err := c.SessionSources()
+	if err != nil {
+		writeStoreErr(w, err)
+		return
+	}
+	for _, s := range sources {
+		page.AppSessions = page.AppSessions || s.Source == core.SourceApp
+	}
 	writeJSON(w, page)
 }
 

@@ -168,8 +168,9 @@ test("kindButtonsAskTheAppAndShowEveryRowGiven", () => {
   const p = livePage(rows, { onKind: (k) => asked.push(k) });
   const asked = [];
   const shown = () => byTag(p.page.el, "tr").filter((r) => r.dataset && r.dataset.id).map((r) => r.dataset.id);
-  const kind = (label) => byTag(p.page.el, "button").find((b) => b.textContent === label);
-  assert.deepEqual(byTag(withClass(p.page.el, "seg-group").find((g) => g.attrs["aria-label"] === "Show"), "button").map((b) => b.textContent), ["All", "Needs a look", "Active", "No model calls"]);
+  const show = withClass(p.page.el, "seg-group").find((g) => g.attrs["aria-label"] === "Show");
+  const kind = (label) => byTag(show, "button").find((b) => b.textContent === label);
+  assert.deepEqual(byTag(show, "button").map((b) => b.textContent), ["All", "Needs a look", "Active", "No model calls"]);
   assert.equal(kind("All").attrs["aria-pressed"], "true");
   kind("Needs a look").fire("click");
   kind("No model calls").fire("click");

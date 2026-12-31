@@ -15,7 +15,7 @@ const [HEAD_PX, FOOT_PX, TWO_PX] = [32, 36, 56];
 // createRangeCard builds a part that reads /api/<path> for a range and an account. title is its
 // heading, words(data, range) the quiet words beside it, which start with how many rows there
 // are, draw(data) the nodes of its body and note(data) what its numbers leave out, as [a few
-// words for the heading's line, all of it for their hover], or null. load({ range, account }) reads
+// words for the heading's line, all of it for their hover], or null. load({ range, account, source }) reads
 // it again (range-read.js): the numbers on screen stay, under the words of their own range, until
 // the new ones are here, and change with the page's other parts (together).
 export function createRangeCard({ cls, title, path, draw, note, words = (_, range) => RANGE_WORDS[range] ?? "", getJSON, together }) {
@@ -67,13 +67,13 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
     line(tr.dataset.more);
   };
 
-  let want = null; // the query last asked for: { range, account }
+  let want = null; // the query last asked for: { range, account, source }
   let shown = ""; // the query and answer on screen
   let shownOf = ""; // that query
   let failedWith = null; // the words of the failed read the body shows
 
   function show(query, data) {
-    const of = ofQuery(query.range, query.account);
+    const of = ofQuery(query.range, query.account, query.source);
     const key = `${of} ${JSON.stringify(data)}`;
     if (key === shown) return;
     const top = shownOf === of ? body.scrollTop : 0; // other numbers start at their first row
@@ -92,7 +92,7 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   // fail keeps the numbers of this query; without them it says what happened and offers to
   // try again. The box stays in place while that is tried and if it fails the same way.
   function fail(query, err) {
-    if (shownOf === ofQuery(query.range, query.account)) return;
+    if (shownOf === ofQuery(query.range, query.account, query.source)) return;
     shown = "";
     shownOf = "";
     delete box.dataset.old;
@@ -118,7 +118,7 @@ export function createRangeCard({ cls, title, path, draw, note, words = (_, rang
   // when that takes long
   function load(query) {
     want = query;
-    if (shownOf && shownOf !== ofQuery(query.range, query.account)) box.dataset.old = "1";
+    if (shownOf && shownOf !== ofQuery(query.range, query.account, query.source)) box.dataset.old = "1";
     else delete box.dataset.old;
     read(query);
   }
@@ -209,7 +209,7 @@ export function noHooksText(data) {
   return `${num(n)} of ${plural(data.sessions, "session")} had no hooks, so ${n === 1 ? "its" : "their"} tool calls are not counted.`;
 }
 
-// createToolsCard builds the part; load({ range, account }) reads it.
+// createToolsCard builds the part; load({ range, account, source }) reads it.
 export function createToolsCard(getJSON, together) {
   return createRangeCard({
     cls: "sp-tools",

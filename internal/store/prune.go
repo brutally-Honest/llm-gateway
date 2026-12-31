@@ -775,6 +775,15 @@ func (c pruneConn) markSession(ctx context.Context, id SessionIdent, cutoff int6
 		id.Principal, id.Client, id.Key, cutoff); err != nil {
 		return false, fmt.Errorf("mark session: %w", err)
 	}
+	// The session's own file still has what goes now: no call from before the cutoff is taken
+	// from it again (ADR 0031).
+	if _, err := c.ExecContext(ctx, `UPDATE session_sources SET since = MAX(since, ?4)
+		WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3`, id.Principal, id.Client, id.Key, cutoff); err != nil {
+		return false, fmt.Errorf("mark session source: %w", err)
+	}
+	if _, err := c.ExecContext(ctx, `UPDATE prune_state SET pruned_before = MAX(pruned_before, ?) WHERE id = 1`, cutoff); err != nil {
+		return false, fmt.Errorf("keep the cutoff: %w", err)
+	}
 	return true, nil
 }
 

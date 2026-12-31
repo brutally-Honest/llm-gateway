@@ -187,7 +187,7 @@ func (d Deps) hourlyBuckets(c *store.CtxReader, since time.Time, exs []store.Exc
 func mountToday(api chi.Router, d Deps) { api.Get("/today", d.getToday) }
 
 func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
-	since, account, ok := rangeQuery(w, r)
+	since, p, ok := rangeQuery(w, r)
 	if !ok {
 		return
 	}
@@ -198,7 +198,7 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	res, err := d.today(ctx, since, bucket, account)
+	res, err := d.today(ctx, since, bucket, p)
 	if err != nil {
 		writeStoreErr(w, d.whileReading(err))
 		return
@@ -206,16 +206,16 @@ func (d Deps) getToday(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, res)
 }
 
-// today is the totals since a time, of every session and every call tied to none, or of one
-// account's sessions. The calls are the one slow read, so they are asked for
+// today is the totals since a time, of every session and every call tied to none, or of the
+// picked sessions. The calls are the one slow read, so they are asked for
 // first and waited for last: the rest is read beside them.
-func (d Deps) today(ctx context.Context, since time.Time, bucket, account string) (todayJSON, error) {
+func (d Deps) today(ctx context.Context, since time.Time, bucket string, p picked) (todayJSON, error) {
 	c := d.Reader.WithContext(ctx)
 	exs, err := c.ExchangeStubsSince(since.UnixNano())
 	if err != nil {
 		return todayJSON{}, err
 	}
-	in, err := d.inAccount(ctx, c, since.UnixNano(), account)
+	in, err := d.inPicked(ctx, c, since.UnixNano(), p)
 	if err != nil {
 		return todayJSON{}, err
 	}

@@ -33,6 +33,9 @@ type State struct {
 	// Token is the identity token file the service's command line and the shell block name
 	// (spec 052 #29, ADR 0024); "" for an install from before it.
 	Token string `json:"token,omitempty"`
+	// AppSessions is the answer about recording app sessions; nil when never asked, as in a
+	// state from before the question (spec 076).
+	AppSessions *AppState `json:"app_sessions,omitempty"`
 }
 
 // ShellState is the startup file install put its block in.

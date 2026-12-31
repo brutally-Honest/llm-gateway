@@ -40,7 +40,9 @@ const (
 	// lists the sub-agents, and only typed prompts and "!" commands are turns (spec 070). 7: a
 	// call that ended in a gateway error counts as failed, and a memo holds the session's models
 	// in the list's order (074). 8: a memo holds where the time of each turn went (074).
-	diskFormat = 8
+	// 9: a session has a source (076). 10: a reminder tag can have an id, so a report in one
+	// starts no turn (076).
+	diskFormat = 10
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.

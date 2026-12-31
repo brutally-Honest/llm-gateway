@@ -24,6 +24,10 @@ type HarnessEvent struct {
 	Duration *time.Duration
 }
 
+// SourceApp marks a session that ran in the client's desktop app, whose model calls do not
+// come through the proxy. A session with no source ran in a terminal.
+const SourceApp = "app"
+
 // HarnessPhase is what a harness event means, in words no client owns.
 type HarnessPhase string
 
@@ -68,4 +72,19 @@ type PromptReader interface {
 // result, from one the user typed: such a prompt is never counted as a user prompt.
 type BackgroundPromptReader interface {
 	IsBackgroundPrompt(prompt string) bool
+}
+
+// HarnessFiles are the files a harness event names: what the client itself writes of the
+// session. The paths are input from outside: a reader checks each before it opens it.
+type HarnessFiles struct {
+	Session string // the session's own file
+	Agent   string // the file of the subagent the event is about; "" for none
+	AgentID string // that subagent's id
+	Reply   string // the text of the last reply, as the event says it; "" when it does not
+}
+
+// HarnessFileReader is an optional profile interface. A profile that implements it reads the
+// files a hook payload names; the payload's field names live only in that profile.
+type HarnessFileReader interface {
+	HarnessFiles(payload []byte) HarnessFiles
 }
