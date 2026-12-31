@@ -84,8 +84,9 @@ provider's reply id, which keeps one call from being stored twice, and two table
 sessions: how far each session file was read, and when a cleanup last removed a session's calls.
 A call that a cleanup removed does not come back from its file. The change is made when the
 gateway starts. A gateway older than 1.3.0 cannot open the store after this upgrade. It
-does not start, and its log says `cannot open store`, with the reason `cannot open or migrate`; its
-read commands, such as `gateway sessions`, say `schema newer than gateway`. Back up the store first
+does not start: version 1.3.0 and older say only `cannot open or migrate` in the log, later ones say
+that a newer gateway wrote the store, which schema it has, which they know and what to do, in the log
+and in `gateway doctor`. The read commands, such as `gateway sessions`, say `schema newer than gateway`. Back up the store first
 ([section 7](#7-back-up-the-store)), then start the new version, and do not run an older one
 against the store again.
 
@@ -367,7 +368,9 @@ Capture never fails a request. What happens depends on when the store fails:
 
 - **At startup.** If the store can't be created, opened or migrated, the gateway
   exits `1` before it listens, with a `cannot open store` line that names the path and
-  a reason (for example `permission denied` or `not a directory`). It never starts with
+  a reason (for example `permission denied` or `not a directory`). When a newer gateway wrote
+  the store, the reason has both schema numbers: install the newer version again, or put a copy
+  from before the upgrade back ([section 7](#7-back-up-the-store)). The gateway never starts with
   capture silently off; set `capture.enabled: false` to run without it.
 - **At runtime.** A failed write (a locked or read-only database, a full disk) is
   logged per exchange as `capture_failed` with the `request_id` and `stage: store`.

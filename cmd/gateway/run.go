@@ -1361,9 +1361,13 @@ func effectRules(profiles []core.Profile) effects.Rules {
 	}
 }
 
-// storeOpenReason is a fixed reason for a failed store open.
+// storeOpenReason is a fixed reason for a failed store open; a store of a newer gateway has
+// its two schema numbers in it.
 func storeOpenReason(err error) string {
+	var newer *store.NewSchemaError
 	switch {
+	case errors.As(err, &newer):
+		return newer.Reason()
 	case errors.Is(err, fs.ErrPermission):
 		return "permission denied"
 	case errors.Is(err, syscall.EROFS):
