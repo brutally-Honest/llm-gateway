@@ -1,0 +1,66 @@
+# The Claude desktop app (Code tab)
+
+How the gateway records Claude Code sessions of the desktop app, and which versions that was tested
+with. What is recorded is in [What gets recorded](../what-gets-recorded.md); how to turn it on is in
+[Install](../install.md). The reasons are in ADRs [0031](../decisions/0031-read-the-clients-session-file.md)
+and [0032](../decisions/0032-command-hooks-for-the-desktop-app.md).
+
+Anthropic does not document the session file. A new version can change it without a word, so exact
+versions are written down here.
+
+## Tested versions
+One row for each test. Add a row, never edit an old one. "Not recorded" means nobody wrote it down.
+
+| Date | OS | Claude app | Claude Code | Gateway | Tested | Result |
+|---|---|---|---|---|---|---|
+| 2026-12-31 | Linux x86_64 | 20.10192.1 | 2.1.358 | 1.2.0 | hooks, entrypoint, tokens | pass |
+| 2026-12-31 | macOS arm64 | not recorded | not recorded | 1.2.0 | hooks, entrypoint, tokens | pass |
+
+The last tested versions are also in `internal/clients/claudecode/tested.go`. A test fails when this
+table has no row for them.
+
+## Hook events and fields
+`gateway app-hook` hands on every event as it is. The gateway uses these fields:
+
+| Field | Of | Used for |
+|---|---|---|
+| `hook_event_name`, `session_id`, `cwd` | all | what happened, in which session and folder |
+| `transcript_path` | all | the session file; the newest one counts, since a session can move |
+| `prompt` | UserPromptSubmit | the prompt |
+| `tool_use_id`, `tool_name`, `tool_input`, `duration_ms` | tool events | the tool call |
+| `agent_id`, `agent_type`, `agent_transcript_path` | subagent events | which subagent, and its file |
+| `last_assistant_message` | Stop, StopFailure, SubagentStop | the text the file must have before the turn is read to its end; shown, without tokens, until then |
+
+The environment has `CLAUDE_CODE_ENTRYPOINT` (`claude-desktop` in the app) and `ANTHROPIC_BASE_URL`.
+
+## Lines and fields of the session file
+The session is `<config folder>/projects/<project>/<session>.jsonl`. A subagent has its own file,
+`<session>/subagents/agent-<id>.jsonl`. Any line type not listed is passed over.
+
+| Line | Fields read | When something is missing |
+|---|---|---|
+| `assistant` | `timestamp`, `entrypoint`, `version`, `requestRef`, `wireToolInputs`; in `message`: `id`, `model`, `role`, `content`, `usage` | without a time, id, model, content or token counts the format is "not known": no answer, tokens or cost, and the page says so |
+| `assistant` with model `<synthetic>` | `isApiErrorMessage`, `apiErrorStatus`, `apiErrorType`, `apiErrorParams` | not an error line: passed over. An error line without a status: a failed call with no status |
+| `user` | `message` | the request that needs it is left out |
+| `api-request` | `id`, `timestamp`, `querySource`, `shapeHash`, `params`, `base`, `keep`, `tail`, `cacheControl` | the call has no request and its start is its last line's time |
+| `api-request-shape` | `shapeHash`, `shape` | the request is left out |
+| `api-request-blob` | `hash`, `message` | the request is left out |
+
+One reply is several `assistant` lines with the same `message.id`, and each repeats the token
+counts: they are one call. Lines with another `entrypoint` than `claude-desktop` are not calls of the
+app and are only used to rebuild later requests.
+
+A rebuilt request does not have what the file leaves out: all headers, the first system block (Claude
+Code's billing line), `metadata` and `stream`. The app may also send only the newest messages and
+name the rest by an id; the rebuilt request always shows the whole conversation.
+
+## When Claude changes
+1. Run the check of [076-code-tab.md](../manual-checks/076-code-tab.md) on each machine. It says pass
+   or fail for each part and prints the row for the table above.
+2. If a line fails, compare a new session file with the tables above: line types, field names, and
+   whether the hashes still match. The made-up file of the last tested version is
+   `internal/clients/claudecode/testdata/app-session-<version>.jsonl`; `appsession` in the same folder
+   makes it. Never commit a real session file.
+3. Change `internal/clients/claudecode/sessionfile.go` and `appsession`, write the new fixture with
+   `UPDATE_FIXTURES=1 go test ./internal/clients/claudecode -run Fixture`, and keep the old one readable.
+4. Add a row to the table and set the versions in `tested.go`.

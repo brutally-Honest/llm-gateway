@@ -29,7 +29,7 @@ func testAppClient() Client {
 		Lines:   claudecode.AppHooksSnippet,
 		Check:   claudecode.CheckAppHooks,
 	}
-	c.AppVersions = func() (string, string) { return "", "2.1.358" }
+	c.AppVersions = func(string) (string, string) { return "", "2.1.358" }
 	return c
 }
 
@@ -398,7 +398,7 @@ func TestAppSessionsDoctor(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	seen := testAppClient()
-	seen.AppVersions = func() (string, string) { return "2.2.0", "2.1.358" }
+	seen.AppVersions = func(string) (string, string) { return "2.2.0", "2.1.358" }
 	if r := check(seen, "app-version"); r.Level != Pass || r.Detail != "Claude Code 2.2.0 was seen last in an app session; last tested: 2.1.358" {
 		t.Fatalf("%+v", r)
 	}

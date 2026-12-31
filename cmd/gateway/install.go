@@ -256,10 +256,8 @@ func claudeClient() install.Client {
 			Lines:   claudecode.AppHooksSnippet,
 			Check:   claudecode.CheckAppHooks,
 		},
-		AppVersions: func() (lastSeen, lastTested string) {
-			// TODO(076): lastSeen is the Claude Code version the store last saw in an app
-			// session; "" until that is wired here.
-			return "", claudecode.TestedVersion
+		AppVersions: func(dir string) (lastSeen, lastTested string) {
+			return lastAppVersion(dir), claudecode.TestedVersion
 		},
 		Routed: func(getenv func(string) string, cfg config.Config) string {
 			return claudecode.Routed(getenv, baseURL(cfg))

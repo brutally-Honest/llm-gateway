@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"time"
 
@@ -85,4 +86,19 @@ func sessionRoots(accounts map[string]string, lookupEnv func(string) (string, bo
 		dirs = append(dirs, config.AccountPath(folder, home))
 	}
 	return claudecode.SessionRoots(dirs)
+}
+
+// lastAppVersion is the Claude Code version of the app session used last in the store in dir,
+// "" when there is none, or no store this gateway can read.
+func lastAppVersion(dir string) string {
+	r, err := store.OpenReader(dir)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = r.Close() }()
+	v, err := r.WithContext(context.Background()).LastClientVersion(claudecode.Name)
+	if err != nil {
+		return ""
+	}
+	return v
 }

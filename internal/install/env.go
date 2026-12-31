@@ -136,8 +136,8 @@ type Client struct {
 	// App sets up recording of the client's desktop app sessions; nil for a client without.
 	App *AppSessions
 	// AppVersions are the client version last seen in an app session, "" for none, and the
-	// last one tested. Nil: doctor has no line about it.
-	AppVersions func() (lastSeen, lastTested string)
+	// last one tested; dir is where the store is. Nil: doctor has no line about it.
+	AppVersions func(dir string) (lastSeen, lastTested string)
 	// HooksPath is the hooks ingest path on the API listener.
 	HooksPath string
 	// NetworkNote is a line for the summary when network effects are on, such as which

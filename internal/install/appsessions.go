@@ -281,7 +281,11 @@ func appChecks(e *Env, c Client, p Paths, st *State, cfg config.Config, cfgOK bo
 		out = append(out, r)
 	}
 	if c.AppVersions != nil {
-		seen, tested := c.AppVersions()
+		dir := cfg.Capture.Dir
+		if dir == "" {
+			dir = p.DataDir
+		}
+		seen, tested := c.AppVersions(dir)
 		r := Result{ID: "app-version", Name: "App session version", Level: Pass, Link: anchor("app-version")}
 		if seen == "" {
 			r.Detail = "none seen yet in an app session; last tested: " + tested
