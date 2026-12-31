@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net"
@@ -348,4 +349,74 @@ func TestKeepDaysLive_GatewayEnvironmentWins(t *testing.T) {
 		t.Error("config changed")
 	}
 	g.stop()
+}
+
+// R3: the command counts on the store the gateway cleans, or saves no number of days. The
+// store of a running gateway decides; without one the file must name it. Forever is always
+// allowed: it deletes nothing.
+func TestKeepDays_AnotherStore(t *testing.T) {
+	refused := func(name string, env map[string]string, path string) {
+		t.Helper()
+		before := fileText(t, path)
+		code, out, _ := keepRun(t, env, nil, false, "-config", path, "30", "--yes", "--json")
+		if doc := keepJSONOf(t, out); code != exitConfig || doc.Error == nil || doc.Error.Code != "store_unknown" || doc.Saved {
+			t.Errorf("%s: %d %s", name, code, out)
+		}
+		if fileText(t, path) != before {
+			t.Errorf("%s: config changed", name)
+		}
+		if code, out, errOut := keepRun(t, env, nil, false, "-config", path, "forever"); code != exitOK {
+			t.Errorf("%s: forever: %d %s %s", name, code, out, errOut)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	keepConfig(t, path, "listen_addr: "+freeAddr(t)+"\ncapture:\n  workers: 1\n")
+	refused("unset", map[string]string{"XDG_DATA_HOME": t.TempDir()}, path)
+	_, named, _ := keepStore(t, "")
+	refused("this shell's variable", map[string]string{"GATEWAY_CAPTURE_DIR": t.TempDir()}, named)
+
+	// A running gateway whose own environment names another store.
+	keepConfig(t, path, "listen_addr: "+freeAddr(t)+"\nui:\n  listen_addr: 127.0.0.1:0\ncapture:\n  dir: "+t.TempDir()+"\n")
+	real := t.TempDir()
+	seedPrune(t, real)
+	g := startGateway(t, options{args: []string{"-config", path}, realListen: true,
+		env: map[string]string{"GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": jsonUpstream(t).URL, "GATEWAY_CAPTURE_DIR": real}})
+	defer g.stop()
+	g.waitLine("gateway started")
+	refused("the gateway's variable", nil, path)
+	// Told the same store, it counts there.
+	code, out, _ := keepRun(t, map[string]string{"GATEWAY_CAPTURE_DIR": real}, nil, false, "-config", path, "30", "--dry-run", "--json")
+	if doc := keepJSONOf(t, out); code != exitOK || doc.Plan == nil || doc.Plan.Sessions != 1 {
+		t.Errorf("the same store: %d %s", code, out)
+	}
+}
+
+// The preview never migrates the store: an older gateway may still be running on it.
+func TestKeepDays_LeavesAnOlderStore(t *testing.T) {
+	dir, path, _ := keepStore(t, "")
+	version := func(set string) (n int) {
+		t.Helper()
+		db, err := sql.Open("sqlite", filepath.Join(dir, "gateway.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if set != "" {
+			if _, err := db.Exec(set); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.QueryRow("PRAGMA user_version").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	version("PRAGMA user_version = 8")
+	code, out, _ := keepRun(t, nil, nil, false, "-config", path, "30", "--dry-run", "--json")
+	if doc := keepJSONOf(t, out); code != exitRuntime || doc.Error == nil || doc.Error.Code != "store_unreadable" {
+		t.Errorf("%d %s", code, out)
+	}
+	if n := version(""); n != 8 {
+		t.Errorf("the store went to schema %d", n)
+	}
 }

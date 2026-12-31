@@ -8,6 +8,8 @@ package keepdays
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -351,4 +353,16 @@ func LoaderFor(lookupEnv func(string) (string, bool), upstreams []config.Upstrea
 		cfg, _, err := config.Load(config.Options{Path: path, LookupEnv: env, Upstreams: upstreams})
 		return cfg, err
 	}
+}
+
+// StoreID tells one store folder from another: a hash of its real path.
+func StoreID(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return hex.EncodeToString(sum[:8])
 }

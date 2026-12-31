@@ -876,7 +876,7 @@ func (c *captureRun) keepHealth() *observability.Keep {
 		return nil
 	}
 	days, source, next := c.keep.Brief()
-	k := &observability.Keep{Days: days, Source: source}
+	k := &observability.Keep{Days: days, Source: source, Store: keepdays.StoreID(c.dir)}
 	if !next.IsZero() {
 		next = next.UTC()
 		k.NextCleanup = &next

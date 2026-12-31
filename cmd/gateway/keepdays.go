@@ -14,8 +14,6 @@ import (
 	"slices"
 	"time"
 
-	"go.uber.org/zap"
-
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/configedit"
 	"github.com/brutally-honest/llm-gateway/internal/keepdays"
@@ -30,7 +28,10 @@ const keepDaysUsage = "keep-days [<N>|forever] [--dry-run] [--yes] [--json] [-co
 
 // The error codes of `gateway keep-days --json` that prune and the page do not have already.
 // A code is never renamed or reused for another meaning.
-const keepErrSave = "save_failed" // as ui.KeepErrorCode gives it; exit 1
+const (
+	keepErrSave  = "save_failed"   // as ui.KeepErrorCode gives it; exit 1
+	keepErrStore = "store_unknown" // the gateway may clean another store than the one counted; exit 2
+)
 
 const (
 	keepSchema        = "llm-gateway.keep-days"
@@ -281,7 +282,8 @@ func runKeepDays(ctx context.Context, d deps) int {
 
 	deletes := false
 	if days > 0 {
-		plan, cutoff, code, done := k.plan(ctx, cfg, days)
+		inFile := cfg.Capture.Dir != "" && !slices.Contains(src.EnvOverrides, "capture.dir")
+		plan, cutoff, code, done := k.plan(ctx, cfg, days, inFile, keep)
 		if done {
 			return code
 		}
@@ -347,13 +349,32 @@ func runKeepDays(ctx context.Context, d deps) int {
 	return k.done(exitOK)
 }
 
-// plan counts what days would delete now, on the store as runPrune opens it. A missing store
-// has nothing to delete and is never made. done: the command ends with code.
-func (k *keepCmd) plan(ctx context.Context, cfg config.Config, days int) (p store.PrunePlan, cutoff time.Time, code int, done bool) {
+// sameStore says why dir may not be the store the gateway cleans, "" when it is. A running
+// gateway tells; without one the file must name the folder itself (dirInFile), since this
+// shell's environment is not the gateway's. What is shown must be what goes.
+func sameStore(dir string, dirInFile bool, keep *observability.Keep) string {
+	switch {
+	case keep != nil && keep.Store != "":
+		if keep.Store != keepdays.StoreID(dir) {
+			return "the running gateway uses another store than " + dir + ", the one this command finds"
+		}
+	case !dirInFile:
+		return "the config file does not name the store (capture.dir), or this shell's environment does, so the gateway may use another one than " + dir
+	}
+	return ""
+}
+
+// plan counts what days would delete now. It only reads: a store of another schema is
+// refused, never migrated, and a missing one has nothing to delete and is never made. done:
+// the command ends with code.
+func (k *keepCmd) plan(ctx context.Context, cfg config.Config, days int, dirInFile bool, keep *observability.Keep) (p store.PrunePlan, cutoff time.Time, code int, done bool) {
 	log := logging.Plain(k.d.errOut(), "gateway keep-days", cfg.LogLevel)
 	dir, ok := captureDir(cfg.Capture, k.d.lookupEnv, log)
 	if !ok {
 		return p, cutoff, k.fail(exitConfig, pruneErrConfig, "capture.dir is not usable; the reason is on stderr"), true
+	}
+	if why := sameStore(dir, dirInFile, keep); why != "" {
+		return p, cutoff, k.fail(exitConfig, keepErrStore, why+"; nothing was saved. Set the number on the Settings page of the running gateway, or put capture.dir in the config file"), true
 	}
 	cutoff, err := store.PruneCutoff(time.Now(), days)
 	if err != nil {
@@ -364,15 +385,9 @@ func (k *keepCmd) plan(ctx context.Context, cfg config.Config, days int) (p stor
 	} else if err != nil {
 		return p, cutoff, k.fail(exitRuntime, pruneErrStore, "cannot read store, so nothing was saved: "+err.Error()), true
 	}
-	s, err := store.Open(dir, log)
+	p, err = store.PlanDir(ctx, dir, cutoff)
 	if err != nil {
-		log.Error("keep-days failed", zap.String("path", dir), zap.String("reason", "cannot open store"), zap.Error(err))
-		return p, cutoff, k.fail(exitRuntime, pruneErrStore, "cannot open store, so nothing was saved: "+err.Error()), true
-	}
-	defer func() { _ = s.Close() }()
-	p, err = (&ui.Pruner{Store: s, Dir: dir, Log: log}).Plan(ctx, cutoff)
-	if err != nil {
-		return p, cutoff, k.fail(exitRuntime, pruneErrPlan, "cannot plan, so nothing was saved: "+err.Error()), true
+		return p, cutoff, k.fail(exitRuntime, pruneErrStore, "cannot read store, so nothing was saved: "+err.Error()), true
 	}
 	return p, cutoff, 0, false
 }

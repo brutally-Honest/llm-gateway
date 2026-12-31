@@ -35,6 +35,23 @@
   only; turns, calls and their order are the same, so the export stays version 1.
 - **D15** (2026-12-31) — `upgrade-check.py` finds a session with a prompt by the prompt hook in the copy, never by asking
   the new gateway: a gateway that showed no turns at all would else be skipped, not failed.
+- **D16** (2026-12-31) — Install over a store with data asks for a yes even when nothing would go today (Enter is yes
+  then, no when something would go). A `gateway.db` behind a symlink, or one that cannot be looked at,
+  counts as data. When the plan cannot be made, the new config keeps data forever.
+- **D17** (2026-12-31) — The command asked for the number the file already has changes nothing and exits 0. It checks that
+  the file can be edited before it counts or asks.
+- **D18** (2026-12-31) — Exit codes of `gateway keep-days`: 2 for what the person can change (`usage`, `config`,
+  `environment_set`, `no_config_file`, `config_not_editable`, `confirmation_required`, `store_unknown`),
+  1 for what went wrong (`config_changed`, `config_busy`, `save_failed`, `store_unreadable`).
+- **D19** (2026-12-31) — The command saves a number of days only when it counted on the store the gateway cleans.
+  `/healthz` gives a hash of the real store folder (`keep.store`), not its path; without a gateway the
+  config file must name `capture.dir`. Else it is refused (`store_unknown`): a preview of another store
+  would break R3. Forever is always allowed.
+- **D20** (2026-12-31) — The command and install count read-only (`store.PlanDir`) and refuse a store of another
+  schema. `prune` opens for writing and so upgrades the store; a preview must not, an older gateway
+  may be running on it.
+- **D21** (2026-12-31) — Doctor's `keep-days` line is information and always passes. It shows the running gateway's number
+  when that comes from its environment.
 
 ## Notes
 - The full race run over the touched packages found D14; the related tests alone had not.
