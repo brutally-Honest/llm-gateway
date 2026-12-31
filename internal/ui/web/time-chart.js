@@ -35,7 +35,7 @@ export function timeWords(data, range) {
   };
 }
 
-// createTimeChart builds the chart, one fact of the totals strip; load({ range, account }) reads
+// createTimeChart builds the chart, one fact of the totals strip; load({ range, account, source }) reads
 // it. Its three lines are there from the start, so nothing moves when they are filled. Numbers of
 // another range stay until the new ones are here; while the gateway is still reading the range
 // the bar is a grey one, because a part of the time must not look like all of it.
@@ -89,7 +89,7 @@ export function createTimeChart({ getJSON, together }) {
     getJSON,
     gone: () => root.isConnected === false,
     onAnswer(query, data) {
-      const of = ofQuery(query.range, query.account);
+      const of = ofQuery(query.range, query.account, query.source);
       const key = `${of} ${JSON.stringify(data)}`;
       if (key === shown) return;
       shown = key;
@@ -99,7 +99,7 @@ export function createTimeChart({ getJSON, together }) {
     },
     // the numbers of this query stay; without them the place says so, with a way to try again
     onFail(query, err) {
-      if (shownOf === ofQuery(query.range, query.account)) return;
+      if (shownOf === ofQuery(query.range, query.account, query.source)) return;
       shown = shownOf = "";
       const retry = button("btn sm", "Try again", () => load(want));
       const why = el("span", "", "Could not load the time");
@@ -109,7 +109,7 @@ export function createTimeChart({ getJSON, together }) {
       root.setAttribute("aria-label", TITLE);
       again = retry;
     },
-    onWait: (query) => shownOf !== ofQuery(query.range, query.account) && wait(),
+    onWait: (query) => shownOf !== ofQuery(query.range, query.account, query.source) && wait(),
     onBusy: (on) => root.setAttribute("aria-busy", String(on)),
   });
   function load(query) {

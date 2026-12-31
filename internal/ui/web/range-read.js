@@ -1,10 +1,11 @@
-// How the parts of the Sessions page that follow the picked range and account are read, and how
+// How the parts of the Sessions page that follow the picked range, account and source are read, and how
 // they change on screen together (074).
 import { askAgain, getJSON as apiGet, stillReading } from "./api.js";
 import { rangeSince } from "./range.js";
 
-// ofQuery names what a part's numbers are of: the range and the account, "" for all of them.
-export const ofQuery = (range, account) => `${range} ${account || ""}`;
+// ofQuery names what a part's numbers are of: the range, the account and the source (076), "" for
+// all of them.
+export const ofQuery = (range, account, source) => `${range} ${source || ""} ${account || ""}`;
 
 // createTogether lets parts change in one go. start(parts) says which ones are read for a new
 // pick; each of them, once it has its answer, waits in turn(part) until every other has its own.
@@ -49,7 +50,7 @@ export function createTogether() {
   };
 }
 
-// createRangeRead reads /api/<path> for { range, account }. load(query) reads it now: another
+// createRangeRead reads /api/<path> for { range, account, source }. load(query) reads it now: another
 // query's read is dropped, and more calls for the one being read end in one more read. The answer
 // goes to onAnswer(query, data), what went wrong to onFail(query, err); while the gateway is still
 // reading the range the page asks again by itself, after telling onWait(query). onBusy says
@@ -60,11 +61,12 @@ export function createRangeRead({ path, together = null, getJSON = apiGet, gone,
   let again = false;
 
   async function read(query) {
-    reading = ofQuery(query.range, query.account);
+    reading = ofQuery(query.range, query.account, query.source);
     again = false;
     const mine = ++turn;
     const params = { since: rangeSince(query.range) };
     if (query.account) params.account = query.account;
+    if (query.source) params.source = query.source;
     let data;
     let failed = null;
     try {
@@ -94,7 +96,7 @@ export function createRangeRead({ path, together = null, getJSON = apiGet, gone,
 
   return function load(query) {
     onBusy(true);
-    if (reading === ofQuery(query.range, query.account)) again = true;
+    if (reading === ofQuery(query.range, query.account, query.source)) again = true;
     else read(query);
   };
 }

@@ -6,7 +6,7 @@
 const FIELDS = ["exchanges", "max_row", "parsed", "hooks", "max_hook"];
 
 // CHEAP are the keys a pending row carries (besides list.folder and list.folder_full).
-const CHEAP = ["id", "session_key", "client", "first_at", "last_at", "exchange_count", "active", "hooks_only", "has_calls", "effects", "row_version"];
+const CHEAP = ["id", "session_key", "client", "first_at", "last_at", "exchange_count", "active", "hooks_only", "has_calls", "effects", "row_version", "source", "client_version", "calls_unread"];
 
 // olderThan is Go's versionAfter turned round: a is strictly older than b when every field
 // is <= and not all are equal. A missing version is never older.

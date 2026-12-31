@@ -53,7 +53,7 @@ const shell = mountShell({
 startHealthPoll({ read: () => getJSON("health"), onHealth: (h) => shell.setHealth(h) });
 // a scroll box shows its bottom band only while it overflows and is not at its end (051 D38)
 installFades(document);
-const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", todayErrorStatus: 0, unassigned: 0, unassignedGroups: null, showHarness: false });
+const store = createStore({ sessions: [], sessionsNext: null, sessionsError: "", sessionsErrorStatus: 0, sessionsKind: "all", sessionsQ: "", sessionsAccount: "", sessionsAccounts: [], sessionsSource: "", sessionsHasApp: false, sessionsSwitching: false, sessionsTotal: 0, sessionsScanned: 0, sessionsPage: 1, sessionsChecking: 0, sessionsWant: 0, sessionsStalled: false, ungroupedHead: { items: [], next_after: null }, today: null, range: initRange(storage), todayLoading: initRange(storage) !== "today", todayError: "", todayErrorStatus: 0, unassigned: 0, unassignedGroups: null, showHarness: false });
 let closeStream = null;
 let view = null;
 let page = null; // the Sessions page while it is shown
@@ -74,8 +74,9 @@ const inWords = (path, params) => Promise.all([getJSON(path, params), worded]).t
 let todayTimer = null;
 let sessionSync = null; // the shown session, so a call URL change does not reload it
 let listSync = null; // the shown sessions list, so a filter or search URL change does not rebuild it
-let list = { kind: "all", q: "", account: "" }; // the query the shown list is for
-// the parts of the Sessions page that follow the picked range and account, which change together (074)
+let list = { kind: "all", q: "", account: "", source: "" }; // the query the shown list is for
+// the parts of the Sessions page that follow the picked range, account and source, which change
+// together (074, 076)
 const together = createTogether();
 const RANGE_PARTS = ["today", "time", "costs", "tools"];
 let listGen = 0; // bumps on every query change and page request; an older response is dropped (E7)
@@ -104,9 +105,9 @@ const FOLLOW_MS = 1000;
 const FOLLOW_MAX_MS = 4000;
 const FOLLOW_GIVE_UP_MS = 120000;
 
-const filtering = () => list.kind !== "all" || list.q !== "" || list.account !== "";
+const filtering = () => list.kind !== "all" || list.q !== "" || list.account !== "" || list.source !== "";
 
-// sessionParams is the server's query for page n of the list: kind, q and account are left
+// sessionParams is the server's query for page n of the list: kind, q, account and source are left
 // out when not set. An unfiltered page is asked for by offset (page 1 sends none); a filtered one by
 // the position (after) its previous page ended at.
 function sessionParams(n, after) {
@@ -114,6 +115,7 @@ function sessionParams(n, after) {
   if (list.kind !== "all") p.kind = list.kind;
   if (list.q) p.q = list.q;
   if (list.account) p.account = list.account;
+  if (list.source) p.source = list.source;
   if (filtering()) {
     if (after) p.after = after;
   } else if (n > 1) {
@@ -151,7 +153,7 @@ async function walkFiltered(n, from, stale) {
   return { p, k, checking: sum(checkingAt), scanned: sum(scannedAt) };
 }
 
-// loadPage shows page n of the list for the current kind, q and account: the rows are dropped (a
+// loadPage shows page n of the list for the current kind, q, account and source: the rows are dropped (a
 // skeleton shows in the box) unless keep is set, and the page is read. While
 // sessionsSwitching is on, the kept rows are another page's or another query's: the page leaves
 // everything as it is until the answer replaces them, and an error drops them, with lost, what
@@ -219,6 +221,7 @@ async function loadPage(n, keep = false, lost = {}) {
       sessionsWant: checking && k !== n ? n : 0,
       sessionsPage: k,
       sessionsAccounts: p.accounts || [],
+      sessionsHasApp: Boolean(p.app_sessions),
       sessionsError: "",
       sessionsLoaded: true,
       sessionsSwitching: false,
@@ -326,6 +329,7 @@ async function fireFollow() {
       sessionsWant: checking && k !== n ? n : 0,
       sessionsPage: k,
       sessionsAccounts: p.accounts || [],
+      sessionsHasApp: Boolean(p.app_sessions),
       sessionsError: "",
     });
     followDelay = outstanding() < before ? FOLLOW_MS : Math.min(followDelay * 2, FOLLOW_MAX_MS);
@@ -409,7 +413,7 @@ async function refetchHead() {
       // only the total is wanted: one row is enough to get it
       const t = await getJSON("sessions", { ...sessionParams(n), limit: 1 });
       if (stale()) return;
-      store.set({ sessionsTotal: t.total || 0, sessionsAccounts: t.accounts || [], sessionsError: "" });
+      store.set({ sessionsTotal: t.total || 0, sessionsAccounts: t.accounts || [], sessionsHasApp: Boolean(t.app_sessions), sessionsError: "" });
       armFollow();
       return;
     }
@@ -419,7 +423,7 @@ async function refetchHead() {
     noteNext(1, p.next_after);
     scannedAt[0] = p.scanned || 0;
     checkingAt[0] = p.checking || 0;
-    store.set({ sessions: mergeRows(store.get().sessions, p.items), sessionsNext: p.next_after, sessionsTotal: p.total || 0, sessionsChecking: p.checking || 0, sessionsAccounts: p.accounts || [], sessionsError: "" });
+    store.set({ sessions: mergeRows(store.get().sessions, p.items), sessionsNext: p.next_after, sessionsTotal: p.total || 0, sessionsChecking: p.checking || 0, sessionsAccounts: p.accounts || [], sessionsHasApp: Boolean(p.app_sessions), sessionsError: "" });
     armFollow();
   } catch {
     // the rows shown stay; the next event tries again. This fetch superseded a follow-up
@@ -440,22 +444,22 @@ function turnTo(n, query = {}, lost = {}) {
   loadPage(n, keep, lost);
 }
 
-// applyList makes kind, q and account the list's query and shows page n of it (1 unless the URL
+// applyList makes kind, q, account and source the list's query and shows page n of it (1 unless the URL
 // names another); the page positions are forgotten. fresh is a page just built: it has no rows on
 // screen to keep. loadPage ends any follow-up fetches of the old query.
 const NO_COUNTS = { sessionsNext: null, sessionsScanned: 0, sessionsTotal: 0 };
-function applyList({ kind, q, account }, n = 1, fresh = false) {
+function applyList({ kind, q, account, source }, n = 1, fresh = false) {
   const s = store.get();
-  // another account is another page: its numbers are read with its rows
-  const moved = account !== s.sessionsAccount;
+  // another account or source is another page: its numbers are read with its rows
+  const moved = account !== s.sessionsAccount || source !== s.sessionsSource;
   if (moved && !fresh) startTogether(["sessions"]);
-  list = { kind, q, account };
+  list = { kind, q, account, source };
   starts = [undefined];
   scannedAt = [];
   checkingAt = [];
   if (fresh) store.set(NO_ROWS);
   const totals = moved ? { todayLoading: true, todayError: "" } : {};
-  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account, ...totals }, NO_COUNTS);
+  turnTo(n, { sessionsKind: kind, sessionsQ: q, sessionsAccount: account, sessionsSource: source, ...totals }, NO_COUNTS);
   if (moved && !fresh) readTotals();
 }
 
@@ -474,6 +478,8 @@ function startTogether(more = []) {
 // but only for its total (and so its page count).
 function onSession(row) {
   const s = store.get();
+  // the source switch comes with the first app session (076)
+  if (row.source === "app" && !s.sessionsHasApp) store.set({ sessionsHasApp: true });
   // a failed page keeps its error and Retry (spec 042 AC3)
   if (s.sessionsError) return;
   // a load in flight may predate this event: note it, and loadPage refetches after it (spec 042
@@ -548,26 +554,27 @@ async function loadUnassigned(count) {
 // client's own (harness) connections are listed. It is not saved.
 const setShowHarness = (on) => store.set({ showHarness: Boolean(on) });
 
-// The range the tiles total over (spec 051), kept in storage like the theme, and the account in the
-// URL (074). An answer for a range or an account that is no longer the picked one is dropped. While
+// The range the tiles total over (spec 051), kept in storage like the theme, and the account and
+// source in the URL (074, 076). An answer for a pick that is no longer the picked one is dropped. While
 // the picked one has no answer the store says todayLoading, and today still holds the totals shown
 // before, which say what range and account they are for (spec 066 AC9). A page loaded with a stored 7 or 30 days starts in that state,
 // with no totals to show yet.
 async function loadToday() {
-  const { range, sessionsAccount: account } = store.get();
+  const { range, sessionsAccount: account, sessionsSource: source } = store.get();
   const shown = page;
-  // of another range or account, or for a page that is left: nothing asks again behind another page
-  const stale = () => page !== shown || ofQuery(store.get().range, store.get().sessionsAccount) !== ofQuery(range, account);
+  // of another range, account or source, or for a page that is left: nothing asks again behind another page
+  const stale = () => page !== shown || ofQuery(store.get().range, store.get().sessionsAccount, store.get().sessionsSource) !== ofQuery(range, account, source);
   try {
     const q = rangeQuery(range);
     if (account) q.account = account;
+    if (source) q.source = source;
     // runs that missed the gateway in the same range (spec 051 AC21); a failure only hides
     // the line, never the totals
     const [today, uncaptured] = await Promise.all([getJSON("today", q), getJSON("uncaptured", { since: q.since }).catch(() => null)]);
     if (stale()) return;
     await together.turn("today");
     if (stale()) return;
-    store.set({ today: { ...today, uncaptured, range, account }, todayLoading: false, todayError: "" });
+    store.set({ today: { ...today, uncaptured, range, account, source }, todayLoading: false, todayError: "" });
   } catch (e) {
     if (stale()) return;
     await together.turn("today", stillReading(e));
@@ -1034,7 +1041,7 @@ function cancelTyping() {
 }
 
 function showSessions() {
-  const r = parseRoute(location.hash);
+  const r = { source: "", ...parseRoute(location.hash) };
   const pg = createSessionsPage({
     revisit: opened,
     // a page click is a history entry; the hashchange loads it (see listSync)
@@ -1050,12 +1057,17 @@ function showSessions() {
     // back to page 1
     onKind: (kind) => {
       cancelTyping();
-      location.hash = buildRoute({ name: "sessions", kind, q: capQuery(pg.query()).trimEnd(), account: pg.account() });
+      location.hash = buildRoute({ name: "sessions", kind, q: capQuery(pg.query()).trimEnd(), account: pg.account(), source: pg.source() });
     },
     // a picked account is a history entry too, and goes back to page 1
     onAccount: (account) => {
       cancelTyping();
-      location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account });
+      location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account, source: list.source });
+    },
+    // and so is a picked source (076)
+    onSource: (source) => {
+      cancelTyping();
+      location.hash = buildRoute({ name: "sessions", kind: list.kind, q: capQuery(pg.query()).trimEnd(), account: list.account, source });
     },
     onRange: pickTodayRange,
     onRetryTotals: retryTotals,
@@ -1081,7 +1093,7 @@ function showSessions() {
     apply: (next) => {
       cancelTyping();
       pg.setQuery(next.q);
-      if (next.kind !== list.kind || next.q !== list.q || next.account !== list.account) applyList(next, next.page);
+      if (next.kind !== list.kind || next.q !== list.q || next.account !== list.account || next.source !== list.source) applyList(next, next.page);
       else if (next.page !== curPage) turnTo(next.page);
     },
   };
@@ -1097,6 +1109,8 @@ function showSessions() {
       q: s.sessionsQ,
       account: s.sessionsAccount,
       accounts: s.sessionsAccounts,
+      source: s.sessionsSource,
+      hasApp: s.sessionsHasApp,
       total: s.sessionsTotal,
       scanned: s.sessionsScanned,
       checking: s.sessionsChecking,
@@ -1115,15 +1129,15 @@ function showSessions() {
   };
   view = store.subscribe(draw);
   // rows held for another query or page are dropped; the same ones are kept while the page
-  // is read again. So are the totals of another account: beside this one's rows they would pass
+  // is read again. So are the totals of another account or source: beside this one's rows they would pass
   // for its own (those of another range say which range they are for)
   const held = store.get();
-  if (held.today && (held.today.account || "") !== r.account) store.set({ today: null, todayLoading: true, todayError: "" });
-  list = { kind: r.kind, q: r.q, account: r.account };
+  if (held.today && ((held.today.account || "") !== r.account || (held.today.source || "") !== r.source)) store.set({ today: null, todayLoading: true, todayError: "" });
+  list = { kind: r.kind, q: r.q, account: r.account, source: r.source };
   const forced = forceList;
   forceList = false;
   // rows held from a switch that never got its answer are another query's or another page's
-  if (forced || held.sessionsSwitching || held.sessionsKind !== r.kind || held.sessionsQ !== r.q || held.sessionsAccount !== r.account) {
+  if (forced || held.sessionsSwitching || held.sessionsKind !== r.kind || held.sessionsQ !== r.q || held.sessionsAccount !== r.account || held.sessionsSource !== r.source) {
     applyList(r, r.page, true);
   } else if (held.sessionsPage !== r.page) {
     loadPage(r.page);
@@ -1172,7 +1186,7 @@ function route() {
     return;
   }
   if (listSync && next.name === "sessions") {
-    listSync.apply(next);
+    listSync.apply({ source: "", ...next });
     return;
   }
   if (filesSync && next.name === "files" && !forced) {
