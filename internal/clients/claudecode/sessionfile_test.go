@@ -290,3 +290,17 @@ func TestSessionFormat_Owns(t *testing.T) {
 		t.Errorf("AgentPattern = %q, want %q", got, want)
 	}
 }
+
+// A tool event of a subagent names only the session's file: the subagent's is beside it.
+func TestHarnessFiles_SubagentFile(t *testing.T) {
+	for payload, want := range map[string]string{
+		`{"transcript_path":"/c/projects/p/s1.jsonl","agent_id":"a1"}`:                                    "/c/projects/p/s1/subagents/agent-a1.jsonl",
+		`{"transcript_path":"/c/projects/p/s1.jsonl","agent_id":"a1","agent_transcript_path":"/x.jsonl"}`: "/x.jsonl",
+		`{"transcript_path":"/c/projects/p/s1.jsonl"}`:                                                    "",
+		`{"transcript_path":7,"agent_id":"a1"}`:                                                           "",
+	} {
+		if got := (claudecode.Profile{}).HarnessFiles([]byte(payload)); got.Agent != want {
+			t.Errorf("%s: %q, want %q", payload, got.Agent, want)
+		}
+	}
+}

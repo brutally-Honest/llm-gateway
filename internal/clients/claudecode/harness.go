@@ -114,6 +114,9 @@ func (Profile) HarnessFiles(payload []byte) core.HarnessFiles {
 		Reply           string `json:"last_assistant_message"`
 	}
 	_ = json.Unmarshal(payload, &v) // what could be read is kept; the caller checks the paths
+	if v.AgentTranscript == "" && v.AgentID != "" && v.Transcript != "" {
+		v.AgentTranscript = agentFile(v.Transcript, v.AgentID) // only SubagentStop names it
+	}
 	return core.HarnessFiles{Session: v.Transcript, Agent: v.AgentTranscript, AgentID: v.AgentID, Reply: v.Reply}
 }
 

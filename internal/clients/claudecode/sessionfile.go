@@ -30,8 +30,6 @@ const (
 	messagesProtocol = "anthropic"
 	messagesPath     = "/v1/messages"
 
-	appEntrypoint = "claude-desktop" // MERGE: apphook.go has it
-
 	syntheticModel = "<synthetic>" // a reply Claude Code wrote itself
 )
 
