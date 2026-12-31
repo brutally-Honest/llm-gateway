@@ -159,6 +159,7 @@ func (b *builder) step(c *vcall, lastOfSub bool) Step {
 	if c.owner != nil {
 		s.Agent = c.owner.name
 	}
+	s.Origin = b.originOf(c.id)
 	s.Reads = b.readLines(c)
 	switch {
 	case c.errored:

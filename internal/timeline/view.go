@@ -299,6 +299,8 @@ type SideCall struct {
 	DurMS      int64  `json:"dur_ms"`
 	Status     string `json:"status"`
 	Agent      string `json:"agent,omitempty"` // the sub-agent it was made for, by name
+	// Origin is where the call comes from, "" for one the proxy captured.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Turn is one prompt and what followed it (AC4).
@@ -516,7 +518,9 @@ type Step struct {
 	Tools        []ToolLine   `json:"tools,omitempty"`
 	Several      []EffectLine `json:"several,omitempty"`
 	SeveralNames []string     `json:"several_names,omitempty"`
-	ownErr       bool         // the gateway made the error, so countTurn counts it
+	// Origin is where the call comes from, "" for one the proxy captured.
+	Origin string `json:"origin,omitempty"`
+	ownErr bool   // the gateway made the error, so countTurn counts it
 }
 
 // ToolLine is one tool call as a line (AC5).

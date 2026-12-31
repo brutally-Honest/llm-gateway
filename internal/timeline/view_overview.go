@@ -116,7 +116,7 @@ func (b *builder) overview(v *View) {
 	v.SideCalls = []SideCall{}
 	namer, _ := b.in.Rules.(SideCallNamer)
 	for _, c := range b.side {
-		s := SideCall{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Name: "side call", Status: "ok", Agent: c.owner.nameOf()}
+		s := SideCall{N: c.n, ExchangeID: c.id, At: rfc(c.start), DurMS: ms(c.end - c.start), Name: "side call", Status: "ok", Agent: c.owner.nameOf(), Origin: b.originOf(c.id)}
 		switch {
 		case c.sideName != "":
 			s.Name = c.sideName

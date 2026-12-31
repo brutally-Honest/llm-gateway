@@ -53,6 +53,15 @@ func (b *builder) origin() SessionOrigin {
 	return o
 }
 
+// originOf is a call's origin as the view names it: "" for one the proxy captured, so such a
+// view is as it was before there was another.
+func (b *builder) originOf(id string) string {
+	if o := b.in.Exchanges[id].Origin; o == string(core.OriginSessionFile) {
+		return o
+	}
+	return ""
+}
+
 // fromFile says whether the session's calls come from its file, which is read after the hooks
 // have come: what only a hook has seen so far is then nothing odd.
 func (b *builder) fromFile() bool { return b.in.Source.Source != "" }
