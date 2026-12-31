@@ -158,6 +158,19 @@ func TestRun_AppSession(t *testing.T) {
 	if len(v.Turns) != 1 || v.Turns[0].AnswerSource != "" || v.Turns[0].AnswerCall == 0 || len(v.Turns[0].HookTools) != 0 {
 		t.Errorf("turns with the file = %+v", v.Turns)
 	}
+
+	// An answer whose request the file does not have is still the turn's answer.
+	f.Prompt("And the yard")
+	f.Call(appsession.Call{ID: "msg_3", Text: "The yard too.", NoPiece: true, Usage: appsession.Usage{Input: 2, Output: 2}})
+	if err := os.WriteFile(path, f.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hook(appsession.HookPrompt, map[string]any{"prompt": "And the yard"})
+	hook(appsession.HookStop, map[string]any{"last_assistant_message": "The yard too."})
+	v = view(func(v sessionView) bool { return v.Overview.Calls == 4 })
+	if n := len(v.Turns); v.Overview.Calls != 4 || v.Turns[n-1].Answer != "The yard too." || v.Turns[n-1].AnswerCall == 0 || v.Turns[n-1].AnswerSource != "" {
+		t.Errorf("turns with an answer without a request = %+v", v.Turns)
+	}
 }
 
 // sessionIDOf is the page's id of the session with that key.

@@ -147,7 +147,9 @@ func (b *builder) own() {
 				a.work = append(a.work, c)
 			}
 		}
-		c.main = c.owner == nil && !c.side && c.fact.Prompted
+		// A call whose request the session file does not have cannot be told by it, but the file says
+		// which subagent made it, so without one it is the main agent's.
+		c.main = c.owner == nil && !c.side && (c.fact.Prompted || c.noRequest)
 	}
 	for _, t := range b.toolOrder {
 		switch {
@@ -551,10 +553,11 @@ func (b *builder) promptTurns() {
 		t.t.N = i + 1
 	}
 	b.turns = turns
-	// A call that failed with nothing of its request stored cannot say which prompt it was
+	// A call that failed with nothing of its request stored, or whose session file does not have
+	// the request, cannot say which prompt it was
 	// for: a prompt that no other call answered, and that came just before it, was its own.
 	for _, c := range mains {
-		if !c.errored || c.fact.Thread >= 0 {
+		if !c.noRequest && (!c.errored || c.fact.Thread >= 0) {
 			continue
 		}
 		if t := b.turnAt(c.start); alone[t] && t.at <= c.start {

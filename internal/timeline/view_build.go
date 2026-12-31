@@ -21,6 +21,7 @@ type vcall struct {
 	fact       *CallFact
 	errored    bool
 	errType    string
+	noRequest  bool   // its session file does not have the request
 	ownErr     bool   // the gateway made the error: the provider never answered it in full
 	prompt     *Entry // the call's own user prompt, when it has one
 	// side, sideName and main are the call's place: a call the client made on its own behalf,
@@ -194,6 +195,7 @@ func (b *builder) readEntries() {
 				cur.fact = &CallFact{Thread: -1}
 			}
 			cur.side, cur.sideName, cur.main = cur.fact.SideCall, cur.fact.SideName, cur.fact.Main
+			cur.noRequest = x.Origin == string(core.OriginSessionFile) && x.RequestMissing != ""
 			cur.ownErr = x.GatewayError != ""
 			cur.errored = e.Status >= 400 || cur.ownErr ||
 				x.Origin == string(core.OriginSessionFile) && e.Call.NoUsage == NoUsageErrored
