@@ -52,6 +52,13 @@
   may be running on it.
 - **D21** (2026-12-31) — Doctor's `keep-days` line is information and always passes. It shows the running gateway's number
   when that comes from its environment.
+- **D22** (2026-12-31) — With an invalid number Save is off and the line under the row says what to enter; Enter in the
+  box says it in the dialog Preview uses. "Saved" and save errors stand by the schedule line.
+- **D23** (2026-12-31) — A row changed, or a page left, while the preview is on its way saves nothing, also when nothing
+  would go. When the answer to the save is lost, the page says it does not know whether it was saved.
+- **D24** (2026-12-31) — Equal halves are one CSS class that also keeps room for the bold label, so a choice moves no
+  edge. Theme and Style share a column and are a little wider than in the picture. Below 640 px the
+  label and the switch take their own lines.
 
 ## Notes
 - The full race run over the touched packages found D14; the related tests alone had not.
