@@ -102,11 +102,8 @@ type file struct {
 	oldTo  int64 // calls of lines before this were taken by an earlier run
 	kept   bool  // a source state was stored for what was seen
 	seen   Seen
-	// settled is how many new replies had been seen when a turn last ended: a turn's reply is
-	// a later one, even when its text is the same. silent is set when a turn ended with a reply
-	// and the file never showed one.
-	settled int
-	silent  bool
+	silent bool // a turn ended with a reply and the file never showed one
+	again  bool // read from its start although an earlier run had read it
 }
 
 // markOf hashes the bytes before pos.
@@ -137,6 +134,7 @@ func (rd *Reader) state(ctx context.Context, key fileKey, r io.ReaderAt, size in
 		}
 		delete(rd.files, key)
 	}
+	again := false
 	place, err := rd.cfg.Store.FilePlaceOf(ctx, key.session, key.agent)
 	if err != nil {
 		return nil, err
@@ -147,14 +145,14 @@ func (rd *Reader) state(ctx context.Context, key fileKey, r io.ReaderAt, size in
 			return nil, err
 		}
 		if !ok {
-			place = store.FilePlace{}
+			place, again = store.FilePlace{}, true
 		}
 	}
 	mark, err := markOf(r, 0)
 	if err != nil {
 		return nil, err
 	}
-	f := &file{parser: rd.cfg.Format.NewParser(key.agent), mark: mark, saved: place, oldTo: place.ReadTo}
+	f := &file{parser: rd.cfg.Format.NewParser(key.agent), mark: mark, saved: place, oldTo: place.ReadTo, again: again}
 	if len(rd.files) >= maxFiles {
 		rd.dropOldest()
 	}
@@ -242,7 +240,7 @@ func (rd *Reader) parse(session store.SessionIdent, c Call) store.FileCall {
 // save stores the finished calls and the place, in as many transactions as their size asks.
 func (rd *Reader) save(ctx context.Context, key fileKey, f *file, r io.ReaderAt) error {
 	for {
-		read := store.FileRead{Session: key.session, Agent: key.agent}
+		read := store.FileRead{Session: key.session, Agent: key.agent, Again: f.again}
 		size := 0
 		more := false
 		for {
@@ -271,7 +269,7 @@ func (rd *Reader) save(ctx context.Context, key fileKey, f *file, r io.ReaderAt)
 		seen := f.parser.Seen()
 		read.ClientVersion = seen.Version
 		switch {
-		case seen.Unknown, f.silent:
+		case seen.Unknown, f.silent && seen.Calls == 0:
 			seen.Unknown = true
 			read.State = store.ReadUnknown
 		case seen.Calls > 0:

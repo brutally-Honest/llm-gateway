@@ -118,7 +118,7 @@ func TestSessionFile_RebuildsEveryRequest(t *testing.T) {
 	if got.ID != "msg_1" || len(got.Content) != 3 || got.Usage["output_tokens"] != 40.0 {
 		t.Errorf("reply = %+v", got)
 	}
-	if s := p.Seen(); s.Unknown || s.Version != appsession.Version || s.Reply != "Done." || s.Calls != 3 {
+	if s := p.Seen(); s.Unknown || s.Version != appsession.Version || s.Calls != 3 {
 		t.Errorf("seen = %+v", s)
 	}
 }

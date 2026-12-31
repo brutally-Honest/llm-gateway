@@ -31,11 +31,16 @@ type Parser interface {
 	Line(off int64, line []byte, old bool)
 	// Skipped is told of a line that was too long to read.
 	Skipped(off int64)
-	// Flush says that no more lines come for the calls still open: the turn has ended.
+	// EndTurn says that a turn ended with this reply. When a reply since the last end has that
+	// text, it and every call before it are whole, and the answer is true. A call after it stays
+	// open: the next turn may have begun already.
+	EndTurn(reply string) bool
+	// Flush says that no more lines come for any call still open.
 	Flush()
 	// Next is the oldest finished call that was not taken yet. r reads the file.
 	Next(r io.ReaderAt) (c Call, ok bool)
-	// Waiting is where the first line of the oldest call not taken yet begins; ok is false
+	// Waiting is where the first line of the oldest call begins that was not taken yet, or that
+	// could not be understood, so a later start, or a later version, reads it again; ok is false
 	// when there is none.
 	Waiting() (off int64, ok bool)
 	// Seen is what the lines said so far.
@@ -45,9 +50,7 @@ type Parser interface {
 // Seen is what a file's lines said of the session.
 type Seen struct {
 	Version string // the client's version; "" when no line has it
-	Reply   string // the text of the last reply
 	Calls   int    // the replies seen
-	New     int    // those of lines that were not old
 	Lines   int
 	Unknown bool // a line that should hold a call could not be understood
 }

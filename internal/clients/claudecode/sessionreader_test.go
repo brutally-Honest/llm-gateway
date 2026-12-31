@@ -3,9 +3,12 @@ package claudecode_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -514,5 +517,183 @@ func TestReader_CloseWhileWaiting(t *testing.T) {
 	case <-done:
 	case <-ctx.Done():
 		t.Fatal("Close hangs")
+	}
+}
+
+// A Stop that is read late ends only its own turn: the next reply, half written by then, is
+// taken once it is whole.
+func TestReader_LateStopLeavesTheNextReplyOpen(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	say(f, "m1", "One", "First.")
+	f.Prompt("Two")
+	ref := f.Request(false)
+	before := len(f.Bytes())
+	f.Reply(appsession.Call{ID: "m2", Thinking: "Hm.", Text: "Second.", Usage: appsession.Usage{Input: 1, Output: 1}}, ref)
+	all := f.Bytes()
+	half := before + bytes.IndexByte(all[before:], '\n') + 1
+	g.write(g.path("s1"), all[:half])
+	g.stop("s1", "First.")
+	g.want("s1", 1)
+	g.write(g.path("s1"), all)
+	g.stop("s1", "Second.")
+	exs := g.want("s1", 2)
+	if body, err := g.r.Content(exs[1].ResponseBody); err != nil || !strings.Contains(string(body), "Second.") {
+		t.Errorf("second reply = %s, %v", body, err)
+	}
+}
+
+// The turn's reply is late and has the text of the turn before, with a tool call in between.
+func TestReader_SameReplyAfterATool(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	say(f, "m1", "One", "Done.")
+	g.write(g.path("s1"), f.Bytes())
+	g.stop("s1", "Done.")
+	f.Prompt("Two")
+	f.Call(appsession.Call{ID: "m2", Tools: []appsession.Tool{{ID: "t1", Name: "Bash", Input: map[string]any{"command": "true"}, Result: "ok"}}})
+	g.write(g.path("s1"), f.Bytes())
+	g.hook("s1", core.PhaseTurnEnd, g.start, core.HarnessFiles{Session: g.path("s1"), Reply: "Done."})
+	time.Sleep(60 * time.Millisecond)
+	f.Call(appsession.Call{ID: "m3", Text: "Done."})
+	g.write(g.path("s1"), f.Bytes())
+	g.settle()
+	g.want("s1", 3)
+}
+
+// AC15: "not understood" outlives a restart and a good read of another file of the session, and
+// ends once the call can be read.
+func TestReader_UnknownStays(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	say(f, "m1", "One", "First.")
+	say(f, "m2", "Two", "Second.")
+	good := f.Bytes()
+	at := bytes.LastIndex(good, []byte(`"usage"`))
+	bad := bytes.Clone(good)
+	copy(bad[at:], `"spent"`)
+	g.write(g.path("s1"), bad)
+	g.stop("s1", "Second.")
+	g.want("s1", 1)
+	state := func(step, want string) {
+		t.Helper()
+		if s := g.source("s1"); s.ReadState != want {
+			t.Errorf("%s: state %q, want %q", step, s.ReadState, want)
+		}
+	}
+	state("one call not understood", store.ReadUnknown)
+
+	sub := filepath.Join(g.root, "shop", "s1", "subagents", "agent-a1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(sub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := appsession.New("s1", "a1", g.start)
+	say(a, "x1", "Look", "Found.")
+	g.write(sub, a.Bytes())
+	g.hook("s1", core.PhaseAgentEnd, g.start, core.HarnessFiles{Session: g.path("s1"), Agent: sub, AgentID: "a1", Reply: "Found."})
+	g.settle()
+	g.want("s1", 2)
+	state("a good subagent", store.ReadUnknown)
+
+	g.restart()
+	say(f, "m3", "Three", "Third.")
+	more := append(bytes.Clone(bad), f.Bytes()[len(good):]...)
+	g.write(g.path("s1"), more)
+	g.stop("s1", "Third.")
+	g.want("s1", 3)
+	state("after a restart", store.ReadUnknown)
+
+	g.restart() // as a version that can read the line
+	g.write(g.path("s1"), f.Bytes())
+	g.stop("s1", "Third.")
+	g.want("s1", 4)
+	state("once it is understood", store.ReadOK)
+}
+
+// A file that is only late, or has a line cut short by a crash, is not one of an unknown format.
+func TestReader_LateOrTornIsNotUnknown(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	f.Prompt("One")
+	g.write(g.path("s1"), f.Bytes())
+	g.stop("s1", "First.")
+	f.Raw("{\"type\":\"user\",\"mess\n")
+	f.Call(appsession.Call{ID: "m1", Text: "First."})
+	say(f, "m2", "Two", "Second.")
+	g.write(g.path("s1"), f.Bytes())
+	g.hook("s1", core.PhasePostTool, g.start, core.HarnessFiles{Session: g.path("s1")})
+	g.settle()
+	g.want("s1", 1)
+	if s := g.source("s1"); s.ReadState != store.ReadOK {
+		t.Errorf("state = %q", s.ReadState)
+	}
+}
+
+// brokenStore fails its first saves.
+type brokenStore struct {
+	*store.Store
+	fails atomic.Int32
+	saves atomic.Int32
+}
+
+func (b *brokenStore) SaveFileRead(ctx context.Context, r store.FileRead) ([]string, error) {
+	b.saves.Add(1)
+	if b.fails.Add(-1) >= 0 {
+		return nil, errors.New("disk full")
+	}
+	return b.Store.SaveFileRead(ctx, r)
+}
+
+// A read the store did not take is made again after a wait, and not for ever.
+func TestReader_StoreFails(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	say(f, "m1", "One", "First.")
+	g.write(g.path("s1"), f.Bytes())
+	for _, c := range []struct{ fails, calls int }{{1 << 30, 0}, {2, 1}} {
+		b := &brokenStore{Store: g.st}
+		b.fails.Store(int32(c.fails))
+		g.rd.Close()
+		g.rd = sessionfile.New(sessionfile.Config{Store: b, Format: claudecode.SessionFormat{}, Roots: []string{g.root},
+			Parsers: func(string) core.Parser { return anthropic.Adapter{}.Parser() }, Log: zap.NewNop(),
+			Wait: 400 * time.Millisecond, First: 10 * time.Millisecond})
+		g.stop("s1", "First.")
+		g.want("s1", c.calls)
+		if n := b.saves.Load(); n < 2 || n > 12 {
+			t.Errorf("%d saves after %d failures", n, c.fails)
+		}
+	}
+}
+
+// A small file cannot ask for a huge request.
+func TestReader_HugeRequest(t *testing.T) {
+	g := newRig(t)
+	f := g.file("s1")
+	f.Prompt(strings.Repeat("x", 1<<20))
+	f.Call(appsession.Call{ID: "m1", Text: "Hi."})
+	lines := bytes.SplitAfter(f.Bytes(), []byte("\n"))
+	for i, l := range lines {
+		if !bytes.Contains(l, []byte(`"type":"api-request"`)) {
+			continue
+		}
+		var v map[string]any
+		if err := json.Unmarshal(l, &v); err != nil {
+			t.Fatal(err)
+		}
+		tail := v["tail"].([]any)
+		for range 200 {
+			tail = append(tail, tail[0])
+		}
+		v["tail"] = tail
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines[i] = append(b, '\n')
+	}
+	g.write(g.path("s1"), bytes.Join(lines, nil))
+	g.stop("s1", "Hi.")
+	if exs := g.want("s1", 1); exs[0].RequestBody != "" || exs[0].RequestMissing == "" {
+		t.Errorf("row = %+v", exs[0])
 	}
 }

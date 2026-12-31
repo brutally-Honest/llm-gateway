@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -245,23 +244,35 @@ func (rd *Reader) read(key fileKey, j *job) {
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		// Never the path or a line: only what went wrong.
 		rd.cfg.Log.Warn("session file not read", zap.String("client", key.session.Client), zap.Error(err))
+		rd.later(key, j) // from the stored place
+		return
 	}
 	if more {
 		rd.again(key, j, 0) // behind the other files that wait
 		return
 	}
-	if key.agent == "" && (j.turn || j.rest) && !j.agents {
+	if key.agent == "" && (j.turn || j.rest) && !j.agents && err == nil {
 		j.agents = true
 		rd.agents(key.session, j)
 	}
-	if j.turn && !settled && time.Now().Before(j.until) {
-		after := min(j.step, max(time.Until(j.until), time.Millisecond))
-		j.step *= 2
-		rd.again(key, j, after)
-	} else if j.rest && err == nil {
+	if j.turn && !settled && rd.later(key, j) {
+		return
+	}
+	if j.rest && err == nil {
 		j.turn = false
 		rd.again(key, j, restAfter)
 	}
+}
+
+// later puts a job back after a wait that doubles, as long as its time is not over.
+func (rd *Reader) later(key fileKey, j *job) bool {
+	if !time.Now().Before(j.until) {
+		return false
+	}
+	after := min(j.step, max(time.Until(j.until), time.Millisecond))
+	j.step *= 2
+	rd.again(key, j, after)
+	return true
 }
 
 // agents queues the files of a session's subagents: calls of one that ran while the gateway
@@ -311,15 +322,16 @@ func (rd *Reader) pass(key fileKey, j *job) (more, settled bool, err error) {
 	}
 	if !more && j.turn {
 		seen := st.parser.Seen()
-		over := !time.Now().Before(j.until)
+		over, still := !time.Now().Before(j.until), j.size == size
 		if j.reply == "" {
-			settled = j.size == size || over // it stopped growing
+			settled = still || over // it stopped growing
 		} else {
-			settled = seen.New > st.settled && strings.Contains(seen.Reply, strings.TrimSpace(j.reply))
+			settled = st.parser.EndTurn(j.reply)
 		}
-		if settled || over && j.last {
+		// The reply can be written in another way than the event has it: once the file stopped
+		// growing, its last call is whole all the same.
+		if settled && j.reply == "" || over && (still || j.last) {
 			st.parser.Flush()
-			st.settled = seen.New
 		}
 		// The turn had a reply and the file has none it can be told by.
 		st.silent = over && !settled && j.reply != "" && seen.Calls == 0 && seen.Lines > 0
@@ -327,9 +339,12 @@ func (rd *Reader) pass(key fileKey, j *job) (more, settled bool, err error) {
 	}
 	if !more && j.rest && time.Since(fi.ModTime()) >= restAfter {
 		st.parser.Flush()
-		st.settled, j.rest = st.parser.Seen().New, false
+		j.rest = false
 	}
-	return more, settled, rd.save(rd.ctx, key, st, f)
+	if err := rd.save(rd.ctx, key, st, f); err != nil {
+		return false, false, err
+	}
+	return more, settled, nil
 }
 
 // refuse records that a session's file may not be read, so that its page can say so.

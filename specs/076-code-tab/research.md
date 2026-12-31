@@ -47,6 +47,16 @@
   Uninstall then leaves the emptied lists, since it cannot know who made them.
 - **D22** (2026-12-31) — Doctor: missing hooks are a failure, off is a pass, and the version line never fails.
 - **D23** (2026-12-31) — The hooks are of type command, for the app only. → ADR-0032
+- **D24** (2026-12-31) — A turn's end closes the calls up to its own reply, never a later one: the next
+  prompt can be in the file already. A reply that stopped to use a tool ends no turn.
+- **D25** (2026-12-31) — Whether a file was understood is kept for each file, and the session has the worst.
+  The place stays at the first reply that was not understood, so a later version reads it again.
+- **D26** (2026-12-31) — A call that is left out is found before anything is written, so its content never
+  reaches the store.
+- **D27** (2026-12-31) — A rebuilt request over 64 MiB is not made: a hash can be named many times, so a
+  small file could ask for a huge one.
+- **D28** (2026-12-31) — Install writes its state before it adds hooks to the user's file, so a run that is
+  stopped between the two still knows what is its own.
 
 ## Notes
 ### Can the request be rebuilt? (2026-12-31)

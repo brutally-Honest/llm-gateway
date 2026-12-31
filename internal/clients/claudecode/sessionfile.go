@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -151,6 +152,8 @@ type reply struct {
 	take       bool // a call of the app, not read before
 	bad        bool // a line of it could not be understood
 	failed     *failure
+	text       string // its text without white space
+	goesOn     bool   // it stopped to use a tool, so it ends no turn
 	// The content so far, as the lines have it and with each tool input as the model sent it;
 	// dropped once the reply is whole.
 	blocks, wire []json.RawMessage
@@ -172,6 +175,10 @@ type fileParser struct {
 	finished []*reply
 	done     map[string]bool // message ids that were closed: a late line of one is left alone
 	seen     sessionfile.Seen
+	// turn holds the new replies since a turn last ended, oldest first.
+	turn []*reply
+	// notUnderstood is where the first reply begins that could not be read as a call.
+	notUnderstood *int64
 }
 
 // fileLine is every field read of a line, whatever its type.
@@ -210,11 +217,12 @@ type fileLine struct {
 
 // replyHead is what a reply's line must have to be a call.
 type replyHead struct {
-	ID      string          `json:"id"`
-	Model   string          `json:"model"`
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
-	Usage   *struct {
+	ID         string          `json:"id"`
+	Model      string          `json:"model"`
+	Role       string          `json:"role"`
+	StopReason string          `json:"stop_reason"`
+	Content    json.RawMessage `json:"content"`
+	Usage      *struct {
 		Input  *int64 `json:"input_tokens"`
 		Output *int64 `json:"output_tokens"`
 	} `json:"usage"`
@@ -228,7 +236,10 @@ func (p *fileParser) Line(off int64, line []byte, old bool) {
 	p.seen.Lines++
 	var l fileLine
 	if !json.Valid(line) {
-		p.seen.Unknown = p.seen.Unknown || !old
+		// Cut short, as after a crash: like a line that is not there, unless it was a reply.
+		if !old && bytes.Contains(line, []byte(`"assistant"`)) {
+			p.unknown(off)
+		}
 		return
 	}
 	// A field of another type than expected leaves the rest readable; what a call needs is
@@ -351,15 +362,16 @@ func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 	if broken || err != nil || h.ID == "" || h.Model == "" || h.Role != "assistant" || !isList ||
 		h.Usage == nil || h.Usage.Input == nil || h.Usage.Output == nil {
 		if ours && !old || l.Entrypoint == "" {
-			p.seen.Unknown = true
+			from := at.off
+			if o := p.open[h.ID]; o != nil {
+				from = o.spans[0].off
+			}
+			p.unknown(from)
 		}
 		if o := p.open[h.ID]; o != nil {
 			o.bad = true
 		}
 		return
-	}
-	if text := replyText(h.Content); text != "" {
-		p.seen.Reply = text
 	}
 	o := p.open[h.ID]
 	if o == nil {
@@ -377,8 +389,13 @@ func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 		}
 		p.open[h.ID] = o
 		p.order = append(p.order, o)
-		p.count(old)
+		p.seen.Calls++
+		if !old {
+			p.turn = append(p.turn, o)
+		}
 	}
+	o.text += squeeze(replyText(h.Content))
+	o.goesOn = h.StopReason == "tool_use"
 	o.spans = append(o.spans, at)
 	if when.After(o.last) {
 		o.last = when
@@ -387,12 +404,15 @@ func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 	o.blocks, o.wire = append(o.blocks, cloneAll(blocks)...), append(o.wire, cloneAll(wire)...)
 }
 
-func (p *fileParser) count(old bool) {
-	p.seen.Calls++
-	if !old {
-		p.seen.New++
+func (p *fileParser) unknown(off int64) {
+	p.seen.Unknown = true
+	if p.notUnderstood == nil || off < *p.notUnderstood {
+		p.notUnderstood = &off
 	}
 }
+
+// squeeze takes the white space out, so a text is found however its blocks were joined.
+func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
 
 func cloneAll(vs []json.RawMessage) []json.RawMessage {
 	out := make([]json.RawMessage, len(vs))
@@ -418,8 +438,11 @@ func (p *fileParser) failure(at span, l *fileLine, h replyHead, take, old bool) 
 	if l.AgentID != "" {
 		o.agent = l.AgentID
 	}
-	p.count(old)
-	p.seen.Reply = replyText(h.Content)
+	o.text = squeeze(replyText(h.Content))
+	p.seen.Calls++
+	if !old {
+		p.turn = append(p.turn, o)
+	}
 	p.done[o.id] = true
 	p.finished = append(p.finished, o)
 }
@@ -437,8 +460,29 @@ func (p *fileParser) finish(o *reply) {
 	}
 }
 
+// EndTurn implements sessionfile.Parser.
+func (p *fileParser) EndTurn(text string) bool {
+	if text = squeeze(text); text == "" {
+		return false
+	}
+	for i, end := range slices.Backward(p.turn) {
+		if end.goesOn || !strings.Contains(end.text, text) {
+			continue
+		}
+		for _, o := range p.turn[:i+1] {
+			if p.open[o.id] == o {
+				p.finish(o)
+			}
+		}
+		p.turn = slices.Clone(p.turn[i+1:])
+		return true
+	}
+	return false
+}
+
 // Flush implements sessionfile.Parser.
 func (p *fileParser) Flush() {
+	p.turn = nil
 	for _, o := range slices.Clone(p.order) {
 		p.finish(o)
 	}
@@ -452,6 +496,9 @@ func (p *fileParser) Waiting() (off int64, ok bool) {
 				off, ok = at, true
 			}
 		}
+	}
+	if at := p.notUnderstood; at != nil && (!ok || *at < off) {
+		off, ok = *at, true
 	}
 	return off, ok
 }
@@ -508,7 +555,7 @@ func (p *fileParser) Next(r io.ReaderAt) (sessionfile.Call, bool) {
 		if c, ok := p.call(r, o); ok {
 			return c, true
 		}
-		p.seen.Unknown = true
+		p.unknown(o.spans[0].off)
 	}
 	return sessionfile.Call{}, false
 }
@@ -593,6 +640,9 @@ func readReply(r io.ReaderAt, spans []span) (body []byte, model string, err erro
 	return joinObject(setField(last, "content", joinArray(content))), model, nil
 }
 
+// maxRequest is how long the messages of a rebuilt request may be.
+const maxRequest = 64 << 20
+
 var errPiece = errors.New("a piece is missing or does not match its hash")
 
 // messageList is the hashes of a request's messages: the first keep of its base's, then its tail.
@@ -635,6 +685,16 @@ func (p *fileParser) build(r io.ReaderAt, req *fileRequest) ([]byte, error) {
 	list, err := p.messageList(req)
 	if err != nil || len(list) == 0 {
 		return nil, errPiece
+	}
+	// A hash can be named many times, so a small file can ask for a huge request.
+	size := 0
+	for _, h := range list {
+		for _, at := range p.messages[h].spans {
+			size += at.n
+		}
+		if size > maxRequest {
+			return nil, errPiece
+		}
 	}
 	messages := make([]json.RawMessage, len(list))
 	for i, h := range list {

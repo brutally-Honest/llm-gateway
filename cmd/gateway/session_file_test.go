@@ -119,11 +119,11 @@ func TestRun_AppSession(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	hook("UserPromptSubmit", map[string]any{"prompt": "Tidy the shop"})
-	hook("PreToolUse", map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}})
-	hook("PostToolUse", map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}, "duration_ms": 5})
-	hook("SubagentStop", map[string]any{"agent_id": "a1", "agent_type": "Explore", "agent_transcript_path": sub, "last_assistant_message": "Found it."})
-	hook("Stop", map[string]any{"last_assistant_message": "All tidy."})
+	hook(appsession.HookPrompt, map[string]any{"prompt": "Tidy the shop"})
+	hook(appsession.HookPreTool, map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}})
+	hook(appsession.HookPostTool, map[string]any{"tool_use_id": "tu1", "tool_name": "Bash", "tool_input": map[string]any{"command": "true"}, "duration_ms": 5})
+	hook(appsession.HookAgentEnd, map[string]any{"agent_id": "a1", "agent_type": "Explore", "agent_transcript_path": sub, "last_assistant_message": "Found it."})
+	hook(appsession.HookStop, map[string]any{"last_assistant_message": "All tidy."})
 
 	v := view(func(v sessionView) bool { return len(v.Turns) == 1 && v.Turns[0].Answer != "" })
 	if len(v.Turns) != 1 {
@@ -150,7 +150,7 @@ func TestRun_AppSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hook("Stop", map[string]any{"last_assistant_message": "All tidy."})
+	hook(appsession.HookStop, map[string]any{"last_assistant_message": "All tidy."})
 	v = view(func(v sessionView) bool { return v.Overview.Calls == 3 && v.Overview.Version != "" })
 	if v.Overview.Calls != 3 || v.Overview.Version != appsession.Version || len(v.Overview.Look) != 0 || len(v.Agents) != 1 || v.Agents[0].ID != "a1" {
 		t.Errorf("overview with the file = %+v, agents %+v", v.Overview, v.Agents)
@@ -211,7 +211,7 @@ func TestRun_AppSessionWhileDown(t *testing.T) {
 	}
 	g, api := startCapturing(t, env, nil)
 	turn("one", "msg_1")
-	for _, name := range []string{"UserPromptSubmit", "Stop"} {
+	for _, name := range []string{appsession.HookPrompt, appsession.HookStop} {
 		postAppHook(t, api, map[string]any{"hook_event_name": name, "session_id": key, "transcript_path": path, "prompt": "one", "last_assistant_message": "Done msg_1"})
 	}
 	calls("http://"+uiAddr(g), 1)
