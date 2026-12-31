@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
@@ -220,7 +221,7 @@ func (rd *Reader) parse(session store.SessionIdent, c Call) store.FileCall {
 		Origin: core.OriginSessionFile, Caller: c.Agent, RequestMissing: c.Missing,
 		Request: body(c.Request), Response: body(c.Response),
 	}
-	out := store.FileCall{Exchange: ex, Status: core.ParseSkipped}
+	out := store.FileCall{Exchange: ex, Status: core.ParseSkipped, Began: c.Began}
 	p := rd.cfg.Parsers(c.Protocol)
 	if p == nil {
 		return out
@@ -238,9 +239,9 @@ func (rd *Reader) parse(session store.SessionIdent, c Call) store.FileCall {
 }
 
 // save stores the finished calls and the place, in as many transactions as their size asks.
-func (rd *Reader) save(ctx context.Context, key fileKey, f *file, r io.ReaderAt) error {
+func (rd *Reader) save(ctx context.Context, key fileKey, f *file, r io.ReaderAt, since time.Time) error {
 	for {
-		read := store.FileRead{Session: key.session, Agent: key.agent, Again: f.again}
+		read := store.FileRead{Session: key.session, Agent: key.agent, Again: f.again, From: since}
 		size := 0
 		more := false
 		for {

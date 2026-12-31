@@ -16,8 +16,9 @@ type Format interface {
 	// Owns reports whether path is, by its name, the file of the session with that key, or
 	// of its subagent when agent is set.
 	Owns(path, session, agent string) bool
-	// AgentPattern is the glob of the files of the session's subagents, beside its own file.
-	AgentPattern(path string) string
+	// Patterns are the globs, below a root, of the files of the session with that key and of
+	// its subagents: a session can move to another folder, and a hook can name the wrong one.
+	Patterns(session string) (main, agents string)
 	// AgentID is the subagent whose file path is; "" when it is not one.
 	AgentID(path string) string
 	// NewParser reads one file from its start; agent is "" for the session's own.
@@ -35,8 +36,16 @@ type Parser interface {
 	// text, it and every call before it are whole, and the answer is true. A call after it stays
 	// open: the next turn may have begun already.
 	EndTurn(reply string) bool
-	// Flush says that no more lines come for any call still open.
-	Flush()
+	// Settle says that the file has stopped growing. A call whose lines say that it is the last
+	// of its turn, and that all of it is there, is then whole. ended is when an event
+	// last said that a turn was over, zero for never: a call whose lines are not newer is whole
+	// too when it stopped to use a tool and its tools are there.
+	Settle(ended time.Time)
+	// Working says that the lines end in the middle of a turn: more will come.
+	Working() bool
+	// Flush says that no more lines come for a call still open whose lines are not newer than
+	// until: all of it that will ever be there is.
+	Flush(until time.Time)
 	// Next is the oldest finished call that was not taken yet. r reads the file.
 	Next(r io.ReaderAt) (c Call, ok bool)
 	// Waiting is where the first line of the oldest call begins that was not taken yet, or that
@@ -61,8 +70,11 @@ type Call struct {
 	Key        string
 	Protocol   string
 	Start, End time.Time
-	Agent      core.CallAgent
-	Status     int // the HTTP status, when the file says one; else 0
+	// Began is no later than the call's start: Start itself when the file has the request's
+	// time, else the time of the line the call answers.
+	Began  time.Time
+	Agent  core.CallAgent
+	Status int // the HTTP status, when the file says one; else 0
 	// Request is the rebuilt request body, nil when it is missing, and Missing then says why.
 	Request  []byte
 	Missing  string

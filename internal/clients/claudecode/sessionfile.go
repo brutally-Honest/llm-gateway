@@ -31,6 +31,8 @@ const (
 	messagesProtocol = "anthropic"
 	messagesPath     = "/v1/messages"
 
+	stopTool = "tool_use" // why a reply stopped that calls a tool
+
 	syntheticModel = "<synthetic>" // a reply Claude Code wrote itself
 )
 
@@ -86,9 +88,10 @@ func (SessionFormat) Owns(path, session, agent string) bool {
 // globMeta are the characters filepath.Glob gives a meaning.
 var globMeta = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
-// AgentPattern implements sessionfile.Format.
-func (SessionFormat) AgentPattern(path string) string {
-	return filepath.Join(globMeta.Replace(strings.TrimSuffix(path, sessionExt)), subagentsDir, agentFileHead+"*"+sessionExt)
+// Patterns implements sessionfile.Format: the first folder below a root is a project's.
+func (SessionFormat) Patterns(session string) (main, agents string) {
+	name := globMeta.Replace(filepath.Base(session))
+	return filepath.Join("*", name+sessionExt), filepath.Join("*", name, subagentsDir, agentFileHead+"*"+sessionExt)
 }
 
 // AgentID implements sessionfile.Format.
@@ -116,7 +119,8 @@ type span struct {
 	n   int
 }
 
-// piece is where a message is: a line of its own (blob), a user line, or the lines of a reply.
+// piece is where a message is: a line of its own (blob), one user line or several, or the lines of a
+// reply.
 type piece struct {
 	kind  pieceKind
 	spans []span
@@ -130,6 +134,7 @@ const (
 	pieceUserText           // the line's text as one text block
 	pieceReply              // the reply's lines joined, with the tool inputs as they were sent
 	pieceReplyRaw           // the same with the inputs of the lines themselves
+	pieceResults            // the tool results of several user lines, as one message
 )
 
 // fileRequest is an api-request line without its text.
@@ -153,7 +158,13 @@ type reply struct {
 	bad        bool // a line of it could not be understood
 	failed     *failure
 	text       string // its text without white space
-	goesOn     bool   // it stopped to use a tool, so it ends no turn
+	// stop is why the model stopped, "" while it is not known, and lastBlock the type of the
+	// newest block. tools are the tool calls so far, and endsTurn is set when the result of one
+	// says that it ends the turn.
+	stop, lastBlock string
+	tools           map[string]bool
+	endsTurn        bool
+	began           time.Time // when the line it answers was written, else its own first line
 	// The content so far, as the lines have it and with each tool input as the model sent it;
 	// dropped once the reply is whole.
 	blocks, wire []json.RawMessage
@@ -179,6 +190,14 @@ type fileParser struct {
 	turn []*reply
 	// notUnderstood is where the first reply begins that could not be read as a call.
 	notUnderstood *int64
+	// asked is the time of the newest user line: what the next reply answers.
+	asked time.Time
+	// results are the lines of tool results since the newest reply began, and resultBlocks their
+	// blocks: the next request can send them as one message, which then has no line of its own.
+	results      []span
+	resultBlocks []json.RawMessage
+	// working is set while the newest line of the conversation is one that another follows.
+	working bool
 }
 
 // fileLine is every field read of a line, whatever its type.
@@ -188,6 +207,7 @@ type fileLine struct {
 	Version    string          `json:"version"`
 	Entrypoint string          `json:"entrypoint"`
 	AgentID    string          `json:"agentId"`
+	EndsTurn   bool            `json:"toolEndsTurn"`
 	Message    json.RawMessage `json:"message"`
 	// assistant
 	RequestRef  string                     `json:"requestRef"`
@@ -305,6 +325,9 @@ func (p *fileParser) request(at span, l *fileLine) {
 		r.tail = append(r.tail, h)
 	}
 	p.requests[l.ID] = r
+	if len(p.results) > 1 {
+		p.addMessage(pieceResults, p.results, resultMessage(p.resultBlocks))
+	}
 	// The reply this request builds on is whole, and so is the one before it from the same
 	// source: a client sends one call of a conversation at a time.
 	for _, o := range slices.Clone(p.order) {
@@ -336,14 +359,74 @@ func userMessage(message json.RawMessage, asText bool) (json.RawMessage, bool) {
 	return slices.Concat([]byte(`{"role":"user","content":`), content, []byte(`}`)), true
 }
 
+// resultBlocks are the blocks of a user line that holds nothing but tool results.
+func resultBlocks(message json.RawMessage) []json.RawMessage {
+	ms, _ := members(message)
+	blocks, _ := elements(memberOf(ms, "content"))
+	for _, b := range blocks {
+		if blockType(b) != "tool_result" {
+			return nil
+		}
+	}
+	return blocks
+}
+
+func resultMessage(blocks []json.RawMessage) json.RawMessage {
+	return slices.Concat([]byte(`{"role":"user","content":`), joinArray(blocks), []byte(`}`))
+}
+
 func (p *fileParser) user(at span, l *fileLine) {
+	if blocks := resultBlocks(l.Message); len(blocks) > 0 {
+		p.results, p.resultBlocks = append(p.results, at), append(p.resultBlocks, cloneAll(blocks)...)
+	}
 	if m, ok := userMessage(l.Message, false); ok {
 		p.addMessage(pieceUser, []span{at}, m)
 	}
 	if m, ok := userMessage(l.Message, true); ok {
 		p.addMessage(pieceUserText, []span{at}, m)
 	}
+	if when, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
+		p.asked = when
+	}
+	p.working = !l.EndsTurn
+	if !l.EndsTurn {
+		return
+	}
+	for _, id := range blockIDs(l.Message, "tool_result", "tool_use_id") {
+		for _, o := range p.order {
+			o.endsTurn = o.endsTurn || o.tools[id]
+		}
+	}
 }
+
+// blockIDs are the values of field in a message's blocks of one type.
+func blockIDs(message json.RawMessage, kind, field string) []string {
+	ms, _ := members(message)
+	blocks, _ := elements(memberOf(ms, "content"))
+	var out []string
+	for _, b := range blocks {
+		bm, _ := members(b)
+		var is, id string
+		_ = json.Unmarshal(memberOf(bm, "type"), &is)
+		_ = json.Unmarshal(memberOf(bm, field), &id)
+		if is == kind && id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// whole says whether the lines so far can be all of a reply: why it stopped is known, and its
+// last block is what such a reply ends with.
+func (o *reply) whole() bool {
+	if o.stop == stopTool {
+		return o.lastBlock == "tool_use"
+	}
+	return o.stop != "" && o.lastBlock != "" && o.lastBlock != "thinking" && o.lastBlock != "redacted_thinking"
+}
+
+// goesOn says that the reply stopped to use a tool whose result the model gets, so it ends no turn.
+func (o *reply) goesOn() bool { return o.stop == stopTool && !o.endsTurn }
 
 func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 	var h replyHead
@@ -383,10 +466,11 @@ func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 				p.finish(before)
 			}
 		}
-		o = &reply{id: h.ID, agent: p.agent, ref: l.RequestRef, take: ours && !old}
+		o = &reply{id: h.ID, agent: p.agent, ref: l.RequestRef, take: ours && !old, tools: map[string]bool{}, began: p.asked}
 		if l.AgentID != "" {
 			o.agent = l.AgentID
 		}
+		p.results, p.resultBlocks = nil, nil // the old spans can be a piece's
 		p.open[h.ID] = o
 		p.order = append(p.order, o)
 		p.seen.Calls++
@@ -395,12 +479,22 @@ func (p *fileParser) assistant(at span, l *fileLine, broken, old bool) {
 		}
 	}
 	o.text += squeeze(replyText(h.Content))
-	o.goesOn = h.StopReason == "tool_use"
+	o.stop = h.StopReason
+	for _, id := range blockIDs(l.Message, "tool_use", "id") {
+		o.tools[id] = true
+	}
 	o.spans = append(o.spans, at)
+	if o.began.IsZero() || o.began.After(when) {
+		o.began = when
+	}
 	if when.After(o.last) {
 		o.last = when
 	}
 	blocks, wire := replyBlocks(l)
+	if n := len(blocks); n > 0 {
+		o.lastBlock = blockType(blocks[n-1])
+	}
+	p.working = !o.whole() || o.goesOn()
 	o.blocks, o.wire = append(o.blocks, cloneAll(blocks)...), append(o.wire, cloneAll(wire)...)
 }
 
@@ -434,7 +528,7 @@ func (p *fileParser) failure(at span, l *fileLine, h replyHead, take, old bool) 
 	if err != nil {
 		return
 	}
-	o := &reply{id: h.ID, agent: p.agent, spans: []span{at}, last: when, take: take, failed: f}
+	o := &reply{id: h.ID, agent: p.agent, spans: []span{at}, last: when, take: take, failed: f, began: p.asked}
 	if l.AgentID != "" {
 		o.agent = l.AgentID
 	}
@@ -445,6 +539,7 @@ func (p *fileParser) failure(at span, l *fileLine, h replyHead, take, old bool) 
 	}
 	p.done[o.id] = true
 	p.finished = append(p.finished, o)
+	p.working = false
 }
 
 // finish closes a reply: its lines are all there.
@@ -466,7 +561,7 @@ func (p *fileParser) EndTurn(text string) bool {
 		return false
 	}
 	for i, end := range slices.Backward(p.turn) {
-		if end.goesOn || !strings.Contains(end.text, text) {
+		if end.goesOn() || !strings.Contains(end.text, text) {
 			continue
 		}
 		for _, o := range p.turn[:i+1] {
@@ -480,11 +575,27 @@ func (p *fileParser) EndTurn(text string) bool {
 	return false
 }
 
-// Flush implements sessionfile.Parser.
-func (p *fileParser) Flush() {
-	p.turn = nil
+// Settle implements sessionfile.Parser.
+func (p *fileParser) Settle(ended time.Time) {
 	for _, o := range slices.Clone(p.order) {
-		p.finish(o)
+		if o.whole() && (!o.goesOn() || !o.last.After(ended)) {
+			p.finish(o)
+		}
+	}
+}
+
+// Working implements sessionfile.Parser.
+func (p *fileParser) Working() bool { return p.working }
+
+// Flush implements sessionfile.Parser.
+func (p *fileParser) Flush(until time.Time) {
+	for _, o := range slices.Clone(p.order) {
+		if !o.last.After(until) {
+			p.finish(o)
+		}
+	}
+	if len(p.order) == 0 && !until.IsZero() {
+		p.turn = nil
 	}
 }
 
@@ -540,6 +651,12 @@ func replyBlocks(l *fileLine) (blocks, wire []json.RawMessage) {
 	return blocks, wire
 }
 
+func blockType(b json.RawMessage) (kind string) {
+	bm, _ := members(b)
+	_ = json.Unmarshal(memberOf(bm, "type"), &kind)
+	return kind
+}
+
 func replyMessage(blocks []json.RawMessage) json.RawMessage {
 	return slices.Concat([]byte(`{"role":"assistant","content":`), joinArray(blocks), []byte(`}`))
 }
@@ -562,7 +679,7 @@ func (p *fileParser) Next(r io.ReaderAt) (sessionfile.Call, bool) {
 
 func (p *fileParser) call(r io.ReaderAt, o *reply) (sessionfile.Call, bool) {
 	c := sessionfile.Call{Key: o.id, Protocol: messagesProtocol, Start: o.last, End: o.last,
-		Agent: core.CallAgent{ID: o.agent}}
+		Agent: core.CallAgent{ID: o.agent}, Began: o.began}
 	c.Parse = core.ParseInput{Method: http.MethodPost, Path: messagesPath}
 	if f := o.failed; f != nil {
 		c.Status, c.Missing = f.status, missingFailed
@@ -587,7 +704,7 @@ func (p *fileParser) call(r io.ReaderAt, o *reply) (sessionfile.Call, bool) {
 		c.Missing = missingLine
 	default:
 		if !req.start.After(o.last) {
-			c.Start = req.start
+			c.Start, c.Began = req.start, req.start
 		}
 		if c.Request, err = p.build(r, req); err != nil {
 			c.Request, c.Missing = nil, missingPiece
@@ -751,10 +868,15 @@ func (p *fileParser) message(r io.ReaderAt, h pieceHash) (json.RawMessage, error
 				raw = wire
 			}
 			blocks = append(blocks, raw...)
+		case pieceResults:
+			blocks = append(blocks, resultBlocks(l.Message)...)
 		}
 	}
 	if pc.kind == pieceReply || pc.kind == pieceReplyRaw {
 		out = replyMessage(blocks)
+	}
+	if pc.kind == pieceResults {
+		out = resultMessage(blocks)
 	}
 	if got, err := hashOf(out); err != nil || got != h {
 		return nil, errPiece

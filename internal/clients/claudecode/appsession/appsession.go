@@ -29,6 +29,9 @@ type Tool struct {
 	ID, Name    string
 	Input, Sent map[string]any
 	Result      string
+	// EndsTurn marks the result as the end of the turn: the model is not asked again, as when a
+	// background subagent hands its report back.
+	EndsTurn bool
 }
 
 // Call is one model call: its reply is one line for each block.
@@ -41,6 +44,9 @@ type Call struct {
 	Model    string // Model when ""
 	// NoRequest leaves the request's own line out, and NoPiece the line of its prompt's hash.
 	NoRequest, NoPiece bool
+	// NoBlob leaves out the line that has several tool results as the one message they are sent
+	// as: Claude Code writes it only when they are sent otherwise than their own lines have them.
+	NoBlob bool
 }
 
 // File is a session file being written.
@@ -218,17 +224,24 @@ func (f *File) Reply(c Call, ref string) {
 			map[string]any{"type": "tool_use", "id": t.ID, "name": t.Name, "input": sent}, map[string]any{t.ID: sent})
 		// The first tool runs while the later blocks are still written.
 		r := map[string]any{"type": "tool_result", "tool_use_id": t.ID, "content": t.Result}
-		f.talk("user", f.tick(20*time.Millisecond), map[string]any{"role": "user", "content": []any{r}}, nil)
+		f.talk("user", f.tick(20*time.Millisecond), map[string]any{"role": "user", "content": []any{r}}, ends(t))
 		results = append(results, r)
 	}
 	f.messages = append(f.messages, hash(map[string]any{"role": "assistant", "content": whole}))
 	if len(results) > 0 {
 		m := map[string]any{"role": "user", "content": results}
 		f.messages = append(f.messages, hash(m))
-		if len(results) > 1 { // several results go as one message, which has a line of its own
+		if len(results) > 1 && !c.NoBlob { // several results go as one message, which has a line of its own
 			f.Line(map[string]any{"type": "api-request-blob", "hash": hash(m), "message": m})
 		}
 	}
+}
+
+func ends(t Tool) map[string]any {
+	if !t.EndsTurn {
+		return nil
+	}
+	return map[string]any{"toolEndsTurn": true}
 }
 
 // Failed adds a call the provider refused.

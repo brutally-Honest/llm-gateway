@@ -33,6 +33,23 @@ type rig struct {
 	rd    *sessionfile.Reader
 	root  string // <config folder>/projects
 	start time.Time
+	// What the reader is given at the next restart.
+	rec    sessionfile.Recording
+	wait   time.Duration
+	broken *brokenStore
+
+	parsers atomic.Int32 // how many files were begun from their start
+}
+
+// countedFormat counts the parsers it makes.
+type countedFormat struct {
+	claudecode.SessionFormat
+	n *atomic.Int32
+}
+
+func (c countedFormat) NewParser(agent string) sessionfile.Parser {
+	c.n.Add(1)
+	return c.SessionFormat.NewParser(agent)
 }
 
 func newRig(t *testing.T) *rig {
@@ -64,9 +81,14 @@ func (g *rig) restart() {
 	if g.rd != nil {
 		g.rd.Close()
 	}
-	g.rd = sessionfile.New(sessionfile.Config{Store: g.st, Format: claudecode.SessionFormat{}, Roots: []string{g.root},
-		Parsers: func(string) core.Parser { return anthropic.Adapter{}.Parser() }, Log: zap.NewNop(),
-		Wait: 400 * time.Millisecond, First: 10 * time.Millisecond})
+	rec, wait := g.rec, max(g.wait, 400*time.Millisecond)
+	var st sessionfile.Store = g.st
+	if g.broken != nil {
+		st = g.broken
+	}
+	g.rd = sessionfile.New(sessionfile.Config{Store: st, Format: countedFormat{n: &g.parsers}, Roots: []string{g.root},
+		Parsers: func(string) core.Parser { return anthropic.Adapter{}.Parser() }, Log: zap.NewNop(), Recording: func() sessionfile.Recording { return rec },
+		Wait: wait, First: 10 * time.Millisecond, Quiet: 50 * time.Millisecond, Watch: time.Second})
 }
 
 func (g *rig) path(session string) string { return filepath.Join(g.root, "shop", session+".jsonl") }
@@ -132,6 +154,30 @@ func (g *rig) want(session string, n int) []store.ExchangeRow {
 		g.t.Fatalf("session %s has %d calls, want %d", session, len(exs), n)
 	}
 	return exs
+}
+
+// byAgent counts a session's calls by the agent that made them.
+func (g *rig) byAgent(session string) map[string]int {
+	g.t.Helper()
+	by := map[string]int{}
+	for _, ex := range g.calls(session) {
+		by[ex.CallerAgent]++
+	}
+	return by
+}
+
+// until waits for a session to have n calls, before the reader comes to rest.
+func (g *rig) until(session string, n int) {
+	g.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); len(g.calls(session)) < n; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			g.want(session, n)
+		}
+	}
+}
+
+func (g *rig) sub(session, agent string) string {
+	return filepath.Join(g.root, "shop", session, "subagents", "agent-"+agent+".jsonl")
 }
 
 func (g *rig) source(session string) store.SessionSource {
@@ -401,16 +447,14 @@ func TestReader_Subagents(t *testing.T) {
 	g.hook("s1", core.PhaseAgentEnd, g.start, core.HarnessFiles{Session: g.path("s1"), AgentID: "a1", Reply: "Found a1.",
 		Agent: filepath.Join(g.root, "shop", "s1", "subagents", "agent-a1.jsonl")})
 	g.settle()
-	if exs := g.want("s1", 1); exs[0].CallerAgent != "a1" {
-		t.Errorf("caller = %q", exs[0].CallerAgent)
+	if n := g.byAgent("s1")["a1"]; n != 1 {
+		t.Errorf("%d calls of a1 after its own event", n)
 	}
 	g.stop("s1", "Done.")
 	g.hook("s1", core.PhaseSessionEnd, g.start, core.HarnessFiles{Session: g.path("s1")})
 	g.settle()
-	by := map[string]int{}
-	for _, ex := range g.want("s1", 3) {
-		by[ex.CallerAgent]++
-	}
+	g.want("s1", 3)
+	by := g.byAgent("s1")
 	if by[""] != 1 || by["a1"] != 1 || by["a2"] != 1 {
 		t.Errorf("calls by agent = %v", by)
 	}
@@ -623,7 +667,7 @@ func TestReader_LateOrTornIsNotUnknown(t *testing.T) {
 	g.write(g.path("s1"), f.Bytes())
 	g.hook("s1", core.PhasePostTool, g.start, core.HarnessFiles{Session: g.path("s1")})
 	g.settle()
-	g.want("s1", 1)
+	g.want("s1", 2)
 	if s := g.source("s1"); s.ReadState != store.ReadOK {
 		t.Errorf("state = %q", s.ReadState)
 	}
@@ -656,7 +700,7 @@ func TestReader_StoreFails(t *testing.T) {
 		g.rd.Close()
 		g.rd = sessionfile.New(sessionfile.Config{Store: b, Format: claudecode.SessionFormat{}, Roots: []string{g.root},
 			Parsers: func(string) core.Parser { return anthropic.Adapter{}.Parser() }, Log: zap.NewNop(),
-			Wait: 400 * time.Millisecond, First: 10 * time.Millisecond})
+			Wait: 400 * time.Millisecond, First: 10 * time.Millisecond, Quiet: 50 * time.Millisecond, Watch: time.Second})
 		g.stop("s1", "First.")
 		g.want("s1", c.calls)
 		if n := b.saves.Load(); n < 2 || n > 12 {

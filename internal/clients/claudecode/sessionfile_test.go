@@ -27,7 +27,7 @@ func readAll(p sessionfile.Parser, b []byte, flush bool) []sessionfile.Call {
 		off += int64(len(l))
 	}
 	if flush {
-		p.Flush()
+		p.Flush(time.Now().AddDate(100, 0, 0))
 	}
 	var out []sessionfile.Call
 	for {
@@ -61,10 +61,10 @@ func same(t *testing.T, got []byte, want any) {
 	}
 }
 
-func twoTurns() *appsession.File {
+func twoTurns(noBlob bool) *appsession.File {
 	f := appsession.New("s1", "", t0)
 	f.Prompt("Make a <file> & say \u2028 hi")
-	f.Call(appsession.Call{ID: "msg_1", Thinking: "Let me see.", Usage: appsession.Usage{Input: 3, Output: 40, CacheRead: 500, CacheWrite: 60},
+	f.Call(appsession.Call{ID: "msg_1", NoBlob: noBlob, Thinking: "Let me see.", Usage: appsession.Usage{Input: 3, Output: 40, CacheRead: 500, CacheWrite: 60},
 		Tools: []appsession.Tool{
 			{ID: "tu_1", Name: "Bash", Input: map[string]any{"command": "true", "added": "by the client"}, Sent: map[string]any{"command": "true"}, Result: "ok"},
 			{ID: "tu_2", Name: "Bash", Input: map[string]any{"command": "date"}, Result: "today"},
@@ -79,8 +79,13 @@ func twoTurns() *appsession.File {
 // put together from its pieces: the tool inputs as the model sent them, the cache marks where
 // they were, the beta names left out.
 func TestSessionFile_RebuildsEveryRequest(t *testing.T) {
+	t.Run("results with a line of their own", func(t *testing.T) { rebuildsEveryRequest(t, false) })
+	t.Run("results only in their own lines", func(t *testing.T) { rebuildsEveryRequest(t, true) })
+}
+
+func rebuildsEveryRequest(t *testing.T, noBlob bool) {
 	p := parser("")
-	calls := readAll(p, twoTurns().Bytes(), true)
+	calls := readAll(p, twoTurns(noBlob).Bytes(), true)
 	if len(calls) != 3 {
 		t.Fatalf("calls = %d, want 3", len(calls))
 	}
@@ -127,7 +132,7 @@ func TestSessionFile_RebuildsEveryRequest(t *testing.T) {
 // and compared; docs/clients/claude-desktop.md says how. Run with UPDATE_FIXTURES=1 to write it.
 func TestSessionFile_FixtureOfTheTestedVersion(t *testing.T) {
 	path := filepath.Join("testdata", "app-session-"+claudecode.TestedVersion+".jsonl")
-	want := twoTurns().Bytes()
+	want := twoTurns(false).Bytes()
 	if os.Getenv("UPDATE_FIXTURES") != "" {
 		if err := os.WriteFile(path, want, 0o600); err != nil {
 			t.Fatal(err)
@@ -195,7 +200,7 @@ func TestSessionFile_OpenCallWaits(t *testing.T) {
 	if !ok || !strings.Contains(string(f.Bytes()[off:off+400]), "msg_1") {
 		t.Errorf("waiting at %d, %v", off, ok)
 	}
-	p.Flush()
+	p.Flush(time.Now().AddDate(100, 0, 0))
 	if c, ok := p.Next(bytes.NewReader(f.Bytes())); !ok || c.Key != "msg_1" {
 		t.Errorf("after the turn: %+v, %v", c, ok)
 	}
@@ -286,8 +291,10 @@ func TestSessionFormat_Owns(t *testing.T) {
 	if got := f.AgentID("/x/agent-a1.jsonl"); got != "a1" {
 		t.Errorf("AgentID = %q", got)
 	}
-	if got, want := f.AgentPattern("/c/[p]/abc.jsonl"), `/c/\[p]/abc/subagents/agent-*.jsonl`; got != want {
-		t.Errorf("AgentPattern = %q, want %q", got, want)
+	for in, want := range map[string]string{"abc": "abc", "a*[b": `a\*\[b`, "../x": "x"} {
+		if main, agents := f.Patterns(in); main != "*/"+want+".jsonl" || agents != "*/"+want+"/subagents/agent-*.jsonl" {
+			t.Errorf("Patterns(%q) = %q, %q", in, main, agents)
+		}
 	}
 }
 
