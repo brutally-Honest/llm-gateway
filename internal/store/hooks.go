@@ -23,6 +23,9 @@ type HookRecord struct {
 	// Source is where the session of this event ran, as the client's hook says it: "" for a
 	// terminal, or core.SourceApp.
 	Source string
+	// RecordingSince is when the user turned recording such sessions on; the zero time when that
+	// is not known.
+	RecordingSince time.Time
 	// ID is the stored row id, set by SaveHook once the row is written.
 	ID int64
 }

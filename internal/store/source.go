@@ -34,21 +34,25 @@ const (
 )
 
 // noteSource records in tx that a hook event came from a session that is not in a terminal.
-// A new session starts at the first such event this store ever got, and never before what a
-// cleanup removed: a terminal session a cleanup removed can go on in the app, and its file
+// A new session starts when recording was turned on, or, when that is not known, at the first such
+// event this store ever got. It never starts before what a cleanup removed: a terminal session a cleanup removed can go on in the app, and its file
 // still has the old calls.
 func noteSource(ctx context.Context, tx *sql.Tx, h *HookRecord) error {
 	if h.Source == "" || h.Event.SessionKey == "" {
 		return nil
 	}
 	at := h.ReceivedAt.UnixNano()
+	var on any
+	if !h.RecordingSince.IsZero() {
+		on = h.RecordingSince.UnixNano()
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO session_sources
 		(principal_id, client, session_key, source, first_at, since, seen_at, rev)
 		VALUES (?1, ?2, ?3, ?4, ?5, MAX(
-			MIN(?5, COALESCE((SELECT MIN(first_at) FROM session_sources WHERE principal_id = ?1 AND client = ?2), ?5)),
+			COALESCE(?6, MIN(?5, COALESCE((SELECT MIN(first_at) FROM session_sources WHERE principal_id = ?1 AND client = ?2), ?5))),
 			(SELECT pruned_before FROM prune_state WHERE id = 1)), ?5, 1)
 		ON CONFLICT (principal_id, client, session_key) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)`,
-		h.PrincipalID, h.Client, h.Event.SessionKey, h.Source, at); err != nil {
+		h.PrincipalID, h.Client, h.Event.SessionKey, h.Source, at, on); err != nil {
 		return fmt.Errorf("note session source: %w", err)
 	}
 	return nil
@@ -67,6 +71,8 @@ type FileCall struct {
 	Status   core.ParseStatus
 	Events   []core.StoredEvent
 	Contents []core.Content
+	// Began is no later than the call's start; the zero time is the exchange's own Start.
+	Began time.Time
 }
 
 // FileRead is what one read of a session file found.
@@ -81,6 +87,9 @@ type FileRead struct {
 	// Again says the file is read from its start although it was read before: it was replaced or
 	// cut. What any cleanup so far was asked to remove is then left out.
 	Again bool
+	// From is when recording was last turned on. A call that began before it is left out: it was
+	// made while recording was off. The zero time leaves none out.
+	From time.Time
 }
 
 // ErrNoSource is a file read for a session no hook event has announced.
@@ -103,10 +112,17 @@ func sourceSince(ctx context.Context, q rowQuerier, id []any, again bool) (since
 	return since, nil
 }
 
-// takesCall says whether a call is new and not older than since. It looks by the call's own id
-// too: a failed call has no id of the provider.
-func takesCall(ctx context.Context, q rowQuerier, c FileCall, since int64) (bool, error) {
+// takesCall says whether a call is new, not older than since and not begun before from. It looks
+// by the call's own id too: a failed call has no id of the provider.
+func takesCall(ctx context.Context, q rowQuerier, c FileCall, since int64, from time.Time) (bool, error) {
 	ex := c.Exchange
+	began := c.Began
+	if began.IsZero() {
+		began = ex.Start
+	}
+	if began.Before(from) {
+		return false, nil
+	}
 	if max(ex.Start.UnixNano(), ex.End.UnixNano()) < since {
 		return false, nil
 	}
@@ -138,7 +154,7 @@ func (s *Store) SaveFileRead(ctx context.Context, r FileRead) (saved []string, e
 	}
 	calls := make([]FileCall, 0, len(r.Calls))
 	for _, c := range r.Calls {
-		take, err := takesCall(ctx, s.db, c, since)
+		take, err := takesCall(ctx, s.db, c, since, r.From)
 		if err != nil {
 			return nil, s.counted(fmt.Errorf("store %s: %w", s.path, err))
 		}
@@ -167,7 +183,7 @@ func (s *Store) SaveFileRead(ctx context.Context, r FileRead) (saved []string, e
 		}
 		for i, c := range calls {
 			ex := c.Exchange
-			take, err := takesCall(ctx, tx, c, since)
+			take, err := takesCall(ctx, tx, c, since, r.From)
 			if err != nil {
 				return err
 			}
@@ -291,6 +307,7 @@ func (c *CtxReader) LastClientVersion(client string) (string, error) {
 type SourceHook struct {
 	Session SessionIdent
 	Phase   string
+	At      time.Time // when it came
 	Payload []byte
 }
 
@@ -304,7 +321,7 @@ func (s *Store) LastSourceHooks(ctx context.Context, since time.Time) ([]SourceH
 	fail := func(err error) ([]SourceHook, error) {
 		return nil, fmt.Errorf("store %s: last hooks: %w", s.path, err)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ss.principal_id, ss.client, ss.session_key, h.phase, h.payload_hash
+	rows, err := s.db.QueryContext(ctx, `SELECT ss.principal_id, ss.client, ss.session_key, h.phase, h.received_at, h.payload_hash
 		FROM session_sources ss JOIN hook_events h ON h.id = (SELECT x.id FROM hook_events x
 			WHERE x.principal_id = ss.principal_id AND x.client = ss.client AND x.session_key = ss.session_key
 			ORDER BY x.received_at DESC, x.seq DESC LIMIT 1)
@@ -317,10 +334,12 @@ func (s *Store) LastSourceHooks(ctx context.Context, since time.Time) ([]SourceH
 	for rows.Next() {
 		var h SourceHook
 		var hash string
-		if err := rows.Scan(&h.Session.Principal, &h.Session.Client, &h.Session.Key, &h.Phase, &hash); err != nil {
+		var at int64
+		if err := rows.Scan(&h.Session.Principal, &h.Session.Client, &h.Session.Key, &h.Phase, &at, &hash); err != nil {
 			_ = rows.Close()
 			return fail(err)
 		}
+		h.At = time.Unix(0, at)
 		out, hashes = append(out, h), append(hashes, hash)
 	}
 	err = rows.Err()
