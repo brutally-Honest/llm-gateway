@@ -44,6 +44,18 @@ func accountFolder(s, home string) (string, bool) {
 	return s, s != "/"
 }
 
+// AccountPath is a folder of Accounts as a whole path; "" when home is needed and not known.
+func AccountPath(folder, home string) string {
+	rest, ok := strings.CutPrefix(folder, "~/")
+	switch {
+	case !ok:
+		return folder
+	case home == "":
+		return ""
+	}
+	return filepath.Join(home, rest)
+}
+
 func validAccountName(s string) bool {
 	return s != "" && s != reservedAccountName && strings.TrimSpace(s) == s &&
 		utf8.RuneCountInString(s) <= maxAccountName && !strings.ContainsFunc(s, unicode.IsControl)

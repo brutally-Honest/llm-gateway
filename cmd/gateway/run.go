@@ -34,6 +34,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/protocols/anthropic"
 	"github.com/brutally-honest/llm-gateway/internal/ratelimit"
 	"github.com/brutally-honest/llm-gateway/internal/server"
+	"github.com/brutally-honest/llm-gateway/internal/sessionfile"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/timeline"
 	"github.com/brutally-honest/llm-gateway/internal/ui"
@@ -659,6 +660,9 @@ type captureRun struct {
 	disk *ui.DiskCache
 	// effects is the effect sensors; nil when effects are off (spec 014, E15).
 	effects *effectsRun
+	// files reads the session files of sessions whose calls do not come through the proxy; nil
+	// when the store is not a *store.Store.
+	files *sessionfile.Reader
 	// unwatched reads the checkpoint runner's folders marked too big to watch (spec 052).
 	unwatched *runnerRef
 	// view is what session views are built with, for the UI and its caches.
@@ -918,6 +922,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	sink := capture.NewSink(cfg, st, log)
 	var hookSink *hooks.Sink
 	var eff *effectsRun
+	var files *sessionfile.Reader
 	if hs, ok := st.(hooks.Store); ok {
 		hcfg := hookConfig(h, profiles)
 		var onStored []func(hooks.HookStored)
@@ -930,6 +935,10 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 			ref.runner.Store(eff.runner)
 		}
 		onStored = append(onStored, eff.callbacks()...)
+		if real, ok := st.(*store.Store); ok {
+			files = startSessionFiles(real, sessionRoots(view.Accounts, d.lookupEnv), cfg.OnCommit, log)
+			onStored = append(onStored, readSessionFile(files))
+		}
 		if len(onStored) > 0 {
 			hcfg.OnStored = func(s hooks.HookStored) {
 				for _, f := range onStored {
@@ -950,7 +959,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	run := &captureRun{
 		store: st, sink: sink, hooks: hookSink, budget: core.NewBudget(c.MemoryLimit), maxBodyBytes: c.MaxBodyBytes,
-		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, unwatched: ref,
+		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, files: files, unwatched: ref,
 		view: view, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
 	run.startPrune(ctx, c.KeepDays, log)
@@ -1315,6 +1324,9 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	}
 	if c.hooks != nil {
 		c.hooks.Close(ctx)
+	}
+	if c.files != nil {
+		c.files.Close() // what it did not get to is read after the next start
 	}
 	// After the hook sink: its last events may still signal a checkpoint.
 	c.effects.close(ctx)
