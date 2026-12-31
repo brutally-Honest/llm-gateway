@@ -219,6 +219,20 @@ const (
 	CaptureOff              = "off"
 )
 
+// Origin says where a stored exchange comes from.
+type Origin string
+
+// The origins. What an origin does not know (headers, a status, a time to first byte) is
+// stored as not known, never made up.
+const (
+	// OriginProxy is a call that went through the proxy: the bytes as they passed.
+	OriginProxy Origin = "proxy"
+	// OriginSessionFile is a call read from the session file the client keeps itself
+	// (ADR 0031). Its request is rebuilt from that file; it has no headers, and Status 0
+	// means the file does not say one.
+	OriginSessionFile Origin = "session_file"
+)
+
 // Exchange is one proxied request as captured: the record the spec's Exchange record
 // lists, already redacted. It holds its bodies' share of the Budget until Release.
 type Exchange struct {
@@ -235,6 +249,14 @@ type Exchange struct {
 	Stream, ClientDisconnected, UpstreamAborted bool
 	RequestIncomplete                           bool // the request copy was sealed before the body's EOF
 	GatewayError                                string
+
+	// Origin says where the record comes from; "" is OriginProxy.
+	Origin Origin
+	// Caller is who sent the call, for an origin that has no request headers to say it.
+	Caller CallAgent
+	// RequestMissing is why the exchange has no request body; "" when it has one, or when the
+	// proxy captured it.
+	RequestMissing string
 
 	Request, Response Body
 	Parser            Parser   // nil: parse skipped

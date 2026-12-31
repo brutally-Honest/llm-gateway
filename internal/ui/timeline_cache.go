@@ -155,7 +155,7 @@ func versionAfter(a, b store.Version) bool {
 		return a.Gen > b.Gen
 	}
 	older := a.ExCount <= b.ExCount && a.ExMaxRow <= b.ExMaxRow && a.Parsed <= b.Parsed &&
-		a.HookCount <= b.HookCount && a.HookMaxID <= b.HookMaxID
+		a.HookCount <= b.HookCount && a.HookMaxID <= b.HookMaxID && a.SourceRev <= b.SourceRev
 	return !older
 }
 

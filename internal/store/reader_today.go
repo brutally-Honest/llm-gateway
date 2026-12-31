@@ -23,6 +23,8 @@ type ExchangeStub struct {
 	Parse       string // its status; "" when not Parsed
 	// GatewayError is the reason of an error the gateway made itself; "" for none.
 	GatewayError string
+	Origin       string // where the call comes from (core.Origin)
+	CallerAgent  string // the subagent that sent a call with no headers to say it
 }
 
 // ExchangeStubsSince lists the exchanges that started at or after since (unix ns), in
@@ -43,7 +45,7 @@ func (c *CtxReader) ExchangeStubsSince(since int64) ([]ExchangeStub, error) {
 			parse, gatewayError sql.NullString
 		)
 		if err := rows.Scan(&s.RequestID, &s.PrincipalID, &s.Protocol, &s.Client, &key,
-			&s.Status, &s.StartedAt, &ttfb, &parse, &gatewayError); err != nil {
+			&s.Status, &s.StartedAt, &ttfb, &parse, &gatewayError, &s.Origin, &s.CallerAgent); err != nil {
 			return nil, fmt.Errorf("store %s: exchange stubs: %w", c.r.path, err)
 		}
 		s.SessionKey, s.GatewayError = key.String, gatewayError.String
@@ -61,7 +63,7 @@ func (c *CtxReader) ExchangeStubsSince(since int64) ([]ExchangeStub, error) {
 }
 
 var exchangeStubsSinceSQL = `SELECT request_id, principal_id, protocol, client, session_key, status,
-	started_at, ttfb_ns, parse, gateway_error
+	started_at, ttfb_ns, parse, gateway_error, origin, COALESCE(caller_agent, '')
 	FROM exchanges WHERE started_at >= ? AND ` + liveExchange("exchanges") + ` ORDER BY started_at, request_id`
 
 // CallEvents reads an exchange's request and usage events, in order: all that a call's

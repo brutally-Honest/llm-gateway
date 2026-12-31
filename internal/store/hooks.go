@@ -20,6 +20,9 @@ type HookRecord struct {
 	ReceivedAt time.Time
 	Payload    []byte // the body, byte-for-byte
 	Event      core.HarnessEvent
+	// Source is where the session of this event ran, as the client's hook says it: "" for a
+	// terminal, or core.SourceApp.
+	Source string
 	// ID is the stored row id, set by SaveHook once the row is written.
 	ID int64
 }
@@ -47,6 +50,9 @@ func (s *Store) SaveHook(ctx context.Context, h *HookRecord) error {
 			input, payloadHash, h.ReceivedAt.UnixNano(), nullString(e.WorkDir), nullDuration(e.Duration))
 		if err != nil {
 			return fmt.Errorf("insert hook event: %w", err)
+		}
+		if err := noteSource(ctx, tx, h); err != nil {
+			return err
 		}
 		if h.ID, err = res.LastInsertId(); err != nil {
 			return fmt.Errorf("insert hook event: %w", err)

@@ -210,6 +210,54 @@ CREATE INDEX content_links_child ON content_links(child);
 ALTER TABLE hook_events ADD COLUMN duration_ms INTEGER;
 CREATE INDEX effects_file_changes ON effects(root, path, at) WHERE kind = 'file_change';
 `,
+
+	// 9: calls read from the client's own session file (spec 076, ADR 0031). origin says where
+	// a call comes from; every call stored before this step came through the proxy, which is the
+	// column's default, so no row is rewritten. response_id is the provider's id of the reply,
+	// by which one call is never stored twice; it is null on older rows. caller_agent and
+	// caller_parent say who sent a call that has no request headers ('' is the main agent), and
+	// request_missing why such a call has no request body.
+	// session_sources holds a session that did not run in a terminal: calls of its file from
+	// before since are never taken, which a cleanup raises, so what it removed stays away. The
+	// row outlives the cleanup and holds no content. rev grows with every change a reader shows.
+	// pruned_before is the latest cutoff a cleanup removed a session with, for a session that had
+	// no row here at that time.
+	// session_files holds how far each file of such a session was read, by agent ('' for the
+	// main agent) and not by path, and a hash of the bytes before that place.
+	`
+ALTER TABLE exchanges ADD COLUMN origin TEXT NOT NULL DEFAULT 'proxy';
+ALTER TABLE exchanges ADD COLUMN response_id TEXT;
+ALTER TABLE exchanges ADD COLUMN caller_agent TEXT;
+ALTER TABLE exchanges ADD COLUMN caller_parent TEXT;
+ALTER TABLE exchanges ADD COLUMN request_missing TEXT;
+CREATE INDEX exchanges_response_id ON exchanges(principal_id, client, response_id) WHERE response_id IS NOT NULL;
+
+ALTER TABLE prune_state ADD COLUMN pruned_before INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE session_sources (
+  principal_id   TEXT NOT NULL,
+  client         TEXT NOT NULL,
+  session_key    TEXT NOT NULL,
+  source         TEXT NOT NULL,
+  first_at       INTEGER NOT NULL,
+  since          INTEGER NOT NULL,
+  client_version TEXT NOT NULL DEFAULT '',
+  read_state     TEXT NOT NULL DEFAULT '',
+  seen_at        INTEGER NOT NULL DEFAULT 0,
+  rev            INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (principal_id, client, session_key)
+) WITHOUT ROWID;
+
+CREATE TABLE session_files (
+  principal_id TEXT NOT NULL,
+  client       TEXT NOT NULL,
+  session_key  TEXT NOT NULL,
+  agent_id     TEXT NOT NULL,
+  read_to      INTEGER NOT NULL,
+  mark         TEXT NOT NULL,
+  PRIMARY KEY (principal_id, client, session_key, agent_id)
+) WITHOUT ROWID;
+`,
 }
 
 // migrate brings the database to len(migrations) inside one BEGIN IMMEDIATE, so
