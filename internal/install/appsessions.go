@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/recording"
 )
 
 // Recording the client's desktop app sessions (spec 076): hooks in the client's own settings
@@ -124,6 +126,8 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 		made = was.Made
 	}
 	pl.state.AppSessions = st
+	hooked := mayHave(a, now.file)
+	pl.recordApp = func() error { return recordApp(e, p, prev, st.On, hooked, now.file, !st.On && mayHave(a, now.file)) }
 
 	// Hooks in another file than today's are taken out of it.
 	if was != nil && was.File != "" && was.File != now.file {
@@ -170,6 +174,46 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 		pl.state.Backups[ch.path] = backupPath(ch.path)
 	}
 	pl.changes = append(pl.changes, ch)
+}
+
+// recordApp records the answer beside the identity token once the user's settings file is
+// written: when recording was turned on, or off. hooked says that the hooks were in the file
+// before this install, or may have been; left that they could not be taken out. With an answer of yes too, recording was on already, and the time stays.
+func recordApp(e *Env, p Paths, prev *State, on, hooked bool, file string, left bool) error {
+	if p.Token == "" {
+		return nil
+	}
+	path := filepath.Join(filepath.Dir(p.Token), recordingName)
+	was, err := recording.Read(path)
+	if was == nil && err == nil && prev != nil && prev.Token != "" {
+		was, err = recording.Read(filepath.Join(filepath.Dir(prev.Token), recordingName)) // the state folder moved
+	}
+	now := time.Now
+	if e.Now != nil {
+		now = e.Now
+	}
+	next := recording.Record{On: on, Since: now(), File: file, Left: left}
+	switch {
+	case !on && was == nil && err == nil && !hooked && !wasOn(prev):
+		return nil // it never was on
+	case on && hooked && was == nil && err == nil:
+		return nil // since when is not known: added by hand, or by an install from before the record
+	case was != nil && was.On == on && (hooked || !on):
+		next.Since = was.Since
+	}
+	return recording.Write(path, next)
+}
+
+// mayHave says that the user's settings file has the gateway's hooks, or cannot be read as settings,
+// so that it can have them.
+func mayHave(a *AppSessions, file string) bool {
+	data, exists, err := readMaybe(file)
+	return err != nil || exists && (a.Has(data) || a.Owned(data) == nil)
+}
+
+// wasOn says that the install before had app sessions on.
+func wasOn(prev *State) bool {
+	return prev != nil && prev.AppSessions != nil && prev.AppSessions.On
 }
 
 // removeApp plans taking the gateway's hooks out of file, when it has any. It is false when the

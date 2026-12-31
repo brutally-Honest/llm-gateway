@@ -109,13 +109,14 @@ func purgeVerdict(dir string) (del bool, why string) {
 
 // stateMade are the names the gateway creates in its state folder: the identity token
 // and the temp files it is written through (identity), the record of runs that missed
-// the gateway (uncaptured) and the startup-error record (startup), named as those packages name them.
+// the gateway (uncaptured), the startup-error record (startup) and the record of when app
+// sessions are recorded (recording), named as those packages name them.
 func stateMade(name string) bool {
 	switch name {
-	case tokenName, uncapturedName, startupName:
+	case tokenName, uncapturedName, startupName, recordingName:
 		return true
 	}
-	return strings.HasPrefix(name, ".gateway-token-")
+	return strings.HasPrefix(name, ".gateway-token-") || strings.HasPrefix(name, "."+recordingName+"-")
 }
 
 // stateVerdict says whether --purge may delete the state folder dir, under the same rules

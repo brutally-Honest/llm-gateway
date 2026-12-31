@@ -22,10 +22,10 @@ const catchUp = 24 * time.Hour
 
 // startSessionFiles starts the reader of the session files that sessions of the Claude app
 // write (ADR 0031). A session's hooks say which file to read; roots are the only folders one
-// is read from. stored is told of each call that was stored.
-func startSessionFiles(st *store.Store, roots []string, stored func(capture.Committed), log *zap.Logger) *sessionfile.Reader {
+// is read from, and rec says whether they are recorded now. stored is told of each call that was stored.
+func startSessionFiles(st *store.Store, roots []string, rec *appRecording, stored func(capture.Committed), log *zap.Logger) *sessionfile.Reader {
 	rd := sessionfile.New(sessionfile.Config{
-		Store: st, Format: claudecode.SessionFormat{}, Roots: roots, Parsers: protocolParser, Log: log,
+		Store: st, Format: claudecode.SessionFormat{}, Roots: roots, Parsers: protocolParser, Log: log, Recording: rec.now,
 		OnStored: func(calls []*core.Exchange) {
 			for _, ex := range calls {
 				if stored != nil {
@@ -34,12 +34,16 @@ func startSessionFiles(st *store.Store, roots []string, stored func(capture.Comm
 			}
 		},
 	})
+	rec.start()
+	if rec.now().Off {
+		return rd
+	}
 	last, err := st.LastSourceHooks(rd.Context(), time.Now().Add(-catchUp))
 	if err != nil {
 		log.Warn("sessions to read on are not known", zap.Error(err))
 	}
 	for _, h := range last {
-		rd.Notify(sessionfile.Event{Session: h.Session, Phase: core.HarnessPhase(h.Phase),
+		rd.Notify(sessionfile.Event{Session: h.Session, Phase: core.HarnessPhase(h.Phase), At: h.At,
 			Files: claudecode.Profile{}.HarnessFiles(h.Payload), MissedEnd: true})
 	}
 	return rd
@@ -53,7 +57,7 @@ func readSessionFile(rd *sessionfile.Reader) func(hooks.HookStored) {
 			return
 		}
 		rd.Notify(sessionfile.Event{Session: store.SessionIdent{Principal: h.Principal, Client: h.Client, Key: h.SessionKey},
-			Phase: h.Event.Phase, Files: h.Files})
+			Phase: h.Event.Phase, At: h.At, Files: h.Files})
 	}
 }
 

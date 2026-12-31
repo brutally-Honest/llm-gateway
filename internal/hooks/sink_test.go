@@ -324,3 +324,30 @@ func TestSink_ConcurrentSubmitAndClose(t *testing.T) {
 	wg.Wait()
 	closeSink(t, s)
 }
+
+// Spec 076 AC26: a delivery of a source the user turned off is kept nowhere, one of a terminal is not
+// asked about, and a kept one says since when its source is recorded.
+func TestSink_SourceTurnedOff(t *testing.T) {
+	fs := &fakeStore{}
+	log, _, _ := logger()
+	since, on := time.Unix(1000, 0), false
+	s := hooks.NewSink(hooks.Config{QueueSize: 8, Workers: 1, MemoryLimit: 1 << 20, Mappers: func(string) core.HarnessMapper { return nil },
+		Wanted: func(string) (time.Time, bool) { return since, on }}, fs, log)
+	submit := func(source, body string) {
+		if !s.SubmitFrom("c", hooks.From{Source: source}, 1, time.Unix(2000, 0), []byte(body)) {
+			t.Errorf("%s was refused", body)
+		}
+	}
+	submit(core.SourceApp, `{"n":"off"}`)
+	submit("", `{"n":"terminal"}`)
+	on = true
+	submit(core.SourceApp, `{"n":"on"}`)
+	if n := s.Close(t.Context()); n != 0 {
+		t.Fatalf("%d left", n)
+	}
+	got := fs.records()
+	if len(got) != 2 || string(got[0].Payload) != `{"n":"terminal"}` || !got[0].RecordingSince.IsZero() ||
+		string(got[1].Payload) != `{"n":"on"}` || !got[1].RecordingSince.Equal(since) {
+		t.Errorf("stored = %+v", got)
+	}
+}

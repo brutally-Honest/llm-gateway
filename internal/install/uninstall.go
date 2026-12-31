@@ -80,6 +80,7 @@ func Uninstall(e *Env, c Client, o UninstallOptions) int {
 	u.planShell()
 	u.planToken()
 	u.planLaunches()
+	u.planRecording()
 	u.planApp() // before planSettings, whose last step removes the state
 	u.planSettings()
 	u.planKeep()
@@ -206,6 +207,20 @@ func (u *uninstaller) planToken() {
 		return
 	}
 	u.steps = append(u.steps, removal{label: "token", path: tok, remove: true})
+}
+
+// planRecording queues the removal of the record of when app sessions are recorded: with the
+// hooks gone, the next install starts a new one.
+func (u *uninstaller) planRecording() {
+	if u.stateDir == "" {
+		return
+	}
+	if fi, err := os.Lstat(u.stateDir); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	if rec := filepath.Join(u.stateDir, recordingName); pathExists(rec) {
+		u.steps = append(u.steps, removal{label: "recording", path: rec, remove: true})
+	}
 }
 
 // planLaunches queues the removal of the folder of the launches' settings files, copies of the

@@ -51,6 +51,10 @@ type Config struct {
 	MemoryLimit        int64
 	Mappers            func(client string) core.HarnessMapper
 	OnStored           func(HookStored)
+	// Wanted, when set, is asked of each delivery whose session is not in a terminal: one of a
+	// source the user turned off is answered and kept nowhere. since is when it was turned on,
+	// the zero time when that is not known.
+	Wanted func(source string) (since time.Time, ok bool)
 }
 
 // Counts are the sink's drop and failure counts.
@@ -75,18 +79,21 @@ type item struct {
 	client     string
 	launch     string
 	source     string
+	since      time.Time
 	seq        int64
 	body       []byte
 	receivedAt time.Time
 }
 
-// Sink is a bounded queue of hook deliveries drained by workers. Submit never blocks.
+// Sink is a bounded queue of hook deliveries drained by workers. Submit never waits for
+// room or for the store; it only asks Wanted.
 // Every method is safe for concurrent use.
 type Sink struct {
 	store    Store
 	log      *zap.Logger
 	mappers  func(string) core.HarnessMapper
 	onStored func(HookStored)
+	wanted   func(string) (time.Time, bool)
 	budget   *core.Budget
 
 	// mu orders Submit against Close, as in the capture sink.
@@ -116,6 +123,7 @@ func NewSink(cfg Config, st Store, log *zap.Logger) *Sink {
 		log:      log,
 		mappers:  cfg.Mappers,
 		onStored: cfg.OnStored,
+		wanted:   cfg.Wanted,
 		budget:   core.NewBudget(cfg.MemoryLimit),
 		queue:    make(chan item, cfg.QueueSize),
 		ctx:      ctx,
@@ -142,6 +150,13 @@ type From struct{ Launch, Source string }
 
 // SubmitFrom is Submit for a delivery that says where it is from.
 func (s *Sink) SubmitFrom(client string, from From, seq int64, at time.Time, body []byte) bool {
+	var since time.Time
+	if from.Source != "" && s.wanted != nil {
+		var ok bool
+		if since, ok = s.wanted(from.Source); !ok {
+			return true
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	n := int64(len(body))
@@ -152,7 +167,7 @@ func (s *Sink) SubmitFrom(client string, from From, seq int64, at time.Time, bod
 			return false
 		}
 		select {
-		case s.queue <- item{client: client, launch: from.Launch, source: from.Source, seq: seq, body: body, receivedAt: at}:
+		case s.queue <- item{client: client, launch: from.Launch, source: from.Source, since: since, seq: seq, body: body, receivedAt: at}:
 			return true
 		default:
 		}
@@ -259,6 +274,8 @@ func (s *Sink) process(it item) {
 		Payload:     it.body,
 		Event:       ev,
 		Source:      it.source,
+
+		RecordingSince: it.since,
 	}
 	if err := s.store.SaveHook(s.ctx, rec); err != nil {
 		s.storeFailed.Add(1)

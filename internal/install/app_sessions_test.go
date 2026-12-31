@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/appsession"
 	"github.com/brutally-honest/llm-gateway/internal/config"
+	"github.com/brutally-honest/llm-gateway/internal/recording"
 )
 
 // Recording the desktop app's sessions (spec 076 AC4-AC7).
@@ -537,5 +539,91 @@ func TestAppSessionsOffWhileBroken(t *testing.T) {
 	}
 	if st := f.appState(); st.On || st.File != "" {
 		t.Fatalf("state %+v", st)
+	}
+}
+
+func (f *fake) recorded() *recording.Record {
+	f.t.Helper()
+	r, err := recording.Read(filepath.Join(filepath.Dir(f.paths().Token), recording.FileName))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return r
+}
+
+// AC8 (D33): install records when recording was turned on or off, a second install moves
+// nothing, and uninstall takes the record away.
+func TestAppSessionsRecordsWhen(t *testing.T) {
+	f := newFake(t, "linux")
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	f.env.Now = func() time.Time { return now }
+	run := func(o InstallOptions) {
+		t.Helper()
+		now = now.Add(24 * time.Hour)
+		o.Yes = true
+		if code := f.appInstall(o); code != ExitOK {
+			t.Fatalf("%d\n%s", code, f.out)
+		}
+	}
+	want := func(step string, on bool, day int) {
+		t.Helper()
+		r := f.recorded()
+		if r == nil || r.On != on || r.Since.Day() != day || r.File != filepath.Join(f.env.Home, userFile) {
+			t.Fatalf("%s: %+v, want on=%v since day %d", step, r, on, day)
+		}
+	}
+	run(InstallOptions{})
+	run(InstallOptions{NoAppSessions: true})
+	if r := f.recorded(); r != nil {
+		t.Fatalf("never on, and recorded: %+v", r)
+	}
+	run(InstallOptions{AppSessions: true}) // day 4
+	want("on", true, 4)
+	run(InstallOptions{})
+	run(InstallOptions{AppSessions: true})
+	want("installed again", true, 4)
+	run(InstallOptions{NoAppSessions: true}) // day 7
+	want("off", false, 7)
+	run(InstallOptions{})
+	want("off, installed again", false, 7)
+	run(InstallOptions{AppSessions: true}) // day 9
+	want("on again", true, 9)
+
+	// A settings file that is broken for a moment says nothing about the hooks.
+	good := f.read(userFile)
+	f.write(userFile, "{ broken")
+	run(InstallOptions{}) // day 10
+	want("while the file is broken", true, 9)
+	run(InstallOptions{NoAppSessions: true}) // day 11: they cannot be taken out
+	if r := f.recorded(); r == nil || r.On || !r.Left {
+		t.Fatalf("off, with the hooks left in place: %+v", r)
+	}
+	f.write(userFile, good)
+	run(InstallOptions{AppSessions: true}) // day 12
+	want("on once more", true, 12)
+
+	// The hooks were taken out by hand: it was off until this install put them back.
+	f.write(userFile, "{}\n")
+	run(InstallOptions{}) // day 13
+	want("put back", true, 13)
+
+	// The install state is lost: the hooks and the record are still there.
+	if err := os.Remove(f.paths().State); err != nil {
+		t.Fatal(err)
+	}
+	run(InstallOptions{})
+	want("state lost", true, 13)
+
+	if code := f.appUninstall(UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	if r := f.recorded(); r != nil {
+		t.Fatalf("left after uninstall: %+v", r)
+	}
+	// Hooks by hand, and no record: nothing is claimed about the time.
+	f.write(userFile, string(mustAdd(t)))
+	run(InstallOptions{})
+	if r := f.recorded(); r != nil {
+		t.Fatalf("a time was made up: %+v", r)
 	}
 }

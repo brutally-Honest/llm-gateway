@@ -135,8 +135,11 @@ type plan struct {
 	manualTo      string // where they go
 	// appManual are the lines for the user's settings file, which install could not edit.
 	appManual, appManualTo string
-	paths                  Paths // for the manual start command
-	service                bool
+	// recordApp writes when recording app sessions was turned on or off; nil when it was never
+	// asked. It runs once the user's settings file is written.
+	recordApp func() error
+	paths     Paths // for the manual start command
+	service   bool
 	// unservice is the service install made earlier, taken away by --no-service (spec 053
 	// #13); nil when there is none or its file is already gone.
 	unservice *serviceRemoval
@@ -925,6 +928,11 @@ func apply(e *Env, p Paths, pl plan) error {
 		}
 		if err != nil {
 			return fmt.Errorf("writing %s: %w", ch.path, err)
+		}
+	}
+	if pl.recordApp != nil {
+		if err := pl.recordApp(); err != nil {
+			return fmt.Errorf("recording when app sessions are recorded: %w", err)
 		}
 	}
 	if pl.service {

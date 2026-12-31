@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/recording"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
@@ -19,4 +20,5 @@ var (
 	tokenName      = stateName(identity.Path)
 	uncapturedName = stateName(uncaptured.Path)
 	startupName    = stateName(startup.Path)
+	recordingName  = stateName(recording.Path)
 )

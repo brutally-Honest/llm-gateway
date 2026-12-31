@@ -258,7 +258,7 @@ func serve(ctx context.Context, d deps) int {
 	var capt *captureRun
 	if cfg.Capture.Enabled {
 		var code int
-		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), profiles, d, log, metrics); capt == nil {
+		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), flags.tokenFile, profiles, d, log, metrics); capt == nil {
 			return code
 		}
 	} else if cfg.UI.Enabled {
@@ -865,11 +865,11 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 // startCapture resolves capture.dir, opens the store and starts the sink. On failure
 // it logs one line and returns nil and the exit code.
 func startCapture(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, profiles []core.Profile, d deps, log *zap.Logger) (*captureRun, int) {
-	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, viewSettings(config.Config{}), profiles, d, log, nil)
+	return startCaptureWith(ctx, c, h, withUI, config.Effects{}, viewSettings(config.Config{}), "", profiles, d, log, nil)
 }
 
 // startCaptureWith is startCapture with the effect sensors of e hanging off the hook sink.
-func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, view ui.ViewSettings, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
+func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, withUI bool, e config.Effects, view ui.ViewSettings, tokenFile string, profiles []core.Profile, d deps, log *zap.Logger, m *observability.Metrics) (*captureRun, int) {
 	dir, ok := captureDir(c, d.lookupEnv, log)
 	if !ok {
 		return nil, exitConfig
@@ -940,7 +940,9 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		}
 		onStored = append(onStored, eff.callbacks()...)
 		if real, ok := st.(*store.Store); ok {
-			files = startSessionFiles(real, sessionRoots(view.Accounts, d.lookupEnv), cfg.OnCommit, log)
+			rec := newAppRecording(tokenFile, log)
+			hcfg.Wanted = func(string) (time.Time, bool) { return rec.wanted() }
+			files = startSessionFiles(real, sessionRoots(view.Accounts, d.lookupEnv), rec, cfg.OnCommit, log)
 			onStored = append(onStored, readSessionFile(files))
 		}
 		if len(onStored) > 0 {
