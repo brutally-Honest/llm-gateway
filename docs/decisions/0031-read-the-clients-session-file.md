@@ -25,6 +25,11 @@ so every reader keeps its one path.
 - A call is stored once, by its own id and the provider's message id, whatever its source.
 - Only regular files under `projects/` of `~/.claude`, of the service's `CLAUDE_CONFIG_DIR` and of
   the folders in `ui.accounts` are read. A hook's path never adds a folder.
+- No call depends on one certain event. Any event of a session has its file and its subagents' files
+  read, found by their ids when the event names none or a wrong one. A last reply is taken when the
+  event's text is found, or when the file has rested and the reply says itself that it is whole.
+- No call that began while recording was off is taken. `gateway install` notes when it was turned on or
+  off beside the identity token, and the gateway looks at that note before it opens a file.
 - A cleanup raises a time, kept in `session_sources`, before which no call of that session is taken
   again. That row stays after the cleanup and has no content.
 

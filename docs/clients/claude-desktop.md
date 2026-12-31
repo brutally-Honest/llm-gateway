@@ -15,6 +15,8 @@ One row for each test. Add a row, never edit an old one. "Not recorded" means no
 |---|---|---|---|---|---|---|
 | 2026-12-31 | Linux x86_64 | 20.10192.1 | 2.1.358 | 1.2.0 | hooks, entrypoint, tokens | pass |
 | 2026-12-31 | macOS arm64 | not recorded | not recorded | 1.2.0 | hooks, entrypoint, tokens | pass |
+| 2026-12-31 | Linux x86_64 | 20.10192.1 | 2.1.358 | 076 branch at 00080fb | hooks, answers, tokens, cost, request, subagent | fail: the subagent's call was not recorded |
+| 2026-12-31 | macOS arm64 | 20.10192.1 | 2.1.358 | 076 branch at 00080fb | hooks, answers, tokens, cost, request, subagent | fail: 2 of 5 calls recorded |
 
 The last tested versions are also in `internal/clients/claudecode/tested.go`. A test fails when this
 table has no row for them.
@@ -25,11 +27,11 @@ table has no row for them.
 | Field | Of | Used for |
 |---|---|---|
 | `hook_event_name`, `session_id`, `cwd` | all | what happened, in which session and folder |
-| `transcript_path` | all | the session file; the newest one counts, since a session can move |
+| `transcript_path` | all | the session file; the newest one counts, since a session can move. When it is not there, the file is looked for by the session's id |
 | `prompt` | UserPromptSubmit | the prompt |
 | `tool_use_id`, `tool_name`, `tool_input`, `duration_ms` | tool events | the tool call |
-| `agent_id`, `agent_type`, `agent_transcript_path` | subagent events | which subagent, and its file |
-| `last_assistant_message` | Stop, StopFailure, SubagentStop | the text the file must have before the turn is read to its end; shown, without tokens, until then |
+| `agent_id`, `agent_type`, `agent_transcript_path` | subagent events | which subagent, and its file; a file no event names is found by the ids in its name |
+| `last_assistant_message` | Stop, StopFailure, SubagentStop | the text by which the end of the turn is found at once; without it the calls are taken when the file rests. Shown, without tokens, until then |
 
 The environment has `CLAUDE_CODE_ENTRYPOINT` (`claude-desktop` in the app) and `ANTHROPIC_BASE_URL`.
 
@@ -39,9 +41,9 @@ The session is `<config folder>/projects/<project>/<session>.jsonl`. A subagent 
 
 | Line | Fields read | When something is missing |
 |---|---|---|
-| `assistant` | `timestamp`, `entrypoint`, `version`, `requestRef`, `wireToolInputs`; in `message`: `id`, `model`, `role`, `content`, `usage` | without a time, id, model, content or token counts the format is "not known": no answer, tokens or cost, and the page says so |
+| `assistant` | `timestamp`, `entrypoint`, `version`, `requestRef`, `wireToolInputs`; in `message`: `id`, `model`, `role`, `content`, `usage`, `stop_reason` | without a time, id, model, content or token counts the format is "not known": no answer, tokens or cost, and the page says so |
 | `assistant` with model `<synthetic>` | `isApiErrorMessage`, `apiErrorStatus`, `apiErrorType`, `apiErrorParams` | not an error line: passed over. An error line without a status: a failed call with no status |
-| `user` | `message` | the request that needs it is left out |
+| `user` | `timestamp`, `message`, `toolEndsTurn` | the request that needs it is left out. Without `toolEndsTurn` a last reply that is a tool call is taken at the event that ends the turn, or later |
 | `api-request` | `id`, `timestamp`, `querySource`, `shapeHash`, `params`, `base`, `keep`, `tail`, `cacheControl` | the call has no request and its start is its last line's time |
 | `api-request-shape` | `shapeHash`, `shape` | the request is left out |
 | `api-request-blob` | `hash`, `message` | the request is left out |
@@ -49,6 +51,13 @@ The session is `<config folder>/projects/<project>/<session>.jsonl`. A subagent 
 One reply is several `assistant` lines with the same `message.id`, and each repeats the token
 counts: they are one call. Lines with another `entrypoint` than `claude-desktop` are not calls of the
 app and are only used to rebuild later requests.
+
+The results of tools that ran at once have a line each and are sent as one message. That message has an
+`api-request-blob` line only sometimes; else it is the lines' results joined in their order.
+
+A subagent usually runs in the background: its turn can end after the main agent's, its last reply can
+be a call of a tool that hands its report back (`toolEndsTurn`, no text), and its notification can start
+another turn. The main agent's last call is then not the one before the first `Stop`.
 
 A rebuilt request does not have what the file leaves out: all headers, the first system block (Claude
 Code's billing line), `metadata` and `stream`. The app may also send only the newest messages and

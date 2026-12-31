@@ -295,6 +295,13 @@ those entries; a hook of your own stays as it is. If you use
 formatting, file mode and any symlink, and writes the file in one step. If the file is not valid
 JSON, install changes nothing and prints the lines to add by hand.
 
+**Since when.** Install notes when recording was turned on or off in
+`~/.local/state/llm-gateway/app-recording.json`. Running install again does not move that time, and
+calls made while only the gateway was stopped are still taken. When you take the hooks out by hand,
+recording is off from the gateway's next start; use `--no-app-sessions` to turn it off at once. When you add them by hand after turning it off, it is
+on from their first event. With no note at all, as when the hooks were only ever added by hand,
+recording starts at the first event the store got.
+
 **Uninstall.** `gateway uninstall` takes out exactly the entries that run `gateway app-hook`. It
 removes an empty hooks object or event list only when install made it. The file is then as it was
 before install.
@@ -308,7 +315,9 @@ inside one of those folders.
 
 - The network connections of app sessions.
 - Normal chats, Cowork, and SSH, WSL and cloud sessions.
-- Sessions, and parts of sessions, from before recording was turned on.
+- Sessions, and parts of sessions, from before recording was turned on, or from a time when it was
+  off. A call that began while it was off is left out even when it ended after it was on again.
+  While it is off, no session file is read.
 - The request as Claude Code sent it. The gateway rebuilds it from the session file, so headers
   and the exact bytes are not known. The page of a call says that its request is rebuilt.
 
@@ -401,7 +410,7 @@ service, removes the marker block (putting back a function it replaced, in its p
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
 `rm ~/.local/bin/gateway`). It never uninstalls a dependency. It takes out the hooks that [Claude app sessions](#claude-app-sessions)
-added to your Claude settings file, and nothing else in it. It removes the `gateway-token` file and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
+added to your Claude settings file, and nothing else in it. It removes the `gateway-token` and `app-recording.json` files and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
@@ -430,7 +439,7 @@ the root, your home folder or a parent of it, and this holds when the path reach
 symlink or a differently cased name (the check compares the folders themselves, not their spelling).
 `--purge` also deletes the state folder (`~/.local/state/llm-gateway`, or the one install recorded),
 with the same checks: only when every entry in it is one the gateway makes (`gateway-token`,
-`uncaptured-runs`, `startup-error.json`, `launches` and `.gateway-token-*` temp files). A folder that holds
+`uncaptured-runs`, `startup-error.json`, `app-recording.json`, `launches`, and the temp files of the token and of that note). A folder that holds
 anything else is kept and listed with the reason, and a symlink is never followed.
 
 It keeps, on macOS, the logs in `~/Library/Logs/llm-gateway`, the `gateway` binary and every

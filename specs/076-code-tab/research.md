@@ -63,8 +63,53 @@
   the gateway does not know that there were none.
 - **D31** (2026-12-31) — Below 1400 px the switch wraps with the account and the range. Its place is kept
   while it is unseen, like the account's, so nothing moves with the first app session.
+- **D32** (2026-12-31) — No hook is the only way a call gets stored. Every event but PreToolUse has the
+  session's file and all its subagents' files read, found by glob on the ids below the roots, with the
+  checks of D9 on what is found. A last reply is taken at once when it has the text of the end event;
+  else once the file has rested for 3 seconds, and only if it says it is whole: why it stopped is known
+  and its last block fits that. One that stopped for a tool also needs an end event that is not older
+  than its lines, or a result with `toolEndsTurn`. Rejected: a fixed wait after Stop, which cuts a long
+  block; and reading on SubagentStop alone, which was the bug.
+- **D33** (2026-12-31) — When recording was turned on or off is a small file beside the identity token,
+  written by install and read before each read, not a column of the store: install does not open the
+  store, the gateway may be stopped, and turning it off must count at once. So schema 9 stays as it was.
+  With no file nothing is claimed and D7 holds. A call counts by when it began. When that is not in the
+  file, by the time of the line it answers, which is never later.
+- **D34** (2026-12-31) — While recording is off, events from sessions that still have the old hooks are
+  answered and not kept. An event that comes while the settings file has the hooks again means they were
+  added by hand: recording is on from then. Hooks in a project's own settings after `--no-app-sessions`
+  are not seen by this and stay off; the log says once that events are dropped. Hooks taken out by hand
+  are noticed at the gateway's next start: put back by hand before that, the time between counts as on.
+  Hooks that install could not take out are marked in the record and turn nothing on, and neither does a
+  settings file that cannot be read. A record that cannot be read counts as before, or as off.
+- **D35** (2026-12-31) — A file that rests in the middle of a turn is looked at every 5 seconds for 10
+  minutes, and the end of a subagent has the main file looked at again. This finds a background subagent
+  and the turn of its notification with no event of their own. Limit: a tool or a model that is silent for
+  more than 10 minutes and whose end event is lost; the next event, the session's end or a start takes it.
+  After those 10 minutes a last call that stopped for a tool is taken too: its writer was stopped.
+- **D36** (2026-12-31) — Results of tools that ran at once are joined in the order of their lines when no
+  line has them as one message; the hash says whether that is right. And a call of the session file with
+  no request is the main agent's when no subagent made it, so its text is still the turn's answer.
+- **D37** (2026-12-31) — An end event ends only what was written by the time it came, also when it is read
+  again at a start or the session goes on after it. Found by the review: the reader went by its own clock
+  and cut a reply that was being written, for good.
 
 ## Notes
+### Why calls of the real app session were missing (2026-12-31)
+Session of the human's check on Linux, structure only.
+
+- The subagent's file is in the same project folder as the main one. No line has "relocated".
+- The Agent tool answered at once and the subagent went on: it ran in the background. It made one call,
+  the missing one (31604 tokens written to the cache, none read).
+- That call's reply is one line, a call of `SubagentHandback`, with `stop_reason: tool_use` and no text.
+  The line of its result has `toolEndsTurn: true`. The file ends there.
+- The reader looked for SubagentStop's text and passed over replies that stopped for a tool. It could not
+  find this one, and took it only after the full wait of 6 seconds. The check compared about 3 seconds
+  after the first answer. With SubagentStop lost, or naming another file, it was never taken.
+- Two notifications were queued while the main agent still worked and were given to it in the same turn.
+  When it has stopped already, they start another turn: seen with `claude -p`, where the second turn has
+  its own UserPromptSubmit and Stop. The missing later calls on macOS fit that; the file is not here.
+- The Agent tool of 2.1.358 has no way to run in the foreground under `claude -p`, also when asked to.
 ### Can the request be rebuilt? (2026-12-31)
 Yes, in content. Claude Code 2.1.358 on Linux x86_64, run with `claude -p` through a throwaway gateway
 and compared with the bodies it captured: first calls, calls after a tool result, second and third

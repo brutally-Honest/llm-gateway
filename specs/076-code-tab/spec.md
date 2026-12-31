@@ -29,7 +29,9 @@ provider's message id, who sent a call when no header says it, and why a request
 - One line of a session file: 32 MiB. A longer line is passed over; a call that needs it has no
   request, or is reported as not understood.
 - One read: 64 MiB, then other sessions get their turn. A file over 1 GiB is not read.
-- After a turn ends the file is read again for at most about 6 seconds until the answer is there.
+- After an event a file is read again until it has not grown for 3 seconds, and for about 6 seconds at
+  least when the text the event had is not there. A file that rests in the middle of a turn is looked
+  at every 5 seconds, for 10 minutes since it last grew.
 - Files are read only below `projects/` of `~/.claude`, of the service's `CLAUDE_CONFIG_DIR` and of
   the folders named in `ui.accounts`, after symlinks are resolved.
 
@@ -53,8 +55,8 @@ provider's message id, who sent a call when no header says it, and why a request
   in one line, not a warning, that app recording is off.
 
 ### Session file
-- **AC8** — After PostToolUse, Stop, SubagentStop and SessionEnd the system shall read what is new in
-  the session's file, after the hook has its answer.
+- **AC8** — After every hook but PreToolUse the system shall read what is new in the session's file and
+  in those of its subagents, after the hook has its answer. No call shall depend on one certain hook.
 - **AC9** — One model call shall be stored once, by the provider's message id, with its tokens
   counted once, whether it came from the proxy or from the file, also after a restart, a moved,
   replaced or shortened file.
@@ -63,11 +65,17 @@ provider's message id, who sent a call when no header says it, and why a request
 - **AC11** — When every piece of a call's request is there and matches its hash, the call shall have
   the rebuilt request, marked as rebuilt. Otherwise it has none, with the reason.
 - **AC12** — A call or session that a cleanup removed shall not come back.
-- **AC13** — The calls of a subagent shall belong to that subagent.
+- **AC13** — The calls of a subagent shall belong to that subagent. Its file shall be found by session
+  and agent id in any project folder of the allowed ones, and its last call taken also when its end has
+  no event, or it ends after the main agent's turn.
 - **AC14** — A path from a hook that leaves the allowed folders, by itself or through a symlink, or
   is no regular file, shall not be read.
 - **AC15** — When the lines are not understood, the session shall show its actions and one line that
   names the Claude Code version and the last tested one, and no token count or cost.
+- **AC25** — A reply shall never be taken while its blocks are still being written.
+- **AC26** — No call that began while recording was off shall be stored, in an old or a new session,
+  also after a restart, an upgrade or a file read again from its start; and no session file shall be read
+  while it is off. A second install shall not move the time recording was turned on.
 
 ### Store
 - **AC16** — A 1.2.0 store shall open with every old row's origin `proxy` and nothing else changed.
