@@ -213,6 +213,8 @@ Changes
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
 Notes
+  – Data is kept forever: nothing is deleted by itself. To change it, run:
+    gateway keep-days 30
   – Lingering is off: the gateway starts when you log in and stops when your
     last session ends.
   – To keep it running without a login session (for example over ssh), run:
@@ -524,6 +526,11 @@ terminal), or remove the other copy.
 the detail names the key; see [config.example.yaml](../config.example.yaml). The gateway
 has no auth, so a non-loopback address fails, with the message the gateway itself stops
 with ([Troubleshooting](#troubleshooting)).
+
+### Check: keep-days
+
+How many days of data the gateway keeps, or "forever". It always passes. `gateway keep-days`
+shows and changes the number.
 
 ### Check: service
 The login service is installed, loaded, running and starts at login. Each state has its

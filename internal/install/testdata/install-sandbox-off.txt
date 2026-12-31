@@ -55,6 +55,8 @@ Changes
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
 Notes
+  – Data is kept forever: nothing is deleted by itself. To change it, run:
+    gateway keep-days 30
   – Lingering is off: the gateway starts when you log in and stops when your
     last session ends.
   – To keep it running without a login session (for example over ssh), run:

@@ -14,6 +14,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
@@ -176,6 +177,11 @@ func Diagnose(e *Env, c Client) []Result {
 		}
 	}
 
+	// How long data is kept (spec 075).
+	if cfgOK {
+		add("keep-days", "Keep data", Pass, keepDetail(e, cfg), "")
+	}
+
 	// The service.
 	svc := e.service()
 	if noService {
@@ -282,6 +288,19 @@ func Diagnose(e *Env, c Client) []Result {
 		add("state", "Install state", Warn, stErr.Error(), brokenFix)
 	}
 	return out
+}
+
+// keepDetail is the number of days data is kept: the config's, or the one the running
+// gateway says its environment sets, which wins over the file.
+func keepDetail(e *Env, cfg config.Config) string {
+	if e.Fetch != nil {
+		var h observability.Health
+		body, err := e.Fetch("http://" + cfg.ListenAddr + "/healthz")
+		if err == nil && json.Unmarshal([]byte(body), &h) == nil && h.Keep != nil && h.Keep.Source == keepdays.SourceEnv {
+			return keepText(h.Keep.Days) + " (set by " + keepdays.EnvName + ", which wins over the config file)"
+		}
+	}
+	return keepText(cfg.Capture.KeepDays) + " (change it: gateway keep-days)"
 }
 
 var (

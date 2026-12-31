@@ -83,6 +83,9 @@ type Env struct {
 	Version    string
 	Service    ServiceManager // nil: chosen from GOOS with Run
 	LoadConfig func(path string) (config.Config, error)
+	// PlanStore says what the store in dir holds and what keeping days would delete of it now
+	// (days 0: only what it holds), without writing it. nil: it cannot be said.
+	PlanStore  func(dir string, days int) (StorePlan, error)
 	Sleep      func(time.Duration)
 	HealthWait time.Duration // how long install waits for /healthz
 

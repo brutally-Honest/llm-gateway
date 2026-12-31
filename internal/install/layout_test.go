@@ -275,7 +275,7 @@ func TestOutputLinesFitEightyColumns(t *testing.T) {
 
 	offers := newFake(t, "linux")
 	delete(offers.path, "socat")
-	offers.answer("n", "y")
+	offers.answer("n", "forever", "y")
 	offers.install(InstallOptions{})
 	contains(t, offers.out.String(), "socat is missing")
 	check("offers", offers)

@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/install"
 	"github.com/brutally-honest/llm-gateway/internal/protocols/anthropic"
+	"github.com/brutally-honest/llm-gateway/internal/store"
+	"github.com/brutally-honest/llm-gateway/internal/ui"
 )
 
 // The install commands write text for a person, like the viewer (ADR 0007), to d.stdout.
@@ -45,12 +49,13 @@ Install guide: ` + install.DocsURL + `
 `
 
 const installHelp = `Usage: gateway install [--yes] [--install-deps] [--no-shell] [--no-service] [--check] [--dry-run]
-                       [--app-sessions | --no-app-sessions]
+                       [--app-sessions | --no-app-sessions] [--keep-days <N|forever>]
 
 Checks what the gateway needs (the preflight table), offers to install what is missing,
 shows the plan, asks, then writes the config (only if none exists), the Claude Code
 settings file, the login service and the claude function, and waits for /healthz.
 It asks once whether to also record Claude Code sessions in the Claude desktop app.
+When it writes a new config it asks how many days of data to keep.
 Running it again upgrades: config and data are kept, managed files rewritten.
 
   --check         preflight only: no offers, nothing written or run
@@ -65,6 +70,10 @@ Running it again upgrades: config and data are kept, managed files rewritten.
                   ~/.claude/settings.json (or $CLAUDE_CONFIG_DIR/settings.json)
   --no-app-sessions
                   do not record them, and take those hooks out again
+  --keep-days <N|forever>
+                  for a new config: keep data for N days (older sessions are deleted for
+                  good) or forever, without asking. With --yes and no --keep-days, and in
+                  a dry run, data is kept forever. An existing config is not changed
 
 Guide: ` + install.DocsURL + `
 `
@@ -139,6 +148,14 @@ func runInstall(d deps) int {
 		fs.BoolVar(&o.DryRun, "dry-run", false, "")
 		fs.BoolVar(&o.AppSessions, "app-sessions", false, "")
 		fs.BoolVar(&o.NoAppSessions, "no-app-sessions", false, "")
+		fs.Func("keep-days", "", func(v string) error {
+			days, ok := ui.ParseKeep(v)
+			if !ok {
+				return errors.New("want a whole number of days from 1 to 36500, or forever")
+			}
+			o.KeepDays = &days
+			return nil
+		})
 	}); !ok {
 		return code
 	}
@@ -175,8 +192,40 @@ func installEnv(d deps) *install.Env {
 	if d.installEnv != nil {
 		return d.installEnv
 	}
-	return install.RealEnv(version, d.stdin, d.stdout, loadInstallConfig(d.lookupEnv))
+	e := install.RealEnv(version, d.stdin, d.stdout, loadInstallConfig(d.lookupEnv))
+	e.PlanStore = planStore
+	return e
 }
+
+// planStore is install's look at a store that is already there. It only reads it.
+func planStore(dir string, days int) (install.StorePlan, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), planStoreTimeout)
+	defer cancel()
+	var out install.StorePlan
+	total, err := store.SessionCount(ctx, dir)
+	if err != nil {
+		return out, err
+	}
+	out.Total = total
+	if days == 0 {
+		return out, nil
+	}
+	cutoff, err := store.PruneCutoff(time.Now(), days)
+	if err != nil {
+		return out, err
+	}
+	p, err := store.PlanDir(ctx, dir, cutoff)
+	if err != nil {
+		return out, err
+	}
+	out.Sessions, out.Calls, out.HookEvents, out.Effects = p.Sessions, p.Exchanges, p.HookEvents, p.Effects
+	out.BlobFiles, out.BlobBytes, out.InlineBytes = p.BlobFiles, p.BlobBytes, p.InlineBytes
+	out.Deletes = ui.PlanDeletes(p)
+	return out, nil
+}
+
+// planStoreTimeout bounds install's look at a store.
+const planStoreTimeout = 2 * time.Minute
 
 // loadInstallConfig loads the config file as the login service will: from the file and
 // defaults, with none of this shell's GATEWAY_* overrides, which the service never sees.

@@ -17,7 +17,7 @@ import (
 func TestStarterConfigMatchesDefaults(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, defaultConfig(false, dir), 0o600); err != nil {
+	if err := os.WriteFile(path, defaultConfig(false, dir, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	noEnv := func(string) (string, bool) { return "", false }

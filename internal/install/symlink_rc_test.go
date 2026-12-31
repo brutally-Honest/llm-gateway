@@ -61,7 +61,7 @@ func TestSymlinkedRCBackupBesideLink(t *testing.T) {
 	if err := os.Symlink(target, rc); err != nil {
 		t.Fatal(err)
 	}
-	f.answer("y", "y")
+	f.answer("forever", "y", "y")
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}

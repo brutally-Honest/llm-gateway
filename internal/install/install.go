@@ -30,6 +30,8 @@ type InstallOptions struct {
 	Yes, InstallDeps, NoShell, NoService, Check, DryRun bool
 	// AppSessions and NoAppSessions answer the question about recording app sessions.
 	AppSessions, NoAppSessions bool
+	// KeepDays answers the question about how long data is kept, 0 for forever; nil: not given.
+	KeepDays *int
 }
 
 // change is one file the plan writes.
@@ -127,6 +129,8 @@ type plan struct {
 	notes    []string // what was found and decided, printed with the plan
 	state    State
 	off      []string // optional features off, with the reason
+	// keepNote says how long data is kept, in the summary and the dry run.
+	keepNote string
 	// shellBlock is the managed block install writes there, and shellHadBlock says the file
 	// already held one (so the row says "updates", not "adds").
 	shellBlock    string
@@ -204,8 +208,9 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	if o.DryRun {
 		e.printf("Dry run: nothing is written or run.\n")
 	}
+	keep := chooseKeep(e, p, o)
 	app := chooseApp(e, c, p, prev, o)
-	pl, cfg, err := buildPlan(e, c, pre, prev, o, app, aside, stateErr)
+	pl, cfg, err := buildPlan(e, c, pre, prev, o, keep, app, aside, stateErr)
 	if err != nil {
 		e.hang("", fmt.Sprintf("Stopped: %v. Nothing was written.", err))
 		return ExitStopped
@@ -301,8 +306,13 @@ func blockers(missing []Dep, pkgMgr string, root bool) (string, []string) {
 // defaultConfig is the config install writes when there is none: loopback only, with
 // the sandbox on only when its prerequisites passed (research D6). Its addresses are the
 // defaults of config.Defaults(), so they cannot drift from the loader's (research D7).
-func defaultConfig(sandbox bool, dir string) []byte {
+// keepDays 0 is forever: the key is there as a comment, in the form a later save switches on.
+func defaultConfig(sandbox bool, dir string, keepDays int) []byte {
 	d := config.Defaults()
+	keep := configedit.KeepDaysLine(keepDays)
+	if keepDays == 0 {
+		keep = "# " + configedit.KeepDaysLine(keepSuggested)
+	}
 	return fmt.Appendf(nil, `# llm-gateway config, written by `+"`gateway install`"+` because there was none. It is
 # yours now: install never rewrites it, except to add capture.dir when that is missing,
 # and uninstall keeps it (unless --purge, which deletes the whole config folder).
@@ -324,13 +334,16 @@ effects:
 
 # Where captures are stored: the folder the login service uses. uninstall --purge
 # deletes this folder.
+# keep_days: a session with no activity for that many days is deleted for good. As a
+# comment, everything is kept. `+"`gateway keep-days`"+` changes it.
 capture:
   %s
+  %s
 `, d.ListenAddr, d.UI.ListenAddr, d.Effects.Network.HTTPProxyAddr, d.Effects.Network.SocksProxyAddr,
-		sandbox, configedit.CaptureDirLine(dir))
+		sandbox, configedit.CaptureDirLine(dir), keep)
 }
 
-func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, app appChoice, aside string, stateErr error) (plan, config.Config, error) {
+func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, keep keepChoice, app appChoice, aside string, stateErr error) (plan, config.Config, error) {
 	p := pre.Paths
 	pl := plan{state: State{Version: e.Version, Backups: map[string]string{}, Uncaptured: p.Uncaptured, Token: p.Token}, paths: p}
 	if aside != "" {
@@ -376,6 +389,7 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 			return pl, cfg, fmt.Errorf("the config %s is not valid (%w); fix it or move it away", p.tilde(p.Config), err)
 		}
 		old, _, _ := readMaybe(p.Config)
+		pl.keepNote = keepNote(o, cfg.Capture.KeepDays, true)
 		fix := looser(p.Config, 0o600) || looser(cfgDir, 0o700)
 		edited := ""
 		if cfg.Capture.Dir == "" && p.DataDir != "" {
@@ -399,7 +413,9 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 		cfg = config.Defaults()
 		cfg.Effects.Network.Sandbox = sandboxOK
 		cfg.Capture.Dir = p.DataDir
-		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK, p.DataDir), private: true})
+		cfg.Capture.KeepDays = keep.days
+		pl.keepNote = keepNote(o, keep.days, false)
+		pl.changes = append(pl.changes, change{label: "config", path: p.Config, data: defaultConfig(sandboxOK, p.DataDir, keep.days), private: true})
 		pl.state.ConfigCreated = true
 	}
 	// The same rule the gateway starts with (spec 022), before anything is written.
@@ -807,9 +823,13 @@ func (pl plan) shellChanged() bool {
 }
 
 func printDryRun(e *Env, p Paths, pl plan) {
-	if len(pl.notes) > 0 {
+	notes := pl.notes
+	if pl.keepNote != "" {
+		notes = append(slices.Clone(notes), pl.keepNote)
+	}
+	if len(notes) > 0 {
 		e.heading("Notes")
-		for _, n := range pl.notes {
+		for _, n := range notes {
 			e.para(n)
 		}
 	}
@@ -1100,6 +1120,9 @@ func summary(e *Env, c Client, p Paths, pl plan, prev *State, cfg config.Config,
 		}
 	}
 	var notes []string
+	if pl.keepNote != "" {
+		notes = append(notes, pl.keepNote)
+	}
 	if pl.service {
 		notes = append(notes, svc.Notes()...)
 	}

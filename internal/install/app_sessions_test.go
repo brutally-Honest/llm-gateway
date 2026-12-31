@@ -94,7 +94,7 @@ func TestAppSessionsAskKeepRemove(t *testing.T) {
 	if err := os.Chmod(path, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	f.answer("y", "y") // the question, then Proceed
+	f.answer("forever", "y", "y") // how long to keep data, the question, then Proceed
 	if code := f.appInstall(InstallOptions{}); code != ExitOK {
 		t.Fatalf("%d\n%s", code, f.out)
 	}
@@ -159,7 +159,7 @@ func TestAppSessionsNoAndEndOfInput(t *testing.T) {
 	if code := f.appInstall(InstallOptions{}); code != ExitStopped {
 		t.Fatalf("%d\n%s", code, f.out)
 	}
-	f.answer("n", "y")
+	f.answer("forever", "n", "y")
 	if code := f.appInstall(InstallOptions{}); code != ExitOK {
 		t.Fatalf("%d\n%s", code, f.out)
 	}
@@ -342,7 +342,7 @@ func TestAppSessionsFileChangedSincePlan(t *testing.T) {
 	f := newFake(t, "linux")
 	f.write(userFile, userSettings)
 	f.env.In = &changingReader{Reader: strings.NewReader("y\n"), change: func() { f.write(userFile, `{"new":1}`) }}
-	code := f.appInstall(InstallOptions{AppSessions: true})
+	code := f.appInstall(InstallOptions{AppSessions: true, KeepDays: new(int)}) // nothing else is asked first
 	if code != ExitStopped || f.read(userFile) != `{"new":1}` || f.there(".local/bin/gateway") {
 		t.Fatalf("%d %q\n%s", code, f.read(userFile), f.out)
 	}
@@ -442,7 +442,7 @@ func TestAppSessionsOldState(t *testing.T) {
 	if err := os.WriteFile(p.State, []byte(`{"version":"1.2.0","files":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.answer("y", "y")
+	f.answer("forever", "y", "y")
 	f.appInstall(InstallOptions{})
 	contains(t, f.out.String(), claudecode.AppHooksQuestion)
 	if st := f.appState(); st == nil || !st.On {
@@ -454,7 +454,7 @@ func TestAppSessionsOldState(t *testing.T) {
 func TestGoldenAppSessionsQuestion(t *testing.T) {
 	f := newFake(t, "linux")
 	f.write(userFile, userSettings)
-	f.answer("y", "n")
+	f.answer("forever", "y", "n")
 	f.appInstall(InstallOptions{})
 	got := f.out.String()
 	i := strings.Index(got, "Claude app sessions\n")
