@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/server"
 )
@@ -89,7 +90,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !launch.Valid(id) {
 			id = ""
 		}
-		h.sink.SubmitFrom(client, id, seq, at, body)
+		from := From{Launch: id}
+		if r.Header.Get(SourceHeader) == core.SourceApp {
+			from.Source = core.SourceApp
+		}
+		h.sink.SubmitFrom(client, from, seq, at, body)
 	}
 	w.WriteHeader(http.StatusOK)
 }

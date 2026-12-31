@@ -34,6 +34,10 @@ type HookStored struct {
 	ID                            int64
 	At                            time.Time
 	Event                         core.HarnessEvent
+	// Source is where the session ran: "" for a terminal, or core.SourceApp. Files are the
+	// paths the event names, set only for a session that did not run in a terminal.
+	Source string
+	Files  core.HarnessFiles
 }
 
 // Config sizes the sink: hooks.queue_size, hooks.workers (both greater than 0) and
@@ -70,6 +74,7 @@ type Counts struct {
 type item struct {
 	client     string
 	launch     string
+	source     string
 	seq        int64
 	body       []byte
 	receivedAt time.Time
@@ -128,12 +133,15 @@ func NewSink(cfg Config, st Store, log *zap.Logger) *Sink {
 // returns false, counting and logging one line, when the sink is closed, the queue is
 // full or body would cross the memory limit.
 func (s *Sink) Submit(client string, seq int64, at time.Time, body []byte) bool {
-	return s.SubmitFrom(client, "", seq, at, body)
+	return s.SubmitFrom(client, From{}, seq, at, body)
 }
 
-// SubmitFrom is Submit for a delivery that names its launch. The id is handed to OnStored
-// and goes nowhere else: it is not stored or logged.
-func (s *Sink) SubmitFrom(client, launch string, seq int64, at time.Time, body []byte) bool {
+// From is what a delivery's headers say of its session. The launch id is handed to OnStored
+// and goes nowhere else: it is not stored or logged. Source is "" for a terminal.
+type From struct{ Launch, Source string }
+
+// SubmitFrom is Submit for a delivery that says where it is from.
+func (s *Sink) SubmitFrom(client string, from From, seq int64, at time.Time, body []byte) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	n := int64(len(body))
@@ -144,7 +152,7 @@ func (s *Sink) SubmitFrom(client, launch string, seq int64, at time.Time, body [
 			return false
 		}
 		select {
-		case s.queue <- item{client: client, launch: launch, seq: seq, body: body, receivedAt: at}:
+		case s.queue <- item{client: client, launch: from.Launch, source: from.Source, seq: seq, body: body, receivedAt: at}:
 			return true
 		default:
 		}
@@ -250,14 +258,19 @@ func (s *Sink) process(it item) {
 		ReceivedAt:  it.receivedAt,
 		Payload:     it.body,
 		Event:       ev,
+		Source:      it.source,
 	}
 	if err := s.store.SaveHook(s.ctx, rec); err != nil {
 		s.storeFailed.Add(1)
 		s.log.Warn("hook event not stored", zap.String("client", client), zap.Error(err))
 		return
 	}
-	s.notify(HookStored{Principal: rec.PrincipalID, Client: client, SessionKey: ev.SessionKey,
-		Launch: it.launch, ID: rec.ID, At: rec.ReceivedAt, Event: ev})
+	h := HookStored{Principal: rec.PrincipalID, Client: client, SessionKey: ev.SessionKey,
+		Launch: it.launch, ID: rec.ID, At: rec.ReceivedAt, Event: ev, Source: it.source}
+	if fr, ok := mapper.(core.HarnessFileReader); ok && it.source != "" {
+		h.Files = s.filesOf(fr, it.body)
+	}
+	s.notify(h)
 }
 
 // mapBody maps body through m; no mapper, or a panic in it, gives an unknown event.
@@ -277,6 +290,17 @@ func (s *Sink) mapBody(m core.HarnessMapper, body []byte) (ev core.HarnessEvent)
 		ev.Phase = core.PhaseUnknown
 	}
 	return ev
+}
+
+// filesOf reads the files a payload names; a panic in the client's reader gives none.
+func (s *Sink) filesOf(r core.HarnessFileReader, body []byte) (f core.HarnessFiles) {
+	defer func() {
+		if v := recover(); v != nil {
+			logging.LogPanic(s.log, "hook file reader panicked", v)
+			f = core.HarnessFiles{}
+		}
+	}()
+	return r.HarnessFiles(body)
 }
 
 func (s *Sink) notify(h HookStored) {

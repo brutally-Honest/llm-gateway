@@ -73,3 +73,18 @@ type PromptReader interface {
 type BackgroundPromptReader interface {
 	IsBackgroundPrompt(prompt string) bool
 }
+
+// HarnessFiles are the files a harness event names: what the client itself writes of the
+// session. The paths are input from outside: a reader checks each before it opens it.
+type HarnessFiles struct {
+	Session string // the session's own file
+	Agent   string // the file of the subagent the event is about; "" for none
+	AgentID string // that subagent's id
+	Reply   string // the text of the last reply, as the event says it; "" when it does not
+}
+
+// HarnessFileReader is an optional profile interface. A profile that implements it reads the
+// files a hook payload names; the payload's field names live only in that profile.
+type HarnessFileReader interface {
+	HarnessFiles(payload []byte) HarnessFiles
+}

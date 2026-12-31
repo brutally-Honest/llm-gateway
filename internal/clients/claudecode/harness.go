@@ -103,3 +103,18 @@ func (Profile) IsBackgroundPrompt(prompt string) bool {
 }
 
 var _ core.BackgroundPromptReader = Profile{}
+
+// HarnessFiles reads the paths of the session file and of a subagent's file, and the text of
+// the last reply, which Stop, StopFailure and SubagentStop have.
+func (Profile) HarnessFiles(payload []byte) core.HarnessFiles {
+	var v struct {
+		Transcript      string `json:"transcript_path"`
+		AgentTranscript string `json:"agent_transcript_path"`
+		AgentID         string `json:"agent_id"`
+		Reply           string `json:"last_assistant_message"`
+	}
+	_ = json.Unmarshal(payload, &v) // what could be read is kept; the caller checks the paths
+	return core.HarnessFiles{Session: v.Transcript, Agent: v.AgentTranscript, AgentID: v.AgentID, Reply: v.Reply}
+}
+
+var _ core.HarnessFileReader = Profile{}
