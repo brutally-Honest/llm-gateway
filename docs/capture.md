@@ -41,7 +41,9 @@ and `prune_state`, the cleanup's own.
 - **`exchanges`:** one row per proxied request, keyed by `request_id`, the gateway's
   request ID. It is the `request_id` field of the `request` access line and the
   `X-Request-Id` response header. The row holds the principal (`local`), protocol,
-  client and auth kind; method, path (prefix stripped) and query; request and response
+  client and auth kind; the origin (`proxy`, or `session_file` for a call read from a Claude app
+  session's file, see the store schema note below); method, path (prefix stripped)
+  and query; request and response
   headers as JSON; status; `started_at` and `ended_at` (Unix nanoseconds); `ttfb_ns`,
   the time to first byte as a duration in nanoseconds since `started_at` (not a
   timestamp), NULL when no response headers arrived; the flags `stream`, `truncated`,
@@ -74,7 +76,19 @@ Raw bodies are stored whole, so raw request storage grows with each turn of a se
 Nothing is deleted on its own unless you set `capture.keep_days`. You can also delete old
 data by hand; see [section 6](#6-cleanup).
 
-**The store schema is version 8** (`PRAGMA user_version`). Version 8 adds
+**The store schema is version 9** (`PRAGMA user_version`). Version 9 adds an `origin` to each
+call, `proxy` for a call that went through the gateway or `session_file` for a call read from a
+Claude app session's file (see [architecture.md](architecture.md#a-claude-app-session)). Calls stored
+before this version are all `proxy`, and nothing else in them changes. Version 9 also adds the
+provider's reply id, which keeps one call from being stored twice, and two tables for the app
+sessions: how far each session file was read, and when a cleanup last removed a session's calls.
+A call that a cleanup removed does not come back from its file. The change is made when the
+gateway starts. A gateway older than this version, including 1.2.0, cannot open the store after
+this upgrade: it refuses with `schema newer than gateway`. Back up the store first
+([section 7](#7-back-up-the-store)), then start the new version, and do not run an older one
+against the store again.
+
+**The store schema was version 8** (`PRAGMA user_version`). Version 8 adds
 `hook_events.duration_ms`, the run time a hook reports for a tool call. It is NULL on rows
 stored before this version and on hooks that send none. It also adds a partial index on
 `effects` for file changes, which a file's history across sessions reads. The change is made
@@ -403,6 +417,8 @@ There are three ways to run it:
 - A call, hook event, or file or network change with no session goes by its own time.
 - Shared text (prompts, replies, file copies) is deleted only when nothing left refers to
   it. A prompt that a kept session still uses stays.
+- A call that a cleanup removed from a Claude app session does not come back when that
+  session's file is read again, even though the file still holds it.
 - You choose only the age. There is no way to delete one session by name.
 
 **Space.**
