@@ -23,6 +23,29 @@
 - **D11** (2026-12-31) — A missing HTTP status is stored as 0, which readers already show as "—".
 - **D12** (2026-12-31) — The request and response of a file call are kept as JSON bodies like any other,
   so search, export, dump and cleanup need no second way.
+- **D13** (2026-12-31) — Lines with another entrypoint than the app's are never stored as calls: a session
+  that also ran in a terminal has those calls from the proxy already. They still help to rebuild.
+- **D14** (2026-12-31) — A session whose file is refused (outside the folders, not a regular file, too
+  large) says so on its page and names `ui.accounts`, since else its answers would be missing in silence.
+- **D15** (2026-12-31) — A call's own id is made from the client and the provider's message id, not from
+  the session: reading a file again, or a file that repeats an earlier session's lines, makes the same
+  call. A failed call without a message id uses its line's id.
+- **D16** (2026-12-31) — After a start the gateway reads on in the files of app sessions with a hook in the
+  last 24 hours, so calls made while it was down are taken without a new hook.
+- **D17** (2026-12-31) — Until a turn's last call is stored, its answer is the text of its Stop hook, marked
+  as such; the call takes its place. Nothing about it is stored twice.
+- **D18** (2026-12-31) — Once a session's file is not understood, the session shows no token or cost total,
+  also when earlier calls were read: a sum of those would be a partial number. Each earlier call keeps its
+  own, and the totals of a range still count them.
+- **D19** (2026-12-31) — `app-hook` always reads stdin to its end, so the app never writes to a closed pipe;
+  it has 900 ms for the work and leaves after 950 ms. All 16 events of the http hooks are used, not async.
+- **D20** (2026-12-31) — The user's settings file is edited as text. Install changes nothing when it is not
+  valid JSON, has a key twice or a wrong type, is a broken or read-only link, or changed since the plan.
+  → ADR-0026
+- **D21** (2026-12-31) — When install's own state is lost but the hooks are there, recording counts as on.
+  Uninstall then leaves the emptied lists, since it cannot know who made them.
+- **D22** (2026-12-31) — Doctor: missing hooks are a failure, off is a pass, and the version line never fails.
+- **D23** (2026-12-31) — The hooks are of type command, for the app only. → ADR-0032
 
 ## Notes
 ### Can the request be rebuilt? (2026-12-31)

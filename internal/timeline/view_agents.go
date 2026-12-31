@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/cost"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // Who made each call (spec 070): the main agent, or one named sub-agent. The rules, first
@@ -840,6 +842,12 @@ func (b *builder) totalsOf(calls []*vcall, tools []*vtool) Totals {
 	return t
 }
 
+// UnknownTokens is the total of a session whose file is no longer understood: a sum of only the
+// calls read before that would look like the session's.
+func UnknownTokens(calls int) TokenLine {
+	return TokenLine{Incomplete: true, Cost: cost.Total{NoUsage: max(1, calls)}.JSON()}
+}
+
 func tokenLine(usages []CallUsage) TokenLine {
 	sum := Summarize(usages).Total
 	return TokenLine{Input: sum.Input.Value, Output: sum.Output.Value, CacheWrite: sum.CacheWrite.Value,
@@ -873,6 +881,9 @@ func (b *builder) splitTotals() {
 		s.Subagents.RunMS += a.totals.RunMS
 		s.Subagents.ModelMS += a.totals.ModelMS
 		s.Subagents.ToolMS += a.totals.ToolMS
+	}
+	if b.in.Source.ReadState == store.ReadUnknown {
+		s.Main.Tokens, s.Subagents.Tokens = UnknownTokens(len(mainCalls)), UnknownTokens(len(subCalls))
 	}
 	b.split = s
 }

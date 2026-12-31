@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // maxLook is how many "Needs a look" items show before "and N more".
@@ -108,6 +109,9 @@ func (b *builder) overview(v *View) {
 	o.Context.Last = v.Context.Now
 
 	o.Tokens = tokenLine(usages)
+	if b.in.Source.ReadState == store.ReadUnknown {
+		o.Tokens = UnknownTokens(len(usages))
+	}
 
 	v.SideCalls = []SideCall{}
 	namer, _ := b.in.Rules.(SideCallNamer)

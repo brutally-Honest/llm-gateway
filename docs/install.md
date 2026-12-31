@@ -287,8 +287,8 @@ Without a terminal, use a flag:
 **What is added.** One hook for each event the gateway reads from Claude Code, such as before and
 after a tool, when a turn stops and when a session ends. Each hook runs the gateway's own
 `app-hook` command, with the gateway's address and the identity token file. Install owns only
-those entries; a hook of your own stays as it is. The desktop app reads this file only when it has
-the same `CLAUDE_CONFIG_DIR` as your shell.
+those entries; a hook of your own stays as it is. If you use
+`CLAUDE_CONFIG_DIR`, the app must run with the same one; that was not tested.
 
 **Changing the file.** Install shows the change first, keeps a backup beside the file
 (`settings.json.bak`, or `.bak.1` and so on when that name is taken), keeps the key order,
@@ -310,7 +310,7 @@ inside one of those folders.
 - Normal chats, Cowork, and SSH, WSL and cloud sessions.
 - Sessions, and parts of sessions, from before recording was turned on.
 - The request as Claude Code sent it. The gateway rebuilds it from the session file, so headers
-  and the exact bytes are not known. The session page says which requests are rebuilt.
+  and the exact bytes are not known. The page of a call says that its request is rebuilt.
 
 The desktop app's behaviour and the Claude Code versions this was tested with are in
 [clients/claude-desktop.md](clients/claude-desktop.md). The decisions are in
