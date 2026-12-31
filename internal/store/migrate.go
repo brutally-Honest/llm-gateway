@@ -223,7 +223,8 @@ CREATE INDEX effects_file_changes ON effects(root, path, at) WHERE kind = 'file_
 	// pruned_before is the latest cutoff a cleanup removed a session with, for a session that had
 	// no row here at that time.
 	// session_files holds how far each file of such a session was read, by agent ('' for the
-	// main agent) and not by path, and a hash of the bytes before that place.
+	// main agent) and not by path, a hash of the bytes before that place, and whether it was
+	// understood: read_state is the worst of them.
 	`
 ALTER TABLE exchanges ADD COLUMN origin TEXT NOT NULL DEFAULT 'proxy';
 ALTER TABLE exchanges ADD COLUMN response_id TEXT;
@@ -255,6 +256,7 @@ CREATE TABLE session_files (
   agent_id     TEXT NOT NULL,
   read_to      INTEGER NOT NULL,
   mark         TEXT NOT NULL,
+  state        TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (principal_id, client, session_key, agent_id)
 ) WITHOUT ROWID;
 `,

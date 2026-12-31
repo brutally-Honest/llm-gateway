@@ -1,7 +1,9 @@
 package store_test
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"path/filepath"
 	"testing"
 	"time"
@@ -178,5 +180,41 @@ func TestPrune_KeepsRemovedCallsAway(t *testing.T) {
 	}
 	if v, _, err := c.SessionSource(store.SessionIdent{Principal: "local", Client: "cc", Key: "new"}); err != nil || v.Since != cutoff.UnixNano() {
 		t.Errorf("new: since = %d, %v; want the cutoff %d", v.Since, err, cutoff.UnixNano())
+	}
+}
+
+// AC12: the content of a call that is left out never reaches the store, and a file read again
+// from its start brings back nothing a cleanup was asked to remove.
+func TestSaveFileRead_LeavesNothingOfASkippedCall(t *testing.T) {
+	dir := t.TempDir()
+	s, r := openBoth(t, dir)
+	at := time.Unix(1_700_000_000, 0)
+	id := store.SessionIdent{Principal: "local", Client: "cc", Key: "k"}
+	if err := s.SaveHook(t.Context(), appHook("k", at, core.PhasePrompt)); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"secret":"from before"}`)
+	call := fileCall("k", "early", at.Add(-time.Minute))
+	call.Exchange.Response = core.Body{Chunks: [][]byte{body}, Size: int64(len(body))}
+	if saved, err := s.SaveFileRead(t.Context(), store.FileRead{Session: id, Calls: []store.FileCall{call}}); err != nil || len(saved) != 0 {
+		t.Fatalf("saved %v, %v", saved, err)
+	}
+	sum := sha256.Sum256(body)
+	if b, err := r.Content(hex.EncodeToString(sum[:])); err == nil {
+		t.Errorf("the content is stored: %s", b)
+	}
+	// A cleanup of another session, which is older.
+	if err := s.SaveHook(t.Context(), appHook("old", at.Add(-time.Hour), core.PhasePrompt)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveHook(t.Context(), appHook("k", at.Add(time.Hour), core.PhasePrompt)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Prune(t.Context(), at.Add(time.Minute), store.PruneOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	read := store.FileRead{Session: id, Again: true, Calls: []store.FileCall{fileCall("k", "one", at), fileCall("k", "two", at.Add(time.Hour))}}
+	if saved, err := s.SaveFileRead(t.Context(), read); err != nil || len(saved) != 1 || saved[0] != "two" {
+		t.Errorf("saved %v, %v", saved, err)
 	}
 }

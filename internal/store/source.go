@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -77,10 +78,50 @@ type FileRead struct {
 	// ClientVersion and State are kept as they were when "".
 	ClientVersion string
 	State         string
+	// Again says the file is read from its start although it was read before: it was replaced or
+	// cut. What any cleanup so far was asked to remove is then left out.
+	Again bool
 }
 
 // ErrNoSource is a file read for a session no hook event has announced.
 var ErrNoSource = errors.New("session has no source")
+
+// sourceSince is the time from which a session's calls are taken.
+func sourceSince(ctx context.Context, q rowQuerier, id []any, again bool) (since int64, err error) {
+	var pruned int64
+	err = q.QueryRowContext(ctx, `SELECT since, COALESCE((SELECT pruned_before FROM prune_state WHERE id = 1), 0)
+		FROM session_sources WHERE principal_id = ? AND client = ? AND session_key = ?`, id...).Scan(&since, &pruned)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNoSource
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read session source: %w", err)
+	}
+	if again {
+		since = max(since, pruned)
+	}
+	return since, nil
+}
+
+// takesCall says whether a call is new and not older than since. It looks by the call's own id
+// too: a failed call has no id of the provider.
+func takesCall(ctx context.Context, q rowQuerier, c FileCall, since int64) (bool, error) {
+	ex := c.Exchange
+	if max(ex.Start.UnixNano(), ex.End.UnixNano()) < since {
+		return false, nil
+	}
+	var there bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_id = ?1)
+		OR EXISTS (SELECT 1 FROM exchanges WHERE principal_id = ?2 AND client = ?3 AND response_id = ?4)`,
+		ex.RequestID, ex.PrincipalID, ex.Client, nullString(responseID(c.Events))).Scan(&there); err != nil {
+		return false, fmt.Errorf("look for the call: %w", err)
+	}
+	return !there, nil
+}
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
 
 // SaveFileRead stores what a read found and how far it got in one transaction, so a crash
 // between the two can neither lose a call nor store it twice. A call is left out when a call
@@ -88,41 +129,54 @@ var ErrNoSource = errors.New("session has no source")
 // it ended before the session's since: a cleanup raises that under the same write lock. It
 // returns the request ids of the calls it stored.
 func (s *Store) SaveFileRead(ctx context.Context, r FileRead) (saved []string, err error) {
+	id := []any{r.Session.Principal, r.Session.Client, r.Session.Key}
+	// What is left out is found before anything is written, so its content never reaches the
+	// store; under the write lock it is looked at again.
+	since, err := sourceSince(ctx, s.db, id, r.Again)
+	if err != nil {
+		return nil, s.counted(fmt.Errorf("store %s: %w", s.path, err))
+	}
+	calls := make([]FileCall, 0, len(r.Calls))
+	for _, c := range r.Calls {
+		take, err := takesCall(ctx, s.db, c, since)
+		if err != nil {
+			return nil, s.counted(fmt.Errorf("store %s: %w", s.path, err))
+		}
+		if take {
+			calls = append(calls, c)
+		}
+	}
 	var items []content
-	rows := make([]exchangeInsert, len(r.Calls))
-	parsed := make([][]content, len(r.Calls))
-	for i, c := range r.Calls {
+	rows := make([]exchangeInsert, len(calls))
+	parsed := make([][]content, len(calls))
+	own := make([][]content, len(calls))
+	for i, c := range calls {
+		from := len(items)
 		if rows[i], err = exchangeRow(c.Exchange, &items); err != nil {
 			return nil, s.counted(fmt.Errorf("store %s: %w", s.path, err))
 		}
 		parsed[i] = parsedContent(c.Contents)
 		items = append(items, parsed[i]...)
+		own[i] = slices.Clone(items[from:])
 	}
-	id := []any{r.Session.Principal, r.Session.Client, r.Session.Key}
 	err = s.counted(s.write(ctx, items, func(tx *sql.Tx) error {
 		saved = saved[:0]
-		var since int64
-		err := tx.QueryRowContext(ctx, `SELECT since FROM session_sources
-			WHERE principal_id = ? AND client = ? AND session_key = ?`, id...).Scan(&since)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNoSource
-		}
+		since, err := sourceSince(ctx, tx, id, r.Again)
 		if err != nil {
-			return fmt.Errorf("read session source: %w", err)
+			return err
 		}
-		for i, c := range r.Calls {
+		for i, c := range calls {
 			ex := c.Exchange
-			if max(ex.Start.UnixNano(), ex.End.UnixNano()) < since {
-				continue
+			take, err := takesCall(ctx, tx, c, since)
+			if err != nil {
+				return err
 			}
-			// By the call's own id too: a failed call has no id of the provider.
-			var there bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_id = ?1)
-				OR EXISTS (SELECT 1 FROM exchanges WHERE principal_id = ?2 AND client = ?3 AND response_id = ?4)`,
-				ex.RequestID, ex.PrincipalID, ex.Client, nullString(responseID(c.Events))).Scan(&there); err != nil {
-				return fmt.Errorf("look for the call: %w", err)
-			}
-			if there {
+			if !take { // stored or cleaned up a moment ago: its content goes with the next cleanup
+				for _, it := range own[i] {
+					if _, err := tx.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (SELECT ? AS h)`+queueTail, it.hash); err != nil {
+						return fmt.Errorf("queue call content: %w", err)
+					}
+				}
 				continue
 			}
 			if err := rows[i].insert(ctx, tx); err != nil {
@@ -134,18 +188,27 @@ func (s *Store) SaveFileRead(ctx context.Context, r FileRead) (saved []string, e
 			saved = append(saved, ex.RequestID)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO session_files
-			(principal_id, client, session_key, agent_id, read_to, mark) VALUES (?, ?, ?, ?, ?, ?)
+			(principal_id, client, session_key, agent_id, read_to, mark, state) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (principal_id, client, session_key, agent_id)
-			DO UPDATE SET read_to = excluded.read_to, mark = excluded.mark`,
-			append(id, r.Agent, r.Place.ReadTo, r.Place.Mark)...); err != nil {
+			DO UPDATE SET read_to = excluded.read_to, mark = excluded.mark,
+				state = CASE WHEN excluded.state = '' THEN state ELSE excluded.state END`,
+			append(id, r.Agent, r.Place.ReadTo, r.Place.Mark, r.State)...); err != nil {
 			return fmt.Errorf("keep the place in the session file: %w", err)
+		}
+		// One file that is not understood, or not read, means calls are missing.
+		var state string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT state FROM session_files
+			WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3 AND state <> ''
+			ORDER BY CASE state WHEN ?4 THEN 0 WHEN ?5 THEN 1 ELSE 2 END LIMIT 1), '')`,
+			append(id, ReadUnknown, ReadRefused)...).Scan(&state); err != nil {
+			return fmt.Errorf("read session file states: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE session_sources SET rev = rev + 1,
 			client_version = CASE WHEN ?4 = '' THEN client_version ELSE ?4 END,
 			read_state = CASE WHEN ?5 = '' THEN read_state ELSE ?5 END
 			WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
 				AND ((?4 <> '' AND client_version <> ?4) OR (?5 <> '' AND read_state <> ?5))`,
-			append(id, r.ClientVersion, r.State)...); err != nil {
+			append(id, r.ClientVersion, state)...); err != nil {
 			return fmt.Errorf("update session source: %w", err)
 		}
 		return nil
