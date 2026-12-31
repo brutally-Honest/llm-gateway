@@ -79,18 +79,19 @@ data by hand; see [section 6](#6-cleanup).
 **The store schema is version 9** (`PRAGMA user_version`). Version 9 adds an `origin` to each
 call, `proxy` for a call that went through the gateway or `session_file` for a call read from a
 Claude app session's file (see [architecture.md](architecture.md#a-claude-app-session)). Calls stored
-before this version are all `proxy`, and nothing else in them changes. Version 9 also adds the
+before 1.3.0 are all `proxy`, and nothing else in them changes. Version 9 also adds the
 provider's reply id, which keeps one call from being stored twice, and two tables for the app
 sessions: how far each session file was read, and when a cleanup last removed a session's calls.
 A call that a cleanup removed does not come back from its file. The change is made when the
-gateway starts. A gateway older than this version, including 1.2.0, cannot open the store after
-this upgrade: it refuses with `schema newer than gateway`. Back up the store first
+gateway starts. A gateway older than 1.3.0 cannot open the store after this upgrade. It
+does not start, and its log says `cannot open store`, with the reason `cannot open or migrate`; its
+read commands, such as `gateway sessions`, say `schema newer than gateway`. Back up the store first
 ([section 7](#7-back-up-the-store)), then start the new version, and do not run an older one
 against the store again.
 
 **The store schema was version 8** (`PRAGMA user_version`). Version 8 adds
 `hook_events.duration_ms`, the run time a hook reports for a tool call. It is NULL on rows
-stored before this version and on hooks that send none. It also adds a partial index on
+stored before 1.2.0 and on hooks that send none. It also adds a partial index on
 `effects` for file changes, which a file's history across sessions reads. The change is made
 when the gateway starts. A gateway older than 1.2.0 cannot open the store after this upgrade: it
 refuses with `schema newer than gateway`. Back up the store first

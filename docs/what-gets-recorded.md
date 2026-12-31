@@ -225,8 +225,8 @@ trims itself. Where the store lives and what is in it:
 ## Upgrading to store schema 9
 
 Version 9 of the store records where each call came from, so that calls read from the app's
-session files are kept apart. Back up the store before you upgrade, as for version 8 below. The
-steps are in [capture.md](capture.md#2-what-is-in-it) and [Back up the store](capture.md#7-back-up-the-store).
+session files are kept apart. A gateway older than 1.3.0 cannot open the store after the upgrade,
+so back up the store before you upgrade, as for version 8 below. The steps are in [capture.md](capture.md#2-what-is-in-it) and [Back up the store](capture.md#7-back-up-the-store).
 
 ## Upgrading to store schema 8
 

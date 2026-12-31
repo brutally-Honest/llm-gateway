@@ -7,9 +7,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-**After this upgrade an older gateway cannot open your store.** This version changes the store to
-schema 9 the first time it starts, and an older gateway then refuses it (`schema newer than
-gateway`). Make a copy first: [Back up the store](docs/capture.md#7-back-up-the-store). To go
+## [1.3.0] - 2026-12-31
+
+**After this upgrade an older gateway cannot open your store.** 1.3.0 changes the store to
+schema 9 the first time it starts. An older gateway then does not start: its log says `cannot open
+store`, and its read commands say `schema newer than gateway`. Make a copy first: [Back up the store](docs/capture.md#7-back-up-the-store). To go
 back to an older version, put that copy in place of the store. Then upgrade, run
 `gateway install`, and open a new terminal.
 
@@ -30,7 +32,7 @@ back to an older version, put that copy in place of the store. Then upgrade, run
 
 ### Changed
 - Calls from the desktop app's Code tab are kept with their origin, `proxy` or `session_file`.
-  Calls stored before this version are all `proxy`.
+  Calls stored before 1.3.0 are all `proxy`.
 - A call that a cleanup removed from an app session does not come back when its session file is
   read again.
 - [What gets recorded](docs/what-gets-recorded.md#what-bypasses-the-gateway) no longer lists the
@@ -417,7 +419,8 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
-[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.3.0
 [1.2.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.2.0
 [1.1.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.1.0
 [1.0.1]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.0.1
