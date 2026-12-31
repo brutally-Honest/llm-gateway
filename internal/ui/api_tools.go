@@ -28,10 +28,12 @@ type ToolStat struct {
 	TotalMS   *int64 `json:"total_ms"`
 }
 
-// ToolsQuery asks for the tool stats since a time, of every session or of one account's.
+// ToolsQuery asks for the tool stats since a time, of every session or of those of one
+// account, one source, or both.
 type ToolsQuery struct {
 	Since   time.Time
 	Account string
+	Source  string
 }
 
 // ToolsPage is the tool stats of a range (GET /api/tools).
@@ -77,7 +79,7 @@ func (d Deps) Tools(ctx context.Context, q ToolsQuery) (ToolsPage, error) {
 	if err != nil {
 		return ToolsPage{}, err
 	}
-	in, err := d.inAccount(ctx, c, q.Since.UnixNano(), q.Account)
+	in, err := d.inPicked(ctx, c, q.Since.UnixNano(), picked{q.Account, q.Source})
 	if err != nil {
 		return ToolsPage{}, err
 	}
@@ -322,13 +324,13 @@ func mountTools(api chi.Router, d Deps) {
 }
 
 func (d Deps) getTools(w http.ResponseWriter, r *http.Request) {
-	since, account, ok := rangeQuery(w, r)
+	since, p, ok := rangeQuery(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	page, err := d.Tools(ctx, ToolsQuery{Since: since, Account: account})
+	page, err := d.Tools(ctx, ToolsQuery{Since: since, Account: p.account, Source: p.source})
 	if err != nil {
 		writeStoreErr(w, d.whileReading(err))
 		return

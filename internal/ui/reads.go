@@ -42,11 +42,13 @@ func sinceText(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 const MaxSessions = 500
 
 // SessionsQuery asks for the sessions whose last activity is at or after Since, newest first,
-// at most Limit of them, and never more than MaxSessions; with Account, only that account's.
+// at most Limit of them, and never more than MaxSessions; with Account, only that account's, and
+// with Source (terminal or app), only that source's.
 type SessionsQuery struct {
 	Since   time.Time
 	Limit   int
 	Account string
+	Source  string
 }
 
 // SessionsList is the answer of Sessions: the rows as GET /api/sessions gives them, and how
@@ -68,7 +70,7 @@ func (d Deps) Sessions(ctx context.Context, q SessionsQuery) (SessionsList, erro
 	}
 	since := q.Since.UnixNano()
 	rows = rows[:sort.Search(len(rows), func(i int) bool { return rows[i].Last < since })]
-	in, err := d.inAccount(ctx, c, since, q.Account)
+	in, err := d.inPicked(ctx, c, since, picked{q.Account, q.Source})
 	if err != nil {
 		return SessionsList{}, err
 	}

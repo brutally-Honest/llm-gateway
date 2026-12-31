@@ -40,10 +40,12 @@ type ModelCost struct {
 	CostSplit
 }
 
-// CostsQuery asks for the cost by model since a time, of every call or of one account's sessions.
+// CostsQuery asks for the cost by model since a time, of every call or of the sessions of
+// one account, one source, or both.
 type CostsQuery struct {
 	Since   time.Time
 	Account string
+	Source  string
 }
 
 // CostsPage is the cost by model of a range (GET /api/costs). Total.Total is what
@@ -95,7 +97,7 @@ func (d Deps) Costs(ctx context.Context, q CostsQuery) (CostsPage, error) {
 	if err != nil {
 		return CostsPage{}, err
 	}
-	in, err := d.inAccount(ctx, c, q.Since.UnixNano(), q.Account)
+	in, err := d.inPicked(ctx, c, q.Since.UnixNano(), picked{q.Account, q.Source})
 	if err != nil {
 		return CostsPage{}, err
 	}
@@ -192,13 +194,13 @@ func (d Deps) subagentCalls(c *store.CtxReader, exs []store.ExchangeStub) (map[s
 func mountCosts(api chi.Router, d Deps) { api.Get("/costs", d.getCosts) }
 
 func (d Deps) getCosts(w http.ResponseWriter, r *http.Request) {
-	since, account, ok := rangeQuery(w, r)
+	since, p, ok := rangeQuery(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := storeCtx(r)
 	defer cancel()
-	page, err := d.Costs(ctx, CostsQuery{Since: since, Account: account})
+	page, err := d.Costs(ctx, CostsQuery{Since: since, Account: p.account, Source: p.source})
 	if err != nil {
 		writeStoreErr(w, d.whileReading(err))
 		return
