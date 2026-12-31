@@ -342,6 +342,9 @@ type Turn struct {
 	StartNS    int64 `json:"-"`
 	ToolOnlyMS int64 `json:"-"`
 	HooksOnly  bool  `json:"hooks_only,omitempty"`
+	// CallsUnread marks a HooksOnly turn of a session whose calls come from its file: they were
+	// not read yet, or could not be, which is not the same as none.
+	CallsUnread bool `json:"calls_unread,omitempty"`
 	// Background marks a turn the client started itself to hand the model a finished
 	// background task's result: its prompt is that notice, not text the user typed (018).
 	Background bool         `json:"background,omitempty"`

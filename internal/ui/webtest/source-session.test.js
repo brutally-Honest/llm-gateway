@@ -47,3 +47,11 @@ test("aCallReadFromAFileShowsNoHeadersAndWhatIsNotKnown", () => {
   for (const want of ["method and path not known", "Read from a file.", "The request is not recorded: a message is not in the file."]) assert.ok(said.includes(want), want);
   for (const not of ["Request headers", "Response headers", "sent in one piece", "in full"]) assert.ok(!said.includes(not), not);
 });
+
+test("aTurnWhoseCallsAreNotReadIsNotOneWithoutCalls", () => {
+  const page = createSessionPage({ callHref: () => "#" });
+  page.setView(view({ source: "app", calls: 0 }, { answer_source: "hook", hooks_only: true, calls_unread: true }));
+  assert.ok(!/no model calls/i.test(textOf(page.el)));
+  page.setView(view({ calls: 0 }, { hooks_only: true }));
+  assert.ok(/no model calls/i.test(textOf(page.el)));
+});

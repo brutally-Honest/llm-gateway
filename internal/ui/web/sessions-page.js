@@ -50,7 +50,7 @@ export function rowCells(s) {
   const changes = join([nonZero(e.changed ?? 0, "file"), nonZero(l.commands ?? 0, "command"), nonZero(e.sites ?? 0, "site")]);
   const toolLine = tools.total ? `${plural(tools.total, "tool call")}${tools.failed ? `, ${num(tools.failed)} failed` : ""}` : "";
   const calls = hooksOnly
-    ? [termHelp("no-model-calls"), toolLine]
+    ? [s.calls_unread ? "Its model calls are not read yet." : termHelp("no-model-calls"), toolLine]
     : [nonZero(l.main_calls ?? s.model_calls ?? 0, "model call"), toolLine, nonZero(l.side_calls ?? 0, "side call")];
   // the account comes with the row's facts, so a pending row has none (spec 064). It comes first
   // and as its name alone (074); "unknown" alone would not say what is not known

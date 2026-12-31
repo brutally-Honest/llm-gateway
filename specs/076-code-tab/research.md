@@ -57,6 +57,12 @@
   small file could ask for a huge one.
 - **D28** (2026-12-31) — Install writes its state before it adds hooks to the user's file, so a run that is
   stopped between the two still knows what is its own.
+- **D29** (2026-12-31) — With Terminal or App picked, what is tied to no session is left out of the page and
+  of the list's JSON; runs that missed the gateway are shown under every pick.
+- **D30** (2026-12-31) — A session or turn whose calls are not read yet says so and never "No model calls":
+  the gateway does not know that there were none.
+- **D31** (2026-12-31) — Below 1400 px the switch wraps with the account and the range. Its place is kept
+  while it is unseen, like the account's, so nothing moves with the first app session.
 
 ## Notes
 ### Can the request be rebuilt? (2026-12-31)

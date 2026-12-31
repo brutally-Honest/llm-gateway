@@ -193,7 +193,7 @@ type sessionSet func(store.SessionIdent) bool
 // has reports whether the set counts what is tied to id, whose Key is "" for no session.
 func (s sessionSet) has(id store.SessionIdent) bool { return s == nil || id.Key != "" && s(id) }
 
-// Picked narrows a read to the sessions of one account, of one source, or both; the zero value is
+// picked narrows a read to the sessions of one account, of one source, or both; the zero value is
 // every one, what is tied to no session included.
 type picked struct{ account, source string }
 

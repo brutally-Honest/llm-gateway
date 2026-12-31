@@ -249,3 +249,30 @@ func TestSource_ExportNamesTheOrigin(t *testing.T) {
 		}
 	}
 }
+
+// 076 AC15: a session whose file is not understood has no totals in its row, only calls.
+func TestSource_NotUnderstoodHasNoTotals(t *testing.T) {
+	e := sourceEnv(t)
+	id := store.SessionIdent{Principal: core.PrincipalLocal, Client: "cc", Key: "a"}
+	row := func() sessionSummary {
+		t.Helper()
+		c := e.d.Reader.WithContext(t.Context())
+		src, err := rowSourceOf(c, store.SessionRow{PrincipalID: id.Principal, Client: id.Client, SessionKey: id.Key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := int64(40)
+		s := sessionSummary{Usage: usageJSON{Calls: 2, Reporting: 2, Input: counterJSON{Value: &v}}}
+		s.from(src)
+		return s
+	}
+	if s := row(); s.Usage.Input.Value == nil {
+		t.Errorf("before: %+v", s.Usage)
+	}
+	if _, err := e.s.SaveFileRead(t.Context(), store.FileRead{Session: id, State: store.ReadUnknown}); err != nil {
+		t.Fatal(err)
+	}
+	if s := row(); s.Usage.Input.Value != nil || !s.Usage.Incomplete || s.Usage.Cost.Priced != 0 || s.Usage.Calls != 2 {
+		t.Errorf("after: %+v", s.Usage)
+	}
+}

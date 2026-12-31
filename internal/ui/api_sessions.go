@@ -141,6 +141,19 @@ type rowSource struct {
 	// CallsUnread marks a session with no call whose file was not read, or not understood: it is
 	// not known to have made no model call.
 	CallsUnread bool `json:"calls_unread,omitempty"`
+	// notUnderstood says that calls of the session's file could not be read.
+	notUnderstood bool
+}
+
+// from sets where the row's session ran. The row then has no totals when its file was not
+// understood, as on the session's page: a sum of what was read would look like all of it.
+func (s *sessionSummary) from(v rowSource) {
+	s.rowSource = v
+	if v.notUnderstood {
+		u := usageJSON{Calls: s.Usage.Calls, Missing: s.Usage.Calls, Incomplete: true}
+		u.Cost = timeline.UnknownTokens(s.Usage.Calls).Cost
+		s.Usage = u
+	}
 }
 
 // rowSourceOf reads where a row's session ran.
@@ -150,7 +163,7 @@ func rowSourceOf(c *store.CtxReader, row store.SessionRow) (rowSource, error) {
 		return rowSource{}, err
 	}
 	return rowSource{Source: v.Source, ClientVersion: v.ClientVersion,
-		CallsUnread: row.HooksOnly && v.ReadState != store.ReadOK}, nil
+		CallsUnread: row.HooksOnly && v.ReadState != store.ReadOK, notUnderstood: v.ReadState == store.ReadUnknown}, nil
 }
 
 // plainSummary marshals as the struct's fields, without MarshalJSON.
@@ -519,9 +532,11 @@ func (d Deps) summarizeRows(ctx context.Context, c *store.CtxReader, ids []strin
 			return nil, nil, err
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
-		if sum.rowSource, err = rowSourceOf(c, row); err != nil {
+		src, err := rowSourceOf(c, row)
+		if err != nil {
 			return nil, nil, err
 		}
+		sum.from(src)
 		sum.Models = inListOrder(sum.Models, memo.row.models)
 		// a session's title follows 016's rule, so a row never shows its key (017 AC1)
 		if memo.row.title != "" {
@@ -647,7 +662,7 @@ func (d Deps) summarizeRowsNoWait(ctx context.Context, c *store.CtxReader, ids [
 			continue
 		}
 		sum := buildSummary(ids[i], row, memo.stats, memo.digest, now)
-		sum.rowSource = src
+		sum.from(src)
 		sum.Models = inListOrder(sum.Models, memo.row.models)
 		if memo.row.title != "" {
 			sum.Title = memo.row.title

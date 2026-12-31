@@ -437,9 +437,10 @@ export function createSessionPage(ctx = {}) {
       if (t.end) mark(t.end.word === "ended by error" ? "bad" : "ok", t.end.glyph, t.end.word);
       const unknown = command && !(t.steps || []).length;
       const sentWith = promptSentWith(t, view.turns);
-      const turnTime = el("span", "tm", t.hooks_only ? "no model calls" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
+      const turnTime = el("span", "tm", t.calls_unread ? "not known yet" : t.hooks_only ? "no model calls" : sentWith ? "before this prompt" : unknown ? "not reported" : dur(t.clock_ms ?? 0));
       if (sentWith) turnTime.title = `It reached the agent together with turn ${sentWith.n}`;
-      if (t.hooks_only) turnTime.title = termHelp("turn-no-calls");
+      if (t.calls_unread) turnTime.title = "Its model calls are not read yet.";
+      else if (t.hooks_only) turnTime.title = termHelp("turn-no-calls");
       else if (t.running) railClocks.set(t.n, turnTime);
       meta.append(turnTime);
       const prompt = el("span", "p", t.title || t.prompt || "(no prompt text)");
@@ -548,7 +549,7 @@ export function createSessionPage(ctx = {}) {
     if (title.h1.title !== name) title.h1.title = name;
     const want = [];
     if ((o.status || {}).word === "active") want.push(activeMark);
-    if (o.calls === 0 && (view.turns || []).length) want.push(noCallsMark);
+    if (o.calls === 0 && !o.source && (view.turns || []).length) want.push(noCallsMark);
     reconcile(marks, want);
   }
 
@@ -604,7 +605,7 @@ export function createSessionPage(ctx = {}) {
     const items = [];
     const cost = totalCost((o.tokens || {}).cost);
     const noCalls = o.calls === 0;
-    items.push({ key: "cost", cls: "first", value: noCalls ? "—" : cost.text, label: `${LABEL_LONG} cost`, title: noCalls ? "No model calls, so no cost is known." : `${cost.title}\nSide calls included.` });
+    items.push({ key: "cost", cls: "first", value: noCalls ? "—" : cost.text, label: `${LABEL_LONG} cost`, title: noCalls ? (o.source ? "Its model calls are not read, so no cost is known." : "No model calls, so no cost is known.") : `${cost.title}\nSide calls included.` });
 
     const sig = JSON.stringify(shownLook.kinds);
     if (!lookMark || lookMark.sig !== sig) lookMark = { sig, node: lookChips(shownLook.kinds) };

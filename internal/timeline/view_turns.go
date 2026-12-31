@@ -95,6 +95,7 @@ func (b *builder) renderTurn(vt *vturn) {
 		t.Models = turnModels(mains)
 	}
 	b.turnTimes(vt, mains)
+	vt.t.CallsUnread = vt.t.HooksOnly && b.fromFile()
 	b.hookReply(vt)
 	if t.Command != nil && !t.Command.Waited {
 		t.Command.Replied = t.AnswerCall != 0

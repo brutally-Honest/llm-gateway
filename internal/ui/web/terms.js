@@ -36,7 +36,7 @@ const WORDS = {
   step: { label: "Step", text: "One model call of a turn, with the tool calls it asked for." },
   subagent: { label: "Subagent", text: "A helper that an agent started for one task. Its calls are kept apart from the main agent's." },
   "side-call": { label: "Side call", text: "A call the agent makes for itself, such as naming the session or shortening a long conversation. It counts in the cost." },
-  terminal: { label: "Terminal", text: "A session in a terminal or an editor. Its calls pass through the gateway." },
+  terminal: { label: "Terminal", text: "A session in a terminal. Its calls pass through the gateway." },
   app: { label: "App", text: "A session in a desktop app's code tab. Its calls do not pass through the gateway: answers and tokens are read from the session file the agent writes, and network connections are not recorded." },
   rebuilt: { label: "Rebuilt", text: "A request of an app session, put together from the session file. It says what was sent, but is not the exact bytes: headers are not in it." },
   context: { label: "Context", text: "What the model was sent in a call, in tokens. It usually grows during a session." },
