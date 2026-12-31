@@ -32,6 +32,7 @@
   call. A failed call without a message id uses its line's id.
 - **D16** (2026-12-31) — After a start the gateway reads on in the files of app sessions with a hook in the
   last 24 hours, so calls made while it was down are taken without a new hook.
+  The last reply is taken once the file has not changed for a minute, since its Stop hook may be lost.
 - **D17** (2026-12-31) — Until a turn's last call is stored, its answer is the text of its Stop hook, marked
   as such; the call takes its place. Nothing about it is stored twice.
 - **D18** (2026-12-31) — Once a session's file is not understood, the session shows no token or cost total,

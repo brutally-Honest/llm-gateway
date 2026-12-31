@@ -40,7 +40,7 @@ func startSessionFiles(st *store.Store, roots []string, stored func(capture.Comm
 	}
 	for _, h := range last {
 		rd.Notify(sessionfile.Event{Session: h.Session, Phase: core.HarnessPhase(h.Phase),
-			Files: claudecode.Profile{}.HarnessFiles(h.Payload)})
+			Files: claudecode.Profile{}.HarnessFiles(h.Payload), MissedEnd: true})
 	}
 	return rd
 }

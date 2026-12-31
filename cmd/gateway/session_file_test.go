@@ -177,3 +177,55 @@ func sessionIDOf(t *testing.T, page, key string) string {
 	t.Fatal("the session is not in the list")
 	return ""
 }
+
+// Spec 076 AC8, AC9: what the app did while the gateway was down is read when it starts again,
+// without a new hook, and nothing twice.
+func TestRun_AppSessionWhileDown(t *testing.T) {
+	config, dir := t.TempDir(), t.TempDir()
+	env := captureEnv(dir, jsonUpstream(t), map[string]string{"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", claudecode.ConfigDirEnv: config})
+	const key = "22222222-2222-4222-8222-222222222222"
+	path := filepath.Join(config, "projects", "shop", key+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := appsession.New(key, "", time.Now().Add(time.Second))
+	turn := func(prompt, id string) {
+		f.Prompt(prompt)
+		f.Call(appsession.Call{ID: id, Text: "Done " + id, Usage: appsession.Usage{Input: 5, Output: 5}})
+		if err := os.WriteFile(path, f.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := func(page string, want int) {
+		t.Helper()
+		var v sessionView
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			v = sessionView{}
+			if fetch(t, page+"/api/sessions/"+sessionIDOf(t, page, key)+"/view", &v); v.Overview.Calls >= want {
+				break
+			}
+		}
+		if v.Overview.Calls != want {
+			t.Fatalf("%d calls, want %d", v.Overview.Calls, want)
+		}
+	}
+	g, api := startCapturing(t, env, nil)
+	turn("one", "msg_1")
+	for _, name := range []string{"UserPromptSubmit", "Stop"} {
+		postAppHook(t, api, map[string]any{"hook_event_name": name, "session_id": key, "transcript_path": path, "prompt": "one", "last_assistant_message": "Done msg_1"})
+	}
+	calls("http://"+uiAddr(g), 1)
+	if code := g.stop(); code != exitOK {
+		t.Fatalf("exit %d", code)
+	}
+	turn("two", "msg_2")
+	turn("three", "msg_3")
+	// Its Stop event is lost, so the last reply is whole only because the file rests.
+	rested := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(path, rested, rested); err != nil {
+		t.Fatal(err)
+	}
+	g, _ = startCapturing(t, env, nil)
+	defer g.stop()
+	calls("http://"+uiAddr(g), 3)
+}

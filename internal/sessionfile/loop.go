@@ -25,6 +25,9 @@ const (
 	keepIdle = 30 * time.Minute
 	// maxAgentFiles is how many subagent files of one session are looked at.
 	maxAgentFiles = 1000
+	// restAfter is how long a file must be unchanged to take its last reply as whole when no
+	// event says that its turn ended.
+	restAfter = time.Minute
 )
 
 // Store is where the calls and the places go.
@@ -55,6 +58,8 @@ type Event struct {
 	Session store.SessionIdent
 	Phase   core.HarnessPhase
 	Files   core.HarnessFiles
+	// MissedEnd says that events may have been lost since this one, the end of a turn too.
+	MissedEnd bool
 }
 
 // job is a file waiting to be read. Events of one file that come together are one job.
@@ -63,6 +68,7 @@ type job struct {
 	reply string // the text the file must have before it is read for the last time
 	turn  bool   // the turn, or the subagent, has ended: read again until reply is there
 	last  bool   // the session has ended: no line comes after this
+	rest  bool   // the end of the turn may have been missed: take the last reply once the file rests
 	due   time.Time
 	until time.Time
 	step  time.Duration
@@ -119,6 +125,9 @@ func (rd *Reader) Notify(e Event) {
 		return
 	}
 	main, agent := fileKey{session: e.Session}, fileKey{e.Session, e.Files.AgentID}
+	if e.MissedEnd {
+		rd.add(main, job{path: e.Files.Session, rest: true})
+	}
 	switch e.Phase {
 	case core.PhasePreTool:
 		return // nothing is new since the event before it
@@ -149,7 +158,7 @@ func (rd *Reader) add(key fileKey, j job) {
 		if j.reply == "" {
 			j.reply = old.reply
 		}
-		j.turn, j.last = j.turn || old.turn, j.last || old.last
+		j.turn, j.last, j.rest = j.turn || old.turn, j.last || old.last, j.rest || old.rest
 	}
 	rd.jobs[key] = &j
 	rd.mu.Unlock()
@@ -188,7 +197,7 @@ func (rd *Reader) again(key fileKey, j *job, after time.Duration) {
 		if newer.reply == "" {
 			newer.reply = j.reply
 		}
-		newer.turn, newer.last = newer.turn || j.turn, newer.last || j.last
+		newer.turn, newer.last, newer.rest = newer.turn || j.turn, newer.last || j.last, newer.rest || j.rest
 		return
 	}
 	j.due = time.Now().Add(after)
@@ -241,7 +250,7 @@ func (rd *Reader) read(key fileKey, j *job) {
 		rd.again(key, j, 0) // behind the other files that wait
 		return
 	}
-	if key.agent == "" && j.turn && !j.agents {
+	if key.agent == "" && (j.turn || j.rest) && !j.agents {
 		j.agents = true
 		rd.agents(key.session, j)
 	}
@@ -249,6 +258,9 @@ func (rd *Reader) read(key fileKey, j *job) {
 		after := min(j.step, max(time.Until(j.until), time.Millisecond))
 		j.step *= 2
 		rd.again(key, j, after)
+	} else if j.rest && err == nil {
+		j.turn = false
+		rd.again(key, j, restAfter)
 	}
 }
 
@@ -261,7 +273,7 @@ func (rd *Reader) agents(id store.SessionIdent, j *job) {
 	}
 	for _, p := range paths[:min(len(paths), maxAgentFiles)] {
 		if agent := rd.cfg.Format.AgentID(p); agent != "" {
-			rd.add(fileKey{id, agent}, job{path: p, turn: j.last, last: j.last})
+			rd.add(fileKey{id, agent}, job{path: p, turn: j.last, last: j.last, rest: j.rest})
 		}
 	}
 }
@@ -312,6 +324,10 @@ func (rd *Reader) pass(key fileKey, j *job) (more, settled bool, err error) {
 		// The turn had a reply and the file has none it can be told by.
 		st.silent = over && !settled && j.reply != "" && seen.Calls == 0 && seen.Lines > 0
 		j.size = size
+	}
+	if !more && j.rest && time.Since(fi.ModTime()) >= restAfter {
+		st.parser.Flush()
+		st.settled, j.rest = st.parser.Seen().New, false
 	}
 	return more, settled, rd.save(rd.ctx, key, st, f)
 }
