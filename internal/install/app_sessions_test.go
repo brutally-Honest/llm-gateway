@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/appsession"
+	"github.com/brutally-honest/llm-gateway/internal/config"
 )
 
 // Recording the desktop app's sessions (spec 076 AC4-AC7).
@@ -264,7 +266,7 @@ func TestAppSessionsBrokenFile(t *testing.T) {
 	for name, content := range map[string]string{
 		"not JSON":    "{ // mine\n}\n",
 		"hooks list":  `{"hooks": []}`,
-		"event":       `{"hooks": {"Stop": "x"}}`,
+		"event":       `{"hooks": {"` + appsession.HookStop + `": "x"}}`,
 		"double keys": `{"a": 1, "a": 2}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -280,7 +282,7 @@ func TestAppSessionsBrokenFile(t *testing.T) {
 					contains(t, f.out.String(), "Do by hand")
 					contains(t, f.out.String(), "Add these lines to")
 				}
-				contains(t, f.out.String(), `"UserPromptSubmit"`)
+				contains(t, f.out.String(), `"`+appsession.HookPrompt+`"`)
 			}
 			if f.read(userFile) != content || len(f.bakFiles()) != 0 {
 				t.Fatalf("changed: %q", f.read(userFile))
@@ -418,8 +420,8 @@ func TestAppSessionsDoctor(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	with := f.read(userFile)
-	f.write(userFile, strings.Replace(with, `"Stop": [`, `"Gone": [`, 1))
-	if r := check(testAppClient(), "app-sessions"); r.Level != Fail || r.Fix == "" || !strings.Contains(r.Detail, "Stop") {
+	f.write(userFile, strings.Replace(with, `"`+appsession.HookStop+`": [`, `"Gone": [`, 1))
+	if r := check(testAppClient(), "app-sessions"); r.Level != Fail || r.Fix == "" || !strings.Contains(r.Detail, appsession.HookStop) {
 		t.Fatalf("%+v", r)
 	}
 	f.write(userFile, "{")
@@ -459,4 +461,81 @@ func TestGoldenAppSessionsQuestion(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 	golden(t, "install-app-question.txt", bytes.TrimRight([]byte(got[i:j]), "\n"))
+}
+
+// A run that is stopped between the state and the user's file leaves the record of what it was
+// about to add, so a later install and uninstall give the file back as it was.
+func TestAppSessionsStoppedBetweenTheWrites(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(userFile, userSettings)
+	if code := f.appInstall(InstallOptions{Yes: true, AppSessions: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	f.write(userFile, userSettings) // as if the second write never came
+	for range 2 {
+		if code := f.appInstall(InstallOptions{Yes: true}); code != ExitOK {
+			t.Fatalf("%d\n%s", code, f.out)
+		}
+	}
+	if code := f.appUninstall(UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	if got := f.read(userFile); got != userSettings {
+		t.Fatalf("not byte for byte:\n%q", got)
+	}
+}
+
+// Install writes the state before it adds hooks to the user's file, and after it takes them out.
+func TestAppSessionsOrderOfWrites(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(userFile, userSettings)
+	var pl plan
+	pl.state.Backups = map[string]string{}
+	planApp(f.env, testAppClient(), f.paths(), nil, InstallOptions{}, appChoice{answered: true, on: true, file: filepath.Join(f.env.Home, userFile)}, config.Defaults(), &pl)
+	if len(pl.changes) != 1 || !pl.changes[0].afterState {
+		t.Fatalf("adding: %+v", pl.changes)
+	}
+	pl.changes = nil
+	f.write(userFile, string(mustAdd(t)))
+	planApp(f.env, testAppClient(), f.paths(), nil, InstallOptions{}, appChoice{answered: true, file: filepath.Join(f.env.Home, userFile)}, config.Defaults(), &pl)
+	if len(pl.changes) != 1 || pl.changes[0].afterState {
+		t.Fatalf("removing: %+v", pl.changes)
+	}
+}
+
+func mustAdd(t *testing.T) []byte {
+	t.Helper()
+	out, _, err := claudecode.AddAppHooks([]byte(userSettings), true, claudecode.AppHookLine("/b/gateway", "http://127.0.0.1:1", "/t"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Turned off while the file cannot be edited: the record stays, doctor says that hooks are left,
+// and the next run takes out all that install made.
+func TestAppSessionsOffWhileBroken(t *testing.T) {
+	f := newFake(t, "linux")
+	f.write(userFile, userSettings)
+	if code := f.appInstall(InstallOptions{Yes: true, AppSessions: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	with := f.read(userFile)
+	f.write(userFile, with+"oops")
+	if code := f.appInstall(InstallOptions{Yes: true, NoAppSessions: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	if st := f.appState(); st.On || st.File == "" || st.Made == nil {
+		t.Fatalf("state %+v", st)
+	}
+	f.write(userFile, with)
+	if code := f.appInstall(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	if got := f.read(userFile); got != userSettings {
+		t.Fatalf("not byte for byte:\n%q", got)
+	}
+	if st := f.appState(); st.On || st.File != "" {
+		t.Fatalf("state %+v", st)
+	}
 }

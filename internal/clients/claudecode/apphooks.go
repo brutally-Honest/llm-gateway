@@ -169,6 +169,9 @@ func dropOne(b []byte, t settingsText, made AppMade, keep map[string]int) ([]byt
 // cannot be edited safely and nothing is changed.
 func AddAppHooks(old []byte, exists bool, command string, made json.RawMessage) (out []byte, record json.RawMessage, err error) {
 	m := decodeMade(made)
+	if !HasAppHooks(old) {
+		m = AppMade{} // nothing of ours is in it, so the record is of a file that is gone
+	}
 	events := appEvents()
 	all := make(jobj, 0, len(events))
 	for _, ev := range events {
@@ -294,6 +297,9 @@ func RemoveAppHooks(data []byte, made json.RawMessage) (out []byte, gone bool, e
 	t, err := readSettings(data)
 	if err != nil {
 		return nil, false, err
+	}
+	if !HasAppHooks(data) {
+		return data, false, nil // empty lists in it can be the user's own
 	}
 	b := slices.Clone(data)
 	for {

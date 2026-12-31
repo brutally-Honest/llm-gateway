@@ -279,3 +279,17 @@ func TestAppHooksContent(t *testing.T) {
 		t.Fatalf("view shows the user's: %q", v)
 	}
 }
+
+// The user replaced the file install made: a record of the old one takes nothing from it.
+func TestAppHooksOldRecordOfAnotherFile(t *testing.T) {
+	_, rec := add(t, nil, false, hookLine, nil)
+	for _, own := range []string{"{}", `{"hooks":{"Stop":[]}}`} {
+		if back, gone, err := RemoveAppHooks([]byte(own), rec); err != nil || gone || string(back) != own {
+			t.Errorf("without ours: %q, gone %v, %v", back, gone, err)
+		}
+		with, now := add(t, []byte(own), true, hookLine, rec)
+		if back, gone, err := RemoveAppHooks(with, now); err != nil || gone || string(back) != own {
+			t.Errorf("round trip of %s: %q, gone %v, %v", own, back, gone, err)
+		}
+	}
+}

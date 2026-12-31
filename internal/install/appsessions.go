@@ -133,8 +133,10 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 		st.File = ""
 		pl.off = append(pl.off, "Claude app sessions: not recorded; to record them, run "+appTurnOn)
 		// Nothing of ours there and never was: the file is not even looked into.
-		if data, _, _ := readMaybe(now.file); (was != nil && was.On) || a.Has(data) {
-			removeApp(c, p, now.file, made, pl)
+		if data, _, _ := readMaybe(now.file); (was != nil && (was.On || was.File != "")) || a.Has(data) {
+			if !removeApp(c, p, now.file, made, pl) {
+				st.File, st.Made = now.file, made // for the next run, once the file can be edited
+			}
 		}
 		return
 	}
@@ -162,7 +164,7 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 	if a.File(e) != filepath.Join(e.Home, ".claude", "settings.json") {
 		pl.notes = append(pl.notes, "App hooks go in "+p.tilde(now.file)+" (CLAUDE_CONFIG_DIR). The desktop app reads it only if it has the same CLAUDE_CONFIG_DIR.")
 	}
-	ch := change{label: appLabel, path: now.file, old: old, exists: exists, data: out, userFile: true, viaLink: true, view: a.Owned}
+	ch := change{label: appLabel, path: now.file, old: old, exists: exists, data: out, userFile: true, viaLink: true, view: a.Owned, afterState: true}
 	ch.backup = exists && !bytes.Equal(old, out)
 	if ch.backup {
 		pl.state.Backups[ch.path] = backupPath(ch.path)
@@ -170,11 +172,12 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 	pl.changes = append(pl.changes, ch)
 }
 
-// removeApp plans taking the gateway's hooks out of file, when it has any.
-func removeApp(c Client, p Paths, file string, made json.RawMessage, pl *plan) {
+// removeApp plans taking the gateway's hooks out of file, when it has any. It is false when the
+// file cannot be edited now.
+func removeApp(c Client, p Paths, file string, made json.RawMessage, pl *plan) bool {
 	old, exists, why := readUserFile(file)
 	if !exists && why == "" {
-		return
+		return true
 	}
 	var out []byte
 	gone := false
@@ -186,17 +189,18 @@ func removeApp(c Client, p Paths, file string, made json.RawMessage, pl *plan) {
 	}
 	if why != "" {
 		pl.notes = append(pl.notes, p.tilde(file)+" "+why+": left as it is. If it has hooks that run `gateway app-hook`, remove them by hand.")
-		return
+		return false
 	}
 	if gone && pathIsLink(file) {
 		gone, out = false, []byte("{}\n") // deleting would take the user's link
 	}
 	if !gone && bytes.Equal(old, out) {
-		return
+		return true
 	}
 	pl.state.Backups[file] = backupPath(file)
 	pl.changes = append(pl.changes, change{label: appLabel, path: file, old: old, exists: true, data: out,
 		remove: gone, backup: true, userFile: true, viaLink: true, view: c.App.Owned})
+	return true
 }
 
 // readUserFile reads a file of the user's that may be a link. why says it cannot be edited:
@@ -260,6 +264,8 @@ func appChecks(e *Env, c Client, p Paths, st *State, cfg config.Config, cfgOK bo
 		}
 		const fix = "run gateway install"
 		switch {
+		case !on && answered && st.AppSessions.File != "" && (why != "" || a.Has(data)):
+			r.Level, r.Detail, r.Fix = Warn, "off, but its hooks are still in "+p.tilde(file), "run gateway install --no-app-sessions"
 		case !on:
 			r.Level, r.Detail = Pass, "not recorded (off); to record them: "+appTurnOn
 		case !cfgOK:

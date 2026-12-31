@@ -51,6 +51,9 @@ type change struct {
 	// viaLink says the file may be the user's symlink: it is written through the link,
 	// which stays.
 	viaLink bool
+	// afterState says the change is made once the state is written: a run that is stopped
+	// between the two then has the record of what it was about to add.
+	afterState bool
 	// view, when set, reduces old and data to what may be printed before they are diffed.
 	view func([]byte) []byte
 	// blockOf, when set, is the client's binary: the file is a shell startup file, and its
@@ -523,6 +526,15 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 	if !pl.rebuild { // the broken file is moved away, so the new state replaces nothing
 		last.old, last.exists, _ = readMaybe(p.State)
 	}
+	slices.SortStableFunc(pl.changes, func(a, b change) int {
+		switch {
+		case a.afterState == b.afterState:
+			return 0
+		case a.afterState:
+			return 1
+		}
+		return -1
+	})
 	return pl, cfg, nil
 }
 

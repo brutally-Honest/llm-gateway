@@ -333,7 +333,7 @@ func (u *uninstaller) planApp() {
 		pl := plan{state: State{Backups: map[string]string{}}}
 		removeApp(u.c, p, file, made, &pl)
 		for _, n := range pl.notes {
-			if was != nil && was.On {
+			if was != nil && (was.On || was.File != "") {
 				u.keep = append(u.keep, n)
 			}
 		}
