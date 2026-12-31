@@ -41,8 +41,9 @@ const (
 	// call that ended in a gateway error counts as failed, and a memo holds the session's models
 	// in the list's order (074). 8: a memo holds where the time of each turn went (074).
 	// 9: a session has a source (076). 10: a reminder tag can have an id, so a report in one
-	// starts no turn (076).
-	diskFormat = 10
+	// starts no turn (076). 11: the tags of an agent's message and a task's notice can have
+	// attributes too (075).
+	diskFormat = 11
 	// diskDirName is the cache's folder under capture.dir.
 	diskDirName = "view-cache"
 	// diskQueueSize bounds the writer's queue.
