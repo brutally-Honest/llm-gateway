@@ -118,6 +118,8 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 		if o.DryRun && !o.Yes {
 			pl.notes = append(pl.notes, "A real run asks: "+a.Question+" A dry run does not ask; add --app-sessions to see that plan.")
 		}
+		// Off is off, also when a settings file that is broken now turns out to have old hooks.
+		pl.recordApp = func() error { return recordUnasked(e, p, prev, now.file) }
 		return
 	}
 	st := &AppState{On: now.on, File: now.file}
@@ -178,7 +180,9 @@ func planApp(e *Env, c Client, p Paths, prev *State, o InstallOptions, now appCh
 
 // recordApp records the answer beside the identity token once the user's settings file is
 // written: when recording was turned on, or off. hooked says that the hooks were in the file
-// before this install, or may have been; left that they could not be taken out. With an answer of yes too, recording was on already, and the time stays.
+// before this install, or may have been; left that they could not be taken out. With an answer
+// of yes too, recording was on already, and the time stays. Off is recorded whatever was there
+// before: an uninstall leaves no record, and to the gateway none means that the hooks decide.
 func recordApp(e *Env, p Paths, prev *State, on, hooked bool, file string, left bool) error {
 	if p.Token == "" {
 		return nil
@@ -194,8 +198,6 @@ func recordApp(e *Env, p Paths, prev *State, on, hooked bool, file string, left 
 	}
 	next := recording.Record{On: on, Since: now(), File: file, Left: left}
 	switch {
-	case !on && was == nil && err == nil && !hooked && !wasOn(prev):
-		return nil // it never was on
 	case on && hooked && was == nil && err == nil:
 		return nil // since when is not known: added by hand, or by an install from before the record
 	case was != nil && was.On == on && (hooked || !on):
@@ -204,16 +206,32 @@ func recordApp(e *Env, p Paths, prev *State, on, hooked bool, file string, left 
 	return recording.Write(path, next)
 }
 
+// recordUnasked records off for an install that was not asked. When nothing is recorded yet, a state
+// folder that cannot be written only gives a warning: the user asked for nothing here.
+func recordUnasked(e *Env, p Paths, prev *State, file string) error {
+	err := recordApp(e, p, prev, false, false, file, namesHook(file))
+	if err == nil {
+		return nil
+	}
+	if was, rerr := recording.Read(filepath.Join(filepath.Dir(p.Token), recordingName)); was != nil || rerr != nil {
+		return err
+	}
+	e.hang("  ", fmt.Sprintf("warning: could not record that app sessions are off (%v); if old hooks are left in %s, they are still recorded", err, p.tilde(file)))
+	return nil
+}
+
+// namesHook says that the settings file has the text of the gateway's hooks, or cannot be opened, so
+// that it can. It is for a file that is no JSON: one without that text has only hooks added later.
+func namesHook(file string) bool {
+	data, _, err := readMaybe(file)
+	return err != nil || bytes.Contains(data, []byte("app-hook"))
+}
+
 // mayHave says that the user's settings file has the gateway's hooks, or cannot be read as settings,
 // so that it can have them.
 func mayHave(a *AppSessions, file string) bool {
 	data, exists, err := readMaybe(file)
 	return err != nil || exists && (a.Has(data) || a.Owned(data) == nil)
-}
-
-// wasOn says that the install before had app sessions on.
-func wasOn(prev *State) bool {
-	return prev != nil && prev.AppSessions != nil && prev.AppSessions.On
 }
 
 // removeApp plans taking the gateway's hooks out of file, when it has any. It is false when the

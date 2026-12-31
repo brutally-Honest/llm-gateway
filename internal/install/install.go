@@ -135,8 +135,8 @@ type plan struct {
 	manualTo      string // where they go
 	// appManual are the lines for the user's settings file, which install could not edit.
 	appManual, appManualTo string
-	// recordApp writes when recording app sessions was turned on or off; nil when it was never
-	// asked. It runs once the user's settings file is written.
+	// recordApp writes when recording app sessions was turned on or off; nil when the
+	// client has no app. It runs once the user's settings file is written.
 	recordApp func() error
 	paths     Paths // for the manual start command
 	service   bool

@@ -1,9 +1,9 @@
 // Package recording is the record of whether the user has app sessions recorded, and since when.
-// `gateway install` writes it when the answer changes, and the gateway reads it before it reads a
+// `gateway install` writes it, also when it leaves recording off without asking, and the gateway reads it before it reads a
 // session file: a call made while recording was off is never taken (spec 076, D33).
 //
 // No record means that no answer is known: the hooks were added by hand, or by an install from
-// before the record. Sessions are then recorded as their hooks come in.
+// before the record, or install was never run. Sessions are then recorded as their hooks come in.
 package recording
 
 import (

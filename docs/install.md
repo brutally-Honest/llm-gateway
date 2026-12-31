@@ -297,10 +297,14 @@ JSON, install changes nothing and prints the lines to add by hand.
 
 **Since when.** Install notes when recording was turned on or off in
 `~/.local/state/llm-gateway/app-recording.json`. Running install again does not move that time, and
-calls made while only the gateway was stopped are still taken. When you take the hooks out by hand,
-recording is off from the gateway's next start; use `--no-app-sessions` to turn it off at once. When you add them by hand after turning it off, it is
-on from their first event. With no note at all, as when the hooks were only ever added by hand,
-recording starts at the first event the store got.
+calls made while only the gateway was stopped are still taken. An install that leaves recording off
+notes that too, so no session file is read after it, also when recording was on before an uninstall.
+When you take the hooks out by hand, recording is off from the gateway's next start; use
+`--no-app-sessions` to turn it off at once. When you add them by hand after that, it is on from their
+first event. That works for the settings file install would use; with hooks in another file, such as a
+project's own, run `gateway install --app-sessions` too. With no note at all, as when the hooks were
+there before the gateway was installed, recording starts at the first event the store got. A gateway
+you start by hand reads the note only with the `-token-file` that install prints.
 
 **Uninstall.** `gateway uninstall` takes out exactly the entries that run `gateway app-hook`. It
 removes an empty hooks object or event list only when install made it. The file is then as it was

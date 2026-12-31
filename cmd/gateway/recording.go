@@ -111,6 +111,10 @@ func (a *appRecording) read() (r *recording.Record, ok bool) {
 	}
 	r, err := recording.Read(a.path)
 	if err == nil {
+		if r == nil && a.good != nil {
+			// Uninstall took it away while this gateway runs: off until an install writes a new one.
+			r = &recording.Record{}
+		}
 		a.good, a.known = r, true
 		return r, true
 	}

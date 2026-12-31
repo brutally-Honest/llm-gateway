@@ -572,11 +572,10 @@ func TestAppSessionsRecordsWhen(t *testing.T) {
 			t.Fatalf("%s: %+v, want on=%v since day %d", step, r, on, day)
 		}
 	}
-	run(InstallOptions{})
+	run(InstallOptions{}) // day 2
+	want("not asked", false, 2)
 	run(InstallOptions{NoAppSessions: true})
-	if r := f.recorded(); r != nil {
-		t.Fatalf("never on, and recorded: %+v", r)
-	}
+	want("answered no", false, 2)
 	run(InstallOptions{AppSessions: true}) // day 4
 	want("on", true, 4)
 	run(InstallOptions{})
@@ -620,10 +619,54 @@ func TestAppSessionsRecordsWhen(t *testing.T) {
 	if r := f.recorded(); r != nil {
 		t.Fatalf("left after uninstall: %+v", r)
 	}
+	run(InstallOptions{}) // day 15: the old answer is gone, and so is what was recorded
+	want("installed again without them", false, 15)
+	if code := f.appUninstall(UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	f.write(userFile, "{ broken")
+	run(InstallOptions{}) // day 16
+	if r := f.recorded(); r == nil || r.On || r.Left {
+		t.Fatalf("with a broken file that has no hooks: %+v", r)
+	}
+	f.write(userFile, string(mustAdd(t))+"{ broken")
+	run(InstallOptions{}) // its old hooks turn nothing on when it is repaired
+	if r := f.recorded(); r == nil || r.On || !r.Left {
+		t.Fatalf("with a broken file that has hooks: %+v", r)
+	}
+	if code := f.appUninstall(UninstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
 	// Hooks by hand, and no record: nothing is claimed about the time.
 	f.write(userFile, string(mustAdd(t)))
 	run(InstallOptions{})
 	if r := f.recorded(); r != nil {
 		t.Fatalf("a time was made up: %+v", r)
+	}
+}
+
+// Spec 076 D39: a user who was not asked about app sessions does not lose the install when "off"
+// cannot be written; one who was, or who had them on, is told.
+func TestAppSessionsOffCannotBeRecorded(t *testing.T) {
+	f := newFake(t, "linux")
+	if code := f.appInstall(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("%d\n%s", code, f.out)
+	}
+	path := filepath.Join(filepath.Dir(f.paths().Token), recording.FileName)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	p := f.paths()
+	f.out.Reset()
+	if err := recordUnasked(f.env, p, nil, filepath.Join(f.env.Home, userFile)); err != nil || !strings.Contains(f.out.String(), "warning: could not record") {
+		t.Errorf("not asked: %v\n%s", err, f.out)
+	}
+	if err := recordApp(f.env, p, nil, false, false, "", false); err == nil {
+		t.Error("answered no, and nothing said")
 	}
 }
