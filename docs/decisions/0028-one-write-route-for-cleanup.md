@@ -14,7 +14,8 @@ is new attack surface for two kinds of caller: a web page in the user's browser 
 request forgery, DNS rebinding), and any program running on the same machine.
 
 ## Decision
-The UI gets exactly one route that changes data: `POST /api/prune`. Every other route stays
+The UI gets exactly one route that deletes data: `POST /api/prune` (a second write route was added
+later, below). Every other route stays
 GET-only (405 for any other method, HEAD included), as ADR 0009 says. The route deletes only when all of these hold:
 
 - **Host check kept.** The Host header names a loopback address, as on every route (this
@@ -68,7 +69,29 @@ stopped, and it never reads stdin. Its `--json` document carries `format` and `v
 failure is one error document with a stable `code`. `docs/reference.md` lists each feature and its
 command.
 
-Today the one write is the cleanup: `POST /api/prune` and `gateway prune`. `gateway export`
+**A second write route: how long data is kept** (amended 2026-12-31, spec 075).
+`POST /api/keep-days` sets one key of the config file, `capture.keep_days`, and with "Save and
+delete" starts the cleanup its preview showed. It is the only route that writes the config, and it
+can write nothing else in it. All of the guards above hold for it, and these too:
+
+- **The token is tied to the number, its cutoff and the file.** `GET /api/keep-days/preview` issues it,
+  "forever" included. Another number, another cutoff or a config file with other content than the
+  preview was made on is refused, and a token of one route is worth nothing on the other.
+- **What goes is confirmed.** When the preview found something to delete, the request must say that the
+  person confirmed it, else nothing is saved.
+- **Saved first, deleted second.** The one cleanup is reserved, the number is saved, then the cleanup
+  starts. With a cleanup running nothing is saved, and when saving fails nothing is deleted.
+- **The careful write.** `internal/configedit` changes the one line, loads the result with the real
+  loader, checks that nothing else differs and puts it in place in one step. A form it cannot edit
+  safely, a file changed meanwhile, or `GATEWAY_CAPTURE_KEEP_DAYS` in the environment is refused.
+
+Its command is `gateway keep-days`, which sets the file only: a running gateway takes the number up
+within a minute, and the next daily cleanup uses it. Any local program can call this route too. That
+adds nothing to what it could do: it can already call the cleanup, and edit the file if it runs
+as the user.
+
+The writes are the cleanup, `POST /api/prune` and `gateway prune`, and the number of days,
+`POST /api/keep-days` and `gateway keep-days`. `gateway export`
 writes no data, but it is what the page's Export does, so it follows the same rule for its
 errors (`--json`) and never reads stdin.
 

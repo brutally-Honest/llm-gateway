@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/keepdays"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
@@ -18,6 +22,8 @@ import (
 type keepEnv struct {
 	*pruneEnv
 	path string
+	// stop is the gateway's shutdown, as far as a cleanup from the page sees it.
+	stop context.CancelFunc
 }
 
 func newKeepEnv(t *testing.T, text string, days int) *keepEnv {
@@ -30,7 +36,10 @@ func newKeepEnv(t *testing.T, text string, days int) *keepEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	e.h = testHandler(t, Deps{Addr: addr, Reader: r, Now: e.now, Pruner: e.p, Keep: keep, prune: e.state})
+	ctx, stop := context.WithCancel(t.Context())
+	t.Cleanup(stop)
+	e.stop = stop
+	e.h = testHandler(t, Deps{Addr: addr, Ctx: ctx, Reader: r, Now: e.now, Pruner: e.p, Keep: keep, prune: e.state})
 	return e
 }
 
@@ -259,5 +268,62 @@ func TestKeep_CleanupRunning(t *testing.T) {
 	}
 	if e.status().State != PruneIdle {
 		t.Errorf("after the release: %+v", e.status())
+	}
+}
+
+// E5: the gateway stops in the middle of "Save and delete": the number is saved, each session
+// is whole or gone, and the next start's own cleanup finishes the rest.
+func TestKeep_StoppedInTheMiddle(t *testing.T) {
+	e := newKeepEnv(t, forever, 0)
+	for i := range 20 {
+		for n := range 2 {
+			ex := &core.Exchange{RequestID: fmt.Sprintf("m%d-%d", i, n), PrincipalID: core.PrincipalLocal, Protocol: "test", Client: "c",
+				Auth: core.AuthAPIKey, Method: "POST", Path: "/v1/x", Status: 200, SessionKey: fmt.Sprintf("sess-m%d", i),
+				Start: e.now().Add(-60*24*time.Hour + time.Duration(i)*time.Minute)}
+			ex.End = ex.Start.Add(time.Second)
+			if err := e.s.SaveExchange(t.Context(), ex); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	e.p.onProgress = func(p store.PruneProgress) {
+		if p.Phase == store.PhaseDelete && p.SessionsDone >= 1 {
+			e.stop()
+		}
+	}
+	p := e.preview("30")
+	if code, body := e.post(keepRequest{Days: "30", Cutoff: p.Cutoff, Token: p.Token, Delete: true}, nil); code != http.StatusAccepted {
+		t.Fatalf("%d %s", code, body)
+	}
+	if st := e.finished(); st.State != PruneFailed {
+		t.Fatalf("the stop came too late: %+v", st)
+	}
+	if !strings.Contains(e.file(), "keep_days: 30") {
+		t.Fatalf("file %q", e.file())
+	}
+	db, err := sql.Open("sqlite", filepath.Join(e.p.Dir, store.DBName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var left, half int
+	if err := db.QueryRow(`SELECT COUNT(*), COUNT(CASE WHEN n <> 2 THEN 1 END) FROM
+		(SELECT COUNT(*) AS n FROM exchanges WHERE session_key LIKE 'sess-m%' GROUP BY session_key)`).Scan(&left, &half); err != nil {
+		t.Fatal(err)
+	}
+	if left == 0 || left == 20 || half != 0 {
+		t.Errorf("%d sessions left, %d of them half", left, half)
+	}
+
+	e.p.onProgress = nil
+	again := keepdays.New(keepdays.Options{Path: e.path, Days: 30, Load: keepdays.LoaderFor(nil, nil)})
+	again.BeforeRun(func(days int) {
+		cutoff, _ := store.PruneCutoff(e.now(), days)
+		if _, err := e.p.Run(t.Context(), cutoff, SourceSchedule); err != nil {
+			t.Error(err)
+		}
+	})
+	if e.calls() != 1 {
+		t.Errorf("%d calls after the next start, want the recent one", e.calls())
 	}
 }

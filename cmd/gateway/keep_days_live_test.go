@@ -1,10 +1,16 @@
 package main
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/appsession"
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // fastSchedule makes the first cleanup due after first, then every, and the file looked at
@@ -115,4 +121,76 @@ func TestKeepLive_ForeverJustBeforeTheRun(t *testing.T) {
 	if n := countExchanges(t, dir); n != 5 {
 		t.Errorf("exchanges = %d, want 5", n)
 	}
+}
+
+// E7: the calls of an app session that the schedule deleted do not come back from its session
+// file, also when the person goes on with that session: only the new call is stored.
+func TestKeepLive_AppSessionStaysDeleted(t *testing.T) {
+	const days40 = 40 * 24 * time.Hour
+	const key = "33333333-3333-4333-8333-333333333333"
+	dir, client := t.TempDir(), t.TempDir()
+	path := filepath.Join(client, "projects", "shop", key+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := captureEnv(dir, jsonUpstream(t), map[string]string{"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", claudecode.ConfigDirEnv: client})
+	session := func(start time.Time) *appsession.File {
+		f := appsession.New(key, "", start)
+		f.Prompt("one")
+		f.Call(appsession.Call{ID: "msg_1", Text: "Done one", Usage: appsession.Usage{Input: 5, Output: 5}})
+		return f
+	}
+	put := func(f *appsession.File) {
+		if err := os.WriteFile(path, f.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hooks := func(api, prompt string) {
+		for _, name := range []string{appsession.HookPrompt, appsession.HookStop} {
+			postAppHook(t, api, map[string]any{"hook_event_name": name, "session_id": key, "transcript_path": path, "prompt": prompt, "last_assistant_message": "Done " + prompt})
+		}
+	}
+	waitCalls := func(want int) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); countExchanges(t, dir) != want; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d calls, want %d", countExchanges(t, dir), want)
+			}
+		}
+	}
+	g, api := startCapturing(t, env, nil)
+	put(session(time.Now().Add(10 * time.Millisecond)))
+	hooks(api, "one")
+	waitCalls(1)
+	g.stop()
+
+	// 40 days go by: the store and the file's own times are 40 days old.
+	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for table, cols := range map[string][]string{"exchanges": {"started_at", "ended_at"}, "hook_events": {"received_at"}, "session_sources": {"first_at", "since", "seen_at"}} {
+		for _, c := range cols {
+			if _, err := db.Exec("UPDATE "+table+" SET "+c+" = "+c+" - ?", int64(days40)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_ = db.Close()
+	f := session(time.Now().Add(-days40 + time.Second))
+	put(f)
+
+	fastSchedule(t, 20*time.Millisecond, 50*time.Millisecond)
+	env[keepdays.EnvName] = "30"
+	g, api = startCapturing(t, env, nil)
+	defer g.stop()
+	waitCalls(0)
+	f.At = time.Now().Add(10 * time.Millisecond)
+	f.Prompt("two")
+	f.Call(appsession.Call{ID: "msg_2", Text: "Done two", Usage: appsession.Usage{Input: 5, Output: 5}})
+	put(f)
+	hooks(api, "two")
+	waitCalls(1)
+	time.Sleep(300 * time.Millisecond) // more reads of the file, more cleanups
+	waitCalls(1)
 }
