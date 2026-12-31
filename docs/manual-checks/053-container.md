@@ -117,3 +117,7 @@ version, and `uninstall --purge`. It starts and removes its own container (named
 `llmgw-upgrade-<pid>`) and mounts nothing from the host. Run it from the repository root, on the
 branch under test; the header of the script says what each check proves. It replaces
 `upgrade-070.sh`, which upgraded v1.1.0.
+
+`test/container/upgrade-check.sh <old version> <gateway binary>` does the same for
+[upgrade-check.py](upgrade-check.py), the script that upgrades your own machines: it runs the script
+once for each thing that can happen, from a full disk to Ctrl+C at each step.

@@ -1,4 +1,5 @@
-"""Made-up test upstream (test/container): every POST gets one fixed reply of the model it asked for."""
+"""Made-up test upstream (test/container): every POST gets one reply of the model it asked for.
+The reply ends with the last word of the prompt, as a prompt that asks for one word wants."""
 import http.server
 import itertools
 import json
@@ -12,10 +13,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        prompt = str((asked.get("messages") or [{}])[-1].get("content") or "nothing")
         body = json.dumps({
             "id": f"msg_made_up_{next(number)}", "type": "message", "role": "assistant",
             "model": asked.get("model", "claude-fake-1"),
-            "content": [{"type": "text", "text": "A made-up reply from the test upstream."}],
+            "content": [{"type": "text", "text": "A made-up reply from the test upstream. " + prompt.split()[-1]}],
             "stop_reason": "end_turn", "stop_sequence": None,
             "usage": {"input_tokens": 12, "output_tokens": 9},
         }).encode()

@@ -6,6 +6,7 @@
   session.py app <key> <marker>                one session as the Claude app makes it: the hooks of
         ~/.claude/settings.json with the app's environment, and a session file with two calls
   session.py id|view <key>                     its id, or its view from the UI API
+        PROMPT in the environment is the prompt of either; the answer then ends with its last word
   session.py facts <key>                       "source calls input output prompts tools" of the view
 """
 import hashlib
@@ -21,7 +22,7 @@ import urllib.request
 HOME = pathlib.Path.home()
 UI = os.environ.get("UI", "http://127.0.0.1:7199")
 CWD = HOME / "made-up-project"
-MODEL = "claude-haiku-4-5-20251001"
+MODEL = "claude-haiku-5-5"
 # Large and not repeating, so the store keeps the request in a blob file.
 SYSTEM = "".join(hashlib.sha256(b"%d" % n).hexdigest() for n in range(8000))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -83,7 +84,7 @@ def terminal(key, marker, model="claude-fake-1"):
     ours = HOME / ".config/llm-gateway/claude-settings.json"
     base = json.loads(ours.read_text())["env"]["ANTHROPIC_BASE_URL"]
     c = Client(key, [ours, HOME / ".claude/settings.json"], "cli", {"ANTHROPIC_BASE_URL": base})
-    text = marker + " asks for a made-up summary"
+    text = os.environ.get("PROMPT") or marker + " asks for a made-up summary"
     c.event("SessionStart")
     c.event("UserPromptSubmit", prompt=text)
     post(base + "/v1/messages", {"model": model, "max_tokens": 64, "system": SYSTEM, "messages": [{"role": "user", "content": text}]},
@@ -159,7 +160,8 @@ class SessionFile:
 def app(key, marker):
     path = HOME / ".claude/projects/made-up-project" / (key + ".jsonl")
     c = Client(key, [HOME / ".claude/settings.json"], "claude-desktop", {})
-    text = marker + " asks the app"
+    text = os.environ.get("PROMPT") or marker + " asks the app"
+    answer = "Done by the app. " + text.split()[-1]
     more = {"transcript_path": str(path)}
     c.event("SessionStart", **more)
     c.event("UserPromptSubmit", prompt=text, **more)
@@ -169,12 +171,12 @@ def app(key, marker):
     f.call("msg_1_" + marker, {"type": "tool_use", "id": tool["tool_use_id"], "name": "Bash", "input": tool["tool_input"]}, (100, 10), "made-up")
     c.event("PreToolUse", **tool, **more)
     c.event("PostToolUse", **tool, **more, duration_ms=5)
-    f.call("msg_2_" + marker, {"type": "text", "text": "Done by the app."}, (7, 3))
+    f.call("msg_2_" + marker, {"type": "text", "text": answer}, (7, 3))
     f.write(path)
     # Twice, as when a session is read again: nothing may be stored twice.
-    c.event("Stop", last_assistant_message="Done by the app.", **more)
+    c.event("Stop", last_assistant_message=answer, **more)
     time.sleep(2)
-    c.event("Stop", last_assistant_message="Done by the app.", **more)
+    c.event("Stop", last_assistant_message=answer, **more)
 
 
 mode, args = sys.argv[1], sys.argv[2:]
