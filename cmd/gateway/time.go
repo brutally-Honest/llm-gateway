@@ -19,11 +19,11 @@ var runTime readCmd = timeCommand
 func timeCommand(ctx context.Context, d deps) int {
 	var since string
 	var from time.Time
-	var account accountFlag
-	x, code, done := startRead(ctx, d, "time", "time [--since 7d] [--account <name>] [--json] [--config <path>]",
+	var pick accountFlag
+	x, code, done := startRead(ctx, d, "time", "time [--since 7d] [--account <name>] [--source terminal|app] [--json] [--config <path>]",
 		func(f *flag.FlagSet) {
 			f.StringVar(&since, "since", "7d", "whole days (7d) or an RFC 3339 time")
-			account.define(f)
+			pick.define(f)
 		},
 		func(x *readRun) string {
 			if len(x.args) != 0 {
@@ -33,21 +33,21 @@ func timeCommand(ctx context.Context, d deps) int {
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return account.check(x)
+			return pick.check(x)
 		})
 	if done {
 		return code
 	}
 	defer x.close()
-	page, err := x.ui.Time(ctx, ui.TimeQuery{Since: from, Account: account.name})
+	page, err := x.ui.Time(ctx, ui.TimeQuery{Since: from, Account: pick.name, Source: pick.source})
 	if err != nil {
 		return x.failRead(err)
 	}
-	return x.write("llm-gateway.time", page, func(w io.Writer) { timeText(w, page, &account) })
+	return x.write("llm-gateway.time", page, func(w io.Writer) { timeText(w, page, &pick) })
 }
 
-func timeText(w io.Writer, page ui.TimePage, account *accountFlag) {
-	_, _ = fmt.Fprintf(w, "Where the time went since %s%s\n\n", page.Since, account.words())
+func timeText(w io.Writer, page ui.TimePage, pick *accountFlag) {
+	_, _ = fmt.Fprintf(w, "Where the time went since %s%s\n\n", page.Since, pick.words())
 	if page.Turns == 0 {
 		_, _ = fmt.Fprintln(w, "No turns.")
 		return
@@ -70,32 +70,42 @@ func timeText(w io.Writer, page ui.TimePage, account *accountFlag) {
 	_, _ = fmt.Fprintln(w, "Tools is the time a tool ran and no model call did; Waiting is the rest of the turn.")
 }
 
-// accountFlag is --account: the sessions of one account, by the words GET /api/sessions takes.
-type accountFlag struct{ name string }
+// accountFlag is --account and --source: the sessions of one account, of one source, or both, by
+// the words GET /api/sessions takes.
+type accountFlag struct{ name, source string }
 
-func (a *accountFlag) define(f *flag.FlagSet) {
-	f.StringVar(&a.name, "account", "", "one account's sessions: its name or its folder, or unknown")
+func (p *accountFlag) define(f *flag.FlagSet) {
+	f.StringVar(&p.name, "account", "", "one account's sessions: its name or its folder, or unknown")
+	f.StringVar(&p.source, "source", "", "only the sessions of one source: terminal or app")
 }
 
-// check says what is wrong with the flag's value, "" for nothing.
-func (a *accountFlag) check(x *readRun) string {
+// check says what is wrong with the flags' values, "" for nothing.
+func (p *accountFlag) check(x *readRun) string {
 	bad := ""
-	a.name = strings.TrimSpace(a.name) // as the API takes it
+	p.name, p.source = strings.TrimSpace(p.name), strings.TrimSpace(p.source) // as the API takes them
 	x.flags.Visit(func(f *flag.Flag) {
-		if f.Name == "account" {
-			bad = ui.CheckAccount(a.name)
+		var name, why string
+		switch f.Name {
+		case "account":
+			name, why = "--account ", ui.CheckAccount(p.name)
+		case "source":
+			name, why = "--source ", ui.CheckSource(p.source)
+		}
+		if why != "" {
+			bad = name + why
 		}
 	})
-	if bad != "" {
-		return "--account " + bad
-	}
-	return ""
+	return bad
 }
 
-// words are what a heading adds for a picked account.
-func (a *accountFlag) words() string {
-	if a.name == "" {
-		return ""
+// words are what a heading adds for what was picked.
+func (p *accountFlag) words() string {
+	out := ""
+	if p.name != "" {
+		out = ", account " + termText(p.name)
 	}
-	return ", account " + termText(a.name)
+	if p.source != "" {
+		out += ", " + p.source + " sessions"
+	}
+	return out
 }

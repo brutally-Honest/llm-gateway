@@ -21,12 +21,12 @@ func toolsCommand(ctx context.Context, d deps) int {
 	var since, session string
 	var from time.Time
 	bySession := false
-	var account accountFlag
-	x, code, done := startRead(ctx, d, "tools", "tools [--since 7d] [--account <name>] | [--session <id>] [--json] [--config <path>]",
+	var pick accountFlag
+	x, code, done := startRead(ctx, d, "tools", "tools [--since 7d] [--account <name>] [--source terminal|app] | [--session <id>] [--json] [--config <path>]",
 		func(f *flag.FlagSet) {
 			f.StringVar(&since, "since", "7d", "whole days (7d) or an RFC 3339 time")
 			f.StringVar(&session, "session", "", "one session's id")
-			account.define(f)
+			pick.define(f)
 		},
 		func(x *readRun) string {
 			sinceSet := false
@@ -39,14 +39,16 @@ func toolsCommand(ctx context.Context, d deps) int {
 				return "takes no arguments; a session is --session <id>"
 			case sinceSet && bySession:
 				return "--since and --session cannot be used together"
-			case account.name != "" && bySession:
+			case pick.name != "" && bySession:
 				return "--account and --session cannot be used together"
+			case pick.source != "" && bySession:
+				return "--source and --session cannot be used together"
 			}
 			var err error
 			if from, err = parseSince(since, x.clock()); err != nil {
 				return err.Error()
 			}
-			return account.check(x)
+			return pick.check(x)
 		})
 	if done {
 		return code
@@ -59,12 +61,12 @@ func toolsCommand(ctx context.Context, d deps) int {
 		}
 		return x.write("llm-gateway.tools", page, func(w io.Writer) { sessionToolsText(w, page, x.ui.ToolLabel) })
 	}
-	page, err := x.ui.Tools(ctx, ui.ToolsQuery{Since: from, Account: account.name})
+	page, err := x.ui.Tools(ctx, ui.ToolsQuery{Since: from, Account: pick.name, Source: pick.source})
 	if err != nil {
 		return x.failRead(err)
 	}
 	return x.write("llm-gateway.tools", page, func(w io.Writer) {
-		_, _ = fmt.Fprintf(w, "Tools since %s%s\n\n", page.Since, account.words())
+		_, _ = fmt.Fprintf(w, "Tools since %s%s\n\n", page.Since, pick.words())
 		toolTable(w, page.Items, x.ui.ToolLabel)
 		if n := page.SessionsWithoutHooks; n > 0 {
 			_, _ = fmt.Fprintf(w, "\nSessions without hooks, their tool calls not counted: %d of %d\n", n, page.Sessions)
