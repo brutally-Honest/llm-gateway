@@ -75,7 +75,10 @@ provider's message id, who sent a call when no header says it, and why a request
 - **AC25** — A reply shall never be taken while its blocks are still being written.
 - **AC26** — No call that began while recording was off shall be stored, in an old or a new session,
   also after a restart, an upgrade or a file read again from its start; and no session file shall be read
-  while it is off. A second install shall not move the time recording was turned on.
+  while it is off. A second install shall not move the time recording was turned on. An install that
+  leaves recording off, asked or not, shall turn it off whatever was there before.
+- **AC27** — A reminder tag with an id shall read as the plain one does, and end only at the closing tag
+  with the same id. A subagent's report in one shall be a step of the open turn (070 AC7).
 
 ### Store
 - **AC16** — A 1.2.0 store shall open with every old row's origin `proxy` and nothing else changed.

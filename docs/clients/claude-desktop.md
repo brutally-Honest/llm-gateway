@@ -17,6 +17,8 @@ One row for each test. Add a row, never edit an old one. "Not recorded" means no
 | 2026-12-31 | macOS arm64 | not recorded | not recorded | 1.2.0 | hooks, entrypoint, tokens | pass |
 | 2026-12-31 | Linux x86_64 | 20.10192.1 | 2.1.358 | 076 branch at 00080fb | hooks, answers, tokens, cost, request, subagent | fail: the subagent's call was not recorded |
 | 2026-12-31 | macOS arm64 | 20.10192.1 | 2.1.358 | 076 branch at 00080fb | hooks, answers, tokens, cost, request, subagent | fail: 2 of 5 calls recorded |
+| 2026-12-31 | Linux x86_64 | 20.10192.1 | 2.1.358 | 076 branch at f0af9ae | hooks, answers, tokens, cost, request, subagent | pass |
+| 2026-12-31 | macOS arm64 | 20.10192.1 | 2.1.358 | 076 branch at f0af9ae | hooks, answers, tokens, cost, request, subagent | pass |
 
 The last tested versions are also in `internal/clients/claudecode/tested.go`. A test fails when this
 table has no row for them.
@@ -58,6 +60,10 @@ The results of tools that ran at once have a line each and are sent as one messa
 A subagent usually runs in the background: its turn can end after the main agent's, its last reply can
 be a call of a tool that hands its report back (`toolEndsTurn`, no text), and its notification can start
 another turn. The main agent's last call is then not the one before the first `Stop`.
+
+Text Claude Code adds to a message, a subagent's report among it, is in a reminder tag. The gateway reads
+two forms: `<system-reminder>…</system-reminder>` and, with an id that both tags have,
+`<system-reminder id="…">…</system-reminder id="…">`.
 
 A rebuilt request does not have what the file leaves out: all headers, the first system block (Claude
 Code's billing line), `metadata` and `stream`. The app may also send only the newest messages and

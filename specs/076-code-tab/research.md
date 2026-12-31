@@ -93,6 +93,22 @@
 - **D37** (2026-12-31) — An end event ends only what was written by the time it came, also when it is read
   again at a start or the session goes on after it. Found by the review: the reader went by its own clock
   and cut a reply that was being written, for good.
+- **D38** (2026-12-31) — A reminder tag may have an id: `<system-reminder id="…">`, closed by
+  `</system-reminder id="…">`. Seen in the human's check on macOS, where a report in one started a second
+  turn. The two forms are one rule. An opening tag whose own closing tag is missing runs to the end of the
+  text, as the plain one always did. Any other attribute, an empty id or a tag name that only begins the
+  same is no reminder tag. The view cache goes to format 10; the store keeps no title or turn. The JSON
+  export of version 1 keeps its old grouping (070 AC11), so there the report is still a row, as with the
+  plain tag, with the report among its reminders and no prompt.
+- **D39** (2026-12-31) — Install records "off" also when it was not asked and nothing was on before. This
+  corrects D33 for a gateway that was installed: uninstall takes the record away, and no record means on.
+  "No record" is left for hooks that were there before any record, and for a gateway run without install.
+  A settings file that is broken during such an install and has the text of our hooks turns nothing on
+  later (D34). From the review: off that cannot be written stops only an install that was asked or has a
+  record; and a record that goes away while the gateway runs is off, not "no record". Limits: hooks only
+  in a file other than the recorded one are now dropped after any install without app sessions, not only
+  after `--no-app-sessions`; a gateway started without `-token-file` knows of no record; and hooks put
+  back by hand between an uninstall and an install count from the store's first event, as in D7.
 
 ## Notes
 ### Why calls of the real app session were missing (2026-12-31)
