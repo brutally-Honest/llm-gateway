@@ -70,6 +70,19 @@ A session belongs to one account, so the sessions of all accounts add up to thos
 accounts**, and so do their turns and files. Model calls that are tied to no session have no account:
 they, their tokens and their cost count under **All accounts** only.
 
+### All, Terminal or App
+
+Sessions that ran in the Claude desktop app's **Code** tab are listed with the ones from a terminal.
+The switch in the title row, **All**, **Terminal** or **App**, picks which ones the whole page is about.
+Like the account, it changes the totals, the time chart, both tables and the list together, with
+no flash, and the choice is in the address, so a link keeps it.
+
+The switch is shown only when an app session exists, or when you have picked one of the other two.
+Its place does not move when it appears. Terminal and App add up to All. The exception is what is
+tied to no session: that counts under All only.
+
+Recording the app's sessions has to be turned on at install; see [Claude app sessions](install.md#claude-app-sessions).
+
 ### Tools and cost cards
 
 Your agent reports each tool it runs to the gateway. These reports are called
@@ -92,7 +105,8 @@ list and are as high as it is. In a narrower one they are under the list. Each s
   Capitals do not matter.
 - **All**, **Needs a look**, **Active** and **No model calls** narrow the list. A session is
   active when it did something in the last 5 minutes. "No model calls" means only the hooks
-  reported it: the gateway saw no request to the model.
+  reported it: the gateway saw no request to the model. An app session is not listed there only
+  because its session file has not been read yet.
 
 The search and these filters change the list only. The numbers above it and the tables stay those of
 the range and the account.
@@ -107,7 +121,7 @@ One row per session, the most recently active first.
 | Column | What it shows |
 |---|---|
 | (box) | Picks the session for export. |
-| **Session** | The title (the one your agent gave the session, else your first real prompt), the folder and the model. If you have several accounts and picked none, the account comes first. The first model named is the main agent's. |
+| **Session** | The title (the one your agent gave the session, else your first real prompt), the folder and the model. If you have several accounts and picked none, the account comes first. An app session has **App** first in this second line, in plain text; when the switch is on App, the rows do not repeat it. The first model named is the main agent's. |
 | **Needs a look** | "✗ failed", "! secrets" and "! to check" counts, or "No model calls". |
 | **What it did** | Prompts, `!` commands and subagents, then files changed, commands and sites. |
 | **Cost** | API-equivalent cost, with tokens in and out below. |
@@ -169,6 +183,27 @@ going. An active session updates by itself.
 | Prompts | How many you typed, and your `!` commands. |
 | Subagents | How many, and their cost. Click to see them. |
 | Context | The tokens in the last call. Click to open the **Context** tab. |
+
+### From the Claude app
+
+A session from the desktop app's Code tab has one quiet line on its page:
+
+> From the Claude app. Answers and tokens are read from Claude's session file; network is not recorded.
+
+Its answers come from the session file, which Claude Code writes, so they can arrive a little after
+the prompt. Until the file is read, an answer may show its text without its tokens and cost. They
+are added when a later read finds the call. If the file's format is one the gateway does not know,
+the session still shows its actions, with a line that says the answers and cost are missing and
+which Claude Code version the gateway last tested. No token count or cost is then guessed.
+
+The Claude Code version that the session ran with is kept with the session. The Claude app brings its
+own copy of Claude Code, so this can differ from the one in your terminal. The tested versions are
+listed in [clients/claude-desktop.md](clients/claude-desktop.md).
+
+A call from the app shows its request **rebuilt** from the session file. The page says so, and that
+the headers, the user id and Claude Code's billing line are not in it, so it is not the exact bytes
+sent. A call whose request cannot be rebuilt has no request, and the page says why. Headers and HTTP
+status are shown as not known when the file does not hold them.
 
 ### Needs a look
 

@@ -7,6 +7,36 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**After this upgrade an older gateway cannot open your store.** This version changes the store to
+schema 9 the first time it starts, and an older gateway then refuses it (`schema newer than
+gateway`). Make a copy first: [Back up the store](docs/capture.md#7-back-up-the-store). To go
+back to an older version, put that copy in place of the store. Then upgrade, run
+`gateway install`, and open a new terminal.
+
+### Added
+- Sessions in the Claude desktop app's **Code** tab can be recorded. Install asks once whether to
+  do it (`gateway install --app-sessions` or `--no-app-sessions` answers without asking). It adds
+  small hooks to your Claude settings file, and answers and token counts are read from the session
+  files Claude Code writes. [Claude app sessions](docs/install.md#claude-app-sessions) says what is
+  added and what is not recorded.
+- `gateway app-hook`, the command those hooks run. It does nothing outside the app and never prints
+  anything.
+- On the Sessions page, an **All | Terminal | App** switch for the whole page, in the title row and
+  in the address. It is shown when an app session exists. The read commands `sessions`, `tools`,
+  `costs` and `time` take `--source terminal|app`.
+- `gateway doctor` checks the app hooks and the Claude Code version of app sessions.
+- [Tested versions](docs/clients/claude-desktop.md) of the desktop app and Claude Code, with the
+  checks that were run on each.
+
+### Changed
+- Calls from the desktop app's Code tab are kept with their origin, `proxy` or `session_file`.
+  Calls stored before this version are all `proxy`.
+- A call that a cleanup removed from an app session does not come back when its session file is
+  read again.
+- [What gets recorded](docs/what-gets-recorded.md#what-bypasses-the-gateway) no longer lists the
+  desktop app as bypassing the gateway. It says what is still missing: its other chats, Cowork, SSH,
+  WSL and cloud sessions, network connections, and sessions from before recording was turned on.
+
 ## [1.2.0] - 2026-12-27
 
 **After this upgrade an older gateway cannot open your store.** 1.2.0 changes the store to

@@ -80,8 +80,10 @@ What the linked pages say, read in December 2026. "Not in its docs" means that t
 
 - **One agent and one provider today: Claude Code and Anthropic.** The design has room for others, but
   none is built yet.
-- **Some things bypass it:** terminals opened before the install, `command claude`, the desktop app and
-  IDE extensions, and a few checks Claude Code makes with its provider directly.
+- **Some things bypass it:** terminals opened before the install, `command claude`, IDE extensions, and
+  a few checks Claude Code makes with its provider directly. The Claude desktop app's **Code** tab is
+  recorded when you turn it on at install, from its session files; its other chats are not, and nor are
+  its network connections ([details](docs/what-gets-recorded.md#what-bypasses-the-gateway)).
 - **Files are seen at checkpoints:** the result between two of them, not every write in between.
 - **Not all Bash traffic is seen** unless the optional sandbox is on. Without it, only programs that use
   the proxy settings are. HTTPS is never decrypted: you see the host, not the content.
