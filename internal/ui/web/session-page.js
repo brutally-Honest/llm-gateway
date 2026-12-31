@@ -112,6 +112,10 @@ export function createSessionPage(ctx = {}) {
   const content = el("div", "sp-body");
   content.hidden = true;
   const quiet = el("p", "qline");
+  // where the session's answers come from, and why some are missing (076): an app session's alone
+  const from = el("p", "source-note");
+  const trouble = el("p", "source-trouble");
+  from.hidden = trouble.hidden = true;
   const nums = strip("Session totals");
   const lookList = el("ul", "look-list");
   lookList.id = "look-list";
@@ -140,7 +144,7 @@ export function createSessionPage(ctx = {}) {
   story.tabIndex = -1;
   const status = el("div", "page-status");
   cols.append(toc, storyCard);
-  content.append(quiet, nums.el, lookList, cols);
+  content.append(quiet, from, trouble, nums.el, lookList, cols);
   const failSlot = el("div", "sp-failed");
   failSlot.hidden = true;
   root.append(title.el, hold, failSlot, content);
@@ -520,13 +524,18 @@ export function createSessionPage(ctx = {}) {
     if (models.length) items.push(fact("models", models.length > 1 ? `${models[0]} and ${num(models.length - 1)} more` : models[0], models.join("\n")));
     const acct = o.account || {};
     const orgs = (acct.orgs || []).join(", ");
-    if (o.client) items.push(fact("client", clientName(o.client), [`session ${o.key || ""}`, orgs].filter(Boolean).join("\n")));
+    // with the version its session file names, when there is one (076)
+    if (o.client) items.push(fact("client", [clientName(o.client), o.client_version].filter(Boolean).join(" "), [`session ${o.key || ""}`, orgs].filter(Boolean).join("\n")));
     if (acct.label && acct.label !== "unknown") {
       askAccounts();
       // the account (spec 064): a named folder stays reachable beside its name (AC2)
       if (accounts && accounts.length > 1) items.push(fact("account", acct.label, [acct.folder_full || acct.folder, orgs].filter(Boolean).join("\n")));
     }
     reconcile(quiet, items);
+    for (const [line, text] of [[from, o.source_note || ""], [trouble, o.source_trouble || ""]]) {
+      setText(line, text);
+      if (line.hidden !== !text) line.hidden = !text;
+    }
   }
 
   const activeMark = chip("ok", "Active", { glyph: "●", title: TERMS.active.text });

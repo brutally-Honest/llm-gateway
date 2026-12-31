@@ -9,8 +9,14 @@ import { copyButton } from "./tool-card.js";
 // tokens and times, its details, its headers (the Headers link of a call lands on them, research
 // D43 of spec 017) and its two bodies, each read when it is first opened.
 
+// notProxied says that the call did not come through the gateway (076), so it may lack what only
+// the proxy sees: headers, method, path, status, the time to the first byte.
+const notProxied = (x) => Boolean(x.origin) && x.origin !== "proxy";
+
 // statusOf is the call's status: under 400 is ok; from 400 on, or with none recorded, it failed.
 export function statusOf(x) {
+  // a call read from a session file may have no status: that is not a failure
+  if (!x.status && !x.status_word && notProxied(x)) return { tone: "", glyph: "–", text: "status not known" };
   const word = x.status_word || (x.status ? `status ${x.status}` : "no status");
   return x.status && x.status < 400 ? { tone: "ok", glyph: "✓", text: word } : { tone: "bad", glyph: "✗", text: word };
 }
@@ -75,14 +81,14 @@ function captureFacts(x) {
 
 // bodySection is closed until opened. The raw body is fetched on the first open only, and
 // a body the call's own facts say is not stored is never requested.
-function bodySection(id, part, stored, captureTruncated) {
+function bodySection(id, part, stored, captureTruncated, missing = "") {
   const title = part === "request" ? "Request body" : "Response body";
   const d = el("details", "body");
   d.append(el("summary", "", title));
   const holder = el("div");
   d.append(holder);
   if (!stored) {
-    holder.append(el("p", "muted", "This body was not stored."));
+    holder.append(el("p", "muted", missing ? `The request is not recorded: ${missing}.` : "This body was not stored."));
     return d;
   }
   if (captureTruncated) holder.append(el("p", "muted", "This body was cut while it was recorded: what is here is not all of it."));
@@ -142,7 +148,7 @@ export function createExchangePage() {
     }
     if (!x) return box.replaceChildren(head.el, carded(loadingBox("Loading the call…")));
     const st = statusOf(x);
-    head.el.append(chip(st.tone, st.text, { glyph: st.glyph }), el("code", "", `${x.method} ${x.path}`));
+    head.el.append(chip(st.tone, st.text, { glyph: st.glyph }), el("code", "", [x.method, x.path].filter(Boolean).join(" ") || "method and path not known"));
 
     const numbers = strip("The call in numbers");
     numbers.set([
@@ -163,20 +169,23 @@ export function createExchangePage() {
       ["Protocol", x.protocol || "unknown"],
       ["Started", timeNode(x.started_at)],
       ["Ended", timeNode(x.ended_at)],
-      ["Answer", x.stream ? "streamed" : "sent in one piece"],
+      // how it was sent is not known of a call that did not pass through
+      notProxied(x) ? null : ["Answer", x.stream ? "streamed" : "sent in one piece"],
       x.parse === "ok" ? null : ["Read by the gateway", parseText(x.parse)],
-      ...(problems.length ? problems : [["Recorded", "in full"]]),
+      ...(problems.length || notProxied(x) ? problems : [["Recorded", "in full"]]),
     ]);
-    const reqHead = headersSection("Request headers", x.request_headers, "headers");
+    // a call that did not pass through has no headers, and no heading for them
+    const has = (h) => !notProxied(x) || Object.keys(h || {}).length > 0;
+    const reqHead = has(x.request_headers) ? headersSection("Request headers", x.request_headers, "headers") : null;
     const folds = el("div", "card xp-folds");
     folds.append(
-      reqHead,
-      headersSection("Response headers", x.response_headers),
-      bodySection(x.id, "request", x.request_body_stored, x.request_truncated),
+      ...[reqHead, has(x.response_headers) ? headersSection("Response headers", x.response_headers) : null].filter(Boolean),
+      bodySection(x.id, "request", x.request_body_stored, x.request_truncated, x.request_missing),
       bodySection(x.id, "response", x.response_body_stored, x.response_truncated),
     );
-    box.replaceChildren(head.el, numbers.el, details, folds);
-    if (focus === "headers") {
+    const note = x.origin_note ? [el("p", "muted-note", x.origin_note)] : [];
+    box.replaceChildren(head.el, ...note, numbers.el, details, folds);
+    if (focus === "headers" && reqHead) {
       reqHead.open = true; // the Headers link asked for them
       if (typeof reqHead.scrollIntoView === "function") reqHead.scrollIntoView({ block: "start" });
       if (typeof reqHead.focus === "function") reqHead.focus();
