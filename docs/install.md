@@ -414,7 +414,8 @@ service, removes the marker block (putting back a function it replaced, in its p
 the settings file, and restores any `.bak` install made of a file it replaced. It keeps the
 config, the captured data and the `gateway` binary (remove that last with
 `rm ~/.local/bin/gateway`). It never uninstalls a dependency. It takes out the hooks that [Claude app sessions](#claude-app-sessions)
-added to your Claude settings file, and nothing else in it. It removes the `gateway-token` and `app-recording.json` files and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
+added to your Claude settings file, and nothing else in it. The backups install made beside that file
+(`settings.json.bak` and so on) stay, also with `--purge`. It removes the `gateway-token` and `app-recording.json` files and the `launches` folder in the state folder (`~/.local/state/llm-gateway`) and keeps `uncaptured-runs` (the record of runs that missed the gateway) and the startup-error record.
 
 If install replaced a service file of your own, uninstall puts it back **as it was before
 install**: enabled at login and running again if it was (install recorded both in
