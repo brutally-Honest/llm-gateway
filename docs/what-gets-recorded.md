@@ -196,8 +196,9 @@ half hour can land in the next day's bar. The totals are exact.
 ## Disk growth
 
 The store grows without limit. For heavy use, expect very roughly hundreds of MB a day.
-It varies a lot with how you work. Nothing deletes old sessions on its own, unless you set
-`capture.keep_days`. To delete data older than a number of days, run `gateway prune
+It varies a lot with how you work. Nothing deletes old sessions on its own, unless you set how long data is
+kept (the Settings page, `gateway keep-days`, or `capture.keep_days`; see [capture.md](capture.md#6-cleanup)).
+To delete data older than a number of days, run `gateway prune
 --older-than <N>d`, or use the **Clean up** section of the Settings page in the web UI; see
 [capture.md](capture.md#6-cleanup). (Only the saved file baselines used for change detection
 are cleaned up, at session end or after 7 days.)

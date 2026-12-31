@@ -73,7 +73,7 @@ Two kinds of content share that table:
   turn, or an unchanged system prompt, is stored once.
 
 Raw bodies are stored whole, so raw request storage grows with each turn of a session.
-Nothing is deleted on its own unless you set `capture.keep_days`. You can also delete old
+Nothing is deleted on its own unless you choose how long data is kept. You can also delete old
 data by hand; see [section 6](#6-cleanup).
 
 **The store schema is version 9** (`PRAGMA user_version`). Version 9 adds an `origin` to each
@@ -395,9 +395,52 @@ and failure count, and `memory_peak_bytes`.
 
 ## 6. Cleanup
 
-The store keeps everything until you delete it. Cleanup deletes everything older than N
-whole days. It is safe to run while the gateway runs, and capture keeps working during it.
-There are three ways to run it:
+The store keeps everything until a cleanup deletes it. A cleanup deletes whole sessions older
+than N whole days, with the calls, hook events, effects and content that go with them. It is
+safe to run while the gateway runs, and capture keeps working during it.
+
+**How long data is kept.** One key, `capture.keep_days` in the config file, holds the number.
+Without it, nothing is deleted: that is forever, and it is the default. Three ways set the
+number. Each one writes that same key:
+
+- **Settings page.** Under **Clean up**, pick **For a time** and a number of days, then press
+  **Save**. **Forever** turns the cleanup off. See [ui.md](ui.md#storage-and-cleanup).
+- **Command.** `gateway keep-days 30` sets it, and `gateway keep-days forever` turns it off.
+  It works while the gateway runs or is stopped. See
+  [the keep-days command](reference.md#the-keep-days-command).
+- **By hand.** Set `keep_days` under `capture:` in the config file, a whole number from 1 to
+  36500. Any other value is a config error. Put a `#` in front of the line to keep everything.
+
+Install asks for the number when it writes a new config. Enter takes 30. An existing config is
+never changed by install. See [install.md](install.md#keeping-data).
+
+**When a change takes effect.**
+
+- **Save and delete** on the page deletes at once. The progress shows in the top bar.
+- A number saved on the page is used at once. A number from the command, or from a change by
+  hand, is used by the running gateway within about a minute. It deletes at the next daily
+  cleanup, not at once. A stopped gateway uses the number when it starts.
+- The daily cleanup reads the number again just before it runs. A change that is only seconds
+  old can stop it, or make it delete less, but never more.
+- **Forever** puts a `#` in front of the line (`# keep_days: 30`). The number stays in the file,
+  so the next number takes the same line back.
+
+**A file that does not count.** A file that is missing, empty, cut off in the middle of the
+number, or not valid never counts as a new number. The gateway keeps the last good number, and
+its log says why. If there has never been a good number, nothing is deleted. A change by hand
+that would start deleting is logged with its number.
+
+**The variable wins.** When `GATEWAY_CAPTURE_KEEP_DAYS` is set, the number is the variable's.
+The page and the command change nothing, and the page's row says why. Change the variable where
+it is set, and restart the gateway.
+
+**An upgrade never starts deleting.** An install with no `keep_days` keeps everything until a
+person picks a number.
+
+**Deleting is final.** A session goes whole, by its last activity, and cannot be brought back.
+Every way below uses the same rules.
+
+**Running a cleanup.** There are three ways to run one:
 
 - **Command line.** `gateway prune --older-than 30d` prints the cutoff and what would go,
   then asks `Delete? [y/N]`. Add `--dry-run` to see the plan and change nothing, or `--yes`
@@ -407,10 +450,9 @@ There are three ways to run it:
   `--json` gives the same as one JSON document, for scripts and agents (see
   [below](#gateway-prune---json)).
 - **Web UI.** The **Clean up** section of the Settings page previews and deletes the same way. See [ui.md](ui.md#storage-and-cleanup).
-- **On a schedule.** Set `capture.keep_days` (env `GATEWAY_CAPTURE_KEEP_DAYS`) to a number
-  from 1 to 36500. The gateway runs the same cleanup one minute after it starts, then every
-  24 hours, and logs what it deleted. It is off when the setting is absent, which is the
-  default. Any other value is a config error.
+- **On a schedule.** The gateway runs the cleanup for the number in use: one minute after it
+  starts, then every 24 hours, and it logs what it deleted. With forever, or no number, nothing
+  runs on a schedule.
 
 **What goes.** The rules are the same in all three ways.
 
