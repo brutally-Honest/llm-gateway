@@ -32,6 +32,7 @@ func All() []Fixture {
 		{"nested_subagent", NestedSubagent},
 		{"resumed_subagent", ResumedSubagent},
 		{"subagent_message", SubagentMessage},
+		{"report_in_id_reminder", ReportInIDReminder},
 		{"finish_notices", FinishNotices},
 		{"bang_commands", BangCommands},
 		{"started_with_agent", StartedWithAgent},

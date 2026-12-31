@@ -14,6 +14,7 @@ import (
 
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode"
 	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/appsession"
+	"github.com/brutally-honest/llm-gateway/internal/clients/claudecode/sessionfixtures"
 	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/hooks"
 )
@@ -170,6 +171,43 @@ func TestRun_AppSession(t *testing.T) {
 	v = view(func(v sessionView) bool { return v.Overview.Calls == 4 })
 	if n := len(v.Turns); v.Overview.Calls != 4 || v.Turns[n-1].Answer != "The yard too." || v.Turns[n-1].AnswerCall == 0 || v.Turns[n-1].AnswerSource != "" {
 		t.Errorf("turns with an answer without a request = %+v", v.Turns)
+	}
+}
+
+// Spec 076, a session as the app wrote it: tools at once, one more tool, the report of a background
+// subagent in a reminder tag with an id, then the answer. One prompt is one turn.
+func TestRun_AppSessionReportIsNoPrompt(t *testing.T) {
+	config := t.TempDir()
+	g, api := startCapturing(t, captureEnv(t.TempDir(), jsonUpstream(t), map[string]string{
+		"GATEWAY_UI_LISTEN_ADDR": "127.0.0.1:0", claudecode.ConfigDirEnv: config}), nil)
+	defer g.stop()
+	page := "http://" + uiAddr(g)
+	const key, ask = "44444444-4444-4444-8444-444444444444", "Do three things"
+	path := filepath.Join(config, "projects", "shop", key+".jsonl")
+	tool := func(id, name, out string) appsession.Tool {
+		return appsession.Tool{ID: id, Name: name, Input: map[string]any{"n": id}, Result: out}
+	}
+	f := appsession.New(key, "", time.Now().Add(time.Second))
+	f.Prompt(ask)
+	f.Call(appsession.Call{ID: "msg_1", NoBlob: true, Tools: []appsession.Tool{tool("tu1", "Write", "ok"), tool("tu2", "Bash", "two"), tool("tu3", "Agent", "started")}})
+	f.Call(appsession.Call{ID: "msg_2", Tools: []appsession.Tool{tool("tu4", "WrapUp", "ok")}})
+	f.Prompt(sessionfixtures.InIDReminder(sessionfixtures.AgentMessageWhileWorking("a1", "three")))
+	f.Call(appsession.Call{ID: "msg_3", Text: "All done."})
+	s := appsession.New(key, "a1", time.Now().Add(2*time.Second))
+	s.Prompt("Say three")
+	s.Call(appsession.Call{ID: "msg_s", Tools: []appsession.Tool{{ID: "tu5", Name: "SubagentHandback", Input: map[string]any{"message": "three"}, Result: "ok", EndsTurn: true}}})
+	writeTo(t, path, f.Bytes())
+	writeTo(t, filepath.Join(config, "projects", "shop", key, "subagents", "agent-a1.jsonl"), s.Bytes())
+	for _, name := range []string{appsession.HookPrompt, appsession.HookStop} {
+		postAppHook(t, api, map[string]any{"hook_event_name": name, "session_id": key, "transcript_path": path, "prompt": ask, "last_assistant_message": "All done."})
+	}
+	var v sessionView
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline) && v.Overview.Calls < 4; time.Sleep(20 * time.Millisecond) {
+		v = sessionView{}
+		fetch(t, page+"/api/sessions/"+url.PathEscape(sessionIDOf(t, page, key))+"/view", &v)
+	}
+	if v.Overview.Calls != 4 || v.Overview.Title != ask || len(v.Turns) != 1 || v.Turns[0].Prompt != ask || v.Turns[0].Answer != "All done." || v.Turns[0].AnswerCall == 0 || v.Turns[0].End != nil {
+		t.Errorf("overview %+v, turns %+v", v.Overview, v.Turns)
 	}
 }
 

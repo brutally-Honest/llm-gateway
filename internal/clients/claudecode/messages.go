@@ -286,7 +286,7 @@ func (p Profile) ReadMessage(role, text string) []timeline.MessagePart {
 	body, reminders := p.SplitReminders(text)
 	var kept []string // the reminder blocks that hold no structured text
 	for _, r := range reminders {
-		inner := strings.TrimSuffix(strings.TrimPrefix(r, reminderOpen), reminderClose)
+		inner := insideReminder(r)
 		if segs := segments(inner); len(segs) > 0 {
 			add(segs)
 		} else {

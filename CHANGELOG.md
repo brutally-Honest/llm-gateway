@@ -37,6 +37,10 @@ back to an older version, put that copy in place of the store. Then upgrade, run
   desktop app as bypassing the gateway. It says what is still missing: its other chats, Cowork, SSH,
   WSL and cloud sessions, network connections, and sessions from before recording was turned on.
 
+### Fixed
+- A subagent's report that arrives in a reminder tag with an id (`<system-reminder id="…">`) is a step of
+  the open turn, not a second turn that leaves the first one "interrupted".
+
 ## [1.2.0] - 2026-12-27
 
 **After this upgrade an older gateway cannot open your store.** 1.2.0 changes the store to

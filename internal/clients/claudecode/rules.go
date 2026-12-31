@@ -9,8 +9,11 @@ import (
 )
 
 const (
-	reminderOpen  = "<system-reminder>"
-	reminderClose = "</system-reminder>"
+	// A reminder block's tag stands alone or has an id, which its closing tag then repeats:
+	// <system-reminder id="ab12">…</system-reminder id="ab12">.
+	reminderOpen  = "<system-reminder"
+	reminderClose = "</system-reminder"
+	reminderID    = ` id="`
 )
 
 // Openings of the user texts Claude Code sends as the last message of a request it makes
@@ -160,37 +163,67 @@ func (Profile) SideCallOf(s timeline.CallShape) (string, bool) {
 	return "", false
 }
 
-// StripReminders removes every <system-reminder>…</system-reminder> block. An unclosed
-// block is removed to the end of the text.
+// StripReminders removes every reminder block, as SplitReminders finds them.
 func (p Profile) StripReminders(text string) string {
 	body, _ := p.SplitReminders(text)
 	return body
 }
 
 // SplitReminders separates a prompt into the text the user wrote and its
-// <system-reminder>…</system-reminder> blocks, each kept whole in order. An unclosed
-// block runs to the end of the text and is the last reminder.
+// <system-reminder>…</system-reminder> blocks, with or without an id, each kept whole in
+// order. A block ends at the closing tag with its own id, so one that quotes another tag stays
+// whole. An unclosed block runs to the end of the text and is the last reminder.
 func (Profile) SplitReminders(text string) (string, []string) {
 	var b strings.Builder
 	var reminders []string
 	for {
-		i := strings.Index(text, reminderOpen)
+		i, open, end := nextReminder(text)
 		if i < 0 {
 			b.WriteString(text)
 			break
 		}
 		b.WriteString(text[:i])
-		rest := text[i+len(reminderOpen):]
-		j := strings.Index(rest, reminderClose)
+		rest := text[i+len(open):]
+		j := strings.Index(rest, end)
 		if j < 0 {
 			reminders = append(reminders, text[i:])
 			break
 		}
-		end := i + len(reminderOpen) + j + len(reminderClose)
-		reminders = append(reminders, text[i:end])
-		text = text[end:]
+		to := i + len(open) + j + len(end)
+		reminders = append(reminders, text[i:to])
+		text = text[to:]
 	}
 	return strings.TrimSpace(b.String()), reminders
+}
+
+// nextReminder finds the first opening tag of a reminder block: its place, the tag, and the
+// closing tag that ends the block. The place is -1 when there is none.
+func nextReminder(text string) (at int, open, end string) {
+	for from := 0; ; {
+		i := strings.Index(text[from:], reminderOpen)
+		if i < 0 {
+			return -1, "", ""
+		}
+		at = from + i
+		from = at + len(reminderOpen)
+		attr, rest := "", text[from:]
+		if id, ok := strings.CutPrefix(rest, reminderID); ok {
+			n := strings.IndexAny(id, "\"<>\n")
+			if n <= 0 || id[n] != '"' {
+				continue
+			}
+			attr = rest[:len(reminderID)+n+1]
+		}
+		if strings.HasPrefix(rest[len(attr):], ">") {
+			return at, reminderOpen + attr + ">", reminderClose + attr + ">"
+		}
+	}
+}
+
+// insideReminder is the text between the tags of a block SplitReminders returned.
+func insideReminder(block string) string {
+	_, open, end := nextReminder(block)
+	return strings.TrimSuffix(strings.TrimPrefix(block, open), end)
 }
 
 // TitleOf extracts the title from a title-generation reply of the form {"title":"…"}.
