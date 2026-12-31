@@ -174,6 +174,10 @@ func captureDir(c config.Capture, lookupEnv func(string) (string, bool), log *za
 
 // run starts the gateway and serves until ctx is cancelled. It returns the exit code.
 func run(ctx context.Context, d deps) int {
+	// Before anything else: a hook runs it for every event and waits for it.
+	if len(d.args) > 0 && d.args[0] == claudecode.AppHookCommand {
+		return runAppHook(d)
+	}
 	registerCostBooks()
 
 	if len(d.args) > 0 && d.args[0] == "dump" {

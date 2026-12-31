@@ -26,6 +26,7 @@ Usage:
   gateway hooks print          print the Claude Code settings document
   gateway probe                check that the real gateway answers (the claude function runs it)
   gateway launch-settings      write the settings file of one launch (the claude function runs it)
+  gateway app-hook             hand over one event of a Claude app session (its hooks run it)
   gateway dump                 read the capture store
   gateway sessions [flags]     list sessions (--since 7d, --limit N, --account <name>, --json)
   gateway turns <session-id>   one session's turns (--json)
