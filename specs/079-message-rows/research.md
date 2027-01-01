@@ -38,6 +38,13 @@
   the new form, which the old gateway cannot open, so the only good end is the new gateway.
 - **D16** (2027-01-01) — The wait for the new gateway does not count time in which the store's folder is locked by
   an upgrade: a start that tries the rewrite again can take longer than 30 s.
+- **D17** (2027-01-01) — Part 4: the check script takes the code that reads the old copy from a pinned commit for
+  each schema, and "steps back to the backup" stay printed lines: the script never moves a store by itself.
+- **D18** (2027-01-01) — Part 5: `test/container/upgrade.sh` upgrades from 1.3.0 and no longer from 1.2.0, and the
+  pictures with the old "N failed" chip are taken again.
+- **D19** (2027-01-01) — The store's tests run short conversations and few stops by default, to stay within 20 s
+  of `main` (119 s against 101 s, CI's flags, 12 cores). The long run is `LLMGW_RANDOM_STEPS=1500` with a seed;
+  it passed for seven seeds.
 
 ## Notes
 - **Temporary files:** SQLite takes `SQLITE_TMPDIR`, `TMPDIR`, `/var/tmp`, then `/tmp`. `PRAGMA
@@ -52,3 +59,9 @@
   Reading every list of the longest session (698,154 rows): 1.5 to 1.6 s against 1.5 to 2.0 s.
 - **Temporary file, measured** (2027-01-01): the gateway in a container with a read-only root and 1 MB each for
   `/tmp` and `/var/tmp` rewrote a 371 MiB store; its open file was `/data/#… (deleted)`, in the store's folder.
+- **Pages, measured** (2027-01-01), two gateways side by side on the store of 4.0 million rows, each page five
+  times, median, new against `main`. The answers had the same bytes, but for the random ids of the 60 calls that
+  the recording test had put in each copy. Longest session (810 calls): timeline
+  8 and 9 ms, view 8 and 8, tools 2,103 and 2,420, one call 8 and 9, Markdown export 2,804 and 2,974, JSON export
+  2,645 and 2,567. A session of 380 calls: tools 421 and 450, Markdown export 746 and 647, JSON 731 and 684.
+  `/api/sessions/{id}` of the longest session ends in a timeout on both.

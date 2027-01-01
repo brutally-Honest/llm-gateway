@@ -197,16 +197,17 @@ half hour can land in the next day's bar. The totals are exact.
 
 ## Disk growth
 
-The store grows without limit. For heavy use, expect very roughly hundreds of MB a day.
-It varies a lot with how you work. Nothing deletes old sessions on its own, unless you set how long data is
+The store grows without limit. How fast varies a lot with how you work: **Settings → Storage** and
+`gateway storage` say what it takes now. Nothing deletes old sessions on its own, unless you set how long data is
 kept (the Settings page, `gateway keep-days`, or `capture.keep_days`; see [capture.md](capture.md#6-cleanup)).
 To delete data older than a number of days, run `gateway prune
 --older-than <N>d`, or use the **Clean up** section of the Settings page in the web UI; see
 [capture.md](capture.md#6-cleanup). (Only the saved file baselines used for change detection
 are cleaned up, at session end or after 7 days.)
 
-Almost all of the growth is conversation history. Claude Code resends the whole
-conversation on every call, so each call's request body is a little larger than the last.
+Claude Code resends the whole conversation on every call. The gateway stores what a call repeats
+once: its request body as a small difference to an earlier one, and the earlier messages in its
+list as a pointer to the call that has them ([capture.md](capture.md#2-what-is-in-it)).
 
 The blob store is content-addressed: a blob is named by the SHA-256 of its bytes and
 compressed with zstd, so identical content is stored once. Most of the saving comes from
@@ -227,6 +228,12 @@ The data lives in `capture.dir`. By default that is `$XDG_DATA_HOME/llm-gateway`
 size, run `du -sh` on that folder. The folder also holds a disposable `view-cache` the UI
 trims itself. Where the store lives and what is in it:
 [capture.md](capture.md#1-where-the-store-lives).
+
+## Upgrading to store schema 11
+
+Version 11 of the store keeps the messages that calls repeat once. A gateway older than 1.4.0 cannot
+open the store after the upgrade, so back it up first ([Back up the store](capture.md#7-back-up-the-store)).
+What the upgrade does and needs is in [capture.md](capture.md#8-upgrading-to-schema-11).
 
 ## Upgrading to store schema 9
 
