@@ -154,9 +154,10 @@ var insertShareSQL = `INSERT INTO event_shares (request_id, source, up_to) SELEC
 		AND b.client = a.client AND b.session_key = a.session_key WHERE a.request_id = ?1)`
 
 // wornSQL is the length of the full list ?1, and how many rows of their own the calls that
-// share it have. A list's seqs have no gaps, so a call's last one says how many it has.
+// share it have. A list's seqs have no gaps, so a call's last one says how many it has:
+// those after the shared run, and its request.
 const wornSQL = `SELECT (SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE request_id = ?1),
-	(SELECT COALESCE(SUM((SELECT COALESCE(MAX(seq), 0) FROM events WHERE request_id = s.request_id) + 1 - s.up_to), 0)
+	(SELECT COALESCE(SUM(MAX((SELECT COALESCE(MAX(seq), 0) FROM events WHERE request_id = s.request_id) - s.up_to, 0) + 1), 0)
 		FROM event_shares s WHERE s.source = ?1)`
 
 // shareList decides how call id stores its list of total rows, whose shareable digests are

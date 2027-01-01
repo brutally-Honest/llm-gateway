@@ -495,6 +495,14 @@ func TestUpgrade_FreeSpace(t *testing.T) {
 	}
 	_ = s.Close()
 	free = 1 << 40
+	// A command beside the gateway leaves the file alone.
+	if s, err = store.OpenWith(t.Context(), dir, zap.NewNop(), store.OpenOptions{NoUpgrade: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	if !store.StartWrites(t.Context(), dir) {
+		t.Error("a command made the file smaller, or the next start would not")
+	}
 	s, _ = open(t, dir)
 	_ = s.Close()
 	if pending(t, rawDB(t, dir)) {

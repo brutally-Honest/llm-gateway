@@ -141,6 +141,7 @@ func (s *Store) insertParse(ctx context.Context, tx *sql.Tx, requestID, principa
 	if n == 0 {
 		return fmt.Errorf("exchange %s: %w", requestID, ErrNotFound)
 	}
+	s.lists.drop(requestID) // whatever an earlier try to store this call left
 	if len(events) == 0 {
 		return nil
 	}
@@ -172,8 +173,6 @@ func (s *Store) insertParse(ctx context.Context, tx *sql.Tx, requestID, principa
 		refs = append(refs, eventRef{kind: string(e.Kind), hash: e.ContentHash, toolCallID: e.ToolCallID, payload: e.Payload})
 	}
 	if shared.source == "" && len(digests) > 0 {
-		// Replaced, not kept: an earlier try to store this call may have been rolled back.
-		s.lists.drop(requestID)
 		s.lists.put(requestID, digests)
 	}
 	// Every hash the parse names, so a cleanup knows this call still uses it (spec 061

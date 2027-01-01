@@ -205,3 +205,6 @@ const ListSQLForTest = listSQL
 
 // ForgetListsForTest empties the memory of recent full lists, as a start does.
 func (s *Store) ForgetListsForTest() { s.lists = &bodyCache{limit: listCacheBytes} }
+
+// InsertShareSQLForTest stores a share, with its guards.
+var InsertShareSQLForTest = insertShareSQL

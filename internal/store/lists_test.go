@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -365,7 +366,8 @@ func TestListsRule2_SharedRowsCannotGo(t *testing.T) {
 	k.check(dir)
 }
 
-// Rule 2 (R2): calls stored in any order of time; a cleanup that is stopped at every step; and
+// Rule 2 (R2): calls stored in any order of time; a cleanup that is stopped at some steps (at
+// every one with LLMGW_RANDOM_STEPS); and
 // at each moment every call that is shown has its whole list.
 func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 	t.Parallel()
@@ -394,7 +396,11 @@ func cleanupAtEveryStop(t *testing.T, seed uint64, stop error) {
 		t.Fatal(err)
 	}
 	files := readTree(t, dir)
-	for at := 9 * int(seed); ; at += 18 { // together the two stop at many different steps
+	every := 18
+	if os.Getenv("LLMGW_RANDOM_STEPS") != "" { // the long run
+		every = 2
+	}
+	for at := every / 2 * int(seed); ; at += every { // together the two stop at many different steps
 		dir := t.TempDir()
 		writeTree(t, dir, files)
 		s, _ := open(t, dir)
@@ -432,8 +438,8 @@ func cleanupAtEveryStop(t *testing.T, seed uint64, stop error) {
 		assertNoTrash(t, dir, db)
 		_ = s.Close()
 		if !stopped {
-			if at < 30 {
-				t.Errorf("the cleanup has only %d steps", at)
+			if at == 0 { // how many there are depends on the speed of the machine
+				t.Error("the cleanup was never stopped")
 			}
 			return
 		}

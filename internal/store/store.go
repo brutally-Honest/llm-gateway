@@ -387,7 +387,12 @@ func (s *Store) Close() error {
 // the transaction commits; if the write fails, only the write failure counts (the
 // whole call is lost, its blob with it). A later write of the same hash writes the
 // missing blob and heals it.
-func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) error) error {
+func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) error) (err error) {
+	defer func() {
+		if err != nil {
+			s.lists.clear() // it may hold the digests of rows that were rolled back
+		}
+	}()
 	defer s.recording()()
 	if err := s.checkFile(); err != nil {
 		return err

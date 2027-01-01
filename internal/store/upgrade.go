@@ -666,6 +666,23 @@ func rewriteNeed(used int64) int64 { return 2*used + 16<<20 }
 // Upgrading says that the store in dir is being upgraded at this moment, by any program.
 func Upgrading(dir string) bool { return folderLocked(dir) }
 
+// StartWrites says that the next start of a gateway on the store in dir first upgrades it or makes
+// its file smaller, which takes the store away from every other program for that time. false when
+// that cannot be said.
+func StartWrites(ctx context.Context, dir string) bool {
+	path := filepath.Join(dir, DBName)
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	db, err := sql.Open("sqlite", readerDSN(path))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = db.Close() }()
+	st, err := readState(ctx, db)
+	return err == nil && st.version > 0 && (st.version < len(migrations) || st.version == len(migrations) && st.rewrite)
+}
+
 // UpgradeCheck is what an upgrade of a store would be.
 type UpgradeCheck struct {
 	Calls int    // the calls it goes through
