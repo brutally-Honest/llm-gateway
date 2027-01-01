@@ -115,9 +115,8 @@ func encodeDelta(full, body []byte) ([]byte, error) {
 	return enc.EncodeAll(body, nil), nil
 }
 
-// decodeDelta rebuilds the body hash from its delta and full copy. It returns the body only
-// when its size and hash are right.
-func decodeDelta(full, delta []byte, hash string, size int64) ([]byte, error) {
+// applyDelta rebuilds a body of size bytes. The caller checks that it is the right one.
+func applyDelta(full, delta []byte, size int64) ([]byte, error) {
 	dec, err := zstd.NewReader(nil, zstd.WithDecoderDictRaw(deltaDictID, full), zstd.WithDecoderConcurrency(1),
 		zstd.WithDecoderLowmem(true), zstd.WithDecodeAllCapLimit(true))
 	if err != nil {
@@ -127,6 +126,16 @@ func decodeDelta(full, delta []byte, hash string, size int64) ([]byte, error) {
 	out, err := dec.DecodeAll(delta, make([]byte, 0, size))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrContentUnavailable, err)
+	}
+	return out, nil
+}
+
+// decodeDelta rebuilds the body hash from its delta and full copy. It returns the body only
+// when its size and hash are right.
+func decodeDelta(full, delta []byte, hash string, size int64) ([]byte, error) {
+	out, err := applyDelta(full, delta, size)
+	if err != nil {
+		return nil, err
 	}
 	if int64(len(out)) != size || hashOf(out) != hash {
 		return nil, fmt.Errorf("%w: the rebuilt body is not the one that was stored", ErrContentUnavailable)
@@ -401,6 +410,13 @@ func (s *Store) writeDelta(ctx context.Context, c content) (base string, err err
 	delta, err := encodeDelta(full, c.data)
 	if err != nil {
 		return "", err
+	}
+	if s.spoilDelta != nil {
+		delta = s.spoilDelta(delta)
+	}
+	// A whole copy is stored when the delta does not give the body back (D17).
+	if got, err := applyDelta(full, delta, int64(len(c.data))); err != nil || !bytes.Equal(got, c.data) {
+		return "", fmt.Errorf("delta of %s: it does not give the body back: %w", c.hash, errors.Join(err, ErrContentUnavailable))
 	}
 	if synced, err := s.writeFile(blobRef{c.hash, base}, delta); err != nil {
 		return "", err

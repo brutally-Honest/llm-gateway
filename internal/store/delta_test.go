@@ -176,6 +176,23 @@ func TestRule1_SameBytesOrNotStored(t *testing.T) {
 	}
 }
 
+// D17: a delta that does not give the body back is not used when the call is recorded: the body
+// is stored whole, while it is still in memory.
+func TestRule1_RecordedDeltaIsProved(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	db := rawDB(t, dir)
+	c := newChat("x", 21, 8000)
+	full, next := c.next(), c.next()
+	send(t, s, "r1", "k", pruneNow, full)
+	s.SetSpoilDeltaForTest(func(d []byte) []byte { d[len(d)/2] ^= 0xff; return d })
+	send(t, s, "r2", "k", pruneNow.Add(time.Minute), next)
+	if baseOf(db, sum(next)) != "" {
+		t.Error("a delta that is wrong was used")
+	}
+	wantBodies(t, dir, full, next)
+}
+
 // Rule 3 (R3): a full copy stays while a delta needs it, also when its own call is long gone,
 // and goes with the last one. The preview names the bytes that come back.
 func TestRule3_FullCopyStaysWhileNeeded(t *testing.T) {

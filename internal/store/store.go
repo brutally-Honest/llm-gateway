@@ -49,6 +49,8 @@ type Store struct {
 
 	fulls      *bodyCache    // recent full copies, for recording
 	deltaSlots chan struct{} // one value for each delta being encoded for recording
+	// spoilDelta, when set (tests only), changes a delta after it was made.
+	spoilDelta func([]byte) []byte
 	converter
 
 	// beforeRows, when set (tests only), runs after a write's blobs are on disk and

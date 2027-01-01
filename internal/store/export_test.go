@@ -58,6 +58,9 @@ func (r *Reader) ExecForTest(q string) error {
 // stops the run there as a crash would. nil removes it.
 func (s *Store) SetPruneStepForTest(fn func(step string) error) { s.pruneStep = fn }
 
+// SetSpoilDeltaForTest sets a change to every delta made while recording; nil removes it.
+func (s *Store) SetSpoilDeltaForTest(fn func([]byte) []byte) { s.spoilDelta = fn }
+
 // SetFileFaultForTest sets an error for every blob file written from now on; nil removes it.
 func (s *Store) SetFileFaultForTest(fn func() error) { s.fileFault = fn }
 

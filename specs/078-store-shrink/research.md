@@ -48,6 +48,9 @@
   rows decide. A store that is not at schema 10 yet gives the split and `unknown`.
 - **D16** (2027-01-01) — Part 6 is marked as a breaking change, because a script may read `needs_look`. The
   export and JSON goldens changed for it and for nothing else.
+- **D17** (2027-01-01) — A delta made while recording is rebuilt and compared in memory before it is used,
+  about 2 ms for 5 MB. Without it an error of the encoder would show only when the body is read, and
+  then nothing could bring it back.
 
 ## Notes
 - A cleanup that was stopped in the instant its transaction began left it open, on `main` too. The
