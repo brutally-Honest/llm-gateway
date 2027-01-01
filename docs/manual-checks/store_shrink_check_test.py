@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
@@ -51,6 +52,62 @@ class Case(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return path
+
+
+class Verdict(Case):
+    """What makes the run PASS or FAIL: the check of the bodies."""
+
+    def check(self, before, after):
+        run = ssc.Run(None)
+        run.copy, run.before, run.after = self.dst, before, after
+        return ssc.check_bodies(run)
+
+    def test_same(self):
+        ok, detail = self.check({A: ssc.SAME, B: ssc.SAME}, {A: ssc.SAME, B: ssc.SAME})
+        self.assertTrue(ok)
+        self.assertIn("2 of 2", detail)
+
+    def test_every_way_to_fail(self):
+        for name, before, after in (
+                ("lost", ssc.SAME, ssc.UNREADABLE), ("wrong", ssc.SAME, ssc.WRONG),
+                ("not asked again", ssc.SAME, None), ("no answer after", ssc.SAME, ssc.NO_ANSWER),
+                ("hidden after", ssc.SAME, ssc.HIDDEN), ("no answer before", ssc.NO_ANSWER, ssc.SAME),
+                ("wrong after unreadable", ssc.UNREADABLE, ssc.WRONG), ("wrong after hidden", ssc.HIDDEN, ssc.WRONG)):
+            with self.subTest(name):
+                ok, _ = self.check({A: ssc.SAME, B: before}, {A: ssc.SAME, B: after})
+                self.assertFalse(ok)
+
+    def test_nothing_read_is_no_pass(self):
+        self.assertFalse(self.check({}, {})[0])
+        self.assertFalse(self.check({A: ssc.UNREADABLE}, {A: ssc.UNREADABLE})[0])
+
+    def test_unreadable_before_is_told_apart(self):
+        self.blob(self.dst, B)
+        ok, detail = self.check({A: ssc.SAME, B: ssc.UNREADABLE}, {A: ssc.SAME, B: ssc.UNREADABLE})
+        self.assertTrue(ok)
+        self.assertIn("1 of them with a file", detail)
+        ok, detail = self.check({A: ssc.SAME, B: ssc.WRONG}, {A: ssc.SAME, B: ssc.WRONG})
+        self.assertTrue(ok)
+        self.assertIn("other bytes before the conversion already", detail)
+
+    def test_a_copy_that_stays_is_a_failure(self):
+        out = io.StringIO()
+
+        def stays(run):
+            return False
+
+        def nothing(run):
+            pass
+
+        def make(run):
+            run.folder = self.dst
+
+        with unittest.mock.patch.multiple(ssc.Run, plan=nothing, make=make, work=nothing, report=lambda run: 0, clear=stays), \
+                unittest.mock.patch.object(ssc.signals, "listen"), unittest.mock.patch.object(ssc.signals, "ignore"), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(ssc.main(["--yes"]), 1)
+        self.assertNotIn("the copy is removed", out.getvalue())
+        self.assertIn("1 FAILED", out.getvalue())
 
 
 class Judge(unittest.TestCase):

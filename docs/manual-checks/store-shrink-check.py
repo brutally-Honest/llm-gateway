@@ -10,6 +10,9 @@ every request body with what it was. It writes nothing in the store it copies an
 installed gateway. The copy is removed at the end, also after a failure or Ctrl+C. Its output has no
 prompt, answer, project path or account of yours.
 
+A copy that takes long lets the -wal file of the store grow for that time; the gateway shrinks it again.
+Only a kill -9 of this script leaves the copy and its gateway behind: the folder is named llm-gateway-store-check-*.
+
 Options: --store DIR (the folder that holds gateway.db), --work DIR (the copy is made in a new
 folder inside it; the default is beside the store), --yes (do not ask).
 
@@ -361,7 +364,7 @@ class Gateway:
             raise Stop("go is not installed: https://go.dev/doc/install")
         done = uc.run([go, "build", "-o", self.binary, "./cmd/gateway"], 900, cwd=REPO)
         if done.code:
-            raise Stop("the build failed: " + done.err.strip()[-400:])
+            raise Stop("the build failed; `go build ./cmd/gateway` in this checkout says why")
 
     def command(self, name):
         return [str(self.binary), name, "-config", str(self.config)]
@@ -485,21 +488,30 @@ def check_bodies(run):
     before, after = run.before, run.after
     readable = [d for d, r in before.items() if r == SAME]
     lost = [d for d in readable if after.get(d) != SAME]
+    # A body that reads as other bytes is worse than one that does not read, whatever it was before.
+    wrong = [d for d, r in before.items() if r not in (SAME, WRONG) and after.get(d) == WRONG]
     unasked = sum(r == NO_ANSWER for r in before.values())
     counts = collections.Counter(before.values())
     detail = f"{len(readable) - len(lost):,} of {len(readable):,} read the same"
-    if counts[UNREADABLE] + counts[WRONG]:
-        detail += f"; {counts[UNREADABLE] + counts[WRONG]:,} could not be read before either (not counted)"
+    if counts[UNREADABLE]:
+        kept = sum(r == UNREADABLE and (run.copy / blob_path(d)).exists() for d, r in before.items())
+        detail += f"; {counts[UNREADABLE]:,} could not be read before either (not counted)"
+        if kept:
+            detail += f", {kept:,} of them with a file, which is damaged or which this version cannot read"
+    if counts[WRONG]:
+        detail += f"; {counts[WRONG]:,} held other bytes before the conversion already (not counted)"
     if counts[HIDDEN]:
         detail += f"; {counts[HIDDEN]:,} belong to calls a cleanup is removing (not counted)"
     if unasked:
         detail += f"; {unasked:,} could not be asked for"
     if lost:
         detail += f"; {len(lost):,} lost, such as " + ", ".join(d[:12] for d in lost[:3])
-    nothing = bool(before) and not readable
+    if wrong:
+        detail += f"; {len(wrong):,} read as other bytes now, such as " + ", ".join(d[:12] for d in wrong[:3])
+    nothing = not readable
     if nothing:
-        detail += "; none could be read at all, so nothing was checked"
-    return not lost and not unasked and not nothing, detail
+        detail += "; no body could be read, so nothing was checked"
+    return not lost and not wrong and not unasked and not nothing, detail
 
 
 def check_calls(run):
@@ -655,10 +667,12 @@ def main(argv=None):
             raise
     finally:
         signals.ignore()
-        if not run.clear():
+        removed = run.clear()
+        if not removed:
             code = code or 1
+            failed += 1
     if run.folder:
-        say(f"time: {(time.monotonic() - started) / 60:.1f} minutes; the copy is removed")
+        say(f"time: {(time.monotonic() - started) / 60:.1f} minutes" + ("; the copy is removed" if removed else ""))
         if code != 130:
             say("PASS" if code == 0 else f"{max(failed, 1)} FAILED")
     return code
