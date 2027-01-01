@@ -249,9 +249,9 @@ document.
 
 ## Read commands
 
-Seven commands read what the pages show, for scripts and agents: `gateway files`, `gateway tools`,
-`gateway costs`, `gateway time`, `gateway sessions`, `gateway turns` and `gateway agents`. They call
-the same code as the pages, so the numbers match.
+Eight commands read what the pages show, for scripts and agents: `gateway files`, `gateway tools`,
+`gateway costs`, `gateway time`, `gateway sessions`, `gateway turns`, `gateway agents` and
+`gateway storage`. They call the same code as the pages, so the numbers match.
 
 | Command | Options and defaults | `format` |
 |---|---|---|
@@ -263,6 +263,7 @@ the same code as the pages, so the numbers match.
 | `gateway sessions [--since 7d] [--limit N] [--account <name>] [--source terminal\|app]` | The sessions list, 7 days by default. `--limit` is 50 by default, at most 500. | `llm-gateway.sessions` |
 | `gateway turns <session-id>` | One session's turns. | `llm-gateway.turns` |
 | `gateway agents <session-id>` | Who did what in one session: the main agent and each subagent. | `llm-gateway.agents` |
+| `gateway storage` | What Settings → Storage shows: the disk space the store takes, what takes it, and how far making older calls smaller is. See [The storage command](#the-storage-command). | `llm-gateway.storage` |
 
 Every command also takes `--config <path>`, and `--json`, which is described below.
 
@@ -271,7 +272,8 @@ Every command also takes `--config <path>`, and `--json`, which is described bel
 - **Read only.** A command opens the store read-only, so it works while the gateway runs or is
   stopped. It changes nothing, and it never reads stdin.
 - **Migrated store.** A store that an older gateway wrote and this one has not migrated is
-  refused with `store_old_schema`. Start the gateway once to migrate it.
+  refused with `store_old_schema`. Start the gateway once to migrate it. `gateway storage` is the
+  exception: it still gives the sizes, with the progress `unknown`.
 - **Days.** `--since 7d` counts whole days from local midnight, today being the first, as the
   pages' ranges do. Days go from 1 to 36500. An RFC 3339 time, such as `2026-12-01T00:00:00Z`,
   is also accepted.
@@ -325,6 +327,22 @@ Codes are never renamed. Exit 0 means success.
 - **`agents`** lists each subagent of the session, with its runs and totals. `split` holds the main
   agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
   lists and hashes are left out: the steps are on the session page.
+
+### The storage command
+
+With `--json` it writes `database`, `wal`, `blobs`, `blob_files`, `free` and `total`, in bytes, as
+`GET /api/storage` does, and `convert`: how far making the request bodies stored before the upgrade
+smaller is.
+
+| `convert` field | What it is |
+|---|---|
+| `state` | `running`: the gateway works on it. `waiting`: it has work and waits; see `waiting`. `not_running`: calls are left and nothing works on them now (the gateway is stopped, has only just started, or left some for its next start). `done`: nothing is left to do. `unknown`: the store is not upgraded yet. |
+| `done`, `total` | Request bodies kept in files that are looked at, and all of them. Both are absent when `state` is `unknown`. While a gateway runs the conversion, they are its numbers. |
+| `waiting` | With `waiting`: `recording` (a call is being recorded), `cleanup` (a cleanup runs) or `disk` (less than 1 GiB free). |
+
+The command asks a running gateway on `listen_addr` through `/healthz`, and takes its word only when
+it works on the same store. `GET /api/storage` holds `convert` only while a conversion runs.
+`gateway doctor` says the same in one line, **Older calls**, which is never a failure.
 
 ## The keep-days command
 
@@ -446,7 +464,7 @@ says where no command exists yet. A new feature is added here with its command.
 | Delete data older than N days | Settings → Clean up → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
 | How long data is kept | Settings → Clean up → **Keep data**, **Save** (`GET` and `POST /api/keep-days`, see [How long data is kept](#how-long-data-is-kept)) | `gateway keep-days [N\|forever] --json`, with `--yes` to save a number that deletes. See [The keep-days command](#the-keep-days-command) |
 | How far a running cleanup is | Top bar, Settings → Clean up | None. A cleanup run by command prints its result when it ends |
-| Disk use | Settings → Storage | `gateway doctor --json` (the Store check: the data folder's size and the free disk space). No command gives the page's split |
+| Disk use, and older calls being made smaller | Settings → Storage | `gateway storage --json`. See [The storage command](#the-storage-command). `gateway doctor --json` has the Older calls line |
 | Theme and style | Settings → Look | None: kept in the browser only (local storage, keys `theme` and `style`) |
 | The sessions list | Sessions page | `gateway sessions [--since 7d] [--limit N] [--account <name>] --json`. It has no search and no flags for the other filters; filter its `items` |
 | One account's numbers | Sessions page: the account list | `--account <name>` with `gateway sessions`, `gateway tools`, `gateway costs` and `gateway time` |

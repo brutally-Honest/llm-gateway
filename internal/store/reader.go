@@ -106,6 +106,19 @@ func OpenReader(dir string) (*Reader, error) {
 	return r, nil
 }
 
+// ReadDiskUsage measures the store in dir without reading its tables, so it also works on one
+// an older gateway wrote and this one has not upgraded yet.
+func ReadDiskUsage(ctx context.Context, dir string) (DiskUsage, error) {
+	r := &Reader{dir: dir, path: filepath.Join(dir, DBName)}
+	db, err := sql.Open("sqlite", readerDSN(r.path))
+	if err != nil {
+		return DiskUsage{}, fmt.Errorf("open store %s: %w", r.path, err)
+	}
+	defer func() { _ = db.Close() }()
+	r.db = db
+	return r.WithContext(ctx).DiskUsage()
+}
+
 // readerDSN is the read-only DSN, built through url.URL like the writer's.
 func readerDSN(path string) string {
 	q := url.Values{}

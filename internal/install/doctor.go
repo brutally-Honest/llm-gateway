@@ -280,6 +280,9 @@ func Diagnose(e *Env, c Client) []Result {
 
 	// The store.
 	out = append(out, storeCheck(e, p, cfg))
+	if r, found := smallerCheck(e, p, cfg, cfgOK); found {
+		out = append(out, r)
+	}
 
 	// Leftovers of an older install.
 	out = append(out, leftoverCheck(e, c, p, st))

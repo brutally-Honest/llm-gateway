@@ -48,6 +48,9 @@ type Health struct {
 	UnwatchedFolders int `json:"unwatched_folders,omitempty"`
 	// Keep is how long the gateway keeps data (spec 075); nil when it cannot clean up.
 	Keep *Keep `json:"keep,omitempty"`
+	// Convert is where making older calls smaller is (spec 078); nil when the gateway does not
+	// do it.
+	Convert *Convert `json:"convert,omitempty"`
 }
 
 // Keep is the number of days the gateway keeps data, as it is in use now.

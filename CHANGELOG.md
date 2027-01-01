@@ -15,6 +15,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   once, with no restart.
 - `gateway keep-days` shows the number, or sets it in the config file with the same preview and
   question. Its `--json` output and exit codes are those of the other commands.
+- Request bodies are stored as a small difference to an earlier body of their session, so the store
+  takes much less space. Calls stored before the upgrade are converted in the background.
+  **Settings → Storage** and `gateway doctor` say how far that is.
+- `gateway storage` shows what takes the disk space, and that progress, with `--json`.
 
 ### Changed
 - When the config file ends right after the `keep_days` number, with no line ending, the number may

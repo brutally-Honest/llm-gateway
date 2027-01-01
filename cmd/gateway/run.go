@@ -953,6 +953,15 @@ func (c *captureRun) keepHealth() *observability.Keep {
 	return k
 }
 
+// convertHealth is what /healthz says about making older calls smaller.
+func (c *captureRun) convertHealth() *observability.Convert {
+	if c.pruner == nil {
+		return nil
+	}
+	p := c.pruner.Store.ConvertProgress()
+	return &observability.Convert{Running: p.Running, Done: p.Done, Total: p.Total, Waiting: p.Waiting, Store: c.keepStore}
+}
+
 // waitPrune waits for the schedule and for a cleanup the page started to end, after close
 // cancelled them; a cleanup in hand stops between its transactions, so the wait is short,
 // and bounded all the same.
@@ -1375,6 +1384,7 @@ func (c *captureRun) health(since time.Time) func() observability.Health {
 		if c != nil { // capture off: no run, nothing marked
 			h.UnwatchedFolders = c.unwatched.unwatchedFolders()
 			h.Keep = c.keepHealth()
+			h.Convert = c.convertHealth()
 		}
 		return h
 	}
