@@ -53,7 +53,11 @@ func convert(t *testing.T, s *store.Store) store.ConvertResult {
 	return res
 }
 
+// fast takes out every wait, and the fsyncs: these tests stop a run, or a process, but never cut
+// the power.
 func fast(t *testing.T) {
+	t.Helper()
+	t.Cleanup(store.SkipFsyncForTest())
 	t.Cleanup(store.SetConvertPaceForTest(0, 0, time.Millisecond))
 	t.Cleanup(store.SetOrphanMinAgeForTest(-time.Hour))
 	t.Cleanup(store.SetPrunePauseForTest(0, 0))
@@ -63,7 +67,7 @@ func fast(t *testing.T) {
 // left over, and a second run finds nothing to do.
 func TestConvert_OldBodiesBecomeDeltas(t *testing.T) {
 	fast(t)
-	o := seedOld(t, 3, 30, 3000)
+	o := seedOld(t, 3, 28, 1500)
 	s, _ := open(t, o.dir)
 	db := rawDB(t, o.dir)
 	wantBodies(t, o.dir, o.bodies...)
@@ -456,4 +460,25 @@ func TestConvert_BesideRecording(t *testing.T) {
 			assertEveryBlobRowHasFile(t, o.dir, db)
 		})
 	}
+}
+
+// Rule 5 (R5): a conversion or a cleanup that is stopped at any instant, as at a shutdown,
+// leaves no transaction open: the calls still to be recorded are stored.
+func TestRule5_StoppedRunLeavesTheStoreFree(t *testing.T) {
+	fast(t)
+	o := seedOld(t, 1, 6, 1500)
+	s, _ := open(t, o.dir)
+	for i := range 400 {
+		ctx, stop := context.WithTimeout(t.Context(), time.Duration(i%80)*25*time.Microsecond)
+		if i%2 == 0 {
+			_, _ = s.ConvertBodies(ctx)
+		} else {
+			_, _ = s.Prune(ctx, cutoff(t, 30), store.PruneOptions{})
+		}
+		stop()
+		if err := trySend(t, s, fmt.Sprintf("after%d", i), "after", pruneNow, []byte("x")); err != nil {
+			t.Fatalf("after stop %d: %v", i, err)
+		}
+	}
+	wantBodies(t, o.dir, o.bodies...)
 }

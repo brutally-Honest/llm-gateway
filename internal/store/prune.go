@@ -295,6 +295,9 @@ func (s *Store) lockedTx(ctx context.Context, name string, durable bool, fn func
 		}
 	}
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		// A context that ends at this instant gives an error for a transaction that began. Left
+		// open, it would keep the store's only connection from recording.
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 		return 0, fmt.Errorf("store %s: cleanup: begin: %w", s.path, err)
 	}
 	start := time.Now()
@@ -319,7 +322,9 @@ func (s *Store) lockedTx(ctx context.Context, name string, durable bool, fn func
 	if err := s.step(name + "-tx"); err != nil {
 		return 0, err
 	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+	// Not stopped by ctx: an error must mean that nothing was committed, or the files of a
+	// committed change would be moved back.
+	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "COMMIT"); err != nil {
 		return 0, fmt.Errorf("store %s: cleanup: commit: %w", s.path, err)
 	}
 	committed = true
