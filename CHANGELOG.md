@@ -21,6 +21,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `gateway storage` shows what takes the disk space, and that progress, with `--json`.
 
 ### Changed
+- **Back up the store before you upgrade.** This version changes the store to schema 10 when the
+  gateway starts, and an older gateway cannot open the store afterwards. [Back up the store](docs/capture.md#7-back-up-the-store)
+  says how.
 - A failed tool call and changes that cannot be tied to one tool call are no longer on "Needs a
   look", for the main agent and subagents. The turn still shows both, and the Tools tab the failed
   calls. A failed or blocked try on a secret file is still listed. **For scripts:** `needs_look`
@@ -37,6 +40,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   adds to `<system-reminder>`, no longer splits one prompt into two turns.
 - When a newer gateway wrote the store, the log and `gateway doctor` say so, with both schema
   numbers and what to do. They used to say only `cannot open store`.
+- A cleanup stopped at a shutdown no longer leaves its transaction open. The store's one connection
+  could then record nothing more, so the calls still in the queue were lost.
 
 ## [1.3.0] - 2026-12-31
 
