@@ -5,10 +5,15 @@
         the user's own ~/.claude/settings.json with a terminal's environment
   session.py app <key> <marker>                one session as the Claude app makes it: the hooks of
         ~/.claude/settings.json with the app's environment, and a session file with two calls
+  session.py long <key> <marker>               a terminal session of several turns, each call sending all
+        that came before: a tool call that fails, and two at once that change a file
+  session.py export-diff <old> <new>           exits 1 unless <new> is <old> byte for byte, or is <old>
+        without the two kinds of "Needs a look" that spec 078 dropped; prints which it dropped
   session.py id|view <key>                     its id, or its view from the UI API
         PROMPT in the environment is the prompt of either; the answer then ends with its last word
   session.py facts <key>                       "source calls input output prompts tools" of the view
 """
+import difflib
 import hashlib
 import json
 import os
@@ -56,8 +61,7 @@ def facts(key):
 def post(url, body, headers):
     q = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
     with opener.open(q, timeout=20) as r:
-        r.read()
-        return r.status
+        return json.loads(r.read() or b"null")
 
 
 class Client:
@@ -93,6 +97,75 @@ def terminal(key, marker, model="claude-fake-1"):
     c.event("PreToolUse", **tool)
     c.event("PostToolUse", **tool, duration_ms=12)
     c.event("Stop")
+
+
+def long(key, marker):
+    ours = HOME / ".config/llm-gateway/claude-settings.json"
+    base = json.loads(ours.read_text())["env"]["ANTHROPIC_BASE_URL"]
+    c = Client(key, [ours, HOME / ".claude/settings.json"], "cli", {"ANTHROPIC_BASE_URL": base})
+    messages = []
+
+    def call():
+        reply = post(base + "/v1/messages", {"model": "claude-fake-1", "max_tokens": 64, "system": SYSTEM, "messages": messages},
+                     {"anthropic-version": "2023-06-01", "User-Agent": "claude-cli/2.1.358 (external, cli)", "X-Claude-Code-Session-Id": key})
+        messages.append({"role": "assistant", "content": reply["content"]})
+        return [b for b in reply["content"] if b["type"] == "tool_use"]
+
+    def turn(text, fail=False, write=False):
+        c.event("UserPromptSubmit", prompt=text)
+        messages.append({"role": "user", "content": text})
+        tools = [{"tool_name": b["name"], "tool_use_id": b["id"], "tool_input": b["input"]} for b in call()]
+        for t in tools:
+            c.event("PreToolUse", **t)
+        if tools:
+            if write:
+                (CWD / (marker + ".txt")).write_text("made-up\n")
+            for t in tools:
+                if fail:
+                    c.event("PostToolUseFailure", **t, error="Exit code 1", duration_ms=3)
+                else:
+                    c.event("PostToolUse", **t, duration_ms=12)
+            messages.append({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": t["tool_use_id"], "content": "made-up", "is_error": fail} for t in tools]})
+            call()
+        c.event("Stop")
+
+    c.event("SessionStart")
+    turn(marker + " asks for a made-up plan")
+    turn(f"{marker} runs one that fails TOOLS:toolu_{marker}_f", fail=True)
+    turn(f"{marker} runs two at once TOOLS:toolu_{marker}_a,toolu_{marker}_b", write=True)
+    for n in range(4):
+        turn(f"{marker} asks question number {n}")
+
+
+def export_diff(old, new):
+    was, now = pathlib.Path(old).read_bytes(), pathlib.Path(new).read_bytes()
+    if was == now:
+        print("same")
+        return
+
+    def written(doc):  # as Go writes an export
+        s = json.dumps(doc, indent=2, ensure_ascii=False)
+        for c in "<>&\u2028\u2029":
+            s = s.replace(c, "\\u%04x" % ord(c))
+        return (s + "\n").encode()
+
+    doc = json.loads(was)
+    if written(doc) != was:
+        sys.exit("cannot write the old export again byte for byte")
+    gone = ("failed_tool", "unpinned")
+    o = doc["session"]["overview"]
+    if o["more_look"]:
+        sys.exit("the session has more items than are listed: make it smaller")
+    dropped = sorted({i["kind"] for i in o["needs_look"] or [] if i["kind"] in gone})
+    for name in ("needs_look", "look_kinds"):
+        left = [i for i in o[name] or [] if i["kind"] not in gone]
+        if left != (o[name] or []):
+            o[name] = left
+    if written(doc) != now:
+        sys.stdout.writelines(difflib.unified_diff(was.decode().splitlines(True), now.decode().splitlines(True), old, new))
+        sys.exit("the exports differ in more than what spec 078 changed")
+    print("dropped", *dropped)
 
 
 def packed(v):
@@ -185,4 +258,4 @@ if mode == "id":
 elif mode == "view":
     print(json.dumps(view(*args), ensure_ascii=False))
 else:
-    {"terminal": terminal, "app": app, "facts": facts}[mode](*args)
+    {"terminal": terminal, "long": long, "app": app, "facts": facts, "export-diff": export_diff}[mode](*args)
