@@ -30,7 +30,10 @@ proxies.
 ```
 <capture.dir>/
   gateway.db            SQLite database (WAL mode), with gateway.db-wal and -shm
-  blobs/ab/cdef…        content over 4 KiB, zstd-compressed, named by its sha256
+  blobs/ab/<62 hex>     content over 4 KiB, zstd-compressed, named by its sha256
+  blobs/ab/<62 hex>.<64 hex>.delta
+                        a request body stored as a delta (schema 10, below), named by its
+                        sha256 and the sha256 of its full copy
 ```
 
 `gateway.db` holds three capture tables, listed below. The others, which this page does not
@@ -72,9 +75,33 @@ Two kinds of content share that table:
   tools arrays. It is hashed in a canonical JSON form, so a message resent on every
   turn, or an unchanged system prompt, is stored once.
 
-Raw bodies are stored whole, so raw request storage grows with each turn of a session.
+Raw request bodies are stored as small deltas against an earlier body of their session (schema 10,
+below). Raw response bodies are stored whole.
 Nothing is deleted on its own unless you choose how long data is kept. You can also delete old
 data by hand; see [section 6](#6-cleanup).
+
+**The store schema is version 10** (`PRAGMA user_version`). Version 10 stores a request body over
+4 KiB as a delta where it can. A delta is zstd data that needs one earlier full copy of the same
+session as its dictionary. Its file is `blobs/ab/<62 hex>.<64 hex>.delta`: the body's hash, then
+the full copy's. The row's `content.base` names the full copy, and it is NULL for a full copy,
+which keeps the plain file name. `content.hash` is still the sha256 of the whole body, and
+`content.size` its whole size. Migration 10 rewrites no row. It adds the table `whole_bodies`, which
+lists the request bodies that are, or stay, whole, so the conversion does not look at them again.
+The rule for choosing a full copy, and why a body is stored whole, are in
+[ADR 0033](decisions/0033-request-bodies-as-deltas.md).
+
+Request bodies stored before the upgrade are converted in the background, newest sessions first,
+one at a time, while the gateway serves calls. Progress is in `gateway storage`, in Settings →
+Storage, and in the **Older calls** line of `gateway doctor`. Nothing needs to be done by hand.
+The job stops cleanly at shutdown and goes on at the next start, because the rows say what is left.
+When less than 1 GiB is free, or a write runs out of space, it waits and looks again a minute later,
+and logs that once. After any other error it tries again in an hour.
+
+A gateway older than this one cannot open the store after the upgrade. Version 1.3.0, which
+knows schema 9, logs `cannot open store` with the reason `cannot open or migrate`. Its read
+commands, such as `gateway sessions`, say `schema newer than gateway (database version 10, gateway
+knows 9)`. Back up the store first ([section 7](#7-back-up-the-store)), then start the new version,
+and do not run an older one against the store again.
 
 **The store schema is version 9** (`PRAGMA user_version`). Version 9 adds an `origin` to each
 call, `proxy` for a call that went through the gateway or `session_file` for a call read from a
@@ -360,7 +387,9 @@ order by request_id, seq;
 
 A hash in `content_hash`, `request_body` or `response_body` points at a `content`
 row. Inline content is in its `data` column; a blob is at
-`blobs/<first two hex digits>/<the rest>`, and `zstd -dc <file>` prints it.
+`blobs/<first two hex digits>/<the rest>`, and `zstd -dc <file>` prints it. A delta (a file named
+`<hash>.<hash>.delta`, whose row has a `base`) needs its full copy as dictionary, so `zstd -dc` cannot
+print it. `gateway dump` reads it.
 
 ## 5. When the store fails
 
@@ -480,7 +509,8 @@ Every way below uses the same rules.
 **Space.**
 
 - Blob files (large bodies and file copies) are deleted at once, so their space goes back
-  to the disk right away.
+  to the disk right away. The exception is a full copy that a kept call's delta still needs: it stays
+  until its last delta goes, and goes with it.
 - The database file does not shrink. Freed pages stay inside it, and new captures reuse
   them. The command and the UI report this as "free inside the database".
 - Deleted text is overwritten with zeros in the database pages the cleanup writes. Older

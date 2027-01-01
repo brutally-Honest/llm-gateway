@@ -131,7 +131,8 @@ Notes:
 `capture.dir` holds one SQLite database in WAL mode (the pure-Go `modernc.org/sqlite`
 driver, [ADR 0004](decisions/0004-capture-store.md)) and a `blobs/` folder. Content over 4 KiB is
 compressed with zstd and written to a file named by the SHA-256 of its bytes, so equal content
-is stored once. Where the store lives, its tables and what is redacted are in
+is stored once. A request body can instead be a delta against an earlier body of its session,
+in a file named by both hashes ([ADR 0033](decisions/0033-request-bodies-as-deltas.md)). Where the store lives, its tables and what is redacted are in
 [capture.md](capture.md). What is and is not recorded is in
 [what-gets-recorded.md](what-gets-recorded.md).
 
