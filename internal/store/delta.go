@@ -96,13 +96,20 @@ func (s *Store) haveBlob(b blobRef) bool {
 	return !gone(s.blobFile(b)) && (b.base == "" || !gone(s.blobPath(b.base)))
 }
 
-// smallPair is the size of a full copy and a body together up to which the default level's match
-// table still reaches over the full copy, in half the time of the better one (D1).
-const smallPair = 1 << 20
+// tinyPair and smallPair are the sizes of a full copy and a body together up to which the match
+// tables of the fastest and of the default level still reach over the full copy. Their deltas are
+// as small there, in a fraction of the time (D1).
+const (
+	tinyPair  = 256 << 10
+	smallPair = 1 << 20
+)
 
 func encodeDelta(full, body []byte) ([]byte, error) {
 	level := zstd.SpeedBetterCompression
-	if len(full)+len(body) <= smallPair {
+	switch n := len(full) + len(body); {
+	case n <= tinyPair:
+		level = zstd.SpeedFastest
+	case n <= smallPair:
 		level = zstd.SpeedDefault
 	}
 	window := max(zstd.MinWindowSize, 1<<bits.Len(uint(len(full)+len(body)-1)))
