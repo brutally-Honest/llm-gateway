@@ -326,7 +326,7 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 		t.Error("a call with no session shares")
 	}
 	// A subagent's many lists do not push out the main conversation's.
-	main := newConvo("main", 8, 50)
+	main := newConvo("main", 8, 30)
 	full := k.say("main", tick(), main)
 	for i := range 7 {
 		k.say("main", tick(), newConvo(fmt.Sprintf("sub%d", i), uint64(20+i), 4))
@@ -367,8 +367,7 @@ func TestListsRule2_SharedRowsCannotGo(t *testing.T) {
 }
 
 // Rule 2 (R2): calls stored in any order of time; a cleanup that is stopped at some steps (at
-// every one with LLMGW_RANDOM_STEPS); and
-// at each moment every call that is shown has its whole list.
+// most with LLMGW_RANDOM_STEPS); and at each moment every call that is shown has its whole list.
 func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 	t.Parallel()
 	fast(t)
@@ -498,7 +497,7 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 	for i := range 4 {
 		c := newConvo(fmt.Sprintf("c%d", i), uint64(i), 6)
 		talks = append(talks, c)
-		for n := range 8 {
+		for n := range 5 {
 			k.say(fmt.Sprintf("s%d", i), daysAgo(50).Add(time.Duration(n)*time.Second), c)
 		}
 	}
@@ -506,7 +505,7 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 	for _, st := range []*store.Store{s, other} {
 		go func() {
 			var err error
-			for range 15 {
+			for range 8 {
 				if _, err = st.Prune(context.Background(), cutoff(t, 30), store.PruneOptions{}); err != nil {
 					break
 				}

@@ -79,3 +79,5 @@
 - **Measured again after the review's fixes, 2027-01-01:** the upgrade took 53.7 s with 52 MiB of memory, and left
   622,844 rows in 371 MiB, as before. Recording a call of 2,473 rows: median 8 ms. Upgrade from 1.3.0 in the
   container, and the way back: every check passed on the second run; in the first, a download of 1.3.0 failed on DNS.
+- **Test time, 2027-01-01:** `internal/store` alone takes 115.5 to 115.9 s with CI's flags, `main` 95.7 to 97.7 s.
+  The long random runs need `LLMGW_RANDOM_STEPS`.

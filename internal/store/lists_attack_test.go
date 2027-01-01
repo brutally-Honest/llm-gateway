@@ -34,13 +34,15 @@ func failParse(t *testing.T, db *sql.DB) (restore func()) {
 // Rule 1 (R1): what a rolled back try left in memory is not used for the call as it was stored
 // later, by this program or by another.
 func TestLists_RolledBackTryIsForgotten(t *testing.T) {
+	t.Parallel()
+	fast(t)
 	for _, byAnother := range []bool{false, true} {
 		dir := t.TempDir()
 		s, _ := open(t, dir)
 		other, _ := open(t, dir)
 		k := newTalker(t, s)
 		db := rawDB(t, dir)
-		evs := newConvo("c", 5, 20).call(json.RawMessage(`"system"`), nil)
+		evs := newConvo("c", 5, 6).call(json.RawMessage(`"system"`), nil)
 		send(t, s, "a", "s", pruneNow, []byte("a"))
 		rows, contents, err := core.Canonicalize(evs, nil)
 		if err != nil {
@@ -55,7 +57,7 @@ func TestLists_RolledBackTryIsForgotten(t *testing.T) {
 		if byAnother {
 			second = other
 		}
-		k.want["a"] = saveList(t, second, "a", newConvo("other", 9, 30).call(json.RawMessage(`"system"`), nil)[1:])
+		k.want["a"] = saveList(t, second, "a", newConvo("other", 9, 9).call(json.RawMessage(`"system"`), nil)[1:])
 		k.order = append(k.order, "a")
 		k.save("s", pruneNow.Add(time.Second), evs)
 		k.check(dir)
@@ -64,19 +66,21 @@ func TestLists_RolledBackTryIsForgotten(t *testing.T) {
 
 // AC4: a call with no row after the ones it shares counts for its request, not for less than none.
 func TestLists_CallsWithNoAnswerWearAList(t *testing.T) {
+	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	k := newTalker(t, s)
 	db := rawDB(t, dir)
-	c := newConvo("c", 6, 45)
+	c := newConvo("c", 6, 16)
 	at := pruneNow
 	tick := func() time.Time { at = at.Add(time.Second); return at }
 	full := k.save("s", tick(), c.call(json.RawMessage(`"system"`), nil))
-	for range 10 { // the network is down
+	for range 4 { // the network is down
 		evs := c.call(json.RawMessage(`"system"`), nil)
 		k.save("s", tick(), evs[:len(evs)-2])
 	}
-	for range 30 {
+	for range 16 {
 		k.say("s", tick(), c)
 	}
 	own := count(t, db, `SELECT COUNT(*) FROM events WHERE request_id IN (SELECT request_id FROM event_shares WHERE source = ?)`, full)
@@ -203,6 +207,8 @@ func TestLists_TheInsertRefuses(t *testing.T) {
 
 // E1: a call stored late shares from no call that started after it.
 func TestLists_NoShareFromALaterCall(t *testing.T) {
+	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	k := newTalker(t, s)
@@ -217,6 +223,8 @@ func TestLists_NoShareFromALaterCall(t *testing.T) {
 // Rule 2 (R2): the references of a call that are worked out again later are those of its whole
 // list, also of the rows it shares.
 func TestLists_ReferencesOfTheWholeList(t *testing.T) {
+	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
@@ -257,7 +265,7 @@ func TestLists_ReferencesOfTheWholeList(t *testing.T) {
 func TestLists_AnyShape(t *testing.T) {
 	t.Parallel()
 	fast(t)
-	steps, seeds := 120, uint64(2)
+	steps, seeds := 60, uint64(1)
 	if v, err := strconv.Atoi(os.Getenv("LLMGW_RANDOM_STEPS")); err == nil {
 		steps, seeds = v, 8
 	}

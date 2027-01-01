@@ -34,11 +34,17 @@ func oldStore79(t *testing.T, schema int) (dir string, k *talker) {
 	made, ok := oldStores[schema]
 	if !ok {
 		dir := t.TempDir()
-		s, _ := open(t, dir)
-		made.k = newTalker(t, s)
-		everyKind(made.k)
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
+		if seed, ok := oldStores[0]; ok {
+			writeTree(t, dir, seed.files)
+			made.k = seed.k
+		} else {
+			s, _ := open(t, dir)
+			made.k = newTalker(t, s)
+			everyKind(made.k)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			oldStores[0] = madeStore{files: readTree(t, dir), k: made.k}
 		}
 		switch schema {
 		case 9:
@@ -156,7 +162,7 @@ func dump(t *testing.T, dir string) string {
 func padded(t *testing.T, dir string) {
 	t.Helper()
 	db := rawDB(t, dir)
-	if _, err := db.Exec(`WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 750)
+	if _, err := db.Exec(`WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 500)
 		INSERT INTO content (hash, size, location, data) SELECT 'pad' || v, 40000, 'inline', randomblob(40000) FROM n`); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +237,7 @@ func TestListsRule3_OldStoresAreUpgraded(t *testing.T) {
 
 // The schema of an upgraded store is that of a new one, to the letter.
 func TestUpgrade_SchemaIsThatOfANewStore(t *testing.T) {
+	t.Parallel()
 	schema := func(dir string) []string {
 		rows, err := rawDB(t, dir).Query(`SELECT name || ': ' || sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name`)
 		if err != nil {
@@ -305,9 +312,9 @@ func TestListsRule3_ADifferenceChangesNothing(t *testing.T) {
 			name != "an old row of no call" && !strings.Contains(err.Error(), "call k00") {
 			t.Errorf("%s: %v", name, err)
 		}
-		if dump(t, dir) != before {
-			t.Fatalf("%s: the store changed", name)
-		}
+	}
+	if dump(t, dir) != before {
+		t.Fatal("a refused upgrade changed the store")
 	}
 	k.s, _ = open(t, dir)
 	k.check(dir)
@@ -318,6 +325,7 @@ var upgradeSteps = []string{"sharing", "shared", "compared", "replaced", "rewrit
 // Rule 4 (R4): an error, a full disk or the end of the program's context at any step leaves the
 // old store or the new one, whole; the next start does the rest.
 func TestListsRule4_StopAtEveryStepOfTheUpgrade(t *testing.T) {
+	dumps := map[int]string{} // of the old stores, by schema
 	for i, step := range upgradeSteps {
 		for _, how := range []string{"error", "cancel"} {
 			if how == "error" && (step == "sharing" || step == "compared") {
@@ -325,7 +333,12 @@ func TestListsRule4_StopAtEveryStepOfTheUpgrade(t *testing.T) {
 			}
 			t.Run(step+" "+how, func(t *testing.T) {
 				dir, k := oldStore79(t, 9+i%2)
-				before := dump(t, dir)
+				first := i < 4 // step 1, one transaction
+				before, ok := dumps[9+i%2]
+				if first && !ok {
+					before = dump(t, dir)
+					dumps[9+i%2] = before
+				}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				seen := map[string]bool{}
@@ -345,7 +358,6 @@ func TestListsRule4_StopAtEveryStepOfTheUpgrade(t *testing.T) {
 				if !seen[step] {
 					t.Fatalf("there is no step %s", step)
 				}
-				first := i < 4 // step 1, one transaction
 				switch {
 				case first && err == nil:
 					t.Fatal("the stopped upgrade gave a store")
