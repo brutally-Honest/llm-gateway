@@ -45,6 +45,10 @@
 - **D19** (2027-01-01) — The store's tests run short conversations and few stops by default, to stay within 20 s
   of `main` (119 s against 101 s, CI's flags, 12 cores). The long run is `LLMGW_RANDOM_STEPS=1500` with a seed;
   it passed for seven seeds.
+- **D20** (2027-01-01) — A gateway whose address is taken does not upgrade the store: it looks at the address
+  first, when an upgrade or a rewrite is due. It lets it go again, so clients are refused and not left waiting.
+- **D21** (2027-01-01) — After any write that fails, the memory of recent full lists is emptied: it may hold rows
+  that were rolled back. Rare, and the next call reads them from the store again.
 
 ## Notes
 - **Temporary files:** SQLite takes `SQLITE_TMPDIR`, `TMPDIR`, `/var/tmp`, then `/tmp`. `PRAGMA
@@ -65,3 +69,10 @@
   8 and 9 ms, view 8 and 8, tools 2,103 and 2,420, one call 8 and 9, Markdown export 2,804 and 2,974, JSON export
   2,645 and 2,567. A session of 380 calls: tools 421 and 450, Markdown export 746 and 647, JSON 731 and 684.
   `/api/sessions/{id}` of the longest session ends in a timeout on both.
+- **Review, 2027-01-01:** a reviewer who had not seen the work tried to lose a message and could not: 1.3.0
+  writing during and after the upgrade, SIGKILL at 8 moments, a full disk at 11, two programs on one store.
+  Found and fixed, each with a test: digests of a rolled back try were used for the next call (only through an
+  unusual retry); a call with no answer counted as fewer than no rows, so a worn list was kept too long; an
+  upgrade that went through on a disk that then failed was reported as "as it was"; a second gateway started by
+  hand upgraded the store under the running one, which lost 3 calls; a signal while the service stops left it
+  stopped; one test depended on the speed of the machine. Guards that no test held now have one each.

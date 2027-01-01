@@ -19,9 +19,8 @@ The forces:
   million rows in a 371 MiB file. It must lose no row, and a stop at any point must leave a store that opens.
 
 ## Decision
-Each session has one full list, and its later calls share from it. A call either stores its whole list,
-or shares rows 1 to `up_to` of one earlier call of its session that has a full list, and stores only its
-own rows: the request (`seq` 0), the answer, usage and everything after the shared run. `event_shares`
+A call either stores its whole list, or shares rows 1 to `up_to` of one earlier call of its session that
+has a full list, and stores only its own rows: the request (`seq` 0), the answer, usage and everything after the shared run. `event_shares`
 (`request_id`, `source`, `up_to`) records which.
 
 - Only request history that is equal in every column except `request_id` is shared.
@@ -46,14 +45,14 @@ own rows: the request (`seq` 0), the answer, usage and everything after the shar
   link reaches is still listed for the call.
 
 ## Reasoning
-- **Thesis.** One full list per session, and later calls share its rows. A read is still one statement,
+- **Thesis.** Later calls of a session share the rows of a full list. A read is still one statement,
   and the made-up store goes from 2,312 MiB to 371 MiB.
 - **Antithesis.** A chain, where each call shares from the call before it. It is much smaller: 0.02 GiB
   against 0.27 GiB for one full list. Its strongest case: the store is the cost people feel, and the view
   cache keeps each built session, so the slower walk is paid once per view. Measured, a chain reads 3.5
   times slower than one full list.
-- **Synthesis.** Keep one full list. The page and the export wait for every read of a long session, and
-  the chain costs 3.5 times as long on it, for 0.25 GiB saved on a made-up store. One full list keeps reads
+- **Synthesis.** Share from a full list, in one step. The page and the export wait for every read of a
+  long session, and the chain costs 3.5 times as long on it, for 0.25 GiB saved on a made-up store. One full list keeps reads
   as fast as before and still removes most of the size.
 - **Flip.** Choose the chain if disk size becomes the limit and read time does not (long sessions are rare
   or their reads are cached for good), or if the walk can be kept off the reads that people wait for.

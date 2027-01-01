@@ -32,7 +32,7 @@ def whole(db, table, names):
     if table != "events" or "event_shares" not in tables(db):
         return rows(db, table, names)
     picked = ", ".join('s.request_id' if c == "request_id" else 'e."%s"' % c for c in names)
-    shared = db.execute(f"SELECT {picked} FROM event_shares s JOIN events e ON e.request_id = s.source AND e.seq <= s.up_to")
+    shared = db.execute(f"SELECT {picked} FROM event_shares s JOIN events e ON e.request_id = s.source AND e.seq BETWEEN 1 AND s.up_to")
     return rows(db, table, names) | set(shared)
 
 

@@ -3,7 +3,7 @@ feature: 079-message-rows
 kind: feat
 created: 2027-01-01
 branch: feat/079-message-rows
-status: draft
+status: done
 ---
 
 ## Problem
