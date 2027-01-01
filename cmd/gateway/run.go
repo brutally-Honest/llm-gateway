@@ -764,6 +764,9 @@ func (c *captureRun) startIndex(ctx context.Context, log *zap.Logger) {
 // variable so a test can shorten it.
 var convertDelay = 45 * time.Second
 
+// convertRetry is how long it waits to go on after an error.
+var convertRetry = time.Hour
+
 // startConvert converts, in the background and one body at a time, the request bodies stored
 // before the upgrade. It stops with ctx; the next start goes on.
 func (c *captureRun) startConvert(ctx context.Context, log *zap.Logger) {
@@ -772,21 +775,22 @@ func (c *captureRun) startConvert(ctx context.Context, log *zap.Logger) {
 	}
 	ctx, c.convertStop = context.WithCancel(ctx)
 	c.convertDone = logging.Go(log, "store_convert", func() error {
-		if !pause(ctx, convertDelay) {
-			return nil
-		}
-		res, err := c.pruner.Store.ConvertBodies(ctx)
-		done := []zap.Field{zap.Int("converted", res.Converted), zap.Int("left_whole", res.Whole), zap.Int("left_for_later", res.Skipped),
-			zap.Int64("bytes_before", res.Before), zap.Int64("bytes_after", res.After), zap.Duration("duration", res.Duration)}
-		switch {
-		case errors.Is(err, context.Canceled):
-			if res.Converted+res.Whole > 0 {
-				log.Info("making older calls smaller stopped at shutdown; the next start goes on", done...)
+		for wait := convertDelay; pause(ctx, wait); wait = convertRetry {
+			res, err := c.pruner.Store.ConvertBodies(ctx)
+			done := []zap.Field{zap.Int("converted", res.Converted), zap.Int("left_whole", res.Whole), zap.Int("left_for_later", res.Skipped),
+				zap.Int64("bytes_before", res.Before), zap.Int64("bytes_after", res.After), zap.Duration("duration", res.Duration)}
+			if err != nil && ctx.Err() == nil {
+				log.Warn("making older calls smaller stopped; it goes on in an hour", append(done, zap.Error(err))...)
+				continue
 			}
-		case err != nil:
-			log.Warn("making older calls smaller stopped; the next start goes on", append(done, zap.Error(err))...)
-		case res.Converted+res.Whole+res.Skipped > 0:
-			log.Info("older calls were made smaller", done...)
+			if res.Converted+res.Whole+res.Skipped > 0 {
+				msg := "older calls were made smaller"
+				if err != nil {
+					msg = "making older calls smaller stopped at shutdown; the next start goes on"
+				}
+				log.Info(msg, done...)
+			}
+			return nil
 		}
 		return nil
 	})
