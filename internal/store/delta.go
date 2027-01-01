@@ -238,6 +238,12 @@ func (c *bodyCache) drop(hash string) {
 	}
 }
 
+func (c *bodyCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.held, c.items = 0, nil
+}
+
 func (c *bodyCache) put(hash string, data []byte) {
 	if len(data) > deltaMaxPair || c.get(hash) != nil {
 		return // never paired, or there already

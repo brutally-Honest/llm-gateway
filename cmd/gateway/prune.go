@@ -114,7 +114,8 @@ func runPrune(ctx context.Context, d deps) int {
 	}
 	out.doc.StoreFound = true
 
-	s, err := store.Open(dir, log)
+	// A cleanup can run beside the gateway, so it leaves an upgrade to the gateway's start.
+	s, err := store.OpenWith(ctx, dir, log, store.OpenOptions{NoUpgrade: true})
 	if err != nil {
 		log.Error("prune failed", zap.String("path", dir), zap.String("reason", "cannot open store"), zap.Error(err))
 		return out.fail(exitRuntime, pruneErrStore, "cannot open store: "+err.Error())

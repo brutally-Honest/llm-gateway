@@ -34,6 +34,9 @@ Nothing is planned here yet.
     2.2 s for 7 days (074).
   - The today totals still scan the effects table, which has no index on time (017 D25), and the
     hook events. A time index or running totals could fix it; neither is chosen.
+- Reads that go through every message of a very long session (its Tools tab and exports) took 2 to 3 s
+  at 810 calls of 860 messages each, because every call's whole list is read (079). Reading each
+  stored row once would be enough.
 - A session-summary table in the store: per-session totals (calls, tokens, cost, effects)
   kept as calls land, so the sessions list and `/api/today` read one row per session
   instead of rebuilding from every call. A store change, so it needs an ADR.

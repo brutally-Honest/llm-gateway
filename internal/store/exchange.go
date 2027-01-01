@@ -97,7 +97,7 @@ func (s *Store) SaveParse(ctx context.Context, requestID, principalID string,
 	status core.ParseStatus, events []core.StoredEvent, contents []core.Content) error {
 	items := parsedContent(contents)
 	return s.counted(s.write(ctx, items, func(tx *sql.Tx) error {
-		return insertParse(ctx, tx, requestID, principalID, status, events, items)
+		return s.insertParse(ctx, tx, requestID, principalID, status, events, items)
 	}))
 }
 
@@ -125,8 +125,9 @@ func responseID(events []core.StoredEvent) string {
 	return ""
 }
 
-// insertParse writes an exchange's parse in tx; items is the content its events name.
-func insertParse(ctx context.Context, tx *sql.Tx, requestID, principalID string,
+// insertParse writes an exchange's parse in tx; items is the content its events name. The rows
+// of the list that an earlier call of the session has are shared with it (lists.go).
+func (s *Store) insertParse(ctx context.Context, tx *sql.Tx, requestID, principalID string,
 	status core.ParseStatus, events []core.StoredEvent, items []content) error {
 	res, err := tx.ExecContext(ctx,
 		`UPDATE exchanges SET parse = ?, response_id = ? WHERE request_id = ?`, string(status), nullString(responseID(events)), requestID)
@@ -140,8 +141,18 @@ func insertParse(ctx context.Context, tx *sql.Tx, requestID, principalID string,
 	if n == 0 {
 		return fmt.Errorf("exchange %s: %w", requestID, ErrNotFound)
 	}
+	s.lists.drop(requestID) // whatever an earlier try to store this call left
 	if len(events) == 0 {
 		return nil
+	}
+	list := make([]listRow, len(events))
+	for i, e := range events {
+		list[i] = newListRow(e, principalID)
+	}
+	digests := shareable(list)
+	shared, err := s.shareList(ctx, tx, requestID, len(events), digests)
+	if err != nil {
+		return err
 	}
 	st, err := tx.PrepareContext(ctx, `INSERT INTO events (
 		request_id, seq, kind, schema_version, principal_id, source, partial,
@@ -152,14 +163,17 @@ func insertParse(ctx context.Context, tx *sql.Tx, requestID, principalID string,
 	}
 	defer func() { _ = st.Close() }()
 	refs := make([]eventRef, 0, len(events))
-	for _, e := range events {
-		_, err := st.ExecContext(ctx, requestID, e.Seq, string(e.Kind), core.SchemaVersion, principalID,
-			nullString(string(e.Source)), e.Partial, nullString(e.ContentHash),
-			nullString(e.ToolCallID), string(e.Payload))
-		if err != nil {
-			return fmt.Errorf("insert event %s/%d: %w", requestID, e.Seq, err)
+	for i, e := range events {
+		if r := &list[i]; !shared.takes(e.Seq) {
+			if _, err := st.ExecContext(ctx, requestID, r.seq, r.kind, r.version, r.principal,
+				r.source, r.partial, r.hash, r.call, r.payload); err != nil {
+				return fmt.Errorf("insert event %s/%d: %w", requestID, e.Seq, err)
+			}
 		}
 		refs = append(refs, eventRef{kind: string(e.Kind), hash: e.ContentHash, toolCallID: e.ToolCallID, payload: e.Payload})
+	}
+	if shared.source == "" && len(digests) > 0 {
+		s.lists.put(requestID, digests)
 	}
 	// Every hash the parse names, so a cleanup knows this call still uses it (spec 061
 	// D25): contents holds each of them, since the canonical form stores every value it

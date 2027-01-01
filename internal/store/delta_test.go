@@ -595,6 +595,7 @@ func TestMigrate078_RewritesNoContent(t *testing.T) {
 // toSchema9 makes the closed store at dir what 1.3.0 left: no step 10.
 func toSchema9(t testing.TB, dir string) {
 	t.Helper()
+	toSchema10(t, dir)
 	db, err := sql.Open("sqlite", filepath.Join(dir, store.DBName))
 	if err != nil {
 		t.Fatal(err)

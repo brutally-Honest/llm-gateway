@@ -18,6 +18,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/startup"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 	"github.com/brutally-honest/llm-gateway/internal/uncaptured"
 )
 
@@ -710,6 +711,21 @@ func storeCheck(e *Env, p Paths, cfg config.Config) Result {
 		r.Detail += ", " + humanBytes(free) + " free"
 		if free < 1<<30 {
 			r.Level, r.Fix = Warn, "free some disk space: under 1 GiB left"
+		}
+	}
+	need, err := shrinkNeed(dir)
+	switch {
+	case errors.Is(err, store.ErrUpgrading):
+		r.Level, r.Detail = Warn, r.Detail+"; it is being upgraded right now"
+		r.Fix = "wait until that is done: the gateway answers after it"
+	case errors.Is(err, store.ErrOldSchema):
+		r.Level, r.Detail = Warn, r.Detail+"; an older gateway wrote it"
+		r.Fix = "run gateway install: it upgrades the store"
+	case err == nil && need > 0:
+		r.Level, r.Detail = Warn, r.Detail+"; it is upgraded and complete, but its file is not smaller yet"
+		r.Fix = "restart the gateway: it tries again before it answers"
+		if ok && free < need {
+			r.Fix = "free some disk space, about " + humanBytes(need) + " is needed, then restart the gateway"
 		}
 	}
 	return r

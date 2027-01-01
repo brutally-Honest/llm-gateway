@@ -2,6 +2,10 @@
 """Upgrades the gateway installed on this machine to the build of this checkout, and checks it.
 
     python3 docs/manual-checks/upgrade-check.py
+    python3 docs/manual-checks/upgrade-check.py --copy-first
+
+With --copy-first it first upgrades a copy of the store and compares it (store-shrink-check.py), and
+goes on to the real gateway only when every check of the copy passes. It asks once, for both.
 
 The same command on Linux and macOS. It copies the store first, asks once before it changes
 anything, and never deletes or moves the store or the copy. When something fails, or you press
@@ -16,6 +20,7 @@ import calendar
 import collections
 import ctypes
 import errno
+import fcntl
 import json
 import os
 import pathlib
@@ -35,9 +40,6 @@ import tempfile
 import termios
 import time
 
-if sys.platform != "darwin":
-    import fcntl
-
 HOME = pathlib.Path.home()
 REPO = pathlib.Path(__file__).resolve().parents[2]
 NEEDED = ("#check-service", "#check-listeners", "#check-identity")  # the doctor checks of a gateway that runs
@@ -47,7 +49,8 @@ GB = 1 << 30
 SPARE = 2 * GB        # free space that must be left beside the copy
 FLOOR = GB            # a copy ends when less than this is left on the disk
 STOP_WAIT = 120       # seconds for the stopped gateway to be gone
-START_WAIT = 90       # and for a started one to answer
+START_WAIT = 90       # and for a started one to answer, not counting the upgrade of its store
+UPGRADE_WAIT = 4 * 60 * 60  # the longest an install or a start may take with the upgrade of a large store
 CLAUDE_WAIT = 30 * 60
 PROMPT_WAIT = 20 * 60  # for you to send a prompt
 QUIET_WAIT = 90       # for the rest of its session to arrive
@@ -156,6 +159,47 @@ def run(args, timeout=120, show=False, env=None, cwd=None):
         out.seek(0)
         err.seek(0)
         return Done(p.returncode, out.read().decode(errors="replace"), err.read().decode(errors="replace"))
+
+
+def run_script(args):
+    """Runs a script that cleans up after itself, with its output shown. When this one is interrupted,
+    it is asked to end the same way and waited for."""
+    p = subprocess.Popen([str(a) for a in args], stdin=subprocess.DEVNULL, env=child_env(), start_new_session=True)
+    try:
+        return p.wait()
+    except BaseException:
+        p.send_signal(signal.SIGINT)
+        try:
+            p.wait(5 * 60)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        raise
+
+
+def upgrading(store):
+    """A gateway holds a lock on the store's folder while it upgrades the store."""
+    try:
+        fd = os.open(store, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)  # ends the lock, when it was given
+
+
+def schema_of(store):
+    """The version of the store's database; None when it cannot be read."""
+    try:
+        return ask_db(store, "PRAGMA user_version")[0][0]
+    except (OSError, sqlite3.Error):
+        return None
 
 
 # --- the login service --------------------------------------------------------------------
@@ -513,8 +557,8 @@ def has_ours(data):
 
 
 class Check:
-    def __init__(self, service):
-        self.service = service
+    def __init__(self, service, copy_first=False):
+        self.service, self.copy_first = service, copy_first
         self.failed = self.skipped = 0
         self.stopped = self.install_began = self.copied = self.closing = False
         self.old = (0, "")
@@ -555,13 +599,21 @@ class Check:
             return None
 
     def answers(self, limit=0):
-        """Waits until the gateway of the login service runs and answers on every address."""
-        deadline = time.monotonic() + limit
+        """Waits until the gateway of the login service runs and answers on every address. While it
+        upgrades its store it cannot answer, and that time does not count."""
+        began = time.monotonic()
+        deadline, told = began + limit, False
         while True:
             bad = self.doctor()
             if self.service.pid() and bad is not None and not [c for c in bad if c["link"].endswith(NEEDED)]:
                 return True
-            if time.monotonic() >= deadline:
+            now = time.monotonic()
+            if self.store and now - began < UPGRADE_WAIT and upgrading(self.store):
+                deadline = max(deadline, now + START_WAIT)
+                if not told:
+                    told = True
+                    say("  the gateway is upgrading its store; waiting until that is done")
+            elif now >= deadline:
                 return False
             time.sleep(1)
 
@@ -632,15 +684,19 @@ class Check:
 
     def explain(self):
         n, amount = total(self.entries())
+        first = ("  First it upgrades a COPY of the store and compares what reads from it, while the gateway\n"
+                 "  goes on as it is. Only when all of that passes does it go on:\n" if self.copy_first else "")
         say(f"This upgrades the gateway on this machine from {self.old_version} to the build of {REPO}.\n\n"
+            f"{first}"
             f"  1. It builds the new gateway.\n"
             f"  2. It stops the gateway and copies the store, {size(amount)} in {n} files, from\n"
             f"       {self.store}\n     to {self.wanted()} (or the next free name).\n"
             f"  3. It installs the new gateway and turns on the recording of Claude app sessions, which\n"
             f"     adds hooks to your Claude settings file.\n"
             f"  4. It checks the result, and asks you for two short prompts.\n\n"
-            f"The gateway is down during step 2. Claude cannot work through it then, so close every\n"
-            f"`claude` first. After this, {self.old_version} can no longer open the store; the copy is the way back.")
+            f"The gateway is down from step 2 until the store is upgraded in step 3, which can take some\n"
+            f"minutes. Claude cannot work through it then, so close every `claude` first. After this,\n"
+            f"{self.old_version} can no longer open the store; the copy is the way back.")
         for pid, tty in self.claudes():
             say(f"  still open: claude, process {pid}, terminal {tty}")
 
@@ -737,7 +793,8 @@ class Check:
         """Runs install; Ctrl+C waits until it is done, since half an install helps nobody."""
         with signals:
             self.install_began = True
-            return run([self.built, "install", "--yes", "--app-sessions"], 900, show=True).code
+            # The install upgrades the store itself, which can take long.
+            return run([self.built, "install", "--yes", "--app-sessions"], UPGRADE_WAIT, show=True).code
 
     def check_install(self):
         self.line(self.answers(START_WAIT), "the new gateway answers")
@@ -873,14 +930,26 @@ class Check:
         elif self.never_ran():
             say(f"The new gateway was not installed, so there is nothing to go back from. The store is as it was, at {self.store}")
         elif self.copied:
+            if self.program_is_old():
+                say("The store was upgraded, but the new program was not installed: the gateway from before\n"
+                    "cannot open it. Run this script again, or go back with the lines below.")
+                self.steps = self.way_back(program_is_old=True)
+                try:
+                    steps_of(self.backup).write_text(self.steps + "\n", encoding="utf-8")
+                except OSError:
+                    pass  # they are printed here
             say("\n" + self.steps)
 
-    def never_ran(self):
-        """The program is still the old one, so nothing changed the store."""
+    def program_is_old(self):
         try:
             return INSTALLED.read_bytes() == program_of(self.backup).read_bytes() != self.built.read_bytes()
         except (OSError, AttributeError):
             return False
+
+    def never_ran(self):
+        """The program is still the old one and the store still has its old form: install upgrades the
+        store before it writes the program."""
+        return self.program_is_old() and schema_of(self.store) == schema_of(self.backup)
 
     def start_again(self):
         if not self.install_began:
@@ -897,13 +966,16 @@ class Check:
             say(f"Gateway {version} runs." if up else
                 f"NO GATEWAY RUNS. Version {version} is installed and does not answer. Try to start it with\n  {self.service.start_line()}")
 
-    def way_back(self):
+    def way_back(self, program_is_old=False):
         aside = self.store.with_name(self.store.name + "-upgraded")
         n = 2
         while os.path.lexists(aside):
             aside, n = self.store.with_name(f"{self.store.name}-upgraded-{n}"), n + 1
         steps = []
-        if not any(has_ours(b) for b in self.settings_before.values()):
+        # The new program takes out the hooks it added. The old one cannot open an upgraded store, so
+        # when it is still the installed one there is a line for that only if hooks are there.
+        added = not any(has_ours(b) for b in self.settings_before.values())
+        if added and (not program_is_old or any(has_ours(read_or_none(f)) for f in self.settings_before)):
             steps.append(line_of(INSTALLED, "install", "--yes", "--no-app-sessions"))
         steps += [self.service.stop_line(),
                   f"while {line_of(tool('pgrep'), '-u', os.getuid(), '-x', 'gateway')}; do {tool('sleep')} 1; done",
@@ -935,11 +1007,26 @@ class Check:
         say(("When you are sure you do not go back to it, remove it with" if self.copied else "Remove it with") +
             "\n  " + line_of(tool("rm"), "-r", *extra))
 
+    def check_copy(self):
+        """store-shrink-check.py on a copy of the store. It changes nothing of the real install."""
+        say("\nFirst: the check of a copy of the store")
+        code = run_script([sys.executable, "-I", REPO / "docs/manual-checks/store-shrink-check.py",
+                           "--store", self.store, "--yes"])
+        if code == 130:
+            raise Interrupted
+        if code:
+            raise Stop("the check of the copy did not pass, see above; the installed gateway and its store were not touched")
+        self.old = self.service.process()  # it may have been started again meanwhile
+        if not self.old[0]:
+            raise Stop("the gateway's login service does not run any more. Start it first: " + self.start_line)
+
     def run(self, work):
         self.look()
         self.explain()
         if input("\nGo on? [y/N] ").strip().lower() not in ("y", "yes"):
             raise Stop("you did not say yes")
+        if self.copy_first:
+            self.check_copy()
         self.wait_for_claudes()
         say("\n[1/7] Building the new gateway")
         self.build(work)
@@ -989,13 +1076,13 @@ def enter_pressed(wait):
 
 
 def main():
-    if len(sys.argv) > 1:
+    if sys.argv[1:] not in ([], ["--copy-first"]):
         print(__doc__)
         return 2
     if sys.platform not in ("linux", "darwin"):
         say(f"This runs on Linux and macOS, not on {platform.system()}.")
         return 2
-    check = Check(Launchd() if sys.platform == "darwin" else Systemd())
+    check = Check(Launchd() if sys.platform == "darwin" else Systemd(), copy_first=bool(sys.argv[1:]))
     work = pathlib.Path(tempfile.mkdtemp(prefix="llmgw-upgrade-"))
     problem, code = None, 0
     # Two levels, so that a signal while the inner one catches something is caught as well.

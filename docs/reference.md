@@ -272,8 +272,9 @@ Every command also takes `--config <path>`, and `--json`, which is described bel
 - **Read only.** A command opens the store read-only, so it works while the gateway runs or is
   stopped. It changes nothing, and it never reads stdin.
 - **Migrated store.** A store that an older gateway wrote and this one has not migrated is
-  refused with `store_old_schema`. Start the gateway once to migrate it. `gateway storage` is the
-  exception: it still gives the sizes, with the progress `unknown`.
+  refused with `store_old_schema`. Start the gateway once, or run `gateway install`, to upgrade it.
+  While the upgrade runs, the answer says so ([the store during an upgrade](#the-store-during-an-upgrade)).
+  `gateway storage` is the exception: it still gives the sizes, with the progress `unknown`.
 - **Days.** `--since 7d` counts whole days from local midnight, today being the first, as the
   pages' ranges do. Days go from 1 to 36500. An RFC 3339 time, such as `2026-12-01T00:00:00Z`,
   is also accepted.
@@ -424,6 +425,63 @@ while saving or reading:
 | `config_busy` | 1 | Another write holds the file. Try again |
 | `save_failed` | 1 | The file could not be written. Nothing was saved |
 | `store_unreadable` | 1 | The store cannot be read, or it is of another schema. Nothing was saved |
+
+## The store during an upgrade
+
+How the upgrade of a store from an older gateway works, and how long it takes, is in
+[capture.md section 8](capture.md#8-upgrading-to-schema-11). This section says what each part answers
+while it runs.
+
+**Commands that read the store** answer with the store's error and exit 1, and nothing is read from a
+half-upgraded store:
+
+- The [read commands](#read-commands) give `store_old_schema`, with the words `schema older than gateway:
+  it is being upgraded now; try again when that is done`.
+- `gateway export` and `gateway dump` fail with their store error (`store_unreadable` for export; for dump
+  the same words in the log) and exit 1.
+- `gateway prune` never upgrades a store. It refuses with `store_unreadable`, and its message says
+  `it is being upgraded now` while the upgrade runs, or `start the gateway once to upgrade it` before it.
+- `gateway storage` still gives the sizes, with the progress `unknown`.
+
+**The gateway itself** listens only when the upgrade is done. Until then its API, its UI and `/healthz` do
+not answer, and `gateway install` waits for it (see [install.md](install.md#upgrading-the-store)).
+
+### Doctor's Store line
+
+`gateway doctor` has a **Store** line, with the id `store` in `--json`. Its detail starts with the folder,
+`writable`, and the size and the free space on its disk. What follows says the state of the store:
+
+| Words after the size and free space | Level | Fix it gives |
+|---|---|---|
+| none | Pass | none |
+| under 1 GiB free | Warn | free some disk space: under 1 GiB left |
+| `; an older gateway wrote it` | Warn | run gateway install: it upgrades the store |
+| `; it is being upgraded right now` | Warn | wait until that is done: the gateway answers after it |
+| `; it is upgraded and complete, but its file is not smaller yet` | Warn | restart the gateway: it tries again before it answers; if the free space is short, free some disk space first, about the size doctor names |
+
+**Older calls** is the other line about the store. It never fails; its words are in
+[The storage command](#the-storage-command).
+
+### Log lines
+
+The gateway writes these lines to its log while it opens the store. Install shows the same progress on the
+terminal instead.
+
+- `upgrading the store: <step>, <percent>, <time> so far`, at info. A line comes when a step starts, then at
+  most one every ten seconds. The steps are `step 1 of 4, storing repeated messages once`, `step 2 of 4,
+  comparing every call with its old form`, `step 3 of 4, removing the old copies` and `step 4 of 4, making
+  the file smaller`. `waiting for another program that is upgrading it` is said while another program holds
+  the store. The percentage is there where the step counts its rows.
+- `the store is upgraded and complete, but its file could not be made smaller; the next start tries again`,
+  at warn, with a `reason`: the free space needed and the free space there is, or the error. The gateway
+  serves anyway.
+- `cannot open store`, at error, with `key` (`capture.dir`), `path` and `reason`. The upgrade's reasons are:
+  - `upgrading the store needs about <size> of free disk space and <size> is free: free some space, then start
+    it again. The store was not changed`;
+  - `the upgrade of the store stopped: the new list of call <request id> is not its old one (...); nothing was
+    changed`, when the comparison finds a difference (it names the call, and nothing of its content);
+  - `stopped while the store was being upgraded: nothing was lost, and the next start does it again`, when the
+    gateway is stopped during the upgrade.
 
 ## The app hook command and the install flags
 

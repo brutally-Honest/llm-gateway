@@ -210,6 +210,13 @@ func assertConsistent(t *testing.T, dir string, db *sql.DB) {
 		WHERE NOT EXISTS (SELECT 1 FROM exchanges e WHERE e.request_id = ec.request_id)`); n != 0 {
 		t.Errorf("%d event_content rows of calls that are gone", n)
 	}
+	// A share names a call with a full list that has every row it takes, and the call has none
+	// of those itself.
+	if n := count(t, db, `SELECT COUNT(*) FROM event_shares s WHERE EXISTS (SELECT 1 FROM event_shares o WHERE o.request_id = s.source)
+		OR s.up_to <> (SELECT COUNT(*) FROM events e WHERE e.request_id = s.source AND e.seq BETWEEN 1 AND s.up_to AND e.source = 'request_history')
+		OR EXISTS (SELECT 1 FROM events e WHERE e.request_id = s.request_id AND e.seq BETWEEN 1 AND s.up_to)`); n != 0 {
+		t.Errorf("%d calls share rows that are not there", n)
+	}
 	// A link stands only while its parent's row does, and keeps its child's row.
 	if n := count(t, db, `SELECT COUNT(*) FROM content_links l
 		WHERE NOT EXISTS (SELECT 1 FROM content c WHERE c.hash = l.parent)`); n != 0 {

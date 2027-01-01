@@ -271,6 +271,9 @@ func serve(ctx context.Context, d deps) int {
 	// (spec 002, Store: Startup).
 	var capt *captureRun
 	if cfg.Capture.Enabled {
+		if !addrFreeForUpgrade(ctx, d, cfg, log) {
+			return exitRuntime
+		}
 		var code int
 		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), flags.tokenFile, profiles, d, log, metrics); capt == nil {
 			return code
@@ -397,6 +400,23 @@ func logBindFailed(log *zap.Logger, key string, err error) {
 		reason = "address in use"
 	}
 	log.Error("cannot bind", zap.String("key", key), zap.String("reason", reason))
+}
+
+// addrFreeForUpgrade is false when the store is about to be upgraded and the gateway's address is
+// taken: then another gateway runs, most likely on this store, and would lose the calls it gets
+// meanwhile. The address is let go again, since nobody answers on it before the store is open.
+func addrFreeForUpgrade(ctx context.Context, d deps, cfg config.Config, log *zap.Logger) bool {
+	dir, ok := captureDir(cfg.Capture, d.lookupEnv, zap.NewNop())
+	if !ok || !store.StartWrites(ctx, dir) {
+		return true
+	}
+	ln, err := d.listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		logBindFailed(log, "listen_addr", err)
+		return false
+	}
+	_ = ln.Close()
+	return true
 }
 
 // bindListeners binds the proxy, UI and capture-proxy listeners before anything serves,
@@ -1039,7 +1059,9 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	open := d.openStore
 	if open == nil {
-		open = func(dir string, log *zap.Logger) (capture.Store, error) { return store.Open(dir, log) }
+		open = func(dir string, log *zap.Logger) (capture.Store, error) {
+			return store.OpenWith(ctx, dir, log, store.OpenOptions{})
+		}
 	}
 	st, err := open(dir, log)
 	if err != nil {
@@ -1448,7 +1470,15 @@ func effectRules(profiles []core.Profile) effects.Rules {
 // its two schema numbers in it.
 func storeOpenReason(err error) string {
 	var newer *store.NewSchemaError
+	var noRoom *store.NoRoomError
+	var differ *store.UpgradeDifferError
 	switch {
+	case errors.As(err, &noRoom):
+		return noRoom.Reason()
+	case errors.As(err, &differ):
+		return differ.Reason()
+	case errors.Is(err, context.Canceled):
+		return "stopped while the store was being upgraded: nothing was lost, and the next start does it again"
 	case errors.As(err, &newer):
 		return newer.Reason()
 	case errors.Is(err, fs.ErrPermission):

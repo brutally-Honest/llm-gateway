@@ -156,6 +156,8 @@ func (r *Reader) checkSchema() error {
 	switch {
 	case version > len(migrations):
 		return &NewSchemaError{Has: version, Knows: len(migrations)}
+	case version < len(migrations) && folderLocked(r.dir):
+		return ErrUpgrading
 	case version < len(migrations):
 		return fmt.Errorf("%w (database version %d, gateway knows %d); "+
 			"start the gateway once to migrate it", ErrOldSchema, version, len(migrations))
@@ -333,8 +335,7 @@ func (r *Reader) eventsCtx(ctx context.Context, id string) ([]EventRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store %s: events of %s: %w", r.path, id, err)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT request_id, seq, kind, schema_version, principal_id, source,
-		partial, content_hash, tool_call_id, payload FROM events WHERE request_id = ? ORDER BY seq`, id)
+	rows, err := tx.QueryContext(ctx, listSQL, id)
 	if err != nil {
 		return nil, fmt.Errorf("store %s: events of %s: %w", r.path, id, err)
 	}

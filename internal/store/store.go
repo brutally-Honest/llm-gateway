@@ -48,6 +48,7 @@ type Store struct {
 	dec  *zstd.Decoder // full copies; DecodeAll is safe for concurrent use
 
 	fulls      *bodyCache    // recent full copies, for recording
+	lists      *bodyCache    // the row digests of recent full lists (lists.go)
 	deltaSlots chan struct{} // one value for each delta being encoded for recording
 	// stepConn is the connection of the transaction a pruneStep hook runs in (tests only).
 	stepConn *sql.Conn
@@ -241,6 +242,12 @@ type fileID struct {
 // Open creates dir (0700) and gateway.db (0600) if needed, opens the single writer
 // connection and migrates the schema. Every error names the path it is about.
 func Open(dir string, log *zap.Logger) (*Store, error) {
+	return OpenWith(context.Background(), dir, log, OpenOptions{})
+}
+
+// OpenWith is Open with options. A store of an older gateway is upgraded first, which can take
+// minutes (upgrade.go); the end of ctx stops that and leaves the store as it was.
+func OpenWith(ctx context.Context, dir string, log *zap.Logger, o OpenOptions) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("open store %s: %w", dir, err)
 	}
@@ -287,8 +294,8 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
 	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, dec: dec,
-		fulls: &bodyCache{limit: recordCacheBytes}, deltaSlots: make(chan struct{}, deltaWriters), ckptWake: make(chan struct{}, 1)}
-	if err := s.init(context.Background()); err != nil {
+		fulls: &bodyCache{limit: recordCacheBytes}, lists: &bodyCache{limit: listCacheBytes}, deltaSlots: make(chan struct{}, deltaWriters), ckptWake: make(chan struct{}, 1)}
+	if err := s.init(ctx, o); err != nil {
 		_ = enc.Close()
 		dec.Close()
 		_ = db.Close()
@@ -308,7 +315,7 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 }
 
 // init opens the connection, records the file's identity and migrates.
-func (s *Store) init(ctx context.Context) error {
+func (s *Store) init(ctx context.Context, o OpenOptions) error {
 	if err := s.db.PingContext(ctx); err != nil {
 		return err
 	}
@@ -321,7 +328,7 @@ func (s *Store) init(ctx context.Context) error {
 		return errors.New("cannot read the file's device and inode")
 	}
 	s.id = id
-	if err := migrate(ctx, s.db); err != nil {
+	if err := s.upgrade(ctx, o); err != nil {
 		return err
 	}
 	// A cleanup stopped by a crash may have left a blob under its trash name; put it right
@@ -380,7 +387,12 @@ func (s *Store) Close() error {
 // the transaction commits; if the write fails, only the write failure counts (the
 // whole call is lost, its blob with it). A later write of the same hash writes the
 // missing blob and heals it.
-func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) error) error {
+func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) error) (err error) {
+	defer func() {
+		if err != nil {
+			s.lists.clear() // it may hold the digests of rows that were rolled back
+		}
+	}()
 	defer s.recording()()
 	if err := s.checkFile(); err != nil {
 		return err

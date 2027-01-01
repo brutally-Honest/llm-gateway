@@ -39,7 +39,8 @@ proxies.
 `gateway.db` holds three capture tables, listed below. The others, which this page does not
 cover, are `hook_events`, `effects` and `effect_snapshots`; `event_content` and
 `content_links`, which index the content each call uses; and `prune_marks`, `prune_pending`
-and `prune_state`, the cleanup's own.
+and `prune_state`, the cleanup's own. `event_shares`, which says which rows of a call are another call's, is
+described with schema 11 below.
 
 - **`exchanges`:** one row per proxied request, keyed by `request_id`, the gateway's
   request ID. It is the `request_id` field of the `request` access line and the
@@ -61,7 +62,9 @@ and `prune_state`, the cleanup's own.
 - **`events`:** the canonical events parsed from each exchange, in `seq` order, with
   their kind, `source` (`request_history` or `response`), `tool_call_id`, content hash
   and a JSON `payload`. Every message in the request history is an event, so each
-  exchange shows its full conversation.
+  exchange shows its full conversation. From schema 11 a call can take its first rows from an
+  earlier call of its session instead of storing them again (below, and
+  [reading a whole list](#reading-a-whole-list)).
 - **`content`:** every stored item, keyed by its sha256 hash. Content of 4 KiB or less
   is inline in the `data` column (`location = 'inline'`); larger content is a blob file
   (`location = 'blob'`).
@@ -80,6 +83,22 @@ below). Raw response bodies are stored whole.
 Nothing is deleted on its own unless you choose how long data is kept. You can also delete old
 data by hand; see [section 6](#6-cleanup).
 
+**The store schema is version 11** (`PRAGMA user_version`). Version 11 stores the messages that a call
+repeats once. A client sends its whole conversation with every call, so the request history of a call is
+often the same as the one of an earlier call of its session. Now a call either has a full list of its own,
+or shares rows 1 to `up_to` of one earlier call, named in `event_shares.source`, and keeps only its own rows:
+the request (`seq` 0), the answer, usage and everything after the shared run. Only request history that is
+equal in every column except `request_id` is shared, and a share is never taken from a call that shares
+itself. The source call keeps those rows until the sharing call is deleted or has its own copy. What a call
+reads is the same as before ([reading a whole list](#reading-a-whole-list)). The rule for choosing the source,
+and the measurements, are in [ADR 0034](decisions/0034-message-rows-stored-once.md). A store from before is
+brought to this form by the upgrade in [section 8](#8-upgrading-to-schema-11).
+
+A gateway older than this one cannot open the store after the upgrade. A gateway that knows schema 10 says
+`schema newer than gateway (database version 11, gateway knows 10)`. Back up the store first
+([section 7](#7-back-up-the-store)), then start the new version, and do not run an older one against the
+store again.
+
 **The store schema is version 10** (`PRAGMA user_version`). Version 10 stores a request body over
 4 KiB as a delta where it can. A delta is zstd data that needs one earlier full copy of the same
 session as its dictionary. Its file is `blobs/ab/<62 hex>.<64 hex>.delta`: the body's hash, then
@@ -97,7 +116,7 @@ The job stops cleanly at shutdown and goes on at the next start, because the row
 When less than 1 GiB is free, or a write runs out of space, it waits and looks again a minute later,
 and logs that once. After any other error it tries again in an hour.
 
-A gateway older than this one cannot open the store after the upgrade. Version 1.3.0, which
+A gateway that knows only schema 9 cannot open the store after this upgrade. Version 1.3.0, which
 knows schema 9, logs `cannot open store` with the reason `cannot open or migrate`. Its read
 commands, such as `gateway sessions`, say `schema newer than gateway (database version 10, gateway
 knows 9)`. Back up the store first ([section 7](#7-back-up-the-store)), then start the new version,
@@ -385,11 +404,33 @@ where kind in ('tool_call', 'tool_result')
 order by request_id, seq;
 ```
 
+The query above lists each stored row under the call that stores it. A call that shares rows (schema 11) finds
+the others under its source call; [reading a whole list](#reading-a-whole-list) gives all of a call's rows.
+
 A hash in `content_hash`, `request_body` or `response_body` points at a `content`
 row. Inline content is in its `data` column; a blob is at
 `blobs/<first two hex digits>/<the rest>`, and `zstd -dc <file>` prints it. A delta (a file named
 `<hash>.<hash>.delta`, whose row has a `base`) needs its full copy as dictionary, so `zstd -dc` cannot
 print it. `gateway dump` reads it.
+
+### Reading a whole list
+
+The conversation of one call, in `seq` order, is what `gateway dump` and the pages read. This query gives
+it, shared rows included, for the call `'<request-id>'`:
+
+```sql
+select seq, kind, source, tool_call_id, content_hash, payload
+from events
+where request_id = (select source from event_shares where request_id = '<request-id>')
+  and seq between 1 and (select up_to from event_shares where request_id = '<request-id>')
+union all
+select seq, kind, source, tool_call_id, content_hash, payload
+from events
+where request_id = '<request-id>'
+order by seq;
+```
+
+A call that shares nothing has no rows in the first part, and the second part gives all of its rows.
 
 ## 5. When the store fails
 
@@ -399,7 +440,8 @@ Capture never fails a request. What happens depends on when the store fails:
   exits `1` before it listens, with a `cannot open store` line that names the path and
   a reason (for example `permission denied` or `not a directory`). When a newer gateway wrote
   the store, the reason has both schema numbers: install the newer version again, or put a copy
-  from before the upgrade back ([section 7](#7-back-up-the-store)). The gateway never starts with
+  from before the upgrade back ([section 7](#7-back-up-the-store)). An upgrade can stop the start too; its
+  reasons are in [section 8](#8-upgrading-to-schema-11). The gateway never starts with
   capture silently off; set `capture.enabled: false` to run without it.
 - **At runtime.** A failed write (a locked or read-only database, a full disk) is
   logged per exchange as `capture_failed` with the `request_id` and `stage: store`.
@@ -502,6 +544,8 @@ Every way below uses the same rules.
 - A call, hook event, or file or network change with no session goes by its own time.
 - Shared text (prompts, replies, file copies) is deleted only when nothing left refers to
   it. A prompt that a kept session still uses stays.
+- A call whose rows a kept call still shares stays until that call is gone. Within a session
+  the newer calls go first.
 - A call that a cleanup removed from a Claude app session does not come back when that
   session's file is read again, even though the file still holds it.
 - You choose only the age. There is no way to delete one session by name.
@@ -525,13 +569,14 @@ Every way below uses the same rules.
 **Sessions of any size go, and never show half deleted.** The cleanup first hides an old
 session in one short step. From then on no page, total, search, export or dump shows any of
 it, and the cleanup deletes its rows in small steps while capture goes on. If the session is
-used again after it was hidden, its new calls are kept and shown; only its old rows go.
+used again after it was hidden, its new calls are kept and shown, and they share no rows with the
+hidden calls; only its old rows go.
 
 **A stop in the middle is safe.** After a crash or Ctrl-C, a hidden session stays hidden.
 The store opens as before, and the next cleanup, with any N, finishes the job.
 
-**Upgrading.** This release changes the store (migration step 7: indexes, and small tables
-for the cleanup). Step 7 only changes the schema, so the gateway starts as fast as before
+**Upgrading to schema 7.** Schema 7 (spec 061) added indexes, and small tables for the cleanup.
+It only changes the schema, so the gateway starts as fast as before
 (14 ms on a 4 GB store). About 10 seconds after start, the gateway indexes the calls it
 stored before the upgrade, in the background and in short steps, while it serves: about 3
 minutes for 3,500 long calls, adding under 1% to the database. Until that is done, a cleanup
@@ -592,6 +637,9 @@ described above.
 
 ## 7. Back up the store
 
+Make a copy before every upgrade of the store. Neither install nor the gateway makes one for you, and
+the upgrade to schema 11 ([section 8](#8-upgrading-to-schema-11)) cannot be undone by the gateway.
+
 A copy is whole only if nothing writes to the store while it is made. Close every `claude`
 started through the gateway first: its calls fail while the gateway is stopped. Then run these
 steps in one terminal.
@@ -641,3 +689,44 @@ steps in one terminal.
 The backup holds your prompts and replies as plain text, like the store itself. To go back to
 it, do steps 1 and 2, move `capture.dir` aside, copy the backup into its place and start the
 gateway.
+
+## 8. Upgrading to schema 11
+
+A store of schema 10 or older is upgraded the first time a gateway of this version opens it. `gateway install`
+does this before it writes any file, with the service stopped ([install.md](install.md#upgrading-the-store)).
+If you install with `--no-service`, the gateway's start does it instead, before the gateway listens, and
+its log shows the progress. It first looks whether its address is free: with another gateway on it, it stops
+and leaves the store alone, because the running one would lose calls meanwhile. A new store has nothing to upgrade. Make a copy first ([section 7](#7-back-up-the-store)).
+
+**What it does.** Four steps. The progress says which one it is on, how far, and the time so far, for example
+"step 2 of 4, comparing every call with its old form, 40%, 12s so far".
+
+1. **Storing repeated messages once.** Each call's list is stored again, session by session in time order,
+   by the rules of [ADR 0034](decisions/0034-message-rows-stored-once.md).
+2. **Comparing every call with its old form.** The whole list of every call is read back and compared, column
+   by column, with the rows it had. A difference stops the upgrade, names the call, and changes nothing.
+3. **Removing the old copies.** When every call is the same, the old rows are removed. Steps 1 to 3 are one
+   transaction: a stop before its end leaves the store as it was.
+4. **Making the file smaller.** The database is written again into a new file, which is then put in place. This
+   gives back the space of the old rows. It comes after steps 1 to 3 and can fail or stop without harm: the store
+   is then upgraded, the file is still large, and the next start tries again.
+
+**Free space.** The upgrade checks the free space on the store's disk before each large step. Before step 1 it
+needs about the size of the new rows, plus twice the size of the database after the upgrade and 16 MiB. Step 4
+needs about twice the size of the database, plus 16 MiB. The figures are a guess on the safe side. With too little
+space the upgrade does not start, the store is not changed, and the message says how much is needed. Install
+checks the first figure before it stops anything, and asks for 64 MiB more for the files it writes after.
+
+**Temporary files.** While the upgrade runs, SQLite's temporary files are in the store's folder, not in `/tmp`,
+because `/tmp` can be a small disk or a memory disk. Leftovers of a stopped upgrade are removed at the next start.
+
+**Stops.** Ctrl+C, a shutdown, a crash or a full disk during steps 1 to 3 leaves the store as it was. The next
+start does the upgrade again from the beginning. During step 4 the store is already upgraded, and the next start
+finishes the file. A second program that opens the store waits for the upgrade, and the commands that read it
+say that it is being upgraded ([reference.md](reference.md#the-store-during-an-upgrade)).
+
+**Time.** On a made-up store of 4.0 million rows, the upgrade took 45 to 54 seconds on the test machine. The figures
+are in [ADR 0034](decisions/0034-message-rows-stored-once.md).
+
+**Afterwards.** The rows a call reads are the same as before ([reading a whole list](#reading-a-whole-list)), and
+the file is smaller. An older gateway cannot open the store ([section 2](#2-what-is-in-it)).

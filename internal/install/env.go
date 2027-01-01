@@ -9,6 +9,7 @@ package install
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -85,8 +86,10 @@ type Env struct {
 	LoadConfig func(path string) (config.Config, error)
 	// PlanStore says what the store in dir holds and what keeping days would delete of it now
 	// (days 0: only what it holds), without writing it. nil: it cannot be said.
-	PlanStore  func(dir string, days int) (StorePlan, error)
-	Sleep      func(time.Duration)
+	PlanStore func(dir string, days int) (StorePlan, error)
+	Sleep     func(time.Duration)
+	// Interrupts ends the context when the person stops the command; nil: nothing does.
+	Interrupts func(context.Context) (context.Context, context.CancelFunc)
 	HealthWait time.Duration // how long install waits for /healthz
 
 	reader *bufio.Reader

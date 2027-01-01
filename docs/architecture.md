@@ -136,6 +136,12 @@ in a file named by both hashes ([ADR 0033](decisions/0033-request-bodies-as-delt
 [capture.md](capture.md). What is and is not recorded is in
 [what-gets-recorded.md](what-gets-recorded.md).
 
+A call stores only the messages that it does not share with an earlier call of its session. A session keeps
+full lists of its messages; a later call takes the first rows of one of them from the store, and stores its
+own rows after them. A read of a whole list is still one statement, in one snapshot. The rule and the
+reasons are in [ADR 0034](decisions/0034-message-rows-stored-once.md); the form on disk is in
+[capture.md](capture.md#2-what-is-in-it) and [reading a whole list](capture.md#reading-a-whole-list).
+
 The capture side writes through one writer connection. The UI reads through a read-only
 reader opened on the same folder, so a UI read cannot change the store. The one exception
 is the store's cleanup of old data, which `POST /api/prune` runs, and `POST /api/keep-days` after
