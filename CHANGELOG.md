@@ -7,6 +7,33 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
+**What you get**
+
+- **A much smaller store.** The gateway no longer keeps a second copy of what a coding agent sends
+  again with every call: not the request body, and not the list of earlier messages. On one made-up
+  store with 4,001,094 message rows, the database file went from 2312 MiB to 371 MiB, 622,844 rows
+  were left, and the upgrade took 45 seconds. How much you gain depends on your sessions.
+- **You decide how long data is kept**, on the Settings page, with `gateway keep-days`, or when a new
+  install asks. Nothing is deleted unless you pick a number.
+- **A shorter "Needs a look".** Failed tool calls are no longer on it.
+
+**Before you upgrade**
+
+After this upgrade an older gateway cannot open your store: 1.4.0 changes it to schema 11.
+
+1. **Close every `claude`** that runs through the gateway. While the store is upgraded the gateway is
+   stopped: an open session gets no answer, and a new one is not recorded.
+2. **Back it up.** [Back up the store](docs/capture.md#7-back-up-the-store) says how. To go back to
+   1.3.0, put that copy in place of the store and install 1.3.0 again:
+   `curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/install.sh | sh -s -- 1.3.0`.
+3. **Free some disk space**, for the copy and for the upgrade itself. Install works out what the
+   upgrade needs, and with too little it says how much and changes nothing.
+
+Then upgrade with the install line, or `gateway install`. It stops the gateway, upgrades the store,
+shows how far it is, and starts the gateway again. With `--yes` it asks nothing.
+
 ### Added
 - How long data is kept can be set without editing a file. A new install asks how many days to
   keep (Enter takes 30; `gateway install --keep-days N|forever` answers without asking).
@@ -15,20 +42,27 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   once, with no restart.
 - `gateway keep-days` shows the number, or sets it in the config file with the same preview and
   question. Its `--json` output and exit codes are those of the other commands.
-- Request bodies are stored as a small difference to an earlier body of their session, so the store
-  takes much less space. Calls stored before the upgrade are converted in the background.
-  **Settings → Storage** and `gateway doctor` say how far that is.
-- `gateway storage` shows what takes the disk space, and that progress, with `--json`.
+- `gateway storage` shows what takes the disk space, and how far older calls are made smaller, with
+  `--json`.
 
 ### Changed
-- **Back up the store before you upgrade.** This version changes the store to schema 10 when the
-  gateway starts, and an older gateway cannot open the store afterwards. [Back up the store](docs/capture.md#7-back-up-the-store)
-  says how.
+- Request bodies are stored as a small difference to an earlier body of their session. Bodies stored
+  before the upgrade are converted in the background, some time after the gateway starts.
+  **Settings → Storage** and `gateway doctor` say how far that is.
+- The messages that a call has in common with an earlier call of its session are stored once. Pages,
+  exports and commands show what they showed before.
+- The store of an older gateway is upgraded by `gateway install`, which then makes the database file
+  smaller. Every call's message list is compared with what was stored before the old rows go; if one
+  differs, nothing is changed. A gateway that you start in another way, or installed with
+  `--no-service`, upgrades the store before it answers, which can take some minutes; its log says how
+  far it is. `gateway prune` does not upgrade a store.
+- If the file cannot be made smaller, for example on a full disk, the store is still upgraded and
+  complete. The gateway tries again at each start, and `gateway doctor` says what it needs.
 - A failed tool call and changes that cannot be tied to one tool call are no longer on "Needs a
   look", for the main agent and subagents. The turn still shows both, and the Tools tab the failed
   calls. A failed or blocked try on a secret file is still listed. **For scripts:** `needs_look`
   and `look_kinds` in `--json` output and JSON exports no longer hold the kinds `failed_tool` and
-  `unpinned`, and the counts are lower by as much.
+  `unpinned`, and the counts are lower by as much. Markdown exports are as before.
 - When the config file ends right after the `keep_days` number, with no line ending, the number may
   be cut off, so it no longer starts a cleanup. If yours ends that way, end the line; `gateway
   keep-days` says so.
@@ -37,9 +71,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - A reminder or agent tag with an attribute the gateway does not know, such as the id Claude Code
-  adds to `<system-reminder>`, no longer splits one prompt into two turns.
+  adds to `<system-reminder>`, no longer splits one prompt into two turns, and a message from another
+  session is titled as one.
 - When a newer gateway wrote the store, the log and `gateway doctor` say so, with both schema
-  numbers and what to do. They used to say only `cannot open store`.
+  numbers and what to do. They used to say only `cannot open store`. (1.3.0 does not have this yet:
+  on a 1.4.0 store its log says `cannot open store`, and its read commands say `schema newer than
+  gateway`.)
 - A cleanup stopped at a shutdown no longer leaves its transaction open. The store's one connection
   could then record nothing more, so the calls still in the queue were lost.
 
@@ -455,7 +492,8 @@ For anyone who used a pre-release build:
 
 Every change is specified under [`specs/`](specs/), from 000 to 056.
 
-[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/brutally-Honest/llm-gateway/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.4.0
 [1.3.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.3.0
 [1.2.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.2.0
 [1.1.0]: https://github.com/brutally-Honest/llm-gateway/releases/tag/v1.1.0
