@@ -207,6 +207,8 @@ func TestStore_OpenFailsFast(t *testing.T) {
 			{wrap(syscall.EROFS), "read-only file system"},
 			{wrap(syscall.ENOSPC), "no space left on device"},
 			{wrap(syscall.ENOTDIR), "not a directory"},
+			{wrap(&store.NoRoomError{Dir: "d", Need: 3 << 30, Free: 1 << 30}), "upgrading the store needs about 3.0 GiB of free disk space and 1.0 GiB is free: free some space, then start it again. The store was not changed"},
+			{wrap(context.Canceled), "stopped while the store was being upgraded: nothing was lost, and the next start does it again"},
 			{errors.New("sqlite: SQL logic error: driver text"), "cannot open or migrate"},
 		} {
 			if got := storeOpenReason(tc.err); got != tc.want {

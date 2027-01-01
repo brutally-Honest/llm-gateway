@@ -1039,7 +1039,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	open := d.openStore
 	if open == nil {
-		open = func(dir string, log *zap.Logger) (capture.Store, error) { return store.Open(dir, log) }
+		open = func(dir string, log *zap.Logger) (capture.Store, error) { return store.OpenWith(ctx, dir, log, store.OpenOptions{}) }
 	}
 	st, err := open(dir, log)
 	if err != nil {
@@ -1448,7 +1448,15 @@ func effectRules(profiles []core.Profile) effects.Rules {
 // its two schema numbers in it.
 func storeOpenReason(err error) string {
 	var newer *store.NewSchemaError
+	var noRoom *store.NoRoomError
+	var differ *store.UpgradeDifferError
 	switch {
+	case errors.As(err, &noRoom):
+		return noRoom.Reason()
+	case errors.As(err, &differ):
+		return differ.Reason()
+	case errors.Is(err, context.Canceled):
+		return "stopped while the store was being upgraded: nothing was lost, and the next start does it again"
 	case errors.As(err, &newer):
 		return newer.Reason()
 	case errors.Is(err, fs.ErrPermission):
