@@ -29,13 +29,26 @@
 - **D12** (2027-01-01) — The space for the upgrade is estimated from the lengths of the lists. A wrong
   guess costs a run that stops on a full disk with the store unchanged.
 
+- **D13** (2027-01-01) — Install upgrades the store before it writes any file — the binary of before is then
+  still there, and it is the only one that can open a store whose upgrade failed. Turned round, a failed upgrade
+  would leave a new binary on an old store.
+- **D14** (2027-01-01) — With `--no-service`, install does not upgrade: it cannot know whether a gateway started
+  by hand still writes to the store. It says that the next start does it.
+- **D15** (2027-01-01) — Ctrl+C while the file is made smaller does not stop the install: the store is already of
+  the new form, which the old gateway cannot open, so the only good end is the new gateway.
+- **D16** (2027-01-01) — The wait for the new gateway does not count time in which the store's folder is locked by
+  an upgrade: a start that tries the rewrite again can take longer than 30 s.
+
 ## Notes
 - **Temporary files:** SQLite takes `SQLITE_TMPDIR`, `TMPDIR`, `/var/tmp`, then `/tmp`. `PRAGMA
-  temp_store_directory` comes before them and is for the whole process. The file is unlinked as soon as it
-  is open, so a stop leaves a name only when it falls between the two.
+  temp_store_directory` comes before them and is for the whole process. On Linux the file is
+  opened with `O_TMPFILE` and never has a name; elsewhere it is unlinked as soon as it is open, so a stop
+  leaves a name only when it falls between the two.
 - **`VACUUM` and rowids:** SQLite may give new rowids to a table with no `INTEGER PRIMARY KEY`, such as
   `exchanges`. It keeps them when the table has an index, which this one does; a test holds it to that.
 - **Measured** (made-up store: 17,650 calls, 4.0 million rows, 2,312 MiB): the upgrade took 45 s (sharing
   25 s, comparing 12 s, removing 4 s, rewriting 4 s) with at most 51 MiB of memory. The file is 371 MiB
   after it, with 0.62 million rows. Recording a call of 2,473 rows, median: 9 ms against 107 ms before.
   Reading every list of the longest session (698,154 rows): 1.5 to 1.6 s against 1.5 to 2.0 s.
+- **Temporary file, measured** (2027-01-01): the gateway in a container with a read-only root and 1 MB each for
+  `/tmp` and `/var/tmp` rewrote a 371 MiB store; its open file was `/data/#… (deleted)`, in the store's folder.
