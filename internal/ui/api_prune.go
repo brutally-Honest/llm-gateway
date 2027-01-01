@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
@@ -141,13 +142,22 @@ func mountPrune(api chi.Router, d Deps) {
 
 func noStore(w http.ResponseWriter) { w.Header().Set("Cache-Control", "no-store") }
 
-type storageJSON struct {
+// Storage is the disk usage as /api/storage and `gateway storage` give it.
+type Storage struct {
 	Database  int64 `json:"database"`
 	WAL       int64 `json:"wal"`
 	Blobs     int64 `json:"blobs"`
 	BlobFiles int   `json:"blob_files"`
 	Free      int64 `json:"free"`
 	Total     int64 `json:"total"`
+	// Convert is the progress of making older calls smaller (spec 078). The page gets it only
+	// while a conversion runs; the command always.
+	Convert *observability.Smaller `json:"convert,omitempty"`
+}
+
+// StorageOf is u as Storage, without progress.
+func StorageOf(u store.DiskUsage) Storage {
+	return Storage{Database: u.Database, WAL: u.WAL, Blobs: u.Blobs, BlobFiles: u.BlobFiles, Free: u.Free, Total: u.Total()}
 }
 
 func (d Deps) getStorage(w http.ResponseWriter, r *http.Request) {
@@ -166,8 +176,15 @@ func (d Deps) getStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		st.usage, st.usageAt, st.usageOK = u, now, true
 	}
-	u := st.usage
-	writeJSON(w, storageJSON{Database: u.Database, WAL: u.WAL, Blobs: u.Blobs, BlobFiles: u.BlobFiles, Free: u.Free, Total: u.Total()})
+	out := StorageOf(st.usage)
+	// From memory, so it is as new as the request, whatever the age of the sizes.
+	if d.Pruner != nil && d.Pruner.Store != nil {
+		if p := d.Pruner.Store.ConvertProgress(); p.Running {
+			c := observability.SmallerFrom(&observability.Convert{Running: true, Done: p.Done, Total: p.Total, Waiting: p.Waiting}, 0, 0)
+			out.Convert = &c
+		}
+	}
+	writeJSON(w, out)
 }
 
 type previewJSON struct {

@@ -1161,7 +1161,13 @@ dialog.export-dialog a.btn { text-decoration: none;
 /* the sizes' places are there before the sizes, and a failed read stands in the same room */
 .set-storage > .set:first-child .set-body { min-height: calc(3 * var(--row) + 4rem); }
 .set-total { display: flex; align-items: baseline; gap: var(--s3); margin-bottom: var(--s3) !important; }
-.set-total b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; }
+.set-total b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* In a narrow column the words of a running conversion take two short lines inside the height of
+   the number, so nothing under the line moves. */
+@media (max-width: 959px) {
+  .set-total { align-items: center; }
+  .set-total .muted { line-height: 1.1; }
+}
 .set-usage { max-width: 28rem; table-layout: auto; }
 .set-usage tbody th { padding-block: var(--s1); white-space: normal; }
 .set-usage td { width: 7rem; }

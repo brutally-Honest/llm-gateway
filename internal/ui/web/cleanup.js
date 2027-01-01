@@ -74,6 +74,17 @@ export const cutoffText = (p) => (exact(p.cutoff_time) ? when(p.cutoff_time) : S
 // often otherwise, so the header shows a run the schedule or another tab started.
 export const POLL_MS = 1000;
 export const IDLE_POLL_MS = 5000;
+// USAGE_MS is how often the open Settings page reads the sizes while older calls are being made
+// smaller, and USAGE_IDLE_MS how often otherwise, so the progress also shows when it starts.
+const USAGE_MS = 5000;
+const USAGE_IDLE_MS = 30000;
+
+// usedWords stands beside the total. c is /api/storage's "convert", there only while older calls
+// are being made smaller.
+export function usedWords(c) {
+  if (!c) return "used on disk";
+  return `used on disk · making older calls smaller, ${num(c.done)} of ${num(c.total)}`;
+}
 
 const PHASES = {
   prepare: "getting ready",
@@ -218,10 +229,13 @@ function section(id, title, about, body) {
 // into the Settings page, dialog and indicator into the header, so they outlive the page. deps:
 // getJSON(path, params), postJSON(path, body), reload() (the page is read again after a
 // cleanup), showStandIn(on, words) (the indicator takes the live dot's place, or gives it back),
-// pollMs and idlePollMs (tests; idlePollMs 0 reads the status only while a run goes on).
+// pollMs and idlePollMs (tests; idlePollMs 0 reads the status only while a run goes on),
+// usageMs and usageIdleMs (tests; how often the sizes are read while the page is open).
 export function createStorage(deps) {
   const pollMs = deps.pollMs ?? POLL_MS;
   const idlePollMs = deps.idlePollMs ?? 0;
+  const usageMs = deps.usageMs ?? USAGE_MS;
+  const usageIdleMs = deps.usageIdleMs ?? USAGE_IDLE_MS;
   const root = el("div", "set-storage");
 
   // Storage: the total and what it is made of. The places are there before the numbers are.
@@ -503,8 +517,26 @@ export function createStorage(deps) {
     if (at === keepReads) take(k);
   }
 
-  // refresh reads the disk usage. The sizes on screen stay until the new ones are here.
-  async function refresh() {
+  // The sizes are read again for as long as the Settings page is open: watching is set by the
+  // page's refresh and cleared when the page is left (reset).
+  let watching = false;
+  let usageTimer = null;
+  let converting = false;
+  function watchUsage() {
+    clearTimeout(usageTimer);
+    usageTimer = null;
+    if (!watching || stopped) return;
+    usageTimer = setTimeout(readUsage, converting ? usageMs : usageIdleMs);
+    if (usageTimer && typeof usageTimer.unref === "function") usageTimer.unref();
+  }
+
+  function refresh() {
+    watching = true;
+    return readUsage();
+  }
+
+  // readUsage reads the disk usage. The sizes on screen stay until the new ones are here.
+  async function readUsage() {
     let u;
     try {
       u = await deps.getJSON("storage");
@@ -514,17 +546,21 @@ export function createStorage(deps) {
         usage.replaceChildren(totalLine, parts.el);
         refresh();
       }));
+      else watchUsage();
       return;
     }
     known = true;
     total.textContent = bytes(u.total);
+    used.textContent = usedWords(u.convert);
     used.hidden = false;
+    converting = !!u.convert;
     for (const [i, r] of storageRows(u).entries()) {
       sizeRows[i].name.textContent = r.label;
       sizeRows[i].size.textContent = r.value;
       sizeRows[i].tr.title = r.title;
     }
     if (usage.children[0] !== totalLine) usage.replaceChildren(totalLine, parts.el);
+    watchUsage();
   }
 
   // show puts a status on screen. A run that ended while this page watched it reloads the
@@ -548,7 +584,7 @@ export function createStorage(deps) {
     const text = statusText(st);
     if (text || was) say(text, !!st && st.state === "failed");
     if (was) {
-      refresh();
+      readUsage();
       readKeep(); // the next cleanup has another time
       if (deps.reload) deps.reload();
     }
@@ -778,6 +814,8 @@ export function createStorage(deps) {
   // reset is what leaving the Settings page does: a preview still on its way opens nothing, and
   // an open offer is dropped. A request on its way keeps its dialog until the answer.
   function reset() {
+    watching = false;
+    watchUsage();
     closings++;
     tell("");
     if (shown && !sending) hide();
@@ -819,6 +857,7 @@ export function createStorage(deps) {
     // stop ends the status reads (tests)
     stop() {
       stopped = true;
+      watchUsage();
       if (timer !== null) clearTimeout(timer);
       timer = null;
     },

@@ -366,6 +366,12 @@ A choice applies at once and is saved in this browser.
 **Storage** shows how much disk the recorded data uses, and what takes it: the database, larger
 content kept as files, and free space the database can reuse.
 
+After an upgrade, the gateway makes the calls stored before it take less space, in the background.
+While it does, also while it waits, the line of the total reads "6.2 GB used on disk · making older
+calls smaller, 1,240 of 5,300" and follows along by itself. When it is done, the line says only
+"used on disk". `gateway storage` gives the same in a terminal
+([reference](reference.md#the-storage-command)).
+
 Under **Clean up** there are two rows. They use the same columns, and their buttons have the same
 width.
 
