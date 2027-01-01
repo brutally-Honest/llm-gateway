@@ -148,7 +148,14 @@ func (f File) replace(data []byte, check func(path string) error) (err error) {
 	if _, err := tmp.Write(data); err != nil {
 		return fmt.Errorf("the new config could not be written: %w", bare(err))
 	}
-	if st, ok := f.Info.Sys().(*syscall.Stat_t); ok && (int(st.Uid) != os.Geteuid() || int(st.Gid) != os.Getegid()) {
+	// The new file can have the folder's group, not this process's, so look at the file itself.
+	info, err := tmp.Stat()
+	if err != nil {
+		return fmt.Errorf("the new config could not be written: %w", bare(err))
+	}
+	st, ok := f.Info.Sys().(*syscall.Stat_t)
+	made, okMade := info.Sys().(*syscall.Stat_t)
+	if ok && okMade && (st.Uid != made.Uid || st.Gid != made.Gid) {
 		if err := tmp.Chown(int(st.Uid), int(st.Gid)); err != nil {
 			return unsafeBecause("it belongs to another user or group")
 		}

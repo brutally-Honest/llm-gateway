@@ -27,7 +27,7 @@ func TestAddCaptureDirRefusals(t *testing.T) {
 }
 
 // AC12: the key alone changes. Every other line, the comment beside it, the line endings and
-// the end of the file stay.
+// the end of the file stay; a last line with no ending gets one (D26).
 func TestSetKeepDays(t *testing.T) {
 	for name, c := range map[string]struct {
 		in   string
@@ -45,7 +45,7 @@ func TestSetKeepDays(t *testing.T) {
 		"insert":           {"capture:\n    # small\n    workers: 1\n", 30, "capture:\n    keep_days: 30\n    # small\n    workers: 1\n"},
 		"empty block":      {"capture:\n  # keep_days: 30\nlog_level: debug\n", 14, "capture:\n  keep_days: 14\nlog_level: debug\n"},
 		"bare block":       {"capture:\nlog_level: debug\n", 14, "capture:\n  keep_days: 14\nlog_level: debug\n"},
-		"no final newline": {"capture:\n  keep_days: 90", 30, "capture:\n  keep_days: 30"},
+		"no final newline": {"capture:\n  keep_days: 90", 30, "capture:\n  keep_days: 30\n"},
 		"crlf":             {"a: 1\r\ncapture:\r\n  dir: /d\r\n", 30, "a: 1\r\ncapture:\r\n  keep_days: 30\r\n  dir: /d\r\n"},
 		"deeper namesake":  {"capture:\n  secret_alerts:\n    extra_patterns:\n      keep_days: \"9\"\n  workers: 1\n", 30, "capture:\n  keep_days: 30\n  secret_alerts:\n    extra_patterns:\n      keep_days: \"9\"\n  workers: 1\n"},
 		"other block":      {"ui:\n  # keep_days: 9\n  enabled: true\ncapture:\n  workers: 1\n", 30, "ui:\n  # keep_days: 9\n  enabled: true\ncapture:\n  keep_days: 30\n  workers: 1\n"},

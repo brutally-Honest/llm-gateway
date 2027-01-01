@@ -153,7 +153,7 @@ func KeepDaysLine(days int) string { return "keep_days: " + strconv.Itoa(days) }
 
 // SetKeepDays returns text with capture.keep_days set to days, keeping every other line and
 // what stands beside the key, or why it cannot do that safely. 0 is forever: the key's line
-// becomes a comment, and a later number takes that line back.
+// becomes a comment, and a later number takes that line back. The last line gets its ending.
 func SetKeepDays(text string, days int) (string, string) {
 	b, why := scan(text)
 	if why != "" {
@@ -205,5 +205,12 @@ func SetKeepDays(text string, days int) (string, string) {
 		}
 		b.insert(ind + KeepDaysLine(days))
 	}
-	return b.text(), ""
+	out := b.text()
+	if !strings.HasSuffix(out, "\n") { // a number at the very end reads as one that was cut off
+		if strings.Contains(out, "\r\n") {
+			out += "\r"
+		}
+		out += "\n"
+	}
+	return out, ""
 }

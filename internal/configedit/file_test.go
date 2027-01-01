@@ -209,3 +209,49 @@ func TestSaveKeepDaysTwoWriters(t *testing.T) {
 	}
 	alone(t, dir, "config.yaml")
 }
+
+// The new file keeps the config's group, also in a folder that gives its own group to new
+// files: a config of keys must not become readable to others.
+func TestSaveKeepDaysKeepsTheGroup(t *testing.T) {
+	groups, err := os.Getgroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := -1
+	for _, g := range groups {
+		if g != os.Getegid() {
+			other = g
+		}
+	}
+	if other < 0 {
+		t.Skip("this user has only one group")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("capture:\n  workers: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(path, -1, os.Getegid()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(dir, -1, other); err != nil {
+		t.Skip("cannot give the folder another group: ", err)
+	}
+	if err := os.Chmod(dir, 0o700|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveKeepDays(path, 30, f.Rev(), load); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gid := int(st.Sys().(*syscall.Stat_t).Gid); gid != os.Getegid() {
+		t.Errorf("group %d, want %d", gid, os.Getegid())
+	}
+}
