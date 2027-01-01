@@ -430,6 +430,16 @@ number, or not valid never counts as a new number. The gateway keeps the last go
 its log says why. If there has never been a good number, nothing is deleted. A change by hand
 that would start deleting is logged with its number.
 
+**End the last line.** When the file ends right after the number, with no line ending, the number
+may be cut off: `3` can be the start of `30`. Such a number never starts a deletion and never makes
+one bigger, also when the gateway starts on it. `gateway keep-days` then shows the problem. Press
+Enter at the end of that line, or save the number with the page or the command, which end the line.
+
+**A clock that jumps ahead.** When the computer's clock is set ahead by more than 5 minutes while
+the gateway runs, every session looks old. The daily cleanup then waits, and the log says so. It
+goes on when the clock is right again, or after 24 hours with the new time. A clock that is
+already wrong when the gateway starts is not noticed.
+
 **The variable wins.** When `GATEWAY_CAPTURE_KEEP_DAYS` is set, the number is the variable's.
 The page and the command change nothing, and the page's row says why. Change the variable where
 it is set, and restart the gateway.

@@ -16,6 +16,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `gateway keep-days` shows the number, or sets it in the config file with the same preview and
   question. Its `--json` output and exit codes are those of the other commands.
 
+### Changed
+- When the config file ends right after the `keep_days` number, with no line ending, the number may
+  be cut off, so it no longer starts a cleanup. If yours ends that way, end the line; `gateway
+  keep-days` says so.
+- The daily cleanup waits when the computer's clock jumps ahead while the gateway runs, because
+  every session would look old.
+
 ### Fixed
 - A reminder or agent tag with an attribute the gateway does not know, such as the id Claude Code
   adds to `<system-reminder>`, no longer splits one prompt into two turns.

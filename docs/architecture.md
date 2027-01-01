@@ -53,7 +53,7 @@ live in their own pages and are linked, not repeated: the design rules are in
 | Session file reader | `internal/sessionfile` | Reads the session files that Claude app sessions write, from where the hooks say, with the limits and the marks of how far each file was read. It knows no client. |
 | Launches | `internal/launch` | The launch id, the settings file of each launch, and the map in memory from launch to session that gives a connection its session ([ADR 0030](decisions/0030-launch-tags.md)). |
 | Rate limiter | `internal/ratelimit` | Per gateway key, fixed window, counts in memory. It is mounted only when `ratelimit.enabled` is true. |
-| UI | `internal/ui` (`web/` is the page) | JSON API (GET only, except the cleanup route `POST /api/prune`, ADR 0028), live streams, the view cache, and the static page. |
+| UI | `internal/ui` (`web/` is the page) | JSON API (GET only, except `POST /api/prune` and `POST /api/keep-days`, ADR 0028), live streams, the view cache, and the static page. |
 | Observability | `internal/observability`, `internal/logging` | Prometheus metrics, capture health, traces, shutdown record, logs. |
 | Install and doctor | `internal/install`, `internal/startup` | The installer, service files, `gateway doctor`, the start-up error file. |
 
@@ -115,7 +115,7 @@ start otherwise.
 | 7197 | `listen_addr` | The API listener. It serves the proxied provider API under each adapter's prefix (`/anthropic/*`), the hooks endpoint `/_gateway/hooks/{client}`, `GET /healthz` and `GET /metrics`. Any other path under `/_gateway/` is a 404 and is never forwarded. A request with an `Origin` or `Sec-Fetch-Site` header (a browser page) gets 403, and a Host other than loopback gets 421, before any route runs, so nothing is forwarded or stored; `GET /metrics` skips only the Host check, so Prometheus in Docker Desktop can scrape `host.docker.internal:7197`. |
 | 7198 | `effects.network.http_proxy_addr` | The HTTP proxy for network effects. |
 | 7195 | `effects.network.socks_proxy_addr` | The SOCKS proxy for network effects. |
-| 7199 | `ui.listen_addr` | The UI listener: the static page, the `/api/...` JSON and stream routes (including `GET /api/health`), and also `GET /metrics`. Only GET is accepted, except `POST /api/prune` ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)), and the Host and Origin are checked. |
+| 7199 | `ui.listen_addr` | The UI listener: the static page, the `/api/...` JSON and stream routes (including `GET /api/health`), and also `GET /metrics`. Only GET is accepted, except `POST /api/prune` and `POST /api/keep-days` ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)), and the Host and Origin are checked. |
 
 Notes:
 
@@ -137,7 +137,8 @@ is stored once. Where the store lives, its tables and what is redacted are in
 
 The capture side writes through one writer connection. The UI reads through a read-only
 reader opened on the same folder, so a UI read cannot change the store. The one exception
-is `POST /api/prune`, which runs the store's cleanup of old data (ADR 0028).
+is the store's cleanup of old data, which `POST /api/prune` runs, and `POST /api/keep-days` after
+it saved the number of days in the config file (ADR 0028).
 
 ## The view cache
 

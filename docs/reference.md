@@ -144,9 +144,10 @@ the [keep-days command](#the-keep-days-command) use them.
 | 500 | `save_failed` | The file could not be written. Nothing was saved or deleted. |
 
 `GET /healthz` has a `keep` object when the gateway can clean up: `days`, `source`, `next_cleanup`
-(null when nothing is deleted by itself), and `store`, a hash of the store's real folder. The path
-itself is not given. The keep-days command reads `store` to check that it counts on the store the
-gateway cleans.
+(null when nothing is deleted by itself), `store`, a hash of the real folder of the open store, and
+`file`, a hash of the config file's real path (`""` with no config file). The paths themselves are
+not given. The keep-days command reads both, to check that it counts on the store the gateway cleans
+and writes the file the gateway reads.
 
 ## Session export
 
@@ -351,14 +352,18 @@ gateway keep-days forever --json    # set forever, as one JSON document
 - **Sets** the number in the config file only. Saving the number that is already there changes
   nothing and exits 0. Forever never asks.
 - **Asks** when the number would delete data now. It prints what would go, with the same numbers
-  as the page's dialog, and says that the gateway's daily cleanup does the deleting. A running
-  gateway uses the new number within about a minute; see
-  [capture.md section 6](capture.md#6-cleanup).
+  as the page's dialog, says that the gateway's daily cleanup does the deleting, and asks
+  `Save this number? [y/N]`. A running gateway uses the new number within about a minute; see
+  [capture.md section 6](capture.md#6-cleanup). A cleanup that is already running still finishes,
+  also after `forever`.
 - **Refuses** to ask without a terminal, and with `--json`: the save needs `--yes`, or use
   `--dry-run` to see the plan. Saying no at the question exits 0 and saves nothing.
 - **Counts on the store the gateway cleans.** A running gateway says which store that is. Without
   one, the config file must name `capture.dir`. Otherwise the command refuses with `store_unknown`,
-  because its preview would be of another store. Forever is always allowed.
+  because its preview would be of another store. It refuses the same way when there is no store in
+  that folder: its disk may not be connected. Forever needs no store.
+- **Writes the file the gateway reads.** When a running gateway reads another config file, or none,
+  nothing is saved, forever included (`other_config`). Name its file with `--config`.
 - **Refuses** when `GATEWAY_CAPTURE_KEEP_DAYS` is set (`environment_set`), and when the file is not
   valid or cannot be changed safely (`config_not_editable`, with the line to add by hand). The file
   is left as it was.
@@ -375,6 +380,8 @@ With `--json` it writes one document, with `format` `llm-gateway.keep-days` and 
 | `file` | The config file's path, `""` when there is none |
 | `running` | Whether a gateway answered on its listen address |
 | `gateway_days` | What a running gateway still uses, when it is not `days`. Absent otherwise |
+| `gateway_follows_file` | Whether the running gateway takes up the number in `file` by itself. `false` when it reads another file, takes the number from its environment, or is too old to say: restart an older one. Absent when none is running |
+| `problem` | Why the number in the file does not count, as when the file ends right after it. Absent otherwise |
 | `next_cleanup` | The next cleanup, RFC 3339 in UTC. `null` when it is not known (the gateway is not running) or nothing is deleted by itself |
 | `requested_days` | The number asked for. Absent when the command only shows |
 | `dry_run`, `saved` | The flag, and whether the file was written |
@@ -393,7 +400,8 @@ while saving or reading:
 | `no_config_file` | 2 | The gateway runs without a config file. Name one with `--config`, or run `gateway install` |
 | `config_not_editable` | 2 | The file cannot be changed safely (a flow style, two `capture:` keys, a link, a read-only file). The message has the line to add by hand |
 | `confirmation_required` | 2 | The number deletes data, and there is no terminal or `--json`, and no `--yes` |
-| `store_unknown` | 2 | The command cannot tell that its preview is of the store the gateway cleans |
+| `store_unknown` | 2 | The command cannot tell that its preview is of the store the gateway cleans, or there is no store in the folder |
+| `other_config` | 2 | The running gateway reads another config file, or none, so it would not use the number |
 | `config_changed` | 1 | The file changed since it was read. Nothing was saved |
 | `config_busy` | 1 | Another write holds the file. Try again |
 | `save_failed` | 1 | The file could not be written. Nothing was saved |
