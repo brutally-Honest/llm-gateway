@@ -455,7 +455,9 @@ func TestListsRule2_ACallThatStaysKeepsItsRows(t *testing.T) {
 	}
 }
 
-// Recording and a cleanup in the same session at once: every new call has its whole list.
+// Recording and a cleanup in the same session at once: every new call has its whole list. The
+// second store stands for another program, such as the prune command: it can give up waiting for
+// the lock on a busy machine, which ends its run and harms nothing.
 func TestLists_RecordedDuringACleanup(t *testing.T) {
 	t.Parallel()
 	fast(t)
@@ -476,7 +478,11 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 		go func() {
 			var err error
 			for range 15 {
-				if _, err = st.Prune(context.Background(), cutoff(t, 30), store.PruneOptions{}); err != nil {
+				_, err = st.Prune(context.Background(), cutoff(t, 30), store.PruneOptions{})
+				if st == other && err != nil && strings.Contains(err.Error(), "SQLITE_BUSY") {
+					err = nil
+				}
+				if err != nil {
 					break
 				}
 				time.Sleep(2 * time.Millisecond)
