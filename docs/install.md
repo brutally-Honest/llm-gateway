@@ -390,6 +390,17 @@ refused request on its own, so a running session carries on. Nothing in flight i
 silently: a model call still streaming when the restart begins gets the shutdown grace
 period, then is cut and stored as cut by the gateway.
 
+### Upgrading the store to schema 10
+
+This upgrade changes the store, and after it an older gateway cannot open the store. Back up the
+store first, with the gateway stopped: [Back up the store](capture.md#7-back-up-the-store) has the
+steps. A backup is the way back.
+
+The gateway starts at once and serves calls. The request bodies stored before the upgrade are made
+smaller in the background, a little after the start, one at a time, and they wait while a call is
+recorded or a cleanup runs. Until that is done nothing is unusable; the store is only larger. Its
+progress is in [Check: store](#check-store) and in `gateway storage`.
+
 ## Stop, start and restart
 
 Install runs the gateway as a login service: `llm-gateway.service` (a systemd user service)
@@ -761,6 +772,12 @@ until a session is seen. The tested versions are in
 ### Check: store
 The capture store is writable, with its size and the free disk. **Warn** under 1 GiB free,
 or before the gateway's first start (it creates the store).
+
+**Older calls** is one more line, for the request bodies that are made smaller after an upgrade
+to schema 10. It is never a failure. It says that the progress is unknown (the store is not upgraded
+yet), that the work is going on, waiting (and why), not running now, or done, with the count of
+bodies looked at. The words are the same as in `gateway storage`
+([reference.md](reference.md#the-storage-command)).
 
 ### Check: leftover
 An older install left over: a unit or plist install did not make, or a hand-written
