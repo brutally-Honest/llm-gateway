@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Unit tests of store-shrink-check.py: python3 -I docs/manual-checks/store_shrink_check_test.py
 
-They touch only a temp folder and build no gateway. TestStoreShrinkCheckScript in internal/install
-runs this file, in CI on Linux and macOS.
+They touch only a temp folder and build no gateway. The tests of the message lists build the small
+programs that read and upgrade a store, and run them on the store of 1.3.0 in cmd/gateway/testdata.
+TestStoreShrinkCheckScript in internal/install runs this file, in CI on Linux and macOS.
 """
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import io
 import os
 import pathlib
+import resource
+import signal
 import sqlite3
 import sys
+import tarfile
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -219,6 +225,188 @@ class Command(Case):
         self.assertEqual(code, 2)
         self.assertIn("--yes", out.getvalue())
         self.assertEqual(list(self.dst.iterdir()), [])
+
+
+SEED = HERE.parents[1] / "cmd/gateway/testdata/store_v1_3_0.tar.gz"
+# What gateway 078 added to a store of 1.3.0 when it opened it.
+TO_078 = """ALTER TABLE content ADD COLUMN base TEXT REFERENCES content(hash);
+CREATE INDEX content_base ON content(base) WHERE base IS NOT NULL;
+CREATE TABLE whole_bodies (hash TEXT PRIMARY KEY REFERENCES content(hash) ON DELETE CASCADE) WITHOUT ROWID;
+PRAGMA user_version = 10;"""
+
+
+class WholeRun(Case):
+    """main() from start to end on a seeded store. The full gateway is not built and no body is
+    converted: those parts take a minute and are what the 078 tests above are about."""
+
+    def setUp(self):
+        super().setUp()
+        with tarfile.open(SEED) as t:
+            t.extractall(self.src, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        self.work = self.dst
+        self.seen = {}
+
+        def keep(run):
+            self.seen["shares"] = ssc.uc.ask_db(run.copy, "SELECT count(*) FROM event_shares")[0][0]
+            return True, ""
+
+        checks = [c for c in ssc.CHECKS if c[1] in (ssc.check_database, ssc.check_smaller, ssc.check_lists)]
+        for p in (unittest.mock.patch.object(ssc.Gateway, "build", lambda g: None),
+                  unittest.mock.patch.object(ssc, "read_bodies", lambda *a: {}),
+                  unittest.mock.patch.object(ssc, "convert", lambda *a: ""),
+                  unittest.mock.patch.object(ssc, "CHECKS", checks + [("shares", keep)])):
+            p.start()
+            self.addCleanup(p.stop)
+        handlers = [(n, signal.getsignal(n)) for n in ssc.uc.ENDING]
+        self.addCleanup(lambda: [signal.signal(n, h) for n, h in handlers])
+
+    def patch(self, *args, **kw):
+        p = unittest.mock.patch.object(*args, **kw)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def main(self):
+        """(exit status, output); the store and the work folder must be left as they were."""
+        ssc.signals.__init__()
+        before = tree(self.src)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = ssc.main(["--store", str(self.src), "--work", str(self.work), "--yes"])
+        after = tree(self.src)
+        after = {k: v for k, v in after.items() if not k.endswith(("-shm", "-wal"))}
+        self.assertEqual(after, before, out.getvalue())
+        self.assertEqual(list(self.work.iterdir()), [], out.getvalue())
+        return code, out.getvalue()
+
+
+class Lists(WholeRun):
+    """The upgrade of the copy, with the real programs."""
+
+    def passes(self):
+        db = sqlite3.connect(self.src / "gateway.db")
+        calls = db.execute("SELECT count(*) FROM exchanges").fetchone()[0]
+        db.close()
+        code, out = self.main()
+        self.assertEqual(code, 0, out)
+        # Every call is read, also one whose id has spaces and quotes, and none is hidden here.
+        self.assertIn(f"pass  every call has the same list of messages as before the upgrade: {calls:,} of {calls:,} "
+                      "calls are the same", out)
+        self.assertNotIn("removed by a cleanup", out)
+        self.assertGreater(self.seen["shares"], 0, "the seeded store has no repeated messages to share")
+        for words in ("storing repeated messages once", "comparing every call", "making the file smaller",
+                      "after the upgrade", "reading every list with the old code"):
+            self.assertIn(words, out)
+
+    def test_a_store_of_1_3_0(self):
+        self.passes()
+
+    def test_a_store_of_078(self):
+        db = sqlite3.connect(self.src / "gateway.db")
+        db.executescript(TO_078)
+        db.close()
+        self.passes()
+
+    def test_a_list_that_reads_differently_fails(self):
+        real = ssc.ListCode.upgrade
+
+        def spoil(code, copy):
+            done = real(code, copy)
+            db = sqlite3.connect(copy / "gateway.db")
+            db.execute("UPDATE events SET payload = payload || ' ' WHERE seq = 0 AND request_id = "
+                       "(SELECT request_id FROM exchanges ORDER BY started_at DESC LIMIT 1)")
+            db.commit()
+            db.close()
+            return done
+        self.patch(ssc.ListCode, "upgrade", spoil)
+        code, out = self.main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL  every call has the same list of messages", out)
+        self.assertIn("different, such as ", out)
+
+    def test_a_disk_that_is_full_during_the_upgrade(self):
+        real = ssc.ListCode.upgrade
+
+        def full(code, copy):
+            # No file can grow past this, as on a full disk.
+            limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+            handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (128 << 10, limit[1]))
+            try:
+                return real(code, copy)
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+                signal.signal(signal.SIGXFSZ, handler)
+        self.patch(ssc.ListCode, "upgrade", full)
+        code, out = self.main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL  the upgrade of the copy failed", out)
+
+    def test_ctrl_c_at_each_step_of_the_upgrade(self):
+        for step in ("share", "compare", "finish", "rewrite"):
+            stop = (f'if p.Step == "{step}" {{ me, _ := os.FindProcess(os.Getppid()); _ = me.Signal(os.Interrupt); '
+                    'time.Sleep(time.Minute) }')
+            with self.subTest(step), unittest.mock.patch.object(ssc, "UPGRADE_GO", ssc.UPGRADE_GO.replace("//stop-here", stop)):
+                began = time.monotonic()
+                code, out = self.main()
+                self.assertEqual(code, 130, out)
+                self.assertIn("interrupted", out)
+                self.assertLess(time.monotonic() - began, 50, "the program that upgrades was waited for, not ended")
+
+
+def interrupt():
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(5)
+
+
+def disk_full():
+    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), "/a/path/that/is/not/printed")
+
+
+class EveryStep(WholeRun):
+    """Ctrl+C and a full disk after each step of the script. The programs are stood in for."""
+
+    def setUp(self):
+        super().setUp()
+        self.patch(ssc.ListCode, "build_new", lambda c: None)
+        self.patch(ssc.ListCode, "build_old", lambda c, v: None)
+        self.patch(ssc.ListCode, "read", lambda c, program, copy, calls: {})
+        self.patch(ssc.ListCode, "upgrade", lambda c, copy: {"steps": [], "still_to_shrink": 0})
+        self.patch(ssc, "catch_up", lambda files: (0, 0))
+        self.patch(ssc, "CHECKS", [])
+
+    STEPS = ((ssc.Gateway, "build"), (ssc.ListCode, "build_new"), (ssc, "copy_database"), (ssc.ListCode, "build_old"),
+             (ssc, "copy_blobs"), (ssc.ListCode, "read"), (ssc.ListCode, "upgrade"), (ssc, "catch_up"),
+             (ssc, "read_bodies"), (ssc, "convert"))
+
+    def at_each_step(self, fail, want, words):
+        for owner, name in self.STEPS:
+            real = getattr(owner, name)
+            ran = []
+
+            def step(*a, real=real):
+                ran.append(real(*a))
+                fail()
+            with self.subTest(name), unittest.mock.patch.object(owner, name, step):
+                code, out = self.main()
+                self.assertTrue(ran, "the step did not run")
+                self.assertEqual(code, want, out)
+                self.assertIn(words, out)
+                self.assertNotIn("/a/path", out)
+
+    def test_ctrl_c(self):
+        self.at_each_step(interrupt, 130, "interrupted")
+
+    def test_a_full_disk(self):
+        self.at_each_step(disk_full, 1, "FAIL  stopped: " + os.strerror(errno.ENOSPC))
+
+    def test_no_room_for_the_copy_and_its_upgrade(self):
+        database = os.path.getsize(self.src / "gateway.db")
+        blobs = ssc.sizes(self.src)[0]
+        usage = ssc.shutil.disk_usage(self.work)
+        # Room for the copy, but not for its upgrade.
+        self.patch(ssc.shutil, "disk_usage", lambda p: usage._replace(free=blobs + database + ssc.uc.SPARE))
+        code, out = self.main()
+        self.assertEqual(code, 2, out)
+        self.assertIn("not enough room", out)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Makes a copy of your store smaller with the code of this checkout, and checks every request body.
+"""Upgrades a copy of your store with the code of this checkout, and checks what reads from it.
 
     python3 docs/manual-checks/store-shrink-check.py
 
 The same command on Linux and macOS. It finds the store the installed gateway has open (or takes
---store), copies it, builds a gateway from this checkout and runs it on the copy with its own config,
-ports and HOME until the old request bodies are stored as deltas. Then it compares the sha256 of
-every request body with what it was. It writes nothing in the store it copies and does not touch the
-installed gateway. The copy is removed at the end, also after a failure or Ctrl+C. Its output has no
-prompt, answer, project path or account of yours.
+--store), copies it, and does two things to the copy:
+
+1. It upgrades the copy, so that repeated messages are stored once. The list of messages of every
+   call is read before that with the code that wrote the store (taken from git) and after it with the
+   code of this checkout, and the two must be the same for each call.
+2. It builds a gateway from this checkout and runs it on the copy with its own config, ports and HOME
+   until the old request bodies are stored as deltas. Then it compares the sha256 of every request
+   body with what it was.
+
+It writes nothing in the store it copies and does not touch the installed gateway. The copy is removed
+at the end, also after a failure or Ctrl+C. It prints the sizes before and after and the time of each
+step. Its output has no prompt, answer, project path or account of yours.
 
 A copy that takes long lets the -wal file of the store grow for that time; the gateway shrinks it again.
 Only a kill -9 of this script leaves the copy and its gateway behind: the folder is named llm-gateway-store-check-*.
@@ -22,6 +29,7 @@ Exit status: 0 all checks passed, 1 a check failed, 2 stopped before anything wa
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -333,6 +341,257 @@ def read_bodies(gateway, bodies, when):
     return results
 
 
+# --- the lists of messages ----------------------------------------------------------------
+#
+# `Events` of a call is read through two small Go programs, built for this run: one with the code
+# that wrote the store, one with this checkout's. Each writes one hash for each call.
+
+LISTS_SCHEMA = 11  # from this version on, a store keeps repeated messages once
+# The version of a store, and the last code that writes it.
+OLD_CODE = {6: ("1.0.0", "7a377cf0e3dcc07c7f97dd0ec42099377a64a209"),
+            7: ("1.1.0", "136da7166ac8caaa9c64d3cb33468954b4d8242c"),
+            8: ("1.2.0", "0e04deb4590cd6bca6ffdda921e26d0d74dffdc7"),
+            9: ("1.3.0", "61fa09624f1f0847c4d834bfafb16c6a379493e1"),
+            10: ("the build before this one (97bd084)", "97bd0843bf147ff0fc89c3178b0f2f3bb338fe35")}
+LIST_PACKAGE = "cmd/zz-list-check"  # exists only in a build of this script
+UPGRADE_WAIT = 4 * 60 * 60
+
+HASHES_GO = """package main
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/brutally-honest/llm-gateway/internal/store"
+)
+
+var commands = map[string]func(args []string) error{"hashes": hashes}
+
+func main() {
+	if err := commands[os.Args[1]](os.Args[2:]); err != nil {
+		_ = os.WriteFile(os.Args[len(os.Args)-1]+".error", []byte(err.Error()), 0o600)
+		os.Exit(1)
+	}
+}
+
+// hashes STORE IDS OUT writes, for each call of IDS, the hash of its whole list and its number of rows.
+func hashes(args []string) error {
+	ids, err := os.ReadFile(args[1])
+	if err != nil {
+		return err
+	}
+	r, err := store.OpenReader(args[0])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	var all []string
+	if err := json.Unmarshal(ids, &all); err != nil {
+		return err
+	}
+	out := map[string][2]any{}
+	told := time.Now()
+	for i, id := range all {
+		rows, err := r.Events(id)
+		if errors.Is(err, store.ErrNotFound) {
+			out[id] = [2]any{"hidden", 0}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		var b []byte
+		text := func(s string) {
+			b = binary.AppendUvarint(b, uint64(len(s)))
+			b = append(b, s...)
+		}
+		for _, e := range rows {
+			b = b[:0]
+			text(e.RequestID)
+			b = binary.AppendVarint(b, int64(e.Seq))
+			text(e.Kind)
+			b = binary.AppendVarint(b, int64(e.SchemaVersion))
+			text(e.PrincipalID)
+			text(e.Source)
+			text(fmt.Sprint(e.Partial))
+			text(e.ContentHash)
+			text(e.ToolCallID)
+			text(string(e.Payload))
+			h.Write(b)
+		}
+		out[id] = [2]any{fmt.Sprintf("%x", h.Sum(nil)), len(rows)}
+		if time.Since(told) > 5*time.Second {
+			told = time.Now()
+			fmt.Printf("  %d of %d calls\\n", i+1, len(all))
+		}
+	}
+	doc, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(args[2], doc, 0o600)
+}
+"""
+
+UPGRADE_GO = """package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/brutally-honest/llm-gateway/internal/store"
+)
+
+func init() { commands["upgrade"] = upgrade }
+
+type step struct {
+	Name    string
+	Seconds float64
+}
+
+// upgrade STORE OUT upgrades the store as a gateway does at its start, and times each step.
+func upgrade(args []string) error {
+	var steps []step
+	var at, told time.Time
+	end := func() {
+		if n := len(steps); n > 0 {
+			steps[n-1].Seconds = time.Since(at).Seconds()
+		}
+	}
+	progress := func(p store.UpgradeProgress) {
+		if n := len(steps); n == 0 || steps[n-1].Name != p.Step {
+			end()
+			steps, at = append(steps, step{Name: p.Step}), time.Now()
+		} else if time.Since(told) < 5*time.Second {
+			return
+		}
+		told = time.Now()
+		fmt.Println("  " + p.Words())
+		//stop-here
+	}
+	s, err := store.OpenWith(context.Background(), args[0], zap.NewNop(), store.OpenOptions{Progress: progress})
+	end()
+	if err != nil {
+		var noRoom *store.NoRoomError
+		if errors.As(err, &noRoom) {
+			return errors.New(noRoom.Reason())
+		}
+		return err
+	}
+	if err := s.Close(); err != nil {
+		return err
+	}
+	r, err := store.OpenReader(args[0])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	still, err := r.WithContext(context.Background()).FileToShrink()
+	if err != nil {
+		return err
+	}
+	out, err := json.Marshal(map[string]any{"steps": steps, "still_to_shrink": still})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(args[1], out, 0o600)
+}
+"""
+
+STEP_NAMES = {"share": "storing repeated messages once", "compare": "comparing every call with its old form",
+              "finish": "removing the old rows", "rewrite": "making the file smaller",
+              "wait": "waiting for another program"}
+
+
+def schema_of(folder):
+    return uc.ask_db(folder, "PRAGMA user_version")[0][0]
+
+
+class ListCode:
+    """The two programs, built in folder and run there."""
+
+    def __init__(self, folder, env):
+        self.folder, self.env = folder, env
+        self.new, self.old = folder / "lists-new", folder / "lists-old"
+        self.go = shutil.which("go")
+
+    def build(self, out, cwd, *more):
+        done = uc.run([self.go, "build", "-trimpath", *more, "-o", out, "./" + LIST_PACKAGE], 1800, cwd=cwd)
+        if done.code:
+            raise Stop("the build of the program that reads the lists failed:\n" + done.err.strip()[-2000:])
+
+    def build_new(self):
+        """With this checkout's working tree; the overlay adds the program without writing in it."""
+        replace = {}
+        for name, text in (("main.go", HASHES_GO), ("upgrade.go", UPGRADE_GO)):
+            path = self.folder / name
+            path.write_text(text)
+            replace[str(REPO / LIST_PACKAGE / name)] = str(path)
+        overlay = self.folder / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": replace}))
+        self.build(self.new, REPO, "-overlay", str(overlay))
+
+    def build_old(self, version):
+        if version not in OLD_CODE:
+            raise Stop(f"the store has version {version}, which no gateway from 1.0.0 on writes")
+        name, commit = OLD_CODE[version]
+        say(f"building the reader of gateway {name}, which wrote this store")
+        git = shutil.which("git")
+        if not git:
+            raise Stop("git is not installed")
+        have = [git, "cat-file", "-e", commit + "^{commit}"]
+        if uc.run(have, cwd=REPO).code:
+            say("  getting its code from origin")
+            shallow = uc.run([git, "rev-parse", "--is-shallow-repository"], cwd=REPO).out.strip() == "true"
+            uc.run([git, "fetch", "--quiet", "--no-tags", *(["--depth=1"] if shallow else []), "origin", commit], 600, cwd=REPO)
+            if uc.run(have, cwd=REPO).code:
+                raise Stop(f"the code of gateway {name} is not in this checkout; run `git fetch origin --tags` and try again")
+        tree, tar = self.folder / "old", self.folder / "old.tar"
+        tree.mkdir()
+        if uc.run([git, "archive", "--format=tar", "-o", tar, commit], cwd=REPO).code \
+                or uc.run([uc.tool("tar"), "-xf", tar, "-C", tree]).code:
+            raise Stop(f"the code of gateway {name} could not be taken out of git")
+        (tree / LIST_PACKAGE).mkdir(parents=True)
+        (tree / LIST_PACKAGE / "main.go").write_text(HASHES_GO)
+        self.build(self.old, tree)
+
+    def ran(self, program, args, out):
+        done = uc.run([program, *args, out], UPGRADE_WAIT, show=True, env=self.env, cwd=self.folder)
+        if done.code:
+            try:
+                why = pathlib.Path(str(out) + ".error").read_text().replace(str(self.folder / "store"), "the copy")
+            except OSError:
+                why = done.err or f"exit status {done.code}"
+            raise Stop(why)
+
+    def read(self, program, copy, calls):
+        """Call id to (hash of its list, number of rows)."""
+        ids, out = self.folder / "calls.json", self.folder / (program.name + ".json")
+        ids.write_text(json.dumps(calls))
+        self.ran(program, ["hashes", copy, ids], out)
+        return {call: tuple(v) for call, v in json.loads(out.read_text()).items()}
+
+    def upgrade(self, copy):
+        out = self.folder / "upgrade.json"
+        try:
+            self.ran(self.new, ["upgrade", copy], out)
+        except Stop as e:
+            raise Stop(f"the upgrade of the copy failed: {e}") from None
+        return json.loads(out.read_text())
+
+
 # --- the throwaway gateway ----------------------------------------------------------------
 
 
@@ -368,20 +627,6 @@ class Gateway:
 
     def command(self, name):
         return [str(self.binary), name, "-config", str(self.config)]
-
-    def upgrade(self):
-        """Brings the copy to this checkout's schema without a conversion: a dry run of a cleanup
-        opens the store for writing and deletes nothing. The bodies can then be read as they are,
-        with no gateway running that could change them."""
-        done = uc.run([*self.command("prune"), "--older-than", "36500d", "--dry-run", "--json"], 1800,
-                      env=self.env, cwd=self.folder)
-        try:
-            doc = json.loads(done.out)
-        except ValueError:
-            raise Stop("the new gateway could not open the copy") from None
-        if doc.get("error") or not doc.get("store_found"):
-            code = (doc.get("error") or {}).get("code", "no store")
-            raise Stop(f"the new gateway could not open the copy ({code}); is the store from a newer gateway?")
 
     def start(self):
         with open(self.log, "ab") as log, signals:  # no signal between the start and the note of it
@@ -526,8 +771,32 @@ def check_deltas(run):
     return not bad, f"{bad:,} deltas lean on something else" if bad else "none leans on a delta"
 
 
+def check_smaller(run):
+    still = run.upgraded["still_to_shrink"]
+    if still:
+        return False, f"nothing is lost, but the file could not be made smaller; that needs about {size(still)} of free space"
+    return True, "the database file needs no more work"
+
+
+def check_lists(run):
+    if run.lists is None:
+        return True, "the store was in the new form already, so there is no old list to compare"
+    before, after = run.lists
+    changed = sorted(c for c in before.keys() | after.keys() if before.get(c) != after.get(c))
+    rows = sum(n for _, n in before.values())
+    detail = f"{len(before) - len(changed):,} of {len(before):,} calls are the same, {rows:,} rows"
+    hidden = sum(d == "hidden" for d, _ in before.values())
+    if hidden:
+        detail += f"; {hidden:,} of the calls are being removed by a cleanup and show nothing, before and after"
+    if changed:
+        detail += "; different, such as " + ", ".join(changed[:3])
+    return not changed, detail
+
+
 CHECKS = [
     ("the copy of the database is sound", check_database),
+    ("every call has the same list of messages as before the upgrade", check_lists),
+    ("the upgrade made the file of the database smaller", check_smaller),
     ("the copy is whole", check_copy),
     ("the old request bodies were made smaller", check_conversion),
     ("every request body reads the same", check_bodies),
@@ -546,6 +815,14 @@ class Run:
         self.calls, self.before, self.after = {}, {}, {}
         self.conversion = ""
         self.short = 0
+        self.lists = self.upgraded = None  # the lists: (before, after), each call id to (hash, rows)
+        self.times = []
+
+    @contextlib.contextmanager
+    def timed(self, name):
+        began = time.monotonic()
+        yield
+        self.times.append((name, time.monotonic() - began))
 
     def plan(self):
         """Everything that can be found out before anything is made."""
@@ -564,14 +841,17 @@ class Run:
         if not self.parent.is_dir():
             raise Stop(f"{short(self.parent)} is not a folder")
         blobs, database = sizes(self.store)
-        need, free = blobs + database + uc.SPARE, shutil.disk_usage(self.parent).free
+        # Upgrading the copy takes, for a while, up to the size of its database once more.
+        copy = blobs + 2 * database
+        need, free = copy + uc.SPARE, shutil.disk_usage(self.parent).free
         if free < need:
-            raise Stop(f"not enough room in {short(self.parent)}: the copy needs {size(blobs + database)} and "
+            raise Stop(f"not enough room in {short(self.parent)}: the copy and its upgrade need {size(copy)} and "
                        f"{size(uc.SPARE)} must stay free, but only {size(free)} is free")
         say(f"store: {short(self.store)} ({size(blobs + database)})")
         say(f"It will copy it into a new folder in {short(self.parent)}, build the gateway of this checkout,")
-        say("run that on the copy until the old request bodies are smaller, compare every request body,")
-        say("and remove the copy. The store itself and the installed gateway are left alone.")
+        say("upgrade the copy and compare the messages of every call, run the new gateway on it until the")
+        say("old request bodies are smaller, compare every request body, and remove the copy.")
+        say("The store itself and the installed gateway are left alone.")
         self.ask()
 
     def ask(self):
@@ -594,24 +874,49 @@ class Run:
         self.copy = self.folder / "store"
         self.copy.mkdir(mode=0o700)
         self.gateway = Gateway(self.folder, self.copy)
-        self.gateway.build()  # first: a checkout that does not build costs no copy
+        code = ListCode(self.folder, self.gateway.env)
+        with self.timed("building this checkout"):  # first: a checkout that does not build costs no copy
+            self.gateway.build()
+            code.build_new()
         say("copying the database")
-        copy_database(self.store, self.copy)
+        with self.timed("copying the database"):
+            copy_database(self.store, self.copy)
+        version = schema_of(self.copy)
+        if version < LISTS_SCHEMA:
+            with self.timed("building the old reader"):
+                code.build_old(version)
         say("copying the files")
         files = Files(self.store, self.copy)
-        copy_blobs(files)
-        self.gateway.upgrade()
+        with self.timed("copying the files"):
+            copy_blobs(files)
+        self.size_before = sizes(self.copy)
+        calls = [r[0] for r in uc.ask_db(self.copy, "SELECT request_id FROM exchanges ORDER BY started_at")]
+        before = None
+        if version < LISTS_SCHEMA:
+            say(f"reading the messages of {len(calls):,} calls with the old code")
+            with self.timed("reading every list with the old code"):
+                before = code.read(code.old, self.copy, calls)
+        say("upgrading the copy")
+        with self.timed("upgrading the copy, all of it"):
+            self.upgraded = code.upgrade(self.copy)
+        self.size_upgraded = sizes(self.copy)
+        if before is not None:
+            say("reading them again with the code of this checkout")
+            with self.timed("reading every list with the new code"):
+                self.lists = (before, code.read(code.new, self.copy, calls))
         moved, self.short = catch_up(files)
         say("copied, " + ("as copy-on-write clones" if files.clones else "byte by byte")
             + (f"; {moved:,} bodies were made smaller by the running gateway meanwhile" if moved else ""))
-        self.size_before = sizes(self.copy)
         bodies, self.calls = list_bodies(self.copy)
         say(f"reading {len(bodies):,} request bodies as they are now")
-        self.before = read_bodies(self.gateway, bodies, "before")
-        self.conversion = convert(self.gateway, self.args.stall)
+        with self.timed("reading every request body"):
+            self.before = read_bodies(self.gateway, bodies, "before")
+        with self.timed("making the old request bodies smaller"):
+            self.conversion = convert(self.gateway, self.args.stall)
         self.size_after = sizes(self.copy)
         say("reading them again")
-        self.after = read_bodies(self.gateway, bodies, "after")
+        with self.timed("reading every request body again"):
+            self.after = read_bodies(self.gateway, bodies, "after")
 
     def report(self):
         failed = 0
@@ -620,9 +925,15 @@ class Run:
             ok, detail = check(self)
             failed += not ok
             say(("pass  " if ok else "FAIL  ") + f"{name}: {detail}")
-        (blobs, database), (new_blobs, new_database) = self.size_before, self.size_after
-        say(f"files: {size(blobs)} before, {size(new_blobs)} after; database: {size(database)} before, "
-            f"{size(new_database)} after")
+        for what, i in (("files", 0), ("database", 1)):
+            say(f"{what}: {size(self.size_before[i])} before, {size(self.size_upgraded[i])} after the upgrade, "
+                f"{size(self.size_after[i])} at the end")
+        say("time of each step:")
+        for name, seconds in self.times:
+            say(f"  {seconds:8.1f} s  {name}")
+            if name == "upgrading the copy, all of it":
+                for step in self.upgraded["steps"] or []:
+                    say(f"  {step['Seconds']:8.1f} s    of it {STEP_NAMES.get(step['Name'], step['Name'])}")
         return failed
 
     def clear(self):
