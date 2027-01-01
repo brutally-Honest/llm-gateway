@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/brutally-honest/llm-gateway/internal/store"
@@ -48,5 +49,20 @@ func TestRun_UpgradesAnOlderStore(t *testing.T) {
 			t.Fatalf("%q is not in the log, or comes too early:\n%s", want, log)
 		}
 		at += i
+	}
+}
+
+// A second gateway leaves the store alone when its address is taken: the one that has it would lose
+// the calls it gets while the store is upgraded.
+func TestRun_NoUpgradeUnderARunningGateway(t *testing.T) {
+	dir := unpack(t, "testdata/store_v1_3_0.tar.gz")
+	inTempDir(t, nil)
+	g := startGateway(t, options{env: map[string]string{"GATEWAY_CAPTURE_DIR": dir}, listenErr: syscall.EADDRINUSE})
+	if code := g.wait(); code != exitRuntime {
+		t.Errorf("exit %d", code)
+	}
+	g.waitLine("cannot bind")
+	if v := schemaOf(t, dir); v != 9 {
+		t.Errorf("the store was upgraded to %d", v)
 	}
 }
