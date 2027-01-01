@@ -73,11 +73,22 @@ func parseKeepAnswer(v string) (int, bool) {
 }
 
 // mayHoldData says the store of dir may be there. Unlike hasStore it follows a symlink, as the
-// gateway does, and counts a database that cannot be looked at: only one that is surely not
-// there holds nothing a number could delete.
+// gateway does, and counts a database that cannot be looked at, and one behind a symlink that
+// leads nowhere now, as with a disk that is not connected: only one that is surely not there
+// holds nothing a number could delete.
 func mayHoldData(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, "gateway.db"))
-	return !errors.Is(err, fs.ErrNotExist)
+	db := filepath.Join(dir, "gateway.db")
+	if _, err := os.Stat(db); !errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	for p := db; ; p = filepath.Dir(p) {
+		if st, err := os.Lstat(p); err == nil {
+			return st.Mode()&fs.ModeSymlink != 0
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
 }
 
 // chooseKeep settles the number for a new config: --keep-days, else the question, else
@@ -175,7 +186,7 @@ func (e *Env) confirmKeep(p Paths, o InstallOptions, dir string, days int) int {
 			humanBytes(uint64(max(0, plan.InlineBytes)))))
 	}
 	switch {
-	case o.Yes:
+	case o.Yes, !plan.Deletes && o.KeepDays != nil && e.answers() == nil: // nothing goes, and it was asked for
 		return days
 	case o.DryRun:
 		e.para("A real run asks for a yes before it takes this number.")

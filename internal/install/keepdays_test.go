@@ -302,3 +302,49 @@ func TestInstallKeepOverASymlinkedStore(t *testing.T) {
 		t.Fatalf("days %d written with no preview", got.days)
 	}
 }
+
+// R3: a symlink that leads nowhere now may lead to a disk that is not connected, so no number
+// is written unseen; a folder that is simply not there holds nothing.
+func TestInstallKeepOverADanglingLink(t *testing.T) {
+	n := 30
+	for name, link := range map[string]string{"the database": "gateway.db", "the folder": "", "nothing there": "-"} {
+		t.Run(name, func(t *testing.T) {
+			f := newFake(t, "linux")
+			dir, want := filepath.Join(f.env.Home, ".local/share/llm-gateway"), 30
+			if link != "-" {
+				want = 0
+				at := filepath.Join(dir, link)
+				if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(f.env.Home, "not-connected"), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := chooseKeep(f.env, f.paths(), InstallOptions{Yes: true, KeepDays: &n}); got.days != want {
+				t.Errorf("days %d, want %d\n%s", got.days, want, f.out)
+			}
+		})
+	}
+}
+
+// AC3, R3: with no terminal and no --yes, --keep-days is taken over a store only when nothing
+// would go now.
+func TestInstallKeepFlagWithNoTerminal(t *testing.T) {
+	n := 30
+	for name, c := range map[string]struct {
+		plan StorePlan
+		days int
+	}{
+		"nothing goes":   {StorePlan{Total: 5}, 30},
+		"something goes": {StorePlan{Total: 5, Sessions: 3, Deletes: true}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := storedFake(t, c.plan, nil)
+			f.env.Interactive = false
+			if got := chooseKeep(f.env, f.paths(), InstallOptions{KeepDays: &n}); got.days != c.days {
+				t.Errorf("days %d, want %d\n%s", got.days, c.days, f.out)
+			}
+		})
+	}
+}

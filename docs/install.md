@@ -294,8 +294,8 @@ Flags answer the same question without asking:
   shows, and the question still comes, unless `--yes` is given too.
 - `--yes`, a dry run and a run with no terminal ask nothing and keep data forever, and
   install says so. `--yes` with `--keep-days 30` writes 30 after it prints the preview.
-- Without a terminal, `--keep-days 30` over a store with data is taken as no, because
-  nobody can say yes: data is kept forever. Add `--yes` to take the number.
+- Without a terminal, `--keep-days 30` is taken when it would delete nothing now. When it would
+  delete something, nobody can say yes, so data is kept forever. Add `--yes` to take the number.
 
 An existing config is never changed. Install asks nothing, and `--keep-days` changes nothing
 either. The summary says what is set and which command changes it: `gateway keep-days`.
