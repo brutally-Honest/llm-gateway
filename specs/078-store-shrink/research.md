@@ -40,6 +40,14 @@
 - **D13** (2027-01-01) — When the conversion ends with an error that is not a full disk, such as a store
   locked by another process for too long, the gateway tries again in an hour. A gateway can run for
   weeks, so "at the next start" is too late.
+- **D14** (2027-01-01) — The page reads the disk use every 5 s while the conversion runs and every 30 s
+  otherwise, only while Settings is open. In a narrow window the words take two short lines beside the
+  number, so the table below does not move.
+- **D15** (2027-01-01) — `gateway storage` has the states `running`, `waiting`, `not_running`, `done` and
+  `unknown`. What a running gateway says counts only when its `/healthz` names the same store; else the
+  rows decide. A store that is not at schema 10 yet gives the split and `unknown`.
+- **D16** (2027-01-01) — Part 6 is marked as a breaking change, because a script may read `needs_look`. The
+  export and JSON goldens changed for it and for nothing else.
 
 ## Notes
 - A cleanup that was stopped in the instant its transaction began left it open, on `main` too. The
