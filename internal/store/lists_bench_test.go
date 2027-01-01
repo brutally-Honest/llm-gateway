@@ -79,7 +79,7 @@ func benchSeed(t *testing.T, dir string) {
 	call := prep(`INSERT INTO exchanges (request_id, principal_id, protocol, client, auth, method, path, query, request_headers,
 		response_headers, status, started_at, ended_at, stream, request_truncated, response_truncated, request_incomplete,
 		client_disconnected, upstream_aborted, parse, session_key)
-		VALUES (?, 'local', 'anthropic', 'client-a', 'none', 'POST', '/v1/messages', '', '{}', '{}', 200, ?, ?, 1, 0, 0, 0, 0, 0, 'ok', ?)`)
+		VALUES (?, 'local', 'p', 'client-a', 'none', 'POST', '/v1/messages', '', '{}', '{}', 200, ?, ?, 1, 0, 0, 0, 0, 0, 'ok', ?)`)
 	body := prep(`INSERT OR IGNORE INTO content (hash, size, location, data) VALUES (?, ?, 'inline', ?)`)
 	row := prep(`INSERT INTO events (request_id, seq, kind, schema_version, principal_id, source, partial, content_hash, tool_call_id, payload)
 		VALUES (?, ?, ?, 1, 'local', ?, 0, ?, ?, ?)`)
