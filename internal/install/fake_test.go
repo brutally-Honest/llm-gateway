@@ -90,6 +90,15 @@ func (f *fakeService) StartCommands(p Paths, why restartWhy) [][]string {
 func (f *fakeService) Start(p Paths, why restartWhy) error {
 	return runCommands(f.env, f.StartCommands(p, why))
 }
+func (f *fakeService) PauseCommands(Paths) [][]string { return [][]string{{"fake-svc", "pause"}} }
+func (f *fakeService) Pause(p Paths) error {
+	err := runCommands(f.env, f.PauseCommands(p))
+	f.running = f.running && err != nil
+	return err
+}
+func (f *fakeService) ResumeCommands(Paths, restartWhy) [][]string {
+	return [][]string{{"fake-svc", "start"}}
+}
 func (f *fakeService) StopCommands(Paths) [][]string { return [][]string{{"fake-svc", "stop"}} }
 func (f *fakeService) Notes() []string               { return nil }
 func (f *fakeService) Status(p Paths) ServiceStatus {

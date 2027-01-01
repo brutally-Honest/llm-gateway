@@ -16,6 +16,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/config"
 	"github.com/brutally-honest/llm-gateway/internal/configedit"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
+	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
 // Exit codes of the three commands.
@@ -158,6 +159,9 @@ type plan struct {
 	// (spec 052 AC11); rebuild says there is no state to tell which files are install's.
 	moveAside string
 	rebuild   bool
+	// upgrade brings the store of an older gateway to this version, before the files are
+	// written (spec 079); nil when there is nothing to do.
+	upgrade *storeUpgrade
 }
 
 // Install runs `gateway install` and returns its exit code.
@@ -239,6 +243,11 @@ func Install(e *Env, c Client, o InstallOptions) int {
 		}
 	}
 	if err := apply(e, p, pl); err != nil {
+		var old *upgradeError
+		if errors.As(err, &old) {
+			sayUpgradeFailed(e, old)
+			return ExitStopped
+		}
 		e.hang("", fmt.Sprintf("Install failed: %v", err))
 		var down *startError
 		if errors.As(err, &down) {
@@ -250,7 +259,7 @@ func Install(e *Env, c Client, o InstallOptions) int {
 	}
 	healthy := true
 	if pl.service {
-		healthy = waitHealthy(e, cfg)
+		healthy = waitHealthy(e, cfg, storeDir(p, cfg))
 	}
 	summary(e, c, p, pl, prev, cfg, healthy)
 	if !healthy {
@@ -477,6 +486,9 @@ func buildPlan(e *Env, c Client, pre *Preflight, prev *State, o InstallOptions, 
 			pl.state.Service = &ServiceState{Kind: svc.Kind(), File: file, Prior: prior}
 			pl.service = true
 		}
+	}
+	if err := planUpgrade(e, c, p, cfg, &pl); err != nil {
+		return pl, cfg, err
 	}
 	if o.NoService {
 		pl.off = append(pl.off, "start at login: --no-service")
@@ -785,6 +797,12 @@ func printPlan(e *Env, p Paths, pl plan) {
 			}
 		}
 	}
+	if u := pl.upgrade; u != nil {
+		for _, cmd := range u.pause {
+			e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
+		}
+		e.row(markOK, "store", "upgrade", p.tilde(u.dir)+": "+u.planText())
+	}
 	for _, cmd := range pl.commands {
 		e.row(markOK, "service", "run", unbreakable(strings.Join(cmd, " ")))
 	}
@@ -861,6 +879,11 @@ func printDryRun(e *Env, p Paths, pl plan) {
 		}
 	}
 	cmds := slices.Clone(pl.commands)
+	if u := pl.upgrade; u != nil {
+		e.printf("\n== %s (store): upgraded, with the service stopped\n", p.tilde(u.dir))
+		e.indented(u.planText())
+		cmds = append(slices.Clone(u.pause), cmds...)
+	}
 	if sr := pl.unservice; sr != nil {
 		cmds = append(append(cmds, sr.stop...), sr.restart...)
 		if sr.step.restore != "" {
@@ -912,6 +935,27 @@ func apply(e *Env, p Paths, pl plan) error {
 			return fmt.Errorf("removing the service: %s", strings.Join(failed, "; "))
 		}
 	}
+	if pl.upgrade != nil {
+		p.StopTimeoutS = pl.stopWaitS
+		if err := runUpgrade(e, p, pl.upgrade); err != nil {
+			return err
+		}
+	}
+	if err := writeFiles(e, p, pl); err != nil {
+		if pl.upgrade != nil {
+			return fmt.Errorf("%w. The store is upgraded, so the gateway from before cannot open it, and the service is stopped: run gateway install again", err)
+		}
+		return err
+	}
+	if pl.service {
+		p.StopTimeoutS = pl.stopWaitS
+		return e.service().Start(p, pl.restart)
+	}
+	return nil
+}
+
+// writeFiles writes what the plan changes.
+func writeFiles(e *Env, p Paths, pl plan) error {
 	for _, ch := range pl.changes {
 		if !ch.changed() && !ch.backup {
 			continue
@@ -955,10 +999,6 @@ func apply(e *Env, p Paths, pl plan) error {
 		if err := pl.recordApp(); err != nil {
 			return fmt.Errorf("recording when app sessions are recorded: %w", err)
 		}
-	}
-	if pl.service {
-		p.StopTimeoutS = pl.stopWaitS
-		return e.service().Start(p, pl.restart)
 	}
 	return nil
 }
@@ -1006,7 +1046,7 @@ func writePrivate(path string, data []byte) error {
 	return os.Chmod(path, 0o600) // writeAtomic keeps an existing mode; this one is forced
 }
 
-func waitHealthy(e *Env, cfg config.Config) bool {
+func waitHealthy(e *Env, cfg config.Config, dir string) bool {
 	url := "http://" + cfg.ListenAddr + "/healthz"
 	stop := e.spin("Waiting for the gateway on " + cfg.ListenAddr)
 	deadline := e.HealthWait
@@ -1016,6 +1056,10 @@ func waitHealthy(e *Env, cfg config.Config) bool {
 	const step = 500 * time.Millisecond
 	ok := false
 	for waited := time.Duration(0); waited <= deadline; waited += step {
+		// A start that upgrades the store or makes its file smaller answers when that is done.
+		for store.Upgrading(dir) {
+			e.Sleep(step)
+		}
 		if code, err := e.HTTPStatus(url); err == nil && code == 200 {
 			ok = true
 			break

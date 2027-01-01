@@ -49,6 +49,11 @@ type ServiceManager interface {
 	// Start runs StartCommands, with the waits and retries the manager needs. On error
 	// the service may be down; a *startError says so and how to start it.
 	Start(p Paths, why restartWhy) error
+	// PauseCommands stop the service and leave it on at login; Pause runs them and waits until
+	// it is gone. ResumeCommands are what Start runs after that.
+	PauseCommands(p Paths) [][]string
+	Pause(p Paths) error
+	ResumeCommands(p Paths, why restartWhy) [][]string
 	// StopCommands are run before the file is removed.
 	StopCommands(p Paths) [][]string
 	// RestoreCommands put a user's own service file, restored by uninstall, back in the
@@ -249,6 +254,19 @@ func (s *systemd) Start(p Paths, why restartWhy) error {
 	return runCommands(s.env, s.StartCommands(p, why))
 }
 
+func (s *systemd) PauseCommands(Paths) [][]string {
+	return [][]string{{"systemctl", "--user", "stop", systemdUnit}}
+}
+
+// Pause: systemctl stop comes back when the process has ended.
+func (s *systemd) Pause(p Paths) error { return runCommands(s.env, s.PauseCommands(p)) }
+
+func (s *systemd) ResumeCommands(p Paths, why restartWhy) [][]string {
+	st := s.Status(p)
+	st.Running = false
+	return systemdCommands(st, why)
+}
+
 func (s *systemd) StopCommands(Paths) [][]string {
 	return [][]string{{"systemctl", "--user", "disable", "--now", systemdUnit}}
 }
@@ -410,7 +428,6 @@ func (l *launchd) loaded() bool {
 // it runs (spec 024 AC1, macos-v1.md B2; spec 053 #15, ADR 0027).
 func (l *launchd) StartCommands(p Paths, why restartWhy) [][]string {
 	mkdir := []string{"mkdir", "-p", logDir(p)}
-	enable := []string{"launchctl", "enable", l.target()}
 	st := l.Status(p)
 	if !why.unit && st.Loaded {
 		var out [][]string
@@ -418,7 +435,7 @@ func (l *launchd) StartCommands(p Paths, why restartWhy) [][]string {
 			out = append(out, mkdir)
 		}
 		if !st.AtLogin {
-			out = append(out, enable)
+			out = append(out, []string{"launchctl", "enable", l.target()})
 		}
 		switch {
 		case !st.Running:
@@ -432,7 +449,33 @@ func (l *launchd) StartCommands(p Paths, why restartWhy) [][]string {
 	if st.Loaded {
 		out = append(out, []string{"launchctl", "bootout", l.target()})
 	}
-	return append(out, enable, l.bootstrapCmd(p), []string{"launchctl", "kickstart", l.target()})
+	return append(out, l.loadCommands(p)...)
+}
+
+// loadCommands load a job launchd does not know and make sure that it runs.
+func (l *launchd) loadCommands(p Paths) [][]string {
+	return [][]string{{"launchctl", "enable", l.target()}, l.bootstrapCmd(p), {"launchctl", "kickstart", l.target()}}
+}
+
+// PauseCommands: launchd starts a job that it knows again by itself, so it is taken out.
+func (l *launchd) PauseCommands(Paths) [][]string {
+	return [][]string{{"launchctl", "bootout", l.target()}}
+}
+
+func (l *launchd) Pause(p Paths) error {
+	// Fails harmlessly if the job left in the meantime; the poll decides.
+	out, err := l.env.Run.Output("launchctl", "bootout", l.target())
+	if l.waitGone(goneLimit(p)) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("launchctl bootout %s: %w %s", l.target(), err, strings.TrimSpace(out))
+	}
+	return fmt.Errorf("launchctl bootout %s: launchd had not removed the job after %s", l.target(), goneLimit(p))
+}
+
+func (l *launchd) ResumeCommands(p Paths, _ restartWhy) [][]string {
+	return append([][]string{{"mkdir", "-p", logDir(p)}}, l.loadCommands(p)...)
 }
 
 func (l *launchd) bootstrapCmd(p Paths) []string {
@@ -643,6 +686,11 @@ func (noService) Render(Paths) []byte                        { return nil }
 func (noService) StartCommands(Paths, restartWhy) [][]string { return nil }
 func (noService) Start(Paths, restartWhy) error              { return nil }
 func (noService) StopCommands(Paths) [][]string              { return nil }
+func (noService) PauseCommands(Paths) [][]string             { return nil }
+func (noService) Pause(Paths) error                          { return nil }
+func (noService) ResumeCommands(Paths, restartWhy) [][]string {
+	return nil
+}
 func (noService) RestoreCommands(Paths, bool, bool) [][]string {
 	return nil
 }

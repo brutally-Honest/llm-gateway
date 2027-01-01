@@ -74,6 +74,7 @@ func RealEnv(version string, in io.Reader, out io.Writer, loadConfig func(string
 		Version:     version,
 		LoadConfig:  loadConfig,
 		Sleep:       time.Sleep,
+		Interrupts:  interrupts,
 	}
 	e.Ports = func(host string, port int) (bool, string, int) { return probePort(e, host, port) }
 	return e
