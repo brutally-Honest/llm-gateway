@@ -11,10 +11,6 @@ below and AC44, the API-key smoke test of Phase 1.
 Nothing is planned here yet.
 
 ## Later
-- Request bodies stored as deltas. Each call sends the whole conversation again; storing only
-  what is new would make the store smaller (by how much is not measured). A schema change; it
-  replaces part of
-  [ADR 0004](decisions/0004-capture-store.md).
 - "You" in a file's history, for changes you made yourself.
 - A total for calls not tied to a session.
 - The cost of side calls: it is in a session's cost, but not shown on its own.
