@@ -1039,7 +1039,9 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 	}
 	open := d.openStore
 	if open == nil {
-		open = func(dir string, log *zap.Logger) (capture.Store, error) { return store.OpenWith(ctx, dir, log, store.OpenOptions{}) }
+		open = func(dir string, log *zap.Logger) (capture.Store, error) {
+			return store.OpenWith(ctx, dir, log, store.OpenOptions{})
+		}
 	}
 	st, err := open(dir, log)
 	if err != nil {
