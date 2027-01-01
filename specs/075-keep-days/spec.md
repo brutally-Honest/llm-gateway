@@ -3,7 +3,7 @@ feature: 075-keep-days
 kind: feat
 created: 2026-12-31
 branch: feat/075-keep-days
-status: draft
+status: done
 ---
 
 ## Problem

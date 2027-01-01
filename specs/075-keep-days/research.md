@@ -59,6 +59,31 @@
 - **D24** (2026-12-31) — Equal halves are one CSS class that also keeps room for the bold label, so a choice moves no
   edge. Theme and Style share a column and are a little wider than in the picture. Below 640 px the
   label and the switch take their own lines.
+- **D25** (2027-01-01) — A clock that runs more than 5 minutes ahead of the computer's uptime is not believed: the
+  scheduled cleanup waits up to 24 hours, then takes the new time as right. Limits: a clock that is wrong at
+  the start, or stays ahead for over 24 hours, is believed. That macOS moves `kern.boottime` along when the
+  clock is set is not tested; if it does not, the guard does nothing there. A cleanup that a person
+  starts is not held back: they see what would go.
+- **D26** (2027-01-01) — Changes D6: a number at the very end of the file, with no line ending, never starts a
+  deletion or makes one bigger, whatever the number in use is, at the start too. It may delete less. A save
+  ends the line. Cost: a 1.3.0 config that ends that way stops deleting after the upgrade until its line is
+  ended; the log and the command say so.
+- **D27** (2027-01-01) — Changes D6: the 5 seconds count from when the gateway first saw the content, not from the
+  file's own time, which a copy can bring along. A due cleanup that finds no answer in the file looks again
+  4 times, then uses the last good number.
+- **D28** (2027-01-01) — The command refuses to write a file the running gateway does not read (`other_config`),
+  forever included: "Saved" would be untrue, and R4 broken. `/healthz` has `keep.file` for this, a hash.
+- **D29** (2027-01-01) — Changes D19: a store that is not there is refused (`store_unknown`), not counted as empty; its
+  disk may not be connected. Install takes a symlink that leads nowhere as data for the same reason. An
+  empty mount point with no symlink cannot be told from a new folder there.
+- **D30** (2027-01-01) — The hashes in `/healthz` can confirm a guessed path. Accepted: only programs on this computer
+  reach it, and they can read more than that from the UI.
+- **D31** (2027-01-01) — Install with `--keep-days N`, no terminal and no `--yes` takes N over a store when nothing would
+  go now. When something would, data is kept forever, as before.
+- **D32** (2027-01-01) — Saving forever does not stop a cleanup that is running; the command says so.
 
 ## Notes
+- The review on `f1b9abf` found 13 points; 12 are fixed or said in the text (D25 to D29, D31, D32), one is
+  accepted (D30). The group of a config in a folder with its own group was one of them: the new file is
+  now compared with the config itself.
 - The full race run over the touched packages found D14; the related tests alone had not.
