@@ -48,9 +48,16 @@
   rows decide. A store that is not at schema 10 yet gives the split and `unknown`.
 - **D16** (2027-01-01) — Part 6 is marked as a breaking change, because a script may read `needs_look`. The
   export and JSON goldens changed for it and for nothing else.
-- **D17** (2027-01-01) — A delta made while recording is rebuilt and compared in memory before it is used,
-  about 2 ms for 5 MB. Without it an error of the encoder would show only when the body is read, and
-  then nothing could bring it back.
+- **D17** (2027-01-01) — A delta made while recording is read back from the disk with its full copy and
+  rebuilt before it is used, as in the conversion. The review showed why: a full copy damaged on the disk
+  while its good bytes were in memory made every later call of its group unreadable. When the proof
+  fails the body is stored whole, while it is still in memory.
+- **D18** (2027-01-01) — The sweep reads a body from the files its row needs before it removes a leftover
+  of the same hash. After a stop the leftover can be the only good copy.
+- **D19** (2027-01-01) — A session read from its file comes with many calls in one write. They lean on each
+  other before any row is there, so the write keeps its own list of full copies and counts.
+- **D24** (2027-01-01) — A body whose files cannot be written is left and the conversion goes on; three in a
+  row end it. Either way it is tried again in an hour. Before, one bad folder kept all older sessions whole.
 - **D20** (2027-01-01) — The check script finds the store by the database the installed gateway's
   service has open, as `upgrade-check.py` does, and takes `--store` when it does not run. A config file
   or a default folder could name another store without a word.
@@ -73,8 +80,8 @@
   | | `main` | here |
   |---|---|---|
   | Store | 1,180 MB | 124 MB |
-  | Time of a write: mean, 95th percentile, longest | 33, 50, 97 ms | 44, 88, 188 ms |
-  | Most memory of the process | 298 MB | 509 MB |
+  | Time of a write: mean, 95th percentile, longest | 33, 55, 137 ms | 51, 102, 220 ms |
+  | Most memory of the process | 296 MB | 504 MB |
   | Dropped calls | 0 | 0 |
 
   Conversion: 1,200 bodies in 75 s (63 s for 1,000), pauses included, 1,170 MB to 62 MB of bodies in

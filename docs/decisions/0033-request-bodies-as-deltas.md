@@ -39,6 +39,8 @@ How it is kept:
 - A full copy and a body above 16 MiB together are not paired: the body is stored whole.
 - Reading a delta rebuilds the body and checks its size and sha256. A missing or damaged full copy
   or delta, or a wrong hash, is `ErrContentUnavailable`. A caller never gets a wrong body.
+- A delta is read back from the disk with its full copy and rebuilt before its row is written. When that
+  fails, the body is stored whole.
 - **At most 25 calls lean on one full copy.** A full copy is never removed while a delta needs it.
 
 **What stays whole:** response bodies, parsed content, and every body up to `InlineMax`.
@@ -77,8 +79,8 @@ while less than 1 GiB is free on the disk.
   779 KB against 5.1 MB. Encoding a 5.4 MB body takes 25 ms, decoding it 1.9 ms.
 - **Store measured against `main`** (four sessions at once, 300 calls each, growing to 5 MB, 1,200 calls
   and 3.0 GB written): the store is 124 MB, against 1,180 MB on `main`. Time of a write, mean, 95th
-  percentile and longest: 44, 88 and 188 ms, against 33, 50 and 97 ms. The most memory of the process is
-  509 MB, against 298 MB. No call was dropped in either. Converting 1,200 bodies took 75 s (63 s for 1,000),
+  percentile and longest: 51, 102 and 220 ms, against 33, 55 and 137 ms. The most memory of the process is
+  504 MB, against 296 MB. No call was dropped in either. Converting 1,200 bodies took 75 s (63 s for 1,000),
   pauses included.
 - **One-way upgrade.** Schema 10 is written when the gateway starts. A gateway older than this one cannot
   open the store afterwards: it refuses with `schema newer than gateway`. A backup first is the way back

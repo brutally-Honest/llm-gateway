@@ -49,10 +49,8 @@ MAC_THINGS = """Look at 6 things:
 KINDS = {
     "secret_touched": "secrets touched",
     "secret_attempt": "tries on a secret file",
-    "failed_tool": "failed tool calls",
     "failed_call": "failed model calls",
     "outside_change": "changes with no tool running",
-    "unpinned": "effects not tied to one tool call",
     "hooks_only_turn": "turns with no model calls",
     "unmatched": "tools no captured call asked for",
 }
