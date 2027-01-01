@@ -48,9 +48,9 @@ type UpgradeProgress struct {
 func (p UpgradeProgress) Words() string {
 	what := map[string]string{
 		UpgradeShare:   "step 1 of 4, storing repeated messages once",
-		UpgradeCompare: "step 2 of 4, comparing every call with what was stored before",
+		UpgradeCompare: "step 2 of 4, comparing every call with its old form",
 		UpgradeFinish:  "step 3 of 4, removing the old copies",
-		UpgradeRewrite: "step 4 of 4, making the database file smaller",
+		UpgradeRewrite: "step 4 of 4, making the file smaller",
 		UpgradeWait:    "waiting for another program that is upgrading it",
 	}[p.Step]
 	if p.Total > 0 {
@@ -75,6 +75,17 @@ func (e *NoRoomError) Reason() string {
 func (e *NoRoomError) Error() string { return e.Dir + ": " + e.Reason() }
 
 func gigabytes(n uint64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
+
+// UpgradeDifferError says that the comparison of an upgrade found a difference, and which call
+// has it. Nothing was changed.
+type UpgradeDifferError struct{ what string }
+
+// Reason is what was found, without any stored text.
+func (e *UpgradeDifferError) Reason() string {
+	return "the upgrade of the store stopped: " + e.what + "; nothing was changed"
+}
+
+func (e *UpgradeDifferError) Error() string { return e.Reason() }
 
 // ErrUpgrading is the error of a read of a store that is being upgraded at this moment.
 var ErrUpgrading = fmt.Errorf("%w: it is being upgraded now; try again when that is done", ErrOldSchema)
@@ -359,6 +370,11 @@ WHEN EXISTS (SELECT 1 FROM event_shares WHERE source = OLD.request_id AND OLD.se
 BEGIN SELECT RAISE(ABORT, 'another call shares this row'); END;
 `
 
+type rowsQuerier interface {
+	rowQuerier
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // oldCall is one call of the store as it was.
 type oldCall struct {
 	id   string
@@ -368,8 +384,12 @@ type oldCall struct {
 // shareOldLists is step 1, inside the migration's transaction: it stores the rows of every call
 // again, in a new events table, by the rules recording uses; compares; and drops the old table.
 func (u *upgrade) shareOldLists(ctx context.Context, conn *sql.Conn) error {
-	calls, total, err := u.oldCalls(ctx, conn)
+	u.say(UpgradeShare, 0, 0)
+	calls, total, need, err := oldCalls(ctx, conn)
 	if err != nil || total == 0 {
+		return err
+	}
+	if err := u.need(need); err != nil {
 		return err
 	}
 	// Foreign keys stay on, and the work is one call at a time, so it can be stopped between two.
@@ -405,19 +425,18 @@ func (u *upgrade) shareOldLists(ctx context.Context, conn *sql.Conn) error {
 	return atStep("replaced", conn)
 }
 
-// oldCalls lists every call, session by session in time order, with its number of rows, after
-// it checked that there is room for the upgrade.
-func (u *upgrade) oldCalls(ctx context.Context, conn *sql.Conn) (calls []oldCall, total int64, err error) {
+// oldCalls lists every call, session by session in time order, with its number of rows, and
+// guesses the free space the upgrade needs.
+func oldCalls(ctx context.Context, conn rowsQuerier) (calls []oldCall, total, need int64, err error) {
 	var any bool
 	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events)`).Scan(&any); err != nil || !any {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
-	u.say(UpgradeShare, 0, 0)
 	rows, err := conn.QueryContext(ctx, `SELECT e.request_id, COALESCE(e.principal_id || char(0) || e.client || char(0) || e.session_key, ''),
 		COALESCE((SELECT MAX(seq) + 1 FROM events WHERE request_id = e.request_id), 0)
 		FROM exchanges e ORDER BY e.principal_id, e.client, e.session_key, e.started_at, e.rowid`)
 	if err != nil {
-		return nil, 0, fmt.Errorf("list the calls: %w", err)
+		return nil, 0, 0, fmt.Errorf("list the calls: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var own estimate
@@ -425,7 +444,7 @@ func (u *upgrade) oldCalls(ctx context.Context, conn *sql.Conn) (calls []oldCall
 		var c oldCall
 		var session string
 		if err := rows.Scan(&c.id, &session, &c.rows); err != nil {
-			return nil, 0, fmt.Errorf("list the calls: %w", err)
+			return nil, 0, 0, fmt.Errorf("list the calls: %w", err)
 		}
 		if c.rows == 0 {
 			continue
@@ -435,13 +454,13 @@ func (u *upgrade) oldCalls(ctx context.Context, conn *sql.Conn) (calls []oldCall
 		own.add(session, c.rows)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("list the calls: %w", err)
+		return nil, 0, 0, fmt.Errorf("list the calls: %w", err)
 	}
-	need, err := own.space(ctx, conn, total)
+	need, err = own.space(ctx, conn, total)
 	if err != nil {
-		return nil, 0, fmt.Errorf("estimate the space: %w", err)
+		return nil, 0, 0, fmt.Errorf("estimate the space: %w", err)
 	}
-	return calls, total, u.need(need)
+	return calls, total, need, nil
 }
 
 // estimate guesses how many rows stay after step 1, from the lengths of the lists alone.
@@ -468,7 +487,7 @@ func (e *estimate) add(session string, n int64) {
 // twice the new database, for the rewritten copy and the log it is put in place with. An
 // average row's size comes from a sample. A wrong guess costs a run that stops with the store
 // unchanged, never a row.
-func (e *estimate) space(ctx context.Context, conn *sql.Conn, total int64) (int64, error) {
+func (e *estimate) space(ctx context.Context, conn rowsQuerier, total int64) (int64, error) {
 	used, err := usedBytes(ctx, conn)
 	if err != nil {
 		return 0, err
@@ -481,7 +500,7 @@ func (e *estimate) space(ctx context.Context, conn *sql.Conn, total int64) (int6
 	}
 	old := min(int64(row.Float64*float64(total)), used)
 	rows := int64(float64(old) * float64(e.rows) / float64(total) * 1.25)
-	return rows + 2*(used-old+rows) + 16<<20, nil
+	return rows + rewriteNeed(used-old+rows), nil
 }
 
 // copyLists stores every call's rows in the new table.
@@ -576,7 +595,7 @@ func (u *upgrade) compareLists(ctx context.Context, conn *sql.Conn, calls []oldC
 			return fmt.Errorf("compare call %s: %w", c.id, err)
 		}
 		if was != is || was != equal || twice {
-			return fmt.Errorf("the new list of call %s is not its old one (%d rows before, %d now, %d equal); nothing was changed", c.id, was, is, equal)
+			return &UpgradeDifferError{fmt.Sprintf("the new list of call %s is not its old one (%d rows before, %d now, %d equal)", c.id, was, is, equal)}
 		}
 		compared += was
 		done += c.rows
@@ -588,7 +607,7 @@ func (u *upgrade) compareLists(ctx context.Context, conn *sql.Conn, calls []oldC
 		return fmt.Errorf("count the old rows: %w", err)
 	}
 	if all != compared {
-		return fmt.Errorf("%d old rows were compared and there are %d; nothing was changed", compared, all)
+		return &UpgradeDifferError{fmt.Sprintf("%d old rows were compared and there are %d", compared, all)}
 	}
 	return nil
 }
@@ -602,7 +621,7 @@ func (u *upgrade) rewrite(ctx context.Context, db *sql.DB) error {
 	}
 	// Empty the log of step 1 first: its space is counted as free below. A reader can keep it.
 	_, _ = db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
-	if err := u.need(2*used + 16<<20); err != nil {
+	if err := u.need(rewriteNeed(used)); err != nil {
 		return err
 	}
 	if err := atStep("rewrite", db); err != nil {
@@ -624,12 +643,65 @@ func (u *upgrade) rewrite(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// FileToShrink says that the store was upgraded and its file is still to be made smaller, which
-// the next start of the gateway tries.
-func (c *CtxReader) FileToShrink() (bool, error) {
+// FileToShrink is the free space it takes to make the file of an upgraded store smaller, which
+// each start of the gateway tries; 0 when that is done.
+func (c *CtxReader) FileToShrink() (uint64, error) {
 	st, err := readState(c.ctx, c.r.db)
 	if err != nil {
-		return false, fmt.Errorf("store %s: %w", c.r.path, err)
+		return 0, fmt.Errorf("store %s: %w", c.r.path, err)
 	}
-	return st.rewrite, nil
+	if !st.rewrite {
+		return 0, nil
+	}
+	used, err := usedBytes(c.ctx, c.r.db)
+	if err != nil {
+		return 0, fmt.Errorf("store %s: %w", c.r.path, err)
+	}
+	return uint64(rewriteNeed(used)), nil
+}
+
+// rewriteNeed is the free space of the rewrite: the new copy, and the log it is put in place with.
+func rewriteNeed(used int64) int64 { return 2*used + 16<<20 }
+
+// Upgrading says that the store in dir is being upgraded at this moment, by any program.
+func Upgrading(dir string) bool { return folderLocked(dir) }
+
+// UpgradeCheck is what an upgrade of a store would be.
+type UpgradeCheck struct {
+	Calls int    // the calls it goes through
+	Need  uint64 // the free space it takes, a guess on the safe side
+}
+
+// CheckUpgrade looks at the store in dir, without writing it, and says whether an older gateway
+// wrote it: nil when there is no store or nothing to upgrade. A file that is still to be made
+// smaller is no upgrade (FileToShrink).
+func CheckUpgrade(ctx context.Context, dir string) (*UpgradeCheck, error) {
+	path := filepath.Join(dir, DBName)
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", readerDSN(path))
+	if err != nil {
+		return nil, fmt.Errorf("open store %s: %w", path, err)
+	}
+	defer func() { _ = db.Close() }()
+	st, err := readState(ctx, db)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	case st.version > len(migrations):
+		return nil, &NewSchemaError{Has: st.version, Knows: len(migrations)}
+	case st.version == 0 || st.version == len(migrations):
+		return nil, nil
+	case folderLocked(dir):
+		return nil, ErrUpgrading
+	}
+	calls, _, need, err := oldCalls(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("store %s: %w", path, err)
+	}
+	return &UpgradeCheck{Calls: len(calls), Need: uint64(need)}, nil
 }

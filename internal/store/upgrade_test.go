@@ -420,9 +420,9 @@ func TestUpgrade_FreeSpace(t *testing.T) {
 	if len(withMsg(logs.lines(t), "the store is upgraded and complete, but its file")) != 1 {
 		t.Error("the log does not say that the file is still large")
 	}
-	done, err := openReader(t, dir).WithContext(t.Context()).FileToShrink()
-	if err != nil || !done {
-		t.Errorf("FileToShrink = %v, %v", done, err)
+	need, err := openReader(t, dir).WithContext(t.Context()).FileToShrink()
+	if err != nil || need < 16<<20 {
+		t.Errorf("FileToShrink = %v, %v", need, err)
 	}
 	_ = s.Close()
 	free = 1 << 40
@@ -565,7 +565,7 @@ func TestUpgrade_Progress(t *testing.T) {
 		t.Errorf("steps = %v, want %v", steps, want)
 	}
 	p := store.UpgradeProgress{Step: store.UpgradeCompare, Done: 1, Total: 4, Elapsed: 90 * time.Second}
-	if got := p.Words(); got != "step 2 of 4, comparing every call with what was stored before, 25%, 1m30s so far" {
+	if got := p.Words(); got != "step 2 of 4, comparing every call with its old form, 25%, 1m30s so far" {
 		t.Errorf("Words = %q", got)
 	}
 }
