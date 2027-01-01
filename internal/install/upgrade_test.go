@@ -175,7 +175,7 @@ func TestInstall_UpgradeWithoutRoom(t *testing.T) {
 // 079 AC12: an upgrade that fails or is stopped leaves the store, starts the gateway that was
 // there and says so; nothing is installed.
 func TestInstall_UpgradeFails(t *testing.T) {
-	for _, how := range []string{"stopped", "damaged", "will not stop", "will not start"} {
+	for _, how := range []string{"stopped", "stopped in the pause", "damaged", "will not stop", "will not start"} {
 		t.Run(how, func(t *testing.T) {
 			f, dir := reinstallable(t)
 			want := []string{"fake-svc pause", "fake-svc start"}
@@ -191,6 +191,22 @@ func TestInstall_UpgradeFails(t *testing.T) {
 				if how == "will not start" {
 					f.run.fail["fake-svc start"] = true
 					say[1] = "The gateway is not running. Start the one that was installed before"
+				}
+			case "stopped in the pause":
+				// The signals are held before the service is stopped.
+				held := false
+				f.env.Interrupts = func(ctx context.Context) (context.Context, context.CancelFunc) {
+					held = true
+					if len(svcCalls(f)) != 0 {
+						t.Error("the service was stopped before the signals were held")
+					}
+					ctx, stop := context.WithCancel(ctx)
+					stop()
+					return ctx, func() {
+						if got := svcCalls(f); held && len(got) != 2 {
+							t.Errorf("the signals were let go after %v", got)
+						}
+					}
 				}
 			case "damaged":
 				db, err := sql.Open("sqlite", filepath.Join(dir, store.DBName))
@@ -259,6 +275,38 @@ func TestInstall_StoppedWhileTheFileGetsSmaller(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (w writerFunc) Write(b []byte) (int, error) { return w(b) }
+
+// An upgrade that failed on a store that cannot be read afterwards: install does not say that the
+// store is as it was.
+func TestInstall_UpgradeEndsUnknown(t *testing.T) {
+	f, dir := reinstallable(t)
+	var stop context.CancelFunc
+	f.env.Out = writerFunc(func(b []byte) (int, error) {
+		if strings.Contains(string(b), "Upgrading the store: step 1") {
+			for _, n := range []string{"", "-wal", "-shm"} {
+				_ = os.Remove(filepath.Join(dir, store.DBName+n))
+			}
+			if err := os.WriteFile(filepath.Join(dir, store.DBName), []byte("not a database, long enough to be read as one"), 0o600); err != nil {
+				t.Error(err)
+			}
+			stop()
+		}
+		return f.out.Write(b)
+	})
+	f.env.Interrupts = func(ctx context.Context) (context.Context, context.CancelFunc) {
+		ctx, stop = context.WithCancel(ctx)
+		return ctx, stop
+	}
+	if code := f.install(InstallOptions{Yes: true}); code != ExitStopped {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := strings.Join(strings.Fields(f.out.String()), " ")
+	contains(t, out, "it is not known whether it is upgraded")
+	lacks(t, out, "The store is as it was")
+	if got := svcCalls(f); !slices.Equal(got, []string{"fake-svc pause", "fake-svc start"}) {
+		t.Errorf("service commands = %v", got)
+	}
+}
 
 // Without the service, the gateway's own start does the upgrade, and install says so.
 func TestInstall_UpgradeWithoutService(t *testing.T) {

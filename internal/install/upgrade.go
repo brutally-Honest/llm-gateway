@@ -86,17 +86,19 @@ type upgradeError struct {
 	Stopped bool   // by the person, with Ctrl+C
 	Again   bool   // the gateway that ran before runs again
 	Fix     string // how to start it, when it does not
+	Unknown bool   // the store could not be read afterwards
 }
 
 func (e *upgradeError) Error() string { return e.Err.Error() }
 func (e *upgradeError) Unwrap() error { return e.Err }
 
 // runUpgrade stops the service and upgrades the store. Only when the store is as it was does it
-// fail, and then the gateway that ran before is started again.
-func runUpgrade(e *Env, p Paths, u *storeUpgrade) error {
+// fail, or when that cannot be said, and then the gateway that ran before is started again. The end
+// of ctx ends the upgrade at the next safe point.
+func runUpgrade(ctx context.Context, e *Env, p Paths, u *storeUpgrade) error {
 	svc := e.service()
-	fail := func(err error, stopped bool) error {
-		out := &upgradeError{Err: err, Stopped: stopped}
+	fail := func(err error, unknown bool) error {
+		out := &upgradeError{Err: err, Stopped: ctx.Err() != nil, Unknown: unknown}
 		if !u.resume {
 			return out
 		}
@@ -117,27 +119,16 @@ func runUpgrade(e *Env, p Paths, u *storeUpgrade) error {
 			return fail(fmt.Errorf("stopping the gateway for the upgrade of its store: %w", err), false)
 		}
 	}
-	// Ctrl+C, or a closed terminal, ends the upgrade at the next safe point and comes back here,
-	// so the gateway is not left stopped.
-	ctx, done := context.WithCancel(context.Background())
-	if e.Interrupts != nil {
-		ctx, done = e.Interrupts(ctx)
-	}
-	defer done()
 	before := dirSize(u.dir)
 	began := time.Now()
 	show, end := e.progress()
 	s, err := store.OpenWith(ctx, u.dir, zap.NewNop(), store.OpenOptions{Progress: func(up store.UpgradeProgress) { show(up.Step, up.Words()) }})
 	end()
 	if err == nil {
-		err = s.Close()
-	}
-	// Step 1 is what counts: with it the store is upgraded, whatever came after.
-	if left, cerr := store.CheckUpgrade(context.Background(), u.dir); cerr != nil || left != nil {
-		if err == nil {
-			err = errors.Join(errors.New("the store is still an old one"), cerr)
-		}
-		return fail(err, ctx.Err() != nil)
+		_ = s.Close() // it opened, so it is upgraded
+	} else if left, cerr := store.CheckUpgrade(context.Background(), u.dir); cerr != nil || left != nil {
+		// Step 1 is what counts: with it the store is upgraded, whatever came after.
+		return fail(err, cerr != nil)
 	}
 	took := time.Since(began).Round(time.Second)
 	if err != nil || fileToShrink(u.dir) {
@@ -186,6 +177,15 @@ func (e *Env) progress() (show func(step, words string), end func()) {
 	}, func() {}
 }
 
+// upgradeSignals ends ctx at Ctrl+C, or a closed terminal. They are held until the new gateway is
+// started, so that none of them leaves the gateway stopped with no word about it.
+func (e *Env) upgradeSignals() (context.Context, context.CancelFunc) {
+	if e.Interrupts == nil {
+		return context.WithCancel(context.Background())
+	}
+	return e.Interrupts(context.Background())
+}
+
 // interrupts ends ctx at Ctrl+C, a stop of the process or a closed terminal.
 func interrupts(ctx context.Context) (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -197,7 +197,15 @@ func sayUpgradeFailed(e *Env, err *upgradeError) {
 	if err.Stopped {
 		what = "The upgrade of the store was stopped."
 	}
-	e.hang("", what+" The store is as it was, and nothing was installed.")
+	if err.Unknown {
+		e.hang("", what+" The store cannot be read now, so it is not known whether it is upgraded. Nothing was installed.")
+		if err.Again {
+			e.hang("", "The gateway that was installed before was started, but cannot open an upgraded store. When the disk is fine again, run gateway install again.")
+			return
+		}
+	} else {
+		e.hang("", what+" The store is as it was, and nothing was installed.")
+	}
 	switch {
 	case err.Again:
 		e.hang("", "The gateway that was installed before runs again. Run gateway install again when you are ready.")

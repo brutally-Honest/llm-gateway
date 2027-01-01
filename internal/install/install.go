@@ -937,7 +937,9 @@ func apply(e *Env, p Paths, pl plan) error {
 	}
 	if pl.upgrade != nil {
 		p.StopTimeoutS = pl.stopWaitS
-		if err := runUpgrade(e, p, pl.upgrade); err != nil {
+		ctx, done := e.upgradeSignals()
+		defer done()
+		if err := runUpgrade(ctx, e, p, pl.upgrade); err != nil {
 			return err
 		}
 	}
