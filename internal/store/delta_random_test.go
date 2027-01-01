@@ -48,7 +48,6 @@ func TestDelta_RandomOrder(t *testing.T) {
 		seeds = []uint64{v}
 	}
 	fast(t)
-	t.Cleanup(store.SkipFsyncForTest())
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
 			t.Parallel()
@@ -212,7 +211,9 @@ func TestDelta_AllAtOnce(t *testing.T) {
 	for i := range 12 { // something for the cleanups
 		send(t, s, fmt.Sprintf("gone%d", i), fmt.Sprintf("gone%d", i%3), daysAgo(60), newChat("gone", uint64(i), 3000).next())
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 2500*time.Millisecond)
+	// A write is going on at any time here, so leftovers need their real age.
+	sweepAll := store.SetOrphanMinAgeForTest(10 * time.Minute)
+	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer stop()
 	var mu sync.Mutex
 	sent := append([][]byte(nil), o.bodies...)
@@ -269,6 +270,7 @@ func TestDelta_AllAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	sweepAll()
 	if calls.Load() == 0 || count(t, db, `SELECT COUNT(*) FROM exchanges WHERE request_id LIKE 'live%'`) != int(calls.Load()) {
 		t.Errorf("%d calls were answered as stored, and the store has another number", calls.Load())
 	}

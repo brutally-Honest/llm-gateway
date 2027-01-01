@@ -267,6 +267,7 @@ func TestRule5_CallIsKeptWhateverFails(t *testing.T) {
 // AC1, AC3, AC4: a growing session is full copies with deltas on them, at most 25 calls to a
 // group and no more bytes in its deltas than one delta past the full copy's size.
 func TestDelta_Groups(t *testing.T) {
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)

@@ -47,8 +47,8 @@ type Store struct {
 	enc  *zstd.Encoder // blobs; EncodeAll is safe for concurrent use
 	dec  *zstd.Decoder // full copies; DecodeAll is safe for concurrent use
 
-	fulls   *bodyCache // recent full copies, for recording
-	deltaMu sync.Mutex // one delta at a time is encoded for recording
+	fulls      *bodyCache    // recent full copies, for recording
+	deltaSlots chan struct{} // one value for each delta being encoded for recording
 	converter
 
 	// beforeRows, when set (tests only), runs after a write's blobs are on disk and
@@ -283,7 +283,7 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
 	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, dec: dec,
-		fulls: &bodyCache{limit: recordCacheBytes}, ckptWake: make(chan struct{}, 1)}
+		fulls: &bodyCache{limit: recordCacheBytes}, deltaSlots: make(chan struct{}, deltaWriters), ckptWake: make(chan struct{}, 1)}
 	if err := s.init(context.Background()); err != nil {
 		_ = enc.Close()
 		dec.Close()

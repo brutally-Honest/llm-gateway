@@ -45,6 +45,8 @@ var (
 	// deltaCandidates is how many of a session's last full copies are looked at. A subagent
 	// shares its session's key, so this is also how many conversations can run side by side.
 	deltaCandidates = 8
+	// deltaWriters is how many deltas are made at once.
+	deltaWriters = 2
 	// recordCacheBytes and convertCacheBytes bound the full copies kept in memory: for
 	// recording, and while old bodies are converted.
 	recordCacheBytes  = 64 << 20
@@ -266,7 +268,8 @@ type fullCopy struct {
 }
 
 // chooseFull picks the full copy for body among candidates, newest first: the usable one with
-// the longest common start, the newest of equals. Usable means that it can be read, the two
+// the longest common start, the newest of equals; one that is nearly whole in body ends the
+// search (D12). Usable means that it can be read, the two
 // fit in the window, and their common start and end cover half of the shorter one (D4). When
 // the group of the one it picks is closed there is none: body starts a new group. "" is none.
 func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy, body []byte, cache *bodyCache) (hash string, full []byte, err error) {
@@ -286,10 +289,14 @@ func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy
 		if start <= longest {
 			continue
 		}
-		if 2*(start+commonEnd(b[start:], body[start:])) < min(len(b), len(body)) {
+		same := start + commonEnd(b[start:], body[start:])
+		if 2*same < min(len(b), len(body)) {
 			continue
 		}
 		longest, hash, full = start, c.hash, b
+		if 10*same >= 9*len(b) {
+			break // nearly all of it is in body: an older one has no more, and costs a read
+		}
 	}
 	if hash == "" {
 		return "", nil, nil
@@ -384,9 +391,9 @@ func (s *Store) writeDelta(ctx context.Context, c content) (base string, err err
 	if err != nil || len(candidates) == 0 {
 		return "", err
 	}
-	// One at a time: it bounds the memory, and a worker waits only for another worker.
-	s.deltaMu.Lock()
-	defer s.deltaMu.Unlock()
+	// A few at a time: it bounds the memory, and a worker waits only for another worker.
+	s.deltaSlots <- struct{}{}
+	defer func() { <-s.deltaSlots }()
 	base, full, err := s.chooseFull(ctx, s.db, candidates, c.data, s.fulls)
 	if err != nil || base == "" {
 		return "", err

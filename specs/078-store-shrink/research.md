@@ -8,7 +8,7 @@
   11 ms).
 - **D2** (2027-01-01) — A full copy and a body above 16 MiB together are not paired; the body is stored
   whole. The window is then 16 MiB at most and one encode allocates about 24 MB. Above that this level
-  forgets too (12 MB body: 779 KB) and the window doubles. One recording encode runs at a time.
+  forgets too (12 MB body: 779 KB) and the window doubles. Two recording encodes run at a time.
 - **D3** (2027-01-01) — "The delta is not smaller than half" is judged on the delta that was just
   written: it is stored, and the next body is stored whole. To judge it before storing would encode the
   body twice, which the design forbids.
@@ -33,8 +33,32 @@
   when it is sent again.
 - **D11** (2027-01-01) — The sweep of a cleanup also removes temporary files older than ten minutes: a
   stop in the middle of a write left them for good. The conversion runs the same sweep when it starts.
+- **D12** (2027-01-01) — The search for a full copy ends at the first one of which nine tenths are in the
+  new body. Looking at all eight each time pushed them out of the cache again: with four sessions of 5 MB
+  each write unpacked and hashed them anew, took 155 ms, and 27 of 1,200 calls were dropped. Now none.
+
+- **D13** (2027-01-01) — When the conversion ends with an error that is not a full disk, such as a store
+  locked by another process for too long, the gateway tries again in an hour. A gateway can run for
+  weeks, so "at the next start" is too late.
 
 ## Notes
+- A cleanup that was stopped in the instant its transaction began left it open, on `main` too. The
+  store's one connection could then record nothing more, which at a shutdown loses the calls still in
+  the queue. Fixed in `lockedTx`; `TestRule5_StoppedRunLeavesTheStoreFree` failed within 250 stops before.
+- Measured against `main` at 08de8a4: four sessions at once, 300 calls each, growing to 5 MB, a round of
+  four calls each 120 ms, 1,200 calls and 3.0 GB in all. Then the store that `main` wrote, converted.
+
+  | | `main` | here |
+  |---|---|---|
+  | Store | 1,180 MB | 124 MB |
+  | Time of a write: mean, 95th percentile, longest | 33, 50, 97 ms | 44, 88, 188 ms |
+  | Most memory of the process | 298 MB | 509 MB |
+  | Dropped calls | 0 | 0 |
+
+  Conversion: 1,200 bodies in 75 s (63 s for 1,000), pauses included, 1,170 MB to 62 MB of bodies in
+  files, 145 MB of memory. A real gateway waits while calls come in, so it takes longer there.
+- A test that runs the sweep beside writers must leave `orphanMinAge` alone. With a negative age the sweep
+  takes the file of a write whose row is not there yet, which looks like a lost body.
 - SQLite: the store's transactions are deferred, so the first statement must be a write. A read first can
   fail with "busy" when another process writes in between, and no timeout helps.
 - Only `gateway dump` and the page's raw body view read request bodies. Session pages and exports read
