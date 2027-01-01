@@ -282,7 +282,7 @@ func anyShape(t *testing.T, seed uint64, steps int) {
 	}
 	type call struct {
 		id, key string
-		at, end time.Time
+		at      time.Time
 		want    []store.EventRow
 	}
 	var calls []*call
@@ -457,7 +457,7 @@ func anyShape(t *testing.T, seed uint64, steps int) {
 	_ = b.Close()
 	n := len(calls)
 	toSchema10(t, dir)
-	a, _ = open(t, dir)
+	_, _ = open(t, dir)
 	check("upgraded")
 	if len(calls) != n {
 		t.Fatalf("%d calls, were %d", len(calls), n)
