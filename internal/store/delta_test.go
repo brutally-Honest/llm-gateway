@@ -37,7 +37,7 @@ func newChat(name string, seed uint64, per int) *chat {
 // grown is the chat with n calls behind it.
 func (c *chat) grown(n int) *chat {
 	for range n {
-		c.next()
+		c.grow()
 	}
 	return c
 }
@@ -66,9 +66,11 @@ func (c *chat) text(n int) string {
 
 // next is the body of the next call, two messages longer than the one before.
 func (c *chat) next() []byte {
-	c.msgs = append(c.msgs, c.text(c.per), c.text(c.per/4))
+	c.grow()
 	return c.body()
 }
+
+func (c *chat) grow() { c.msgs = append(c.msgs, c.text(c.per), c.text(c.per/4)) }
 
 func (c *chat) body() []byte {
 	var b bytes.Buffer

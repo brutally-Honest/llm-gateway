@@ -308,6 +308,7 @@ func TestPrune_LegacyCallsIndexedFirst(t *testing.T) {
 // calls each list only the hashes no column reaches (the system prompt, the tools) and
 // the marker; the messages it resends are links, written once.
 func TestSaveParse_RefsDoNotGrowWithHistory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	w := &refsWorld{t: t, s: s, needed: map[string][]string{}}
