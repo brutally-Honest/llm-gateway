@@ -695,7 +695,8 @@ gateway.
 A store of schema 10 or older is upgraded the first time a gateway of this version opens it. `gateway install`
 does this before it writes any file, with the service stopped ([install.md](install.md#upgrading-the-store)).
 If you install with `--no-service`, the gateway's start does it instead, before the gateway listens, and
-its log shows the progress. A new store has nothing to upgrade. Make a copy first ([section 7](#7-back-up-the-store)).
+its log shows the progress. It first looks whether its address is free: with another gateway on it, it stops
+and leaves the store alone, because the running one would lose calls meanwhile. A new store has nothing to upgrade. Make a copy first ([section 7](#7-back-up-the-store)).
 
 **What it does.** Four steps. The progress says which one it is on, how far, and the time so far, for example
 "step 2 of 4, comparing every call with its old form, 40%, 12s so far".
@@ -724,7 +725,7 @@ start does the upgrade again from the beginning. During step 4 the store is alre
 finishes the file. A second program that opens the store waits for the upgrade, and the commands that read it
 say that it is being upgraded ([reference.md](reference.md#the-store-during-an-upgrade)).
 
-**Time.** On a made-up store of 4.0 million rows, the upgrade took 45 seconds on the test machine. The figures
+**Time.** On a made-up store of 4.0 million rows, the upgrade took 45 to 54 seconds on the test machine. The figures
 are in [ADR 0034](decisions/0034-message-rows-stored-once.md).
 
 **Afterwards.** The rows a call reads are the same as before ([reading a whole list](#reading-a-whole-list)), and

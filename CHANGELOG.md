@@ -14,7 +14,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A much smaller store.** The gateway no longer keeps a second copy of what a coding agent sends
   again with every call: not the request body, and not the list of earlier messages. On one made-up
   store with 4,001,094 message rows, the database file went from 2312 MiB to 371 MiB, 622,844 rows
-  were left, and the upgrade took 45 seconds. How much you gain depends on your sessions.
+  were left, and the upgrade took 45 to 54 seconds. How much you gain depends on your sessions.
 - **You decide how long data is kept**, on the Settings page, with `gateway keep-days`, or when a new
   install asks. Nothing is deleted unless you pick a number.
 - **A shorter "Needs a look".** Failed tool calls are no longer on it.
