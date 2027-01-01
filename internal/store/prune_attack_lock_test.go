@@ -57,12 +57,14 @@ func envInt(name string, def int) int {
 }
 
 // typicalLock builds one old session in a fresh store, cleans it up and returns how long the
-// slowest kind of transaction typically held the write lock: the median of 9 transactions of
-// one step in a row, the slowest such stretch of the run. Neighbours do the same work, so a
-// stall of the machine, which makes one of them long, does not move the median.
+// slowest kind of transaction typically held the write lock: the median of 101 transactions
+// of one step in a row (of all, when there are fewer), the slowest such stretch of the run.
+// Neighbours do the same work, so a stall of the machine, which makes some of them long, does not
+// move the median. A short stretch does not do: a large session has a thousand of them and a small
+// one three, so the slowest one of the large session is the machine's worst moment (spec 078 D25).
 func typicalLock(t *testing.T, calls, hooks, effects int) (lock time.Duration, step string, res store.PruneResult) {
 	t.Helper()
-	const stretch = 9
+	const stretch = 101
 	dir := t.TempDir()
 	open(t, dir) // schema
 	longSession(t, dir, calls, hooks, effects, 3000)

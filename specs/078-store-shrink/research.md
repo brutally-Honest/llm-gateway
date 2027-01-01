@@ -70,6 +70,14 @@
   short copy would pass.
 - **D23** (2027-01-01) — The check script imports `upgrade-check.py` for the login service, the
   copy-on-write clone and the signals, so there is one copy of each.
+- **D25** (2027-01-01) — `TestPrune_HiddenSessionBatchesDoNotGrowWithIt` failed on all three tries of the
+  first macOS run (67 ms against a limit of 63 ms). The step it times is the same as on `main`, and both
+  take the same time on Linux, alone and after the tests before it (21 and 23 ms on three cores). The
+  test took the slowest 9 batches in a row: the worst of a thousand stretches for the large session, of
+  three for the small one. It now takes 101 in a row; the limit is unchanged. On three overloaded cores
+  good code reached 0.76 of the limit before and 0.45 now, and the defect of the review, put back,
+  is at 1.8 times the limit. Given up: a lock that is long for fewer than about 50 batches in a row.
+  The cause on the macOS machine itself was not measured.
 
 ## Notes
 - A cleanup that was stopped in the instant its transaction began left it open, on `main` too. The
