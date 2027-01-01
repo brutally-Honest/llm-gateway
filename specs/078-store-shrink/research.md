@@ -51,6 +51,17 @@
 - **D17** (2027-01-01) — A delta made while recording is rebuilt and compared in memory before it is used,
   about 2 ms for 5 MB. Without it an error of the encoder would show only when the body is read, and
   then nothing could bring it back.
+- **D20** (2027-01-01) — The check script finds the store by the database the installed gateway's
+  service has open, as `upgrade-check.py` does, and takes `--store` when it does not run. A config file
+  or a default folder could name another store without a word.
+- **D21** (2027-01-01) — The check reads bodies with `gateway dump -raw`, the one command that gives the
+  stored bytes, after a `gateway prune --dry-run` has brought the copy to this schema. No gateway runs
+  during the first read, so nothing can convert a body before its "before" is known. No product code.
+- **D22** (2027-01-01) — A body the new code calls unavailable before the conversion is counted apart, so
+  the script also checks that every file the source has for a body came with the copy. Without that a
+  short copy would pass.
+- **D23** (2027-01-01) — The check script imports `upgrade-check.py` for the login service, the
+  copy-on-write clone and the signals, so there is one copy of each.
 
 ## Notes
 - A cleanup that was stopped in the instant its transaction began left it open, on `main` too. The

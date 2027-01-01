@@ -1,0 +1,668 @@
+#!/usr/bin/env python3
+"""Makes a copy of your store smaller with the code of this checkout, and checks every request body.
+
+    python3 docs/manual-checks/store-shrink-check.py
+
+The same command on Linux and macOS. It finds the store the installed gateway has open (or takes
+--store), copies it, builds a gateway from this checkout and runs it on the copy with its own config,
+ports and HOME until the old request bodies are stored as deltas. Then it compares the sha256 of
+every request body with what it was. It writes nothing in the store it copies and does not touch the
+installed gateway. The copy is removed at the end, also after a failure or Ctrl+C. Its output has no
+prompt, answer, project path or account of yours.
+
+Options: --store DIR (the folder that holds gateway.db), --work DIR (the copy is made in a new
+folder inside it; the default is beside the store), --yes (do not ask).
+
+Exit status: 0 all checks passed, 1 a check failed, 2 stopped before anything was copied,
+130 ended by Ctrl+C.
+"""
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+
+
+def load_upgrade_check():
+    """The upgrade check beside this file: it already knows the login service, the copy-on-write
+    clone and how to end cleanly on a signal."""
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("upgrade_check", HERE / "upgrade-check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+uc = load_upgrade_check()
+Stop, Interrupted, say, size, signals = uc.Stop, uc.Interrupted, uc.say, uc.size, uc.signals
+
+PREFIX = "llm-gateway-store-check-"
+STALL = 10 * 60       # seconds without one more body before the wait is given up
+SETTLED = 10          # seconds with nothing left, for a gateway that had nothing to say
+TELL = 5              # seconds between two lines of progress
+NOT_LOOKED_AT = """SELECT COUNT(*), COALESCE(SUM(c.base IS NULL AND NOT EXISTS
+  (SELECT 1 FROM whole_bodies w WHERE w.hash = c.hash)), 0) FROM
+  (SELECT DISTINCT request_body AS hash FROM exchanges WHERE request_body IS NOT NULL) b
+  JOIN content c ON c.hash = b.hash WHERE c.location = 'blob'"""
+BLOB = re.compile(r"[0-9a-f]{62}(\.[0-9a-f]{64}\.delta)?")
+
+# What reading one body can say.
+SAME, UNREADABLE, WRONG, HIDDEN, NO_ANSWER = "same", "unreadable", "wrong", "hidden", "no answer"
+
+Body = collections.namedtuple("Body", "size calls")  # calls: some request ids that sent it
+
+
+def short(path):
+    """A path with the home folder written as ~."""
+    home = str(pathlib.Path.home())
+    text = str(path)
+    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+
+
+# --- the store and the copy ---------------------------------------------------------------
+
+
+def find_store(service=None):
+    """The folder of the database the installed gateway has open. No guess from a config or a
+    default place: either could name another store without a word."""
+    hint = "; start it, or name the store with --store"
+    try:
+        service = service or (uc.Launchd() if sys.platform == "darwin" else uc.Systemd())
+        pid = service.pid()
+        if not pid:
+            raise Stop("the installed gateway's login service does not run" + hint)
+        found = {os.path.dirname(f) for f in service.open_files(pid) if os.path.basename(f) == "gateway.db"}
+    except OSError as e:
+        raise Stop(f"the installed gateway could not be asked for its store ({e.strerror}){hint}") from None
+    if len(found) != 1:
+        raise Stop(f"the installed gateway has {len(found)} stores open, not one; name the store with --store")
+    return pathlib.Path(found.pop())
+
+
+def walk_blobs(store):
+    """(path from the store, size) of every file of blobs/. A file or folder that goes away while
+    this looks is left out: a cleanup or the conversion of a running gateway removes files."""
+    todo = ["blobs"]
+    while todo:
+        folder = todo.pop()
+        try:
+            with os.scandir(os.path.join(store, folder)) as entries:
+                for e in entries:
+                    rel = os.path.join(folder, e.name)
+                    try:
+                        if e.is_symlink():
+                            raise Stop("the store's blobs folder holds a link; this script does not copy through links")
+                        if e.is_dir():
+                            todo.append(rel)
+                        else:
+                            yield rel, e.stat().st_size
+                    except FileNotFoundError:
+                        pass
+        except FileNotFoundError:
+            pass
+
+
+def size_of(path):
+    try:
+        return os.path.getsize(path)
+    except FileNotFoundError:
+        return 0
+
+
+def sizes(store):
+    """(bytes of the blob files, bytes of the database with its -wal)."""
+    return (sum(n for _, n in walk_blobs(store)),
+            size_of(os.path.join(store, "gateway.db")) + size_of(os.path.join(store, "gateway.db-wal")))
+
+
+def copy_database(src, dst):
+    """SQLite's backup of src/gateway.db to dst/gateway.db.
+
+    The source is opened mode=ro: no statement can write it. On a store in WAL mode a reader still
+    notes its place in gateway.db-shm, and may make that file and an empty -wal when they are not
+    there. When there is no -wal at all, no process has the database open and all of it is in
+    gateway.db, so it is opened immutable=1, which creates nothing; if a gateway started meanwhile,
+    the copy is made again the ordinary way.
+    """
+    db, wal = src / "gateway.db", src / "gateway.db-wal"
+    if not wal.exists():
+        before = os.stat(db)
+        backup(db, dst / "gateway.db", source_query(src))
+        after = os.stat(db)
+        if not wal.exists() and (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size):
+            return
+        os.unlink(dst / "gateway.db")
+    backup(db, dst / "gateway.db", "?mode=ro")
+
+
+def source_query(store):
+    """How to open the source's database so that as little as can be is written: see
+    copy_database."""
+    return "?mode=ro" if (store / "gateway.db-wal").exists() else "?mode=ro&immutable=1"
+
+
+def backup(src, dst, query):
+    a = sqlite3.connect(src.as_uri() + query, uri=True, timeout=60, isolation_level=None)
+    b = None
+    try:
+        # The read transaction holds one state of the database for the whole backup, so the writes
+        # of a running gateway do not start it again from the first page.
+        a.execute("BEGIN")
+        a.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        b = sqlite3.connect(str(dst))
+        told = [time.monotonic()]
+
+        def progress(_, remaining, pages):
+            if time.monotonic() - told[0] > TELL:
+                told[0] = time.monotonic()
+                say(f"  database: {100 * (pages - remaining) // max(pages, 1)} %")
+
+        a.backup(b, pages=2000, progress=progress)
+    finally:
+        if b:
+            b.close()
+        a.close()
+    os.chmod(dst, 0o600)
+
+
+class Files:
+    """Copies files of the source, as clones where the file system can. Never a hard link: the
+    copy must share nothing that either side can change."""
+
+    def __init__(self, src, dst):
+        self.src, self.dst, self.clones = src, dst, True
+
+    def copy(self, rel):
+        """False when the source file is not there (any more)."""
+        a, b = os.path.join(self.src, rel), os.path.join(self.dst, rel)
+        if os.path.exists(b):
+            return True
+        os.makedirs(os.path.dirname(b), mode=0o700, exist_ok=True)
+        try:
+            if self.clones:
+                if uc.clone(a, b):
+                    return True
+                self.clones = not os.path.exists(a)  # gone says nothing about clones
+            with open(a, "rb") as f, open(b, "xb") as g:
+                shutil.copyfileobj(f, g, 4 << 20)
+        except FileNotFoundError:
+            return False
+        return True
+
+
+def copy_blobs(files):
+    entries = list(walk_blobs(files.src))
+    total, done, told = sum(n for _, n in entries), 0, time.monotonic()
+    os.makedirs(os.path.join(files.dst, "blobs"), mode=0o700, exist_ok=True)
+    for i, (rel, n) in enumerate(entries):
+        files.copy(rel)
+        done += n
+        if i % 100 == 0 and shutil.disk_usage(files.dst).free < uc.FLOOR:
+            raise Stop(f"less than {size(uc.FLOOR)} is left on the disk")
+        if time.monotonic() - told > TELL:
+            told = time.monotonic()
+            say(f"  files: {size(done)} of {size(total)}")
+    return len(entries)
+
+
+def blob_path(digest, base=None):
+    name = digest[2:] + (f".{base}.delta" if base else "")
+    return os.path.join("blobs", digest[:2], name)
+
+
+def catch_up(files):
+    """A gateway that runs on the source may have made a body smaller, or been upgraded, between
+    the copy of the database and that of its files: a row of the copy still asks for the whole
+    file, which is gone. Such a row is brought to the source's present form. The copy must have
+    this checkout's schema. Returns how many rows that were, and how many bodies the source has a
+    file for that the copy could not be given."""
+    copy = sqlite3.connect(os.path.join(files.dst, "gateway.db"))
+    source, converted = None, False
+    moved = short = 0
+    try:
+        wanted = copy.execute("SELECT hash, base FROM content WHERE location = 'blob'").fetchall()
+        for digest, base in wanted:
+            if os.path.exists(os.path.join(files.dst, blob_path(digest, base))):
+                continue
+            if not source:  # opened only when a file is missing
+                source = sqlite3.connect((files.src / "gateway.db").as_uri() + source_query(files.src),
+                                         uri=True, timeout=30)
+                converted = "base" in [r[1] for r in source.execute("PRAGMA table_info(content)")]
+            now = source.execute("SELECT base FROM content WHERE hash = ?", (digest,)).fetchone() \
+                if converted else (None,)
+            if not now:
+                continue  # a cleanup removed it from the source
+            full = now[0] and blob_path(now[0])
+            if (full and copy.execute("SELECT 1 FROM content WHERE hash = ? AND base IS NULL", (now[0],)).fetchone()
+                    and (os.path.exists(os.path.join(files.dst, full)) or files.copy(full))
+                    and files.copy(blob_path(digest, now[0]))):
+                copy.execute("UPDATE content SET base = ? WHERE hash = ?", (now[0], digest))
+                moved += 1
+            elif os.path.exists(os.path.join(files.src, blob_path(digest, now[0]))):
+                short += 1
+        copy.commit()
+    finally:
+        if source:
+            source.close()
+        copy.close()
+    return moved, short
+
+
+# --- the bodies ---------------------------------------------------------------------------
+
+
+def list_bodies(copy):
+    """Every request body a call of the copy names, and the calls (request id to body)."""
+    bodies, calls = {}, {}
+    rows = uc.ask_db(copy, "SELECT e.request_id, e.request_body, c.size FROM exchanges e "
+                           "LEFT JOIN content c ON c.hash = e.request_body WHERE e.request_body IS NOT NULL "
+                           "ORDER BY e.started_at DESC")
+    for call, digest, n in rows:
+        calls[call] = digest
+        body = bodies.setdefault(digest, Body(n, []))
+        if len(body.calls) < 5:
+            body.calls.append(call)
+    return bodies, calls
+
+
+def judge(code, out, digest, n):
+    """What the output of `gateway dump -raw` says about the request body."""
+    if code != 0:
+        return HIDDEN if b"exchange not found" in out else NO_ANSWER
+    start = out.find(b"\n") + 1  # after the line of the call
+    end = out.find(b"\n", start)
+    title = out[start:end]
+    if not start or end < 0 or not title.startswith(b"== request body"):
+        return NO_ANSWER
+    if title == b"== request body (content unavailable)":
+        return UNREADABLE
+    if n is None:
+        return NO_ANSWER
+    body, rest = out[end + 1:end + 1 + n], out[end + 1 + n:]
+    after = b"== response body"
+    if not (rest.startswith(b"\n" + after) or (rest.startswith(after) and (not body or body.endswith(b"\n")))):
+        return WRONG
+    return SAME if hashlib.sha256(body).hexdigest() == digest else WRONG
+
+
+def read_body(gateway, digest, body):
+    result = HIDDEN
+    for call in body.calls:
+        done = subprocess.run([*gateway.command("dump"), "-raw", call], env=gateway.env, cwd=gateway.folder,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=300, start_new_session=True)
+        result = judge(done.returncode, done.stdout, digest, body.size)
+        if result != HIDDEN:  # a call a cleanup has marked: another one may have the same body
+            break
+    return result
+
+
+def read_bodies(gateway, bodies, when):
+    """Reads every body through `gateway dump -raw`, the one command that gives the exact bytes
+    of a stored body, a few at a time. Only the verdict of each is kept."""
+    results, told = {}, time.monotonic()
+    pool = concurrent.futures.ThreadPoolExecutor(min(4, os.cpu_count() or 1))
+    try:
+        jobs = {pool.submit(read_body, gateway, d, b): d for d, b in bodies.items()}
+        for job in concurrent.futures.as_completed(jobs):
+            try:
+                results[jobs[job]] = job.result()
+            except subprocess.TimeoutExpired:
+                results[jobs[job]] = NO_ANSWER
+            if time.monotonic() - told > TELL:
+                told = time.monotonic()
+                say(f"  read {when}: {len(results):,} of {len(bodies):,}")
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    return results
+
+
+# --- the throwaway gateway ----------------------------------------------------------------
+
+
+class Gateway:
+    """The checkout's gateway with a config and a HOME of its own, in folder."""
+
+    def __init__(self, folder, copy):
+        self.folder, self.copy = folder, copy
+        self.binary, self.config = folder / "gateway", folder / "config.yaml"
+        self.log = folder / "gateway.log"
+        self.process = None
+        for name in ("home", "tmp"):
+            (folder / name).mkdir(mode=0o700)
+        # Nothing of this shell's environment: no GATEWAY_*, XDG_* or ANTHROPIC_*.
+        self.env = {"HOME": str(folder / "home"), "TMPDIR": str(folder / "tmp"), "PATH": uc.SYSTEM_PATH, "LC_ALL": "C"}
+        # Port 0 is a free port. No page, no effect sensors, no cleanup by age, and an upstream
+        # that nothing listens on: this gateway has no work but the store.
+        self.config.write_text(
+            'listen_addr: "127.0.0.1:0"\n'
+            "upstreams:\n  anthropic:\n    base_url: \"http://127.0.0.1:9\"\n"
+            f"capture:\n  dir: {json.dumps(str(copy))}\n"
+            "ui:\n  enabled: false\n"
+            "effects:\n  enabled: false\n")
+
+    def build(self):
+        say("building the gateway of this checkout")
+        go = shutil.which("go")
+        if not go:
+            raise Stop("go is not installed: https://go.dev/doc/install")
+        done = uc.run([go, "build", "-o", self.binary, "./cmd/gateway"], 900, cwd=REPO)
+        if done.code:
+            raise Stop("the build failed: " + done.err.strip()[-400:])
+
+    def command(self, name):
+        return [str(self.binary), name, "-config", str(self.config)]
+
+    def upgrade(self):
+        """Brings the copy to this checkout's schema without a conversion: a dry run of a cleanup
+        opens the store for writing and deletes nothing. The bodies can then be read as they are,
+        with no gateway running that could change them."""
+        done = uc.run([*self.command("prune"), "--older-than", "36500d", "--dry-run", "--json"], 1800,
+                      env=self.env, cwd=self.folder)
+        try:
+            doc = json.loads(done.out)
+        except ValueError:
+            raise Stop("the new gateway could not open the copy") from None
+        if doc.get("error") or not doc.get("store_found"):
+            code = (doc.get("error") or {}).get("code", "no store")
+            raise Stop(f"the new gateway could not open the copy ({code}); is the store from a newer gateway?")
+
+    def start(self):
+        with open(self.log, "ab") as log, signals:  # no signal between the start and the note of it
+            self.process = subprocess.Popen([str(self.binary), "-config", str(self.config)], env=self.env,
+                                            cwd=self.folder, stdin=subprocess.DEVNULL, stdout=log,
+                                            stderr=log, start_new_session=True)
+
+    def lines(self):
+        """The messages of its log: fixed texts of the gateway, and their levels."""
+        out = []
+        try:
+            with open(self.log, "rb") as f:
+                for line in f:
+                    try:
+                        entry = json.loads(line)
+                        out.append((entry.get("level"), entry.get("msg", "")))
+                    except (ValueError, AttributeError):
+                        pass
+        except FileNotFoundError:
+            pass
+        return out
+
+    def stop(self):
+        p = self.process
+        if not p or p.poll() is not None:
+            return
+        p.terminate()
+        try:
+            p.wait(60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def convert(gateway, stall):
+    """Runs the gateway until the conversion is over. Returns how it ended, "" when well."""
+    say("starting it on the copy; the conversion begins 45 s after the start")
+    gateway.start()
+    best, moved, told, settled = -1, time.monotonic(), time.monotonic(), None
+    waits_disk = False
+    try:
+        while True:
+            lines = [msg for _, msg in gateway.lines()]
+            try:
+                total, left = uc.ask_db(gateway.copy, NOT_LOOKED_AT)[0]
+            except sqlite3.OperationalError:
+                if signals.fired:
+                    raise Interrupted from None
+                total, left = 0, -1  # busy
+            now = time.monotonic()
+            if left >= 0 and total - left > best:
+                best, moved = total - left, now
+            if any(m == "older calls were made smaller" for m in lines):
+                return ""
+            if any(m.startswith("making older calls smaller stopped") for m in lines):
+                return "the gateway gave the conversion up"
+            if gateway.process.poll() is not None:
+                errors = [msg for level, msg in gateway.lines() if level in ("error", "fatal")]
+                return "the gateway ended by itself" + (": " + errors[-1] if errors else "")
+            if left == 0:
+                settled = settled or now
+                if now - settled > SETTLED:
+                    return ""
+            if not waits_disk and any(m.startswith("making older calls smaller waits: the disk") for m in lines):
+                waits_disk = True
+                say("  it waits for disk: less than 1 GiB is free")
+            if now - moved > stall:
+                why = " while it waited for disk space" if waits_disk else ""
+                return f"no progress in {stall:.0f} s{why}, at {max(best, 0):,} of {total:,}"
+            if now - told > TELL and left >= 0:
+                told = now
+                say(f"  made smaller: {total - left:,} of {total:,}" + ("" if best > 0 else " (not begun)"))
+            time.sleep(0.5)
+    finally:
+        gateway.stop()
+
+
+# --- the checks ---------------------------------------------------------------------------
+# One function each: it gets what the run found and returns (passed, detail). A new check is a
+# new function and a line in CHECKS.
+
+
+def check_database(run):
+    answer = uc.ask_db(run.copy, "PRAGMA quick_check")
+    return answer == [("ok",)], "quick_check " + ("is ok" if answer == [("ok",)] else "found faults")
+
+
+def check_copy(run):
+    if run.short:
+        return False, f"{run.short:,} files of the store did not come with it; run the check again"
+    return True, "every file the store has for a body came with it"
+
+
+def check_conversion(run):
+    total, left = uc.ask_db(run.copy, NOT_LOOKED_AT)[0]
+    deltas = uc.ask_db(run.copy, "SELECT count(*) FROM content WHERE base IS NOT NULL")[0][0]
+    detail = f"{total - left:,} of {total:,} bodies in files looked at, {deltas:,} are deltas"
+    if run.conversion:
+        detail = f"{run.conversion}; {detail}"
+    return not run.conversion and left == 0, detail
+
+
+def check_bodies(run):
+    before, after = run.before, run.after
+    readable = [d for d, r in before.items() if r == SAME]
+    lost = [d for d in readable if after.get(d) != SAME]
+    unasked = sum(r == NO_ANSWER for r in before.values())
+    counts = collections.Counter(before.values())
+    detail = f"{len(readable) - len(lost):,} of {len(readable):,} read the same"
+    if counts[UNREADABLE] + counts[WRONG]:
+        detail += f"; {counts[UNREADABLE] + counts[WRONG]:,} could not be read before either (not counted)"
+    if counts[HIDDEN]:
+        detail += f"; {counts[HIDDEN]:,} belong to calls a cleanup is removing (not counted)"
+    if unasked:
+        detail += f"; {unasked:,} could not be asked for"
+    if lost:
+        detail += f"; {len(lost):,} lost, such as " + ", ".join(d[:12] for d in lost[:3])
+    nothing = bool(before) and not readable
+    if nothing:
+        detail += "; none could be read at all, so nothing was checked"
+    return not lost and not unasked and not nothing, detail
+
+
+def check_calls(run):
+    _, calls = list_bodies(run.copy)
+    changed = sum(calls.get(c) != d for c, d in run.calls.items())
+    return not changed, f"{len(run.calls) - changed:,} of {len(run.calls):,}"
+
+
+def check_deltas(run):
+    bad = uc.ask_db(run.copy, "SELECT count(*) FROM content d LEFT JOIN content f ON f.hash = d.base "
+                              "WHERE d.base IS NOT NULL AND (f.hash IS NULL OR f.base IS NOT NULL)")[0][0]
+    return not bad, f"{bad:,} deltas lean on something else" if bad else "none leans on a delta"
+
+
+CHECKS = [
+    ("the copy of the database is sound", check_database),
+    ("the copy is whole", check_copy),
+    ("the old request bodies were made smaller", check_conversion),
+    ("every request body reads the same", check_bodies),
+    ("every call still names its body", check_calls),
+    ("every delta stands on a full copy", check_deltas),
+]
+
+
+# --- the run ------------------------------------------------------------------------------
+
+
+class Run:
+    def __init__(self, args):
+        self.args = args
+        self.store = self.folder = self.copy = self.gateway = None
+        self.calls, self.before, self.after = {}, {}, {}
+        self.conversion = ""
+        self.short = 0
+
+    def plan(self):
+        """Everything that can be found out before anything is made."""
+        store = self.args.store or find_store()
+        self.store = pathlib.Path(store).resolve()
+        if not (self.store / "gateway.db").is_file():
+            raise Stop(f"there is no gateway.db in {short(self.store)}")
+        if (self.store / "gateway.db").is_symlink() or (self.store / "blobs").is_symlink():
+            raise Stop("the store's database or blobs folder is a link; this script does not copy through links")
+        parent = self.args.work or self.store.parent
+        if not self.args.work and not os.access(parent, os.W_OK):
+            parent = pathlib.Path.home()
+        self.parent = pathlib.Path(parent).resolve()
+        if self.parent == self.store or self.store in self.parent.parents:
+            raise Stop("the folder for the copy is inside the store")
+        if not self.parent.is_dir():
+            raise Stop(f"{short(self.parent)} is not a folder")
+        blobs, database = sizes(self.store)
+        need, free = blobs + database + uc.SPARE, shutil.disk_usage(self.parent).free
+        if free < need:
+            raise Stop(f"not enough room in {short(self.parent)}: the copy needs {size(blobs + database)} and "
+                       f"{size(uc.SPARE)} must stay free, but only {size(free)} is free")
+        say(f"store: {short(self.store)} ({size(blobs + database)})")
+        say(f"It will copy it into a new folder in {short(self.parent)}, build the gateway of this checkout,")
+        say("run that on the copy until the old request bodies are smaller, compare every request body,")
+        say("and remove the copy. The store itself and the installed gateway are left alone.")
+        self.ask()
+
+    def ask(self):
+        if self.args.yes:
+            return
+        if not sys.stdin.isatty():
+            raise Stop("there is no terminal to ask in: pass --yes to go on without asking")
+        try:
+            answer = input("Go on? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            raise Stop("nothing was done")
+
+    def make(self):
+        with signals:  # no signal between the making of the folder and the note of it
+            self.folder = pathlib.Path(tempfile.mkdtemp(prefix=PREFIX, dir=self.parent))
+
+    def work(self):
+        self.copy = self.folder / "store"
+        self.copy.mkdir(mode=0o700)
+        self.gateway = Gateway(self.folder, self.copy)
+        self.gateway.build()  # first: a checkout that does not build costs no copy
+        say("copying the database")
+        copy_database(self.store, self.copy)
+        say("copying the files")
+        files = Files(self.store, self.copy)
+        copy_blobs(files)
+        self.gateway.upgrade()
+        moved, self.short = catch_up(files)
+        say("copied, " + ("as copy-on-write clones" if files.clones else "byte by byte")
+            + (f"; {moved:,} bodies were made smaller by the running gateway meanwhile" if moved else ""))
+        self.size_before = sizes(self.copy)
+        bodies, self.calls = list_bodies(self.copy)
+        say(f"reading {len(bodies):,} request bodies as they are now")
+        self.before = read_bodies(self.gateway, bodies, "before")
+        self.conversion = convert(self.gateway, self.args.stall)
+        self.size_after = sizes(self.copy)
+        say("reading them again")
+        self.after = read_bodies(self.gateway, bodies, "after")
+
+    def report(self):
+        failed = 0
+        say()
+        for name, check in CHECKS:
+            ok, detail = check(self)
+            failed += not ok
+            say(("pass  " if ok else "FAIL  ") + f"{name}: {detail}")
+        (blobs, database), (new_blobs, new_database) = self.size_before, self.size_after
+        say(f"files: {size(blobs)} before, {size(new_blobs)} after; database: {size(database)} before, "
+            f"{size(new_database)} after")
+        return failed
+
+    def clear(self):
+        if self.gateway:
+            self.gateway.stop()
+        if self.folder:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            if self.folder.exists():
+                say(f"FAIL  the copy could not be removed: remove {short(self.folder)} yourself")
+                return False
+        return True
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--store", type=pathlib.Path, help="the folder that holds gateway.db")
+    parser.add_argument("--work", type=pathlib.Path, help="the copy is made in a new folder inside this one")
+    parser.add_argument("--yes", action="store_true", help="do not ask")
+    parser.add_argument("--stall", type=float, default=STALL, help="seconds without progress before it gives up")
+    run = Run(parser.parse_args(argv))
+    signals.listen()
+    started, code, failed = time.monotonic(), 0, 0
+    try:
+        run.plan()
+        run.make()
+        run.work()
+        failed = run.report()
+        code = 1 if failed else 0
+    except BaseException as e:  # whatever ends it, the copy goes
+        code = 1 if run.folder else 2
+        if isinstance(e, (Interrupted, KeyboardInterrupt)) or signals.fired:
+            code = 130
+            say("\ninterrupted")
+        elif isinstance(e, Stop):
+            failed = 1 if run.folder else 0
+            say(("FAIL  " if run.folder else "") + str(e))
+        elif isinstance(e, (OSError, sqlite3.Error)):
+            failed = 1
+            # The number and the text of the system, never the path it names.
+            say("FAIL  stopped: " + (getattr(e, "strerror", None) or str(e)))
+        else:
+            raise
+    finally:
+        signals.ignore()
+        if not run.clear():
+            code = code or 1
+    if run.folder:
+        say(f"time: {(time.monotonic() - started) / 60:.1f} minutes; the copy is removed")
+        if code != 130:
+            say("PASS" if code == 0 else f"{max(failed, 1)} FAILED")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
