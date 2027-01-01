@@ -3,16 +3,19 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/brutally-honest/llm-gateway/internal/core"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
@@ -21,6 +24,8 @@ type model struct {
 	rng      *rand.Rand
 	sessions []*modelSession
 	n        int
+	shared   int // calls that shared when they were stored
+	talks    map[*chat]*convo
 }
 
 type modelSession struct {
@@ -33,6 +38,35 @@ type modelSession struct {
 type modelCall struct {
 	id   string
 	body []byte
+	list []store.EventRow
+}
+
+// talkOf is the message list that goes with a chat, and edited a list as a client resends it:
+// the last message has a mark that moves.
+func (m *model) talkOf(c *chat) *convo {
+	if m.talks == nil {
+		m.talks = map[*chat]*convo{}
+	}
+	if m.talks[c] == nil {
+		m.talks[c] = &convo{rng: m.rng, id: fmt.Sprintf("t%d", len(m.talks))}
+		for range 3 + m.rng.IntN(20) {
+			m.talks[c].turn()
+		}
+	}
+	return m.talks[c]
+}
+
+func edited(evs []core.Event, at int) []core.Event {
+	out := slices.Clone(evs)
+	for i := at; i >= 0; i-- {
+		if m := out[i].Message; m != nil && m.Source == core.SourceRequestHistory {
+			e := *m
+			e.Role += " marked"
+			out[i].Message = &e
+			break
+		}
+	}
+	return out
 }
 
 // TestDelta_RandomOrder runs calls, subagents, retries, conversions, cleanups, lost files and
@@ -82,12 +116,43 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 			return nil
 		})
 	}
-	store1 := func(ss *modelSession, b []byte) {
+	store1 := func(ss *modelSession, b []byte, c *chat) {
 		m.n++
 		id := fmt.Sprintf("c%d", m.n)
-		ss.last = now
-		send(t, s, id, ss.key, now, b)
-		ss.calls = append(ss.calls, modelCall{id, b})
+		at := now
+		if m.rng.IntN(6) == 0 { // stored later than a call that started after it
+			at = now.Add(-time.Duration(m.rng.IntN(300)) * time.Minute)
+		}
+		if at.After(ss.last) || len(ss.calls) == 0 {
+			ss.last = at
+		}
+		send(t, s, id, ss.key, at, b)
+		call := modelCall{id: id, body: b}
+		if c != nil && m.rng.IntN(15) > 0 { // now and then a call is never parsed
+			talk := m.talkOf(c)
+			if m.rng.IntN(20) == 0 {
+				talk.history = talk.history[:talk.turnAt(len(talk.history)/2)]
+			}
+			for range m.rng.IntN(3) {
+				talk.turn()
+			}
+			evs := talk.call(json.RawMessage(`"system"`), json.RawMessage(`[]`))
+			evs = edited(evs, len(evs)-3)
+			if m.rng.IntN(15) == 0 {
+				evs = edited(evs, m.rng.IntN(len(evs)-2))
+			}
+			if m.rng.IntN(25) == 0 { // cut short
+				evs = evs[:len(evs)-2]
+			}
+			if m.rng.IntN(30) == 0 {
+				s.ForgetListsForTest()
+			}
+			call.list = saveList(t, s, id, evs)
+			if src, _ := sourceOf(t, db, id); src != "" {
+				m.shared++
+			}
+		}
+		ss.calls = append(ss.calls, call)
 	}
 	check := func(all bool) {
 		r, err := store.OpenReader(dir)
@@ -107,6 +172,7 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 				if got, err := r.Content(ex.RequestBody); err != nil || !bytes.Equal(got, c.body) {
 					t.Fatalf("seed %d: call %s: %d bytes, %v; want %d", seed, c.id, len(got), err, len(c.body))
 				}
+				sameList(t, r, c.id, c.list)
 			}
 		}
 	}
@@ -128,7 +194,7 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 			if m.rng.IntN(25) == 0 { // recorded whole, as an old version did
 				key := ss.key
 				ss.key = ""
-				store1(ss, c.next())
+				store1(ss, c.next(), nil)
 				ss.key = key
 				if _, err := db.Exec(`UPDATE exchanges SET session_key = ? WHERE session_key IS NULL`, key); err != nil {
 					t.Fatal(err)
@@ -139,12 +205,12 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 				}
 				continue
 			}
-			store1(ss, c.next())
+			store1(ss, c.next(), c)
 		case op < 78: // a retry, or the same body in another session
 			from := m.sessions[m.rng.IntN(len(m.sessions))]
 			to := m.sessions[m.rng.IntN(len(m.sessions))]
 			if len(from.calls) > 0 {
-				store1(to, from.calls[m.rng.IntN(len(from.calls))].body)
+				store1(to, from.calls[m.rng.IntN(len(from.calls))].body, from.chats[0])
 			}
 		case op < 86:
 			stopAt()
@@ -163,6 +229,22 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 			}
 			if err != nil {
 				reopen()
+				for _, ss := range m.sessions { // some are used again while they are deleted
+					marked := count(t, db, `SELECT COUNT(*) FROM prune_marks WHERE session_key = ?`, ss.key) > 0
+					if m.rng.IntN(3) > 0 || !marked && m.rng.IntN(3) > 0 {
+						continue
+					}
+					if marked || count(t, db, `SELECT COUNT(*) FROM exchanges WHERE session_key = ?`, ss.key) == 0 {
+						ss.calls = nil // hidden from now on, or gone already
+					}
+					was := now
+					now = cut.Add(time.Duration(301+m.rng.IntN(300)) * time.Minute)
+					for range 1 + m.rng.IntN(3) {
+						c := ss.chats[m.rng.IntN(len(ss.chats))]
+						store1(ss, c.next(), c)
+					}
+					now = was
+				}
 				if _, err := s.Prune(t.Context(), cut, store.PruneOptions{}); err != nil {
 					t.Fatal(err)
 				}
@@ -182,7 +264,7 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 			}
 			c := ss.calls[m.rng.IntN(len(ss.calls))]
 			_ = os.Remove(rowFile(dir, db, sum(c.body)))
-			store1(ss, c.body)
+			store1(ss, c.body, ss.chats[0])
 		default:
 			reopen()
 		}
@@ -193,6 +275,9 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	check(true)
+	if m.shared < steps/10 {
+		t.Errorf("seed %d: only %d calls shared", seed, m.shared)
+	}
 	convert(t, s)
 	check(true)
 	prune(t, s, 36500)

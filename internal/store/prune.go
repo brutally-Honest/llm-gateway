@@ -421,7 +421,8 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 	if p.Interrupted, err = s.interrupted(ctx, conn); err != nil {
 		return fail(err)
 	}
-	// Every hash the going rows refer to. Snapshot rows go with a session that has no rows
+	// Every hash the going rows refer to. A call's shared rows are rows of another call of its
+	// session, which goes or stays with it (lists.go). Snapshot rows go with a session that has no rows
 	// left, which every listed session is.
 	if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_refs (h) SELECT h FROM (
 		SELECT e.request_body AS h FROM temp.plan_calls pc JOIN exchanges e ON e.request_id = pc.id
@@ -898,9 +899,25 @@ func (c pruneConn) deleteMarked(ctx context.Context, id SessionIdent, n *pruneCo
 	found := 0
 
 	var calls []string
-	if err := scanRows(ctx, c, `SELECT request_id FROM exchanges WHERE `+who+` AND `+exchangeAt("exchanges")+` < ?4
-		ORDER BY started_at LIMIT ?5`, args, &calls); err != nil {
+	// Newest first, so a call goes after those that share its list, which started later. One
+	// that is still shared from is passed over, whatever its time: it is listed again when the
+	// calls that share it are gone. Equal times need no rule for that; rowid makes them fixed.
+	covered := `SELECT request_id FROM exchanges WHERE ` + who + ` AND ` + exchangeAt("exchanges") + ` < ?4 AND `
+	if err := scanRows(ctx, c, covered+`NOT `+sharedFrom+` ORDER BY started_at DESC, rowid DESC LIMIT ?5`, args, &calls); err != nil {
 		return false, err
+	}
+	if len(calls) == 0 {
+		// Left are at most calls that a call the mark does not cover shares from. Recording never
+		// makes one (shareList takes nothing that is marked); should there be one, the call that
+		// stays gets its own rows first.
+		var held string
+		err := c.QueryRowContext(ctx, covered+sharedFrom+` ORDER BY started_at DESC, rowid DESC LIMIT 1`, args[:4]...).Scan(&held)
+		if err == nil {
+			return false, c.endShares(ctx, held)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
 	}
 	found += len(calls)
 	for k, rid := range calls {
@@ -1005,7 +1022,24 @@ func scanRows[T any](ctx context.Context, c interface {
 // (200 at a time took up to half a second on the realistic benchmark).
 const pruneCallEvents = 32
 
-// deleteCall deletes one call of a marked session, queueing every hash it refers to: its
+// sharedFrom is the condition that another call shares from the exchanges row (lists.go).
+const sharedFrom = `EXISTS (SELECT 1 FROM event_shares s WHERE s.source = exchanges.request_id)`
+
+// endShares gives the next call that shares from id its own rows, one call a transaction: a
+// list can be thousands of rows.
+func (c pruneConn) endShares(ctx context.Context, id string) error {
+	var sharer string
+	err := c.QueryRowContext(ctx, `SELECT request_id FROM event_shares WHERE source = ? LIMIT 1`, id).Scan(&sharer)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list the calls that share from %s: %w", id, err)
+	}
+	return unshare(ctx, c, sharer)
+}
+
+// deleteCall deletes one call of a marked session, which no other shares from, queueing every hash it refers to: its
 // events pruneCallEvents at a time while the transaction's budget (from t0) lasts, at least
 // one chunk, then, once none is left, its index rows and the call. A call deep in a long
 // conversation has thousands of events, too many for one short transaction. Nothing shows
@@ -1042,6 +1076,10 @@ func (c pruneConn) deleteCall(ctx context.Context, id string, t0 time.Time, n *p
 	}
 	if _, err := c.ExecContext(ctx, `DELETE FROM event_content WHERE request_id = ?`, id); err != nil {
 		return false, fmt.Errorf("delete call rows: %w", err)
+	}
+	// The rows it shared stay with the call that has them; that call queues their content.
+	if _, err := c.ExecContext(ctx, `DELETE FROM event_shares WHERE request_id = ?`, id); err != nil {
+		return false, fmt.Errorf("delete call share: %w", err)
 	}
 	k, err := c.exec(ctx, `DELETE FROM exchanges WHERE request_id = ?`, id)
 	if err != nil {
@@ -1216,10 +1254,23 @@ func idArgs[T any](cutoff int64, ids []T) []any {
 }
 
 // deleteLooseExchanges deletes the listed calls with no session that still match the loose
-// condition, with their events, queueing their hashes first.
+// condition, with their events, queueing their hashes first. A call with no session has a full
+// list and nothing shares from it; should one, that call gets its own rows first.
 func (c pruneConn) deleteLooseExchanges(ctx context.Context, ids []string, cutoff int64, n *pruneCounts) error {
 	sel := `SELECT request_id FROM exchanges WHERE request_id IN (` + placeholders(len(ids)) + `) AND ` + looseExchangesWhere
 	args := idArgs(cutoff, ids)
+	var sharers []string
+	if err := scanRows(ctx, c, `SELECT request_id FROM event_shares WHERE source IN (`+sel+`)`, args, &sharers); err != nil {
+		return fmt.Errorf("list the calls that share: %w", err)
+	}
+	for _, id := range sharers {
+		if err := unshare(ctx, c, id); err != nil {
+			return err
+		}
+	}
+	if _, err := c.ExecContext(ctx, `DELETE FROM event_shares WHERE request_id IN (`+sel+`)`, args...); err != nil {
+		return fmt.Errorf("delete call shares: %w", err)
+	}
 	if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
 		SELECT request_body AS h FROM exchanges WHERE request_id IN (`+sel+`)
 		UNION SELECT response_body FROM exchanges WHERE request_id IN (`+sel+`)

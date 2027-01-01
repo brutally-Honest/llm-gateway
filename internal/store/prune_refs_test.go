@@ -119,6 +119,7 @@ type refsWorld struct {
 	s      *store.Store
 	n      int
 	needed map[string][]string // request id → hashes
+	lists  map[string][]store.EventRow
 }
 
 func (w *refsWorld) save(key string, at time.Time, evs []core.Event) string {
@@ -144,6 +145,10 @@ func (w *refsWorld) save(key string, at time.Time, evs []core.Event) string {
 		hs = append(hs, c.Hash)
 	}
 	w.needed[id] = hs
+	if w.lists == nil {
+		w.lists = map[string][]store.EventRow{}
+	}
+	w.lists[id] = wantList(id, stored)
 	return id
 }
 
@@ -203,6 +208,7 @@ func (w *refsWorld) check(dir string, db *sql.DB) {
 		if !kept[id] {
 			continue
 		}
+		sameList(w.t, r, id, w.lists[id])
 		for _, h := range hs {
 			needed[h] = true
 			if _, err := r.Content(h); err != nil {
