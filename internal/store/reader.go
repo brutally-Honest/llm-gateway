@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -24,6 +22,8 @@ type Reader struct {
 	path string
 	db   *sql.DB
 	dec  *zstd.Decoder // DecodeAll is safe for concurrent use
+	// afterRow, when set (tests only), runs between the read of a content row and its file's.
+	afterRow func()
 }
 
 // ExchangeRow is one stored exchange. A NULL column reads as "" (or nil for
@@ -242,18 +242,34 @@ func (r *Reader) contentCtx(ctx context.Context, hash string) ([]byte, error) {
 	if !validHash(hash) {
 		return nil, fmt.Errorf("store %s: content %q: %w", r.path, hash, ErrNotFound)
 	}
+	out, err := r.contentOnce(ctx, hash)
+	if errors.Is(err, ErrContentUnavailable) {
+		// The row may have changed its form between the read of the row and that of its file (a
+		// conversion, a cleanup): the row is read again, once.
+		out, err = r.contentOnce(ctx, hash)
+	}
+	return out, err
+}
+
+func (r *Reader) contentOnce(ctx context.Context, hash string) ([]byte, error) {
 	var (
 		size     int64
 		location string
 		data     []byte
+		base     sql.NullString
+		baseSize sql.NullInt64
 	)
-	err := r.db.QueryRowContext(ctx, `SELECT size, location, data FROM content WHERE hash = ?`, hash).
-		Scan(&size, &location, &data)
+	err := r.db.QueryRowContext(ctx, `SELECT c.size, c.location, c.data, c.base, b.size FROM content c
+		LEFT JOIN content b ON b.hash = c.base AND b.base IS NULL AND b.location = 'blob' WHERE c.hash = ?`, hash).
+		Scan(&size, &location, &data, &base, &baseSize)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("store %s: content %s: %w", r.path, hash, ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("store %s: content %s: %w", r.path, hash, err)
+	}
+	if r.afterRow != nil {
+		r.afterRow()
 	}
 	if location == "inline" {
 		if data == nil {
@@ -261,29 +277,13 @@ func (r *Reader) contentCtx(ctx context.Context, hash string) ([]byte, error) {
 		}
 		return data, nil
 	}
-	path := filepath.Join(r.dir, blobDirName, hash[:2], hash[2:])
-	compressed, err := os.ReadFile(path)
-	if err != nil {
-		// Permanent means a retry cannot succeed: the blob is not there, permission is
-		// denied, or the on-disk layout is wrong (ENOTDIR: a file where the blobs/xx
-		// directory should be; EISDIR: a directory at the blob path), plus the undecodable
-		// and wrong-size cases below. Those are "unavailable". Anything else (EIO, EMFILE,
-		// ELOOP ...) is a failed read that may pass: it stays a plain error, is retried
-		// and is cached nowhere.
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
-			errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.EISDIR) {
-			return nil, fmt.Errorf("blob %s: %w: %w", path, ErrContentUnavailable, err)
-		}
-		return nil, fmt.Errorf("blob %s: %w", path, err)
+	if !base.Valid {
+		return readFull(r.dir, r.dec, hash, size)
 	}
-	out, err := r.dec.DecodeAll(compressed, make([]byte, 0, size))
-	if err != nil {
-		return nil, fmt.Errorf("blob %s: %w: %w", path, ErrContentUnavailable, err)
+	if !baseSize.Valid || !validHash(base.String) {
+		return nil, fmt.Errorf("store %s: content %s: %w: its full copy is not one", r.path, hash, ErrContentUnavailable)
 	}
-	if int64(len(out)) != size {
-		return nil, fmt.Errorf("blob %s: %w: %d bytes, the row says %d", path, ErrContentUnavailable, len(out), size)
-	}
-	return out, nil
+	return readDelta(r.dir, r.dec, blobRef{hash, base.String}, size, baseSize.Int64)
 }
 
 // validHash reports whether h has the shape of a content key: sha256 in lowercase

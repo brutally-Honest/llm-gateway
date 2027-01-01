@@ -241,8 +241,8 @@ func assertNoTrash(t *testing.T, dir string, db *sql.DB) {
 			continue
 		}
 		parts := strings.Split(p, string(os.PathSeparator))
-		h := parts[len(parts)-2] + parts[len(parts)-1]
-		if _, ok := rows[h]; !ok && !strings.Contains(p, ".tmp-") {
+		h, _, _ := strings.Cut(parts[len(parts)-2]+parts[len(parts)-1], ".")
+		if _, ok := rows[h]; (!ok || p != rowFile(dir, db, h)) && !strings.Contains(p, ".tmp-") {
 			t.Errorf("blob file with no content row: %s", p)
 		}
 	}

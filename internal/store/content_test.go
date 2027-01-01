@@ -252,10 +252,31 @@ func assertEveryBlobRowHasFile(t *testing.T, dir string, db *sql.DB) {
 		if r.location != "blob" {
 			continue
 		}
-		if _, err := os.Stat(blobPath(dir, h)); err != nil {
+		if _, err := os.Stat(rowFile(dir, db, h)); err != nil {
 			t.Errorf("row %s points at a missing blob: %v", h, err)
 		}
 	}
+	// A delta leans on a full copy, never on a delta (spec 078 AC1).
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM content d WHERE d.base IS NOT NULL AND NOT EXISTS (
+		SELECT 1 FROM content f WHERE f.hash = d.base AND f.base IS NULL AND f.location = 'blob')`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d deltas do not lean on a full copy (%v)", n, err)
+	}
+}
+
+// baseOf is the full copy the row of h leans on, "" for a full copy.
+func baseOf(db *sql.DB, h string) string {
+	var base sql.NullString
+	_ = db.QueryRow(`SELECT base FROM content WHERE hash = ?`, h).Scan(&base)
+	return base.String
+}
+
+// rowFile is the one file the blob row of h names.
+func rowFile(dir string, db *sql.DB, h string) string {
+	if b := baseOf(db, h); b != "" {
+		return store.DeltaPathForTest(dir, h, b)
+	}
+	return blobPath(dir, h)
 }
 
 func TestStore_SmallContentInline(t *testing.T) {

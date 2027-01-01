@@ -3,7 +3,9 @@
 ## Decisions
 - **D1** (2027-01-01) — Deltas use zstd `SpeedBetterCompression` with the full copy as raw dictionary. The
   default level keeps 128 K positions, so it forgets most of a large dictionary: a 5.4 MB body gave a
-  2.17 MB delta there and 35 KB here, in 25 ms against 39 ms for a whole copy.
+  2.17 MB delta there and 35 KB here, in 25 ms against 39 ms for a whole copy. Up to 1 MiB for both together the
+  default level is used: there it is as small, in half the time (1.25 MB body: 37 KB in 7 ms, 33 KB in
+  11 ms).
 - **D2** (2027-01-01) — A full copy and a body above 16 MiB together are not paired; the body is stored
   whole. The window is then 16 MiB at most and one encode allocates about 24 MB. Above that this level
   forgets too (12 MB body: 779 KB) and the window doubles. One recording encode runs at a time.

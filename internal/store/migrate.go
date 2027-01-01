@@ -260,6 +260,18 @@ CREATE TABLE session_files (
   PRIMARY KEY (principal_id, client, session_key, agent_id)
 ) WITHOUT ROWID;
 `,
+
+	// 10: request bodies as deltas (spec 078). base is the full copy a delta leans on; NULL, as on
+	// every older row, is a full copy, so no row is rewritten. whole_bodies holds the request
+	// bodies that stay whole: a request body in a file with no base and no row here was stored
+	// before this step and not looked at yet.
+	`
+ALTER TABLE content ADD COLUMN base TEXT REFERENCES content(hash);
+CREATE INDEX content_base ON content(base) WHERE base IS NOT NULL;
+CREATE TABLE whole_bodies (
+  hash TEXT PRIMARY KEY REFERENCES content(hash) ON DELETE CASCADE
+) WITHOUT ROWID;
+`,
 }
 
 // migrate brings the database to len(migrations) inside one BEGIN IMMEDIATE, so
