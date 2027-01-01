@@ -84,7 +84,10 @@ The forces that bound the choice:
 - **Easier.** Zero-ops local storage in one directory, readable with any SQLite tool.
   Identical parsed content (a resent message, the system prompt, the tools array) is
   stored once, whether inline or in a blob.
-- **Trade-off: raw storage grows quadratically.** Raw bodies are stored whole, for
+- **Trade-off: raw storage grows quadratically.** *(Replaced in part by
+  [ADR 0033](0033-request-bodies-as-deltas.md): from schema 10, a request body over 4 KiB is
+  stored as a delta against an earlier body of its session. The text below is kept as it was
+  written.)* Raw bodies are stored whole, for
   fidelity and re-parsing, and only parsed content is deduplicated. Each turn's
   request carries the whole conversation so far, so raw request storage grows
   quadratically with session length. zstd absorbs most of it; retention and pruning
