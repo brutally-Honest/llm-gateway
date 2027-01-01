@@ -11,6 +11,7 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -115,8 +116,9 @@ func encodeDelta(full, body []byte) ([]byte, error) {
 	return enc.EncodeAll(body, nil), nil
 }
 
-// applyDelta rebuilds a body of size bytes. The caller checks that it is the right one.
-func applyDelta(full, delta []byte, size int64) ([]byte, error) {
+// decodeDelta rebuilds the body hash from its delta and full copy. It returns the body only
+// when its size and hash are right.
+func decodeDelta(full, delta []byte, hash string, size int64) ([]byte, error) {
 	dec, err := zstd.NewReader(nil, zstd.WithDecoderDictRaw(deltaDictID, full), zstd.WithDecoderConcurrency(1),
 		zstd.WithDecoderLowmem(true), zstd.WithDecodeAllCapLimit(true))
 	if err != nil {
@@ -126,16 +128,6 @@ func applyDelta(full, delta []byte, size int64) ([]byte, error) {
 	out, err := dec.DecodeAll(delta, make([]byte, 0, size))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrContentUnavailable, err)
-	}
-	return out, nil
-}
-
-// decodeDelta rebuilds the body hash from its delta and full copy. It returns the body only
-// when its size and hash are right.
-func decodeDelta(full, delta []byte, hash string, size int64) ([]byte, error) {
-	out, err := applyDelta(full, delta, size)
-	if err != nil {
-		return nil, err
 	}
 	if int64(len(out)) != size || hashOf(out) != hash {
 		return nil, fmt.Errorf("%w: the rebuilt body is not the one that was stored", ErrContentUnavailable)
@@ -227,6 +219,18 @@ func (c *bodyCache) get(hash string) []byte {
 	return nil
 }
 
+func (c *bodyCache) drop(hash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, it := range c.items {
+		if it.hash == hash {
+			c.held -= len(it.data)
+			c.items = append(c.items[:i:i], c.items[i+1:]...)
+			return
+		}
+	}
+}
+
 func (c *bodyCache) put(hash string, data []byte) {
 	if len(data) > deltaMaxPair || c.get(hash) != nil {
 		return // never paired, or there already
@@ -276,12 +280,33 @@ type fullCopy struct {
 	size int64
 }
 
+// deltaBatch is what one write put on disk before any of its rows is there: many calls of a
+// session that is read from its file come in one write, and they lean on each other too.
+type deltaBatch struct {
+	fulls map[owner][]fullCopy // newest first
+	calls map[string]int       // deltas by their full copy
+	bytes map[string]int64
+	most  map[string]int64 // the largest of them
+}
+
+func newDeltaBatch() *deltaBatch {
+	return &deltaBatch{map[owner][]fullCopy{}, map[string]int{}, map[string]int64{}, map[string]int64{}}
+}
+
+func (b *deltaBatch) addFull(o owner, f fullCopy) { b.fulls[o] = append([]fullCopy{f}, b.fulls[o]...) }
+
+func (b *deltaBatch) addDelta(base string, size int64) {
+	b.calls[base]++
+	b.bytes[base] += size
+	b.most[base] = max(b.most[base], size)
+}
+
 // chooseFull picks the full copy for body among candidates, newest first: the usable one with
 // the longest common start, the newest of equals; one that is nearly whole in body ends the
 // search (D12). Usable means that it can be read, the two
 // fit in the window, and their common start and end cover half of the shorter one (D4). When
 // the group of the one it picks is closed there is none: body starts a new group. "" is none.
-func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy, body []byte, cache *bodyCache) (hash string, full []byte, err error) {
+func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy, body []byte, cache *bodyCache, batch *deltaBatch) (hash string, full []byte, err error) {
 	longest := -1
 	for _, c := range candidates {
 		if c.size+int64(len(body)) > int64(deltaMaxPair) {
@@ -310,7 +335,7 @@ func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy
 	if hash == "" {
 		return "", nil, nil
 	}
-	open, err := s.groupOpen(ctx, q, hash)
+	open, err := s.groupOpen(ctx, q, hash, batch)
 	if err != nil || !open {
 		return "", nil, err
 	}
@@ -319,8 +344,8 @@ func (s *Store) chooseFull(ctx context.Context, q queryer, candidates []fullCopy
 
 // groupOpen reports whether another delta may be stored against the full copy hash: fewer than
 // deltaGroup calls lean on it, their deltas add up to less than its stored size, and none is
-// half that size or more (D3, D9).
-func (s *Store) groupOpen(ctx context.Context, q queryer, hash string) (bool, error) {
+// half that size or more (D3, D9). batch adds those that have no row yet.
+func (s *Store) groupOpen(ctx context.Context, q queryer, hash string, batch *deltaBatch) (bool, error) {
 	fi, err := os.Stat(s.blobPath(hash))
 	if err != nil {
 		return false, nil
@@ -330,7 +355,10 @@ func (s *Store) groupOpen(ctx context.Context, q queryer, hash string) (bool, er
 		return false, fmt.Errorf("deltas of %s: %w", hash, err)
 	}
 	defer func() { _ = rows.Close() }()
-	calls, sum := 1, int64(0)
+	calls, sum := 1+batch.calls[hash], batch.bytes[hash]
+	if calls >= deltaGroup || sum >= fi.Size() || 2*batch.most[hash] >= fi.Size() {
+		return false, nil
+	}
 	for rows.Next() {
 		var h string
 		if err := rows.Scan(&h); err != nil {
@@ -377,9 +405,9 @@ func lastFullCopies(ctx context.Context, q queryer, o owner) ([]fullCopy, error)
 // writeNew puts a body no row names yet on disk, as a delta when its session has a full copy
 // for it, else whole. It returns the full copy's hash, "" when it is stored whole. Anything
 // that goes wrong on the way to a delta ends in a whole copy.
-func (s *Store) writeNew(ctx context.Context, c content) (base string, err error) {
+func (s *Store) writeNew(ctx context.Context, c content, batch *deltaBatch) (base string, err error) {
 	if c.owner.key != "" {
-		if base, err = s.writeDelta(ctx, c); err == nil && base != "" {
+		if base, err = s.writeDelta(ctx, c, batch); err == nil && base != "" {
 			return base, nil
 		}
 		if cerr := ctx.Err(); cerr != nil {
@@ -391,19 +419,25 @@ func (s *Store) writeNew(ctx context.Context, c content) (base string, err error
 	}
 	if c.owner.key != "" {
 		s.fulls.put(c.hash, c.data) // the next calls of its session lean on it
+		batch.addFull(c.owner, fullCopy{c.hash, int64(len(c.data))})
 	}
 	return "", nil
 }
 
-func (s *Store) writeDelta(ctx context.Context, c content) (base string, err error) {
+func (s *Store) writeDelta(ctx context.Context, c content, batch *deltaBatch) (base string, err error) {
 	candidates, err := lastFullCopies(ctx, s.db, c.owner)
-	if err != nil || len(candidates) == 0 {
+	if err != nil {
 		return "", err
 	}
+	candidates = append(slices.Clone(batch.fulls[c.owner]), candidates...)
+	if len(candidates) == 0 {
+		return "", nil
+	}
+	candidates = candidates[:min(len(candidates), deltaCandidates)]
 	// A few at a time: it bounds the memory, and a worker waits only for another worker.
 	s.deltaSlots <- struct{}{}
 	defer func() { <-s.deltaSlots }()
-	base, full, err := s.chooseFull(ctx, s.db, candidates, c.data, s.fulls)
+	base, full, err := s.chooseFull(ctx, s.db, candidates, c.data, s.fulls, batch)
 	if err != nil || base == "" {
 		return "", err
 	}
@@ -414,15 +448,21 @@ func (s *Store) writeDelta(ctx context.Context, c content) (base string, err err
 	if s.spoilDelta != nil {
 		delta = s.spoilDelta(delta)
 	}
-	// A whole copy is stored when the delta does not give the body back (D17).
-	if got, err := applyDelta(full, delta, int64(len(c.data))); err != nil || !bytes.Equal(got, c.data) {
-		return "", fmt.Errorf("delta of %s: it does not give the body back: %w", c.hash, errors.Join(err, ErrContentUnavailable))
-	}
-	if synced, err := s.writeFile(blobRef{c.hash, base}, delta); err != nil {
+	blob := blobRef{c.hash, base}
+	synced, err := s.writeFile(blob, delta)
+	if err != nil {
 		return "", err
-	} else if synced != nil {
+	}
+	// The proof, from both files as they are on the disk: the full copy may have been damaged since
+	// it was read into the cache. Without it the body is stored whole, while it is still here (D17).
+	if _, err := readDelta(s.dir, s.dec, blob, int64(len(c.data)), int64(len(full))); err != nil {
+		s.fulls.drop(base)
+		return "", err
+	}
+	if synced != nil {
 		s.warnNotSynced(c.hash, synced)
 	}
+	batch.addDelta(base, int64(len(delta)))
 	return base, nil
 }
 

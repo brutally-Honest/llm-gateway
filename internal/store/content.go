@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -60,6 +61,7 @@ func dedup(items []content) []content {
 // counted once as a whole. A cancelled context or a failed lookup still fails the whole write.
 func (s *Store) writeBlobs(ctx context.Context, items []content) (bases map[string]string, failed map[string]bool, err error) {
 	bases, failed = map[string]string{}, map[string]bool{}
+	batch := newDeltaBatch()
 	for _, c := range items {
 		if len(c.data) <= InlineMax {
 			continue
@@ -77,7 +79,7 @@ func (s *Store) writeBlobs(ctx context.Context, items []content) (bases map[stri
 		case exists:
 			werr = s.writeBlob(c)
 		default:
-			bases[c.hash], werr = s.writeNew(ctx, c)
+			bases[c.hash], werr = s.writeNew(ctx, c, batch)
 		}
 		if cerr := ctx.Err(); cerr != nil {
 			return bases, failed, cerr
@@ -162,11 +164,20 @@ func (s *Store) warnNotSynced(hash string, err error) {
 // tmpPrefix begins the name of a file still being written.
 const tmpPrefix = ".tmp-"
 
-// writeFile puts data at b's place: a temp file in the target directory, fsync, rename, then an
+// writeFile is placeFile, tried once more when the temp file was gone at the rename: the
+// clock jumped, as after a suspend, and a sweep took it for a leftover.
+func (s *Store) writeFile(b blobRef, data []byte) (notSynced, err error) {
+	if notSynced, err = s.placeFile(b, data); errors.Is(err, fs.ErrNotExist) {
+		return s.placeFile(b, data)
+	}
+	return notSynced, err
+}
+
+// placeFile puts data at b's place: a temp file in the target directory, fsync, rename, then an
 // fsync of the directory so the rename is durable before the row that references it. Two
 // workers writing the same file rename identical content over each other, which is
 // harmless. notSynced is the error of that last fsync: the file is in place and readable.
-func (s *Store) writeFile(b blobRef, data []byte) (notSynced, err error) {
+func (s *Store) placeFile(b blobRef, data []byte) (notSynced, err error) {
 	target := s.blobFile(b)
 	parent := filepath.Dir(target)
 	if s.fileFault != nil {

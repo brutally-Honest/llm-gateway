@@ -49,6 +49,8 @@ type Store struct {
 
 	fulls      *bodyCache    // recent full copies, for recording
 	deltaSlots chan struct{} // one value for each delta being encoded for recording
+	// stepConn is the connection of the transaction a pruneStep hook runs in (tests only).
+	stepConn *sql.Conn
 	// spoilDelta, when set (tests only), changes a delta after it was made.
 	spoilDelta func([]byte) []byte
 	converter

@@ -80,11 +80,14 @@ func (s *Store) ConvertProgress() ConvertProgress {
 	return ConvertProgress{}
 }
 
+// processStart is what lastWrite counts from, so a clock that is set back changes nothing.
+var processStart = time.Now()
+
 // recording notes that a write goes on; call the returned func when it ended.
 func (s *Store) recording() func() {
 	s.writes.Add(1)
 	return func() {
-		s.lastWrite.Store(time.Now().UnixNano())
+		s.lastWrite.Store(int64(time.Since(processStart)))
 		s.writes.Add(-1)
 	}
 }
@@ -134,6 +137,10 @@ type conversion struct {
 	res    ConvertResult
 	p      ConvertProgress
 	warned bool // the wait for space it is in is in the log
+
+	left    map[string]bool // bodies it skipped: two sessions can hold one
+	failed  error           // the last write that failed
+	failing int             // how many failed in a row
 }
 
 // ConvertBodies converts the old request bodies, newest sessions first and each session by
@@ -146,14 +153,17 @@ func (s *Store) ConvertBodies(ctx context.Context) (res ConvertResult, err error
 	start := time.Now()
 	// What a stop left: one look at the folder, also when nothing is left to convert.
 	if err := s.sweepOrphanBlobs(ctx, &PruneResult{}); err != nil {
-		return res, err
+		if ctx.Err() != nil {
+			return res, err
+		}
+		s.log.Warn("leftover files could not be removed", zap.Error(err)) // the bodies can still be converted
 	}
 	db, err := s.openRead()
 	if err != nil {
 		return res, err
 	}
 	defer func() { _ = db.Close() }()
-	c := &conversion{s: s, db: db, dec: s.dec, cache: &bodyCache{limit: convertCacheBytes}}
+	c := &conversion{s: s, db: db, dec: s.dec, cache: &bodyCache{limit: convertCacheBytes}, left: map[string]bool{}}
 	if c.p.Done, c.p.Total, err = bodyCounts(ctx, db); err != nil {
 		return res, fmt.Errorf("store %s: %w", s.path, err)
 	}
@@ -199,7 +209,22 @@ func (c *conversion) run(ctx context.Context) error {
 			return err
 		}
 	}
-	return c.loose(ctx)
+	if err := c.loose(ctx); err != nil {
+		return err
+	}
+	return c.failed // what it left because of it is tried again later
+}
+
+// notWritten leaves a body because of a write that failed, and goes on: one folder that
+// cannot be written must not keep all other bodies as they are. Three in a row end the run.
+func (c *conversion) notWritten(b oldBody, err error) error {
+	err = fmt.Errorf("store %s: convert: %w", c.s.path, err)
+	c.skip(b, err)
+	c.failed = err
+	if c.failing++; c.failing >= 3 {
+		return err
+	}
+	return nil
 }
 
 // oldBody is a request body of a session, as its row was when the session was listed.
@@ -240,11 +265,14 @@ func (c *conversion) session(ctx context.Context, o owner) error {
 	for _, b := range bodies {
 		whole := b.whole
 		if b.base == "" && !whole {
+			again := c.left[b.hash]
 			if whole, err = c.body(ctx, b, fulls); err != nil {
 				return err
 			}
-			c.p.Done++
-			c.publish()
+			if !again {
+				c.p.Done = min(c.p.Done+1, c.p.Total)
+				c.publish()
+			}
 		}
 		if whole {
 			fulls = append([]fullCopy{b.fullCopy}, fulls[:min(len(fulls), deltaCandidates-1)]...)
@@ -311,7 +339,7 @@ func (c *conversion) turn(ctx context.Context) error {
 		switch {
 		case c.s.cleaning.Load():
 			why = WaitCleanup
-		case c.s.writes.Load() > 0 || time.Since(time.Unix(0, c.s.lastWrite.Load())) < convertQuiet:
+		case c.s.writes.Load() > 0 || time.Since(processStart)-time.Duration(c.s.lastWrite.Load()) < convertQuiet:
 			why = WaitRecording
 		}
 		if c.p.Waiting != why {
@@ -358,7 +386,7 @@ func (c *conversion) convert(ctx context.Context, b oldBody, fulls []fullCopy) (
 		c.skip(b, err)
 		return false, nil
 	}
-	base, full, err := s.chooseFull(ctx, c.db, fulls, body, c.cache)
+	base, full, err := s.chooseFull(ctx, c.db, fulls, body, c.cache, newDeltaBatch())
 	if err != nil {
 		return false, fmt.Errorf("store %s: convert: %w", s.path, err)
 	}
@@ -380,9 +408,13 @@ func (c *conversion) convert(ctx context.Context, b oldBody, fulls []fullCopy) (
 	if err == nil {
 		err = notSynced // the old file goes because this one is safe
 	}
-	if err != nil {
-		return false, fmt.Errorf("store %s: convert: %w", s.path, err)
+	if errNoRoom(err) {
+		return false, err
 	}
+	if err != nil {
+		return false, c.notWritten(b, err)
+	}
+	c.failing = 0
 	if err := s.step("convert-written"); err != nil {
 		return false, err
 	}
@@ -422,7 +454,7 @@ func (c *conversion) convert(ctx context.Context, b oldBody, fulls []fullCopy) (
 		return false, err
 	}
 	if _, err := s.pruneTx(ctx, "convert-unlink", func(t pruneConn) error {
-		_, err := s.removeUnused(ctx, t, blobRef{hash: b.hash})
+		_, err := s.removeUnused(ctx, t, blobRef{hash: b.hash}, true)
 		return err
 	}); err != nil {
 		return false, err
@@ -453,8 +485,9 @@ func (s *Store) switchRow(ctx context.Context, t pruneConn, b blobRef) (bool, er
 }
 
 // removeUnused removes the file b if its row, read under the write lock, needs another one
-// and has it, or if it has no row. It reports whether the file is gone.
-func (s *Store) removeUnused(ctx context.Context, t pruneConn, b blobRef) (bool, error) {
+// and has it, or if it has no row. It reports whether the file is gone. Unless the caller has
+// proved it, the row's body is read from the files it needs first: b can be the only good copy.
+func (s *Store) removeUnused(ctx context.Context, t pruneConn, b blobRef, proved bool) (bool, error) {
 	row, exists, err := rowBlob(ctx, t, b.hash)
 	if err != nil {
 		return false, err
@@ -462,16 +495,42 @@ func (s *Store) removeUnused(ctx context.Context, t pruneConn, b blobRef) (bool,
 	if exists && (row == b || !s.haveBlob(row)) {
 		return false, nil
 	}
+	if exists && !proved {
+		if err := s.readRow(ctx, t, row); err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return false, cerr
+			}
+			s.log.Warn("a file no row uses is kept: the one in use cannot be read", zap.String("hash", b.hash), zap.Error(err))
+			return false, nil
+		}
+	}
 	if err := os.Remove(s.blobFile(b)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("remove %s: %w", s.blobFile(b), err)
 	}
 	return true, nil
 }
 
+// readRow checks that the body of row can be read from its files, and is the right one.
+func (s *Store) readRow(ctx context.Context, q rowQuerier, row blobRef) error {
+	var size int64
+	var baseSize sql.NullInt64
+	if err := q.QueryRowContext(ctx, `SELECT c.size, f.size FROM content c LEFT JOIN content f ON f.hash = c.base
+		WHERE c.hash = ?`, row.hash).Scan(&size, &baseSize); err != nil {
+		return err
+	}
+	var err error
+	if row.base == "" {
+		_, err = readVerified(s.dir, s.dec, row.hash, size)
+	} else {
+		_, err = readDelta(s.dir, s.dec, row, size, baseSize.Int64)
+	}
+	return err
+}
+
 // drop removes a delta file that is not going to be used.
 func (c *conversion) drop(ctx context.Context, b blobRef) error {
 	_, err := c.s.pruneTx(ctx, "convert-drop", func(t pruneConn) error {
-		_, err := c.s.removeUnused(ctx, t, b)
+		_, err := c.s.removeUnused(ctx, t, b, true)
 		return err
 	})
 	return err
@@ -486,8 +545,12 @@ func (c *conversion) keep(ctx context.Context, b oldBody) (bool, error) {
 	return true, nil
 }
 
-// skip leaves b as it is, for the next start.
+// skip leaves b as it is, for the next run.
 func (c *conversion) skip(b oldBody, err error) {
+	if c.left[b.hash] {
+		return
+	}
+	c.left[b.hash] = true
 	c.res.Skipped++
 	if c.s.log != nil {
 		c.s.log.Info("a stored call is left as it is for now", zap.String("hash", b.hash), zap.Error(err))

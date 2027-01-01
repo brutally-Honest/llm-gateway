@@ -92,6 +92,22 @@ func SetConvertPaceForTest(quiet, pause, retry time.Duration) (restore func()) {
 	return func() { convertQuiet, convertPauseMin, convertPauseMax, convertRetry = a, b, c, d }
 }
 
+// StepPragmaForTest reads a pragma of the transaction that runs a prune step hook.
+func (s *Store) StepPragmaForTest(ctx context.Context, name string) (v string) {
+	_ = s.stepConn.QueryRowContext(ctx, "PRAGMA "+name).Scan(&v)
+	return v
+}
+
+// EncodeDeltaForTest makes a delta of body against full.
+func EncodeDeltaForTest(full, body []byte) ([]byte, error) { return encodeDelta(full, body) }
+
+// SetFsyncForTest replaces the fsync of blob files and folders.
+func SetFsyncForTest(fn func(*os.File) error) (restore func()) {
+	old := fsync
+	fsync = fn
+	return func() { fsync = old }
+}
+
 // SkipFsyncForTest leaves out every fsync of a blob file or folder.
 func SkipFsyncForTest() (restore func()) {
 	old := fsync

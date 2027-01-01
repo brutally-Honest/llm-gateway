@@ -300,6 +300,9 @@ func (s *Store) lockedTx(ctx context.Context, name string, durable bool, fn func
 		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 		return 0, fmt.Errorf("store %s: cleanup: begin: %w", s.path, err)
 	}
+	if s.pruneStep != nil {
+		s.stepConn = conn
+	}
 	start := time.Now()
 	committed := false
 	var undo []func()
@@ -1134,7 +1137,7 @@ func (s *Store) sweepOrphanBlobs(ctx context.Context, res *PruneResult) error {
 					if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 						return err
 					}
-				} else if gone, err := s.removeUnused(ctx, c, f.blob); err != nil {
+				} else if gone, err := s.removeUnused(ctx, c, f.blob, false); err != nil {
 					return err
 				} else if !gone {
 					continue
