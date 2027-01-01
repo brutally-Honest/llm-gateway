@@ -32,7 +32,7 @@ How it is kept:
 - A delta file is named `<hash>.<full copy's hash>.delta`. The name says what is in the file, so
   two writers that choose different full copies for one body never overwrite each other.
 - The full copy is the one of the session's last eight full copies with the longest common start
-  with the new body. The store names no client, so subagents find their own copies this way.
+  with the new body; the search, newest first, ends at one of which nine tenths are in it. The store names no client, so subagents find their own copies this way.
 - A new full copy starts when the deltas on the present one add up to its stored size, when the
   group has 25 calls, when the last delta was half its size or more, or when there is no session
   key or no usable full copy.
@@ -64,8 +64,6 @@ while less than 1 GiB is free on the disk.
   no longer be the wire bytes, and it is more code than this needs.
 - **A delta against the previous body of the same call chain.** Every delta would then lean on
   another, so one damaged body would take a whole chain with it. Only full copies are bases.
-- **A delta against the newest full copy of the store, with no session.** The store would then pair
-  unrelated conversations. The session key keeps the pairs related.
 - **A `.delta` name without the full copy's hash.** Two writers could choose different full copies for
   one body, and the row could name one while the file holds the other (D5).
 - **Convert all old bodies in a migration.** A migration that reads and rewrites gigabytes would hold the

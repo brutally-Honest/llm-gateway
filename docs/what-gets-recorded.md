@@ -220,21 +220,13 @@ three places:
   when the session has none, after every 25 calls, or when the deltas grow to the copy's size.
   [capture.md](capture.md#2-what-is-in-it) has the details.
 
-Raw response bodies are stored whole, so they still grow with every reply.
+Raw response bodies are stored whole.
 
 The data lives in `capture.dir`. By default that is `$XDG_DATA_HOME/llm-gateway` if
 `XDG_DATA_HOME` is an absolute path, otherwise `~/.local/share/llm-gateway`. To see its
 size, run `du -sh` on that folder. The folder also holds a disposable `view-cache` the UI
 trims itself. Where the store lives and what is in it:
 [capture.md](capture.md#1-where-the-store-lives).
-
-## Upgrading to store schema 10
-
-Version 10 of the store keeps request bodies as deltas. Calls stored before the upgrade are made
-smaller in the background while the gateway serves them. A gateway older than this release cannot open the
-store after the upgrade, so back up the store first. The steps are in
-[Back up the store](capture.md#7-back-up-the-store), and the progress is in
-[capture.md](capture.md#2-what-is-in-it).
 
 ## Upgrading to store schema 9
 
