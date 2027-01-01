@@ -210,7 +210,9 @@ status are shown as not known when the file does not hold them.
 Click **Needs a look** in the strip to open its list. Each item has a button that takes you to
 the place. Secrets come first. An item says what was touched and where, never the value. Up to 8
 items are shown, then "and N more". While a turn runs, the list does not change until the turn ends.
-What goes on it: [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded).
+What goes on it: [what-gets-recorded.md](what-gets-recorded.md#what-is-recorded). A failed tool
+call is not on it: its turn marks it, and the **Tools** tab counts it and opens it. A change that
+cannot be tied to one tool call stands in its step, under "Not tied to one tool call".
 
 ### Turns
 

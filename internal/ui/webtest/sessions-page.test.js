@@ -103,11 +103,11 @@ test("hooksOnlyRowSaysNoModelCalls", () => {
 // spec 017 AC2, 073 AC3: failures in red with their count, the rest in amber as "N to check",
 // each chip's hover saying what it counts.
 test("rowSaysWhatNeedsALook", () => {
-  const kinds = [{ kind: "failed_tool", count: 2, words: "2 failed tool calls" }, { kind: "outside_change", count: 3, words: "x" }];
+  const kinds = [{ kind: "failed_call", count: 2, words: "2 failed model calls" }, { kind: "outside_change", count: 3, words: "x" }];
   const p = livePage([session({ list: { ...session().list, needs_look: 5, look_kinds: kinds } })]);
   const chips = withClass(dataCells(p.row("s1"))[1], "chip");
   assert.deepEqual(chips.map((c) => [c.className, textOf(c).replace(/\s+/g, " ").trim()]), [["chip bad", "✗ 2 failed"], ["chip warn", "! 3 to check"]]);
-  assert.deepEqual(chips.map((c) => c.title), ["2 tool calls failed", "3 files changed with no tool running"]);
+  assert.deepEqual(chips.map((c) => c.title), ["2 model calls failed", "3 files changed with no tool running"]);
   const kept = chips[0];
   p.page.update({ items: [session({ title: "again", list: { ...session().list, needs_look: 5, look_kinds: structuredClone(kinds) } })] });
   assert.equal(withClass(dataCells(p.row("s1"))[1], "chip")[0], kept, "the same kinds are not drawn again");

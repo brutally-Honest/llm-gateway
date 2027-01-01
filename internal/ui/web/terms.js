@@ -46,7 +46,7 @@ const WORDS = {
 const MARKS = {
   active: { label: "Active", glyph: "●", tone: "ok", text: "The session did something in the last 5 minutes." },
   failed: { label: "failed", glyph: "✗", tone: "bad", text: "A model call or a tool call failed." },
-  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look, such as a file that changed with no tool running, a change that can't be tied to one tool call, or a turn with no model calls. A secret is named by itself." },
+  check: { label: "to check", glyph: "!", tone: "warn", text: "Not a failure, but worth a look, such as a file that changed with no tool running or a turn with no model calls. A secret is named by itself." },
   "no-model-calls": { label: "No model calls", glyph: "", tone: "", text: "Only the hooks reported it. The gateway saw no request to the model." },
   unmatched: { label: "unmatched", glyph: "?", tone: "", text: "A hook reported a tool call, but the gateway has no request that asked for it." },
   "no-hooks": { label: "no hooks", glyph: "–", tone: "", text: "The session sent no hook reports. The tool may still have run." },
@@ -84,10 +84,8 @@ export const TERMS = { ...WORDS, ...MARKS, ...COST, ...TIME, ...HOVERS };
 export const LOOK = {
   secret_touched: { chip: "secret", one: "secret touched", many: "secrets touched" },
   secret_attempt: { chip: "secret", one: "tool call that named a secret file and did not go through", many: "tool calls that named a secret file and did not go through" },
-  failed_tool: { chip: "bad", one: "tool call failed", many: "tool calls failed" },
   failed_call: { chip: "bad", one: "model call failed", many: "model calls failed" },
   outside_change: { chip: "warn", one: "file changed with no tool running", many: "files changed with no tool running" },
-  unpinned: { chip: "warn", one: "group of changes that can't be tied to one tool call", many: "groups of changes that can't be tied to one tool call" },
   hooks_only_turn: { chip: "warn", one: "turn with no model calls", many: "turns with no model calls" },
   unmatched: { chip: "warn", one: "tool call that no recorded model call asked for", many: "tool calls that no recorded model call asked for" },
 };
@@ -131,7 +129,6 @@ const SERVER_WORDS = [
   [/^Nothing was captured for this session yet\.$/, () => "Nothing was recorded for this session yet."],
   [/ ran with no captured call asking for it$/, () => " ran, but no recorded model call asked for it"],
   [/not part of a thread's context$/, () => "not part of the agent's context"],
-  [/ can't be pinned to one tool call$/, () => " can't be tied to one tool call"],
   [/(?<=^| · )(\d+ effects?) not pinned to one call$/, (_, effects) => `${effects} not tied to one call`],
 ];
 

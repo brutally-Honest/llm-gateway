@@ -239,10 +239,8 @@ type LookItem struct {
 const (
 	LookSecret     = "secret_touched" // a secret file touched, or a secret in a prompt or tool output
 	LookSecretTry  = "secret_attempt" // a tool call on a secret file that did not go through
-	LookFailedTool = "failed_tool"    // a tool call that failed
 	LookFailedCall = "failed_call"    // a model call outside side calls that errored
 	LookOutside    = "outside_change" // a file changed with no tool running
-	LookUnpinned   = "unpinned"       // effects not pinned to one tool call
 	LookHooksOnly  = "hooks_only_turn"
 	LookUnmatched  = "unmatched" // a tool that ran with no captured call asking for it
 )
@@ -251,16 +249,14 @@ const (
 var lookOrder = []struct{ kind, one, many string }{
 	{LookSecret, "secret touched", "secrets touched"},
 	{LookSecretTry, "secret attempt", "secret attempts"},
-	{LookFailedTool, "failed tool call", "failed tool calls"},
 	{LookFailedCall, "failed model call", "failed model calls"},
 	{LookOutside, "change with no tool running", "changes with no tool running"},
-	{LookUnpinned, "group of effects not pinned to one tool call", "groups of effects not pinned to one tool call"},
 	{LookHooksOnly, "hooks-only turn", "hooks-only turns"},
 	{LookUnmatched, "unmatched tool call", "unmatched tool calls"},
 }
 
 // LookKind is how many "Needs a look" items are of one kind, with that in words
-// ("2 failed tool calls").
+// ("2 failed model calls").
 type LookKind struct {
 	Kind  string `json:"kind"`
 	Count int    `json:"count"`
@@ -283,9 +279,9 @@ func lookKinds(items []LookItem) []LookKind {
 }
 
 // Target is a place on the page: a tool, file, site or call to open, or a turn, a
-// between block or a several-running group to show.
+// or between block to show.
 type Target struct {
-	Kind string `json:"kind,omitempty"` // tool, file, site, call, turn, between, several
+	Kind string `json:"kind,omitempty"` // tool, file, site, call, turn, between
 	ID   string `json:"id,omitempty"`
 	Turn int    `json:"turn,omitempty"`
 }

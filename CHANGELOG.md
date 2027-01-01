@@ -21,6 +21,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `gateway storage` shows what takes the disk space, and that progress, with `--json`.
 
 ### Changed
+- A failed tool call and changes that cannot be tied to one tool call are no longer on "Needs a
+  look", for the main agent and subagents. The turn still shows both, and the Tools tab the failed
+  calls. A failed or blocked try on a secret file is still listed. **For scripts:** `needs_look`
+  and `look_kinds` in `--json` output and JSON exports no longer hold the kinds `failed_tool` and
+  `unpinned`, and the counts are lower by as much.
 - When the config file ends right after the `keep_days` number, with no line ending, the number may
   be cut off, so it no longer starts a cleanup. If yours ends that way, end the line; `gateway
   keep-days` says so.

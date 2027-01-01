@@ -247,7 +247,7 @@ export function createSessionPage(ctx = {}) {
   if (exporter) root.append(exporter.el);
 
   // open handles a target from the overview, the story or a list: a tool, file or site
-  // opens the dialog; a call opens the call details dialog; a turn, between block or several group
+  // opens the dialog; a call opens the call details dialog; a turn or between block
   // is shown in the story (AC2, AC11).
   function open(target, opener) {
     switch (target.kind) {
@@ -264,9 +264,6 @@ export function createSessionPage(ctx = {}) {
         return;
       case "between":
         place(betweenId(target.turn));
-        return;
-      case "several":
-        place(`several-${target.id}`);
         return;
       default:
     }

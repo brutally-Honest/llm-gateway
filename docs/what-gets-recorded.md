@@ -29,12 +29,14 @@ about. Each topic has one owning page; this one only points to it.
   goes there when it is one of these:
   - [a secret file touched, or a secret in a prompt or in tool output](capture.md#secret-alerts);
   - a tool call on a secret file that was blocked or failed;
-  - a tool call that failed;
   - a model call that failed;
   - a file changed while no tool was running;
-  - file or network effects that cannot be pinned to one tool call;
   - a turn with no model calls captured (only hook events);
   - a tool that ran with no captured model call asking for it.
+
+  A failed tool call and a file or network effect that cannot be tied to one tool call are
+  not on the list. The turn shows both where they happened, and failed tool calls are also
+  counted on the **Tools** tab.
 
   The page lists the first 8 and says "and N more". The Sessions page can filter to
   sessions that have such items.

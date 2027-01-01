@@ -728,14 +728,30 @@ func TestView_LookKinds(t *testing.T) {
 	}
 	// spec 027 C4: the fixture's unmatched tool ran in its hooks-only turn, so that turn's item
 	// names it instead of the tool being an item of its own
-	eq(t, "item kinds", strings.Join(kinds, ","), "failed_tool,outside_change,unpinned,hooks_only_turn")
+	// spec 078 AC14: the fixture's failed tool and its effects that name no one tool call are
+	// not items, and both still show where they happened
+	eq(t, "item kinds", strings.Join(kinds, ","), "outside_change,hooks_only_turn")
+	failed, several := 0, 0
+	for _, turn := range v.Turns {
+		failed += turn.Counts.Failed
+		for _, s := range turn.Steps {
+			several += len(s.Several)
+			for _, l := range s.Tools {
+				if l.Chip == timeline.ChipFailed {
+					eq(t, "failed tool's words", l.State.Word, "failed")
+				}
+			}
+		}
+	}
+	if failed == 0 || several == 0 {
+		t.Errorf("the story shows %d failed tool calls and %d effects not tied to one call", failed, several)
+	}
 	var words []string
 	for _, k := range v.Overview.LookKinds {
 		words = append(words, fmt.Sprintf("%s=%d %s", k.Kind, k.Count, k.Words))
 	}
-	eq(t, "look kinds", strings.Join(words, "; "), "failed_tool=1 1 failed tool call; outside_change=1 1 change with no tool running; "+
-		"unpinned=1 1 group of effects not pinned to one tool call; hooks_only_turn=1 1 hooks-only turn")
-	hooks := v.Overview.NeedsLook[3]
+	eq(t, "look kinds", strings.Join(words, "; "), "outside_change=1 1 change with no tool running; hooks_only_turn=1 1 hooks-only turn")
+	hooks := v.Overview.NeedsLook[1]
 	if !strings.HasPrefix(hooks.Sub, "only the hooks saw it: ") || strings.Contains(hooks.Sub, "the conversation does not") {
 		t.Errorf("hooks-only turn's item sub = %q, want the unmatched tool named", hooks.Sub)
 	}

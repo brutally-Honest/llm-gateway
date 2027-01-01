@@ -15,7 +15,6 @@ Nothing is planned here yet.
   what is new would make the store smaller (by how much is not measured). A schema change; it
   replaces part of
   [ADR 0004](decisions/0004-capture-store.md).
-- Decide from real counts which alerts belong in "Needs a look".
 - "You" in a file's history, for changes you made yourself.
 - A total for calls not tied to a session.
 - The cost of side calls: it is in a session's cost, but not shown on its own.
