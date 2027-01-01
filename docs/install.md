@@ -375,8 +375,8 @@ The desktop app's behaviour and the Claude Code versions this was tested with ar
 
 Run the same curl line again. If you built from source, pull the repository and run
 `make build && ./bin/gateway install` again. Install keeps the config and the captured data,
-rewrites the managed files, restarts the service only if its binary, unit or config changed,
-and lists each file as new, updated or unchanged, with the version before and after. Running
+rewrites the managed files, restarts the service only if its binary, unit or config changed or its
+store needs an upgrade (below), and lists each file as new, updated or unchanged, with the version before and after. Running
 it twice with nothing new changes no file.
 
 An upgrade that changes the binary, the unit or the config restarts the gateway; a reinstall
@@ -390,14 +390,56 @@ refused request on its own, so a running session carries on. Nothing in flight i
 silently: a model call still streaming when the restart begins gets the shutdown grace
 period, then is cut and stored as cut by the gateway.
 
-### Upgrading the store to schema 10
+### Upgrading the store
 
-This upgrade changes the store, and after it an older gateway cannot open the store. Back up the
-store first, with the gateway stopped: [Back up the store](capture.md#7-back-up-the-store) has the
-steps. A backup is the way back.
+A store from an older gateway is upgraded once, and after it an older gateway cannot open the store.
+Back up the store first, with the gateway stopped: [Back up the store](capture.md#7-back-up-the-store)
+has the steps. A backup is the way back. What the upgrade does, and why it needs room, is in
+[capture.md section 8](capture.md#8-upgrading-to-schema-11).
 
-The gateway starts at once and serves calls. The request bodies stored before the upgrade are made
-smaller in the background, a little after the start, one at a time, and they wait while a call is
+**What install does.** Before it stops anything, install looks at the store. When an upgrade is due,
+the plan has a `store` row, `upgrade`, that says what it will do, and the service is stopped for it.
+When a gateway is running, the plan also says that an open `claude` session gets no answer until the
+gateway is back, and that a new one is not recorded meanwhile. Close the open sessions first. Then
+install:
+
+1. stops the service;
+2. upgrades the store, and shows the step, the percentage and the time so far. On a terminal that is one
+   line, written again; otherwise a line at each step and one every ten seconds;
+3. writes its files and starts the service, then waits for `/healthz`. The time the upgrade holds the
+   store is not counted in that wait of 30 seconds.
+
+When all goes well, install prints `Store upgraded in <time>: <size> before, <size> now`.
+
+With `--no-service`, install does not upgrade the store: it cannot know whether a gateway started by hand
+still writes to it. The plan says that the gateway upgrades the store when it starts. `--dry-run` only
+shows the row.
+
+**Free space.** Install checks the room before it stops anything. With too little, it stops, changes
+nothing, and says `upgrading the store in <folder> needs about <size> of free disk space and <size> is
+free; free some space and run gateway install again`.
+
+**When the upgrade fails.** Nothing has changed. The message says `The store could not be upgraded:`,
+gives the reason, and says `The store is as it was, and nothing was installed.` The gateway that ran
+before starts again. Fix what the reason names, then run `gateway install` again. If that gateway cannot
+start, install prints the command to start it.
+
+**When you stop it.** Ctrl+C before the file is made smaller gives `The upgrade of the store was stopped.`,
+with the same outcome: the store is as it was, and the gateway from before starts again. Ctrl+C while the
+file is made smaller does not stop install. The store is already upgraded, and the gateway from before
+cannot open it, so install goes on with the new gateway.
+
+**When the file stays large.** The store is upgraded and complete, but its file is not smaller yet. Install
+says `Store upgraded and complete in <time>, but its file is not smaller yet` and goes on. The gateway
+tries again at each start, before it answers. `gateway doctor` says what it needs: free disk space, or a
+restart of the gateway. The words are in [reference.md](reference.md#the-store-during-an-upgrade).
+
+**When writing the files fails after the upgrade.** Install says that the store is upgraded, so the
+gateway from before cannot open it, and that the service is stopped. Run `gateway install` again; it does
+the rest.
+
+**Request bodies from before schema 10.** The request bodies stored before the upgrade to schema 10 are
+made smaller in the background, a little after the start, one at a time. They wait while a call is
 recorded or a cleanup runs. Until that is done nothing is unusable; the store is only larger. Its
 progress is in [Check: store](#check-store) and in `gateway storage`.
 
@@ -771,7 +813,9 @@ until a session is seen. The tested versions are in
 
 ### Check: store
 The capture store is writable, with its size and the free disk. **Warn** under 1 GiB free,
-or before the gateway's first start (it creates the store).
+or before the gateway's first start (it creates the store). It also warns while the store is being
+upgraded, when an older gateway wrote it, or when its file is still to be made smaller; the words and
+the fixes are in [reference.md](reference.md#the-store-during-an-upgrade).
 
 **Older calls** is one more line, for the request bodies that are made smaller after an upgrade
 to schema 10. It is never a failure. It says that the progress is unknown (the store is not upgraded
@@ -854,6 +898,9 @@ install first.
 | `gateway: command not found` (Linux) | `~/.local/bin` is not on PATH | add `export PATH="$HOME/.local/bin:$PATH"` to your startup file, or run `~/.local/bin/gateway install` (it adds the line to your shell's startup file), then open a new terminal |
 | The UI shows "capture degraded: N lost since start"; doctor warns Capture health | the gateway dropped or could not store capture data since it started; the reason names which | see the counters in [Capture health](observability.md#capture-health); fix the cause (space, permissions, queue sizes), then restart the gateway to clear the count |
 | A message shows `[content unavailable]` | its blob file under `capture.dir/blobs` is missing or unreadable, or could not be written | check permissions and free space of `capture.dir`; the rest of the session is unaffected |
+| `gateway install` says the disk has too little free space for the store upgrade | the store's disk is too full for the upgrade; nothing was stopped or changed | free some space, then run `gateway install` again ([Upgrading the store](#upgrading-the-store)) |
+| `gateway install` says the store could not be upgraded, and the gateway from before runs again | the upgrade stopped with the reason it names; the store is as it was | fix the reason, then run `gateway install` again ([Upgrading the store](#upgrading-the-store)) |
+| Doctor's Store line says the file is not smaller yet | the upgrade is done, but making the file smaller did not finish (a full disk, or a stop) | free disk space if doctor asks for it, then restart the gateway ([Upgrading the store](#upgrading-the-store)) |
 
 ## Releases
 
