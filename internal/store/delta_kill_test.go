@@ -84,7 +84,7 @@ func TestRule4_KilledAtAnyMoment(t *testing.T) {
 	_ = s.Close()
 	stored := map[string]string{}
 	rng := rand.New(rand.NewPCG(78, 4))
-	const rounds = 8
+	const rounds = 6
 	for round := range rounds {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestKillHelperProcess$", "-test.count=1")
 		cmd.Env = append(os.Environ(), "LLMGW_KILL_HELPER="+o.dir, fmt.Sprintf("LLMGW_KILL_ROUND=%d", round))

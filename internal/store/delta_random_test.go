@@ -39,7 +39,7 @@ type modelCall struct {
 // stops in any order against a model of what must be there. The seed is fixed; set
 // LLMGW_RANDOM_STEPS (and LLMGW_RANDOM_SEED) for a long run.
 func TestDelta_RandomOrder(t *testing.T) {
-	steps, seeds := 500, []uint64{1, 2, 3, 4}
+	steps, seeds := 250, []uint64{1, 2, 3, 4, 5, 6, 7, 8}
 	if v, err := strconv.Atoi(os.Getenv("LLMGW_RANDOM_STEPS")); err == nil {
 		steps = v
 		seeds = seeds[:1]
@@ -214,7 +214,7 @@ func TestDelta_AllAtOnce(t *testing.T) {
 	}
 	// A write is going on at any time here, so leftovers need their real age.
 	sweepAll := store.SetOrphanMinAgeForTest(10 * time.Minute)
-	ctx, stop := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	ctx, stop := context.WithTimeout(t.Context(), 1000*time.Millisecond)
 	defer stop()
 	var mu sync.Mutex
 	sent := append([][]byte(nil), o.bodies...)

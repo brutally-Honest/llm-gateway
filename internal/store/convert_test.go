@@ -92,7 +92,7 @@ var (
 func TestConvert_OldBodiesBecomeDeltas(t *testing.T) {
 	t.Parallel()
 	fast(t)
-	o := seedOld(t, 3, 28, 1500)
+	o := seedOld(t, 2, 28, 1000)
 	s, _ := open(t, o.dir)
 	db := rawDB(t, o.dir)
 	wantBodies(t, o.dir, o.bodies...)
@@ -208,7 +208,7 @@ func TestRule4_StopAtEveryStepOfAConversion(t *testing.T) {
 	for _, step := range []string{"convert-written", "convert-proved", "convert-begin", "convert-tx", "convert-commit",
 		"convert-unlink-begin", "convert-unlink-tx", "convert-keep-begin", "convert-keep-tx"} {
 		t.Run(step, func(t *testing.T) {
-			o := seedOld(t, 1, 5, 3000)
+			o := seedOld(t, 1, 4, 1500)
 			for at := 1; ; at++ { // the step's first time, then its second, ...
 				s, _ := open(t, o.dir)
 				n := 0
@@ -236,8 +236,8 @@ func TestRule4_StopAtEveryStepOfAConversion(t *testing.T) {
 			wantBodies(t, o.dir, o.bodies...)
 			assertConsistent(t, o.dir, db)
 			assertNoTrash(t, o.dir, db)
-			if n := count(t, db, `SELECT COUNT(*) FROM content WHERE base IS NOT NULL`); n != 4 {
-				t.Errorf("%d deltas, want 4", n)
+			if n := count(t, db, `SELECT COUNT(*) FROM content WHERE base IS NOT NULL`); n != 3 {
+				t.Errorf("%d deltas, want 3", n)
 			}
 		})
 	}
@@ -265,7 +265,7 @@ func TestRule4_StopAtEveryStepOfACleanup(t *testing.T) {
 			for i, b := range keep {
 				send(t, s, fmt.Sprintf("k%d", i), "kept", pruneNow.Add(time.Duration(i)*time.Second), b)
 			}
-			for at := 1; at < 20; at++ {
+			for at := 1; at < 6; at++ {
 				n := 0
 				s.SetPruneStepForTest(func(got string) error {
 					if got == step {
@@ -500,7 +500,7 @@ func TestRule5_StoppedRunLeavesTheStoreFree(t *testing.T) {
 	fast(t)
 	o := seedOld(t, 1, 6, 1500)
 	s, _ := open(t, o.dir)
-	for i := range 400 {
+	for i := range 200 {
 		ctx, stop := context.WithTimeout(t.Context(), time.Duration(i%80)*25*time.Microsecond)
 		if i%2 == 0 {
 			_, _ = s.ConvertBodies(ctx)

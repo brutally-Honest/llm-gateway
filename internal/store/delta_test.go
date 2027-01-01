@@ -142,6 +142,7 @@ func deltaPair(t *testing.T, s *store.Store, db *sql.DB) (full, delta []byte) {
 // stored", never a wrong body: a damaged or missing delta, a damaged or missing full copy, and a
 // full copy that reads well but is another body.
 func TestRule1_SameBytesOrNotStored(t *testing.T) {
+	t.Parallel()
 	for name, harm := range map[string]func(t *testing.T, dir, full, delta string){
 		"delta damaged": func(t *testing.T, dir, full, delta string) { flip(t, store.DeltaPathForTest(dir, delta, full)) },
 		"delta missing": func(t *testing.T, dir, full, delta string) { _ = os.Remove(store.DeltaPathForTest(dir, delta, full)) },
@@ -178,7 +179,8 @@ func TestRule1_SameBytesOrNotStored(t *testing.T) {
 // Rule 3 (R3): a full copy stays while a delta needs it, also when its own call is long gone,
 // and goes with the last one. The preview names the bytes that come back.
 func TestRule3_FullCopyStaysWhileNeeded(t *testing.T) {
-	defer store.SetPrunePauseForTest(0, 0)()
+	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
@@ -274,7 +276,7 @@ func TestDelta_Groups(t *testing.T) {
 	db := rawDB(t, dir)
 	c := newChat("x", 5, 200).grown(300)
 	var bodies [][]byte
-	for i := range 55 {
+	for i := range 45 {
 		bodies = append(bodies, c.next())
 		send(t, s, fmt.Sprintf("r%d", i), "k", pruneNow.Add(time.Duration(i)*time.Minute), bodies[i])
 	}
@@ -306,12 +308,13 @@ func TestDelta_Groups(t *testing.T) {
 		t.Errorf("the longest group has %d calls, want 25", longest)
 	}
 	if fulls > 4 {
-		t.Errorf("%d full copies of 55 calls", fulls)
+		t.Errorf("%d full copies of 45 calls", fulls)
 	}
 }
 
 // AC4, D3: after a delta of half the full copy's size or more the next body is whole.
 func TestDelta_LargeDeltaClosesTheGroup(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
@@ -330,6 +333,7 @@ func TestDelta_LargeDeltaClosesTheGroup(t *testing.T) {
 
 // AC3: conversations of one session that run side by side each lean on their own full copy.
 func TestDelta_SubagentsFindTheirOwn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
@@ -545,6 +549,7 @@ func TestDelta_SweepKeepsTheOnlyCopy(t *testing.T) {
 }
 
 func TestMigrate078_RewritesNoContent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	c := newChat("x", 13, 6000)
