@@ -792,6 +792,7 @@ func (c *captureRun) startPrune(ctx context.Context, keep *keepdays.Setting, log
 	ctx, c.pruneStop = context.WithCancel(ctx)
 	c.keepStore = keepdays.PathID(c.dir) // the store that is open, wherever the path leads later
 	next := wallNow().Add(pruneFirstDelay)
+	guard := newClockGuard(wallNow())
 	keep.SetNext(next)
 	// The watch goes on during a cleanup, which can take minutes.
 	c.keepDone = logging.Go(log, "keep_days_watch", func() error {
@@ -802,7 +803,8 @@ func (c *captureRun) startPrune(ctx context.Context, keep *keepdays.Setting, log
 	})
 	c.pruneDone = logging.Go(log, "prune_schedule", func() error {
 		// The wall clock, looked at every keepPoll: a timer stands still while a laptop
-		// sleeps, and the time shown to the person would be wrong (D9).
+		// sleeps, and the time shown to the person would be wrong (D9). A clock that was set
+		// ahead is not believed at once (D25).
 		tries := 0
 		for pause(ctx, min(keepPoll, max(0, next.Sub(wallNow())))) {
 			now := wallNow()
@@ -810,7 +812,16 @@ func (c *captureRun) startPrune(ctx context.Context, keep *keepdays.Setting, log
 				next = now.Add(pruneEvery)
 				keep.SetNext(next)
 			}
+			wait := guard.wait(now, pruneEvery)
 			if now.Before(next) {
+				continue
+			}
+			if wait > 0 { // every session would look old
+				next = now.Add(wait)
+				keep.SetNext(next)
+				if keep.Days() > 0 {
+					log.Warn("scheduled cleanup waits: the computer's clock jumped ahead", zap.Time("next_cleanup", next))
+				}
 				continue
 			}
 			// A file that is no answer now may be one that is being saved: look again a few
