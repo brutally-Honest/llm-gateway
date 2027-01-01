@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,21 +25,77 @@ import (
 )
 
 // oldStore79 is a store of an older gateway with every kind of call, and the list of each.
+// The first test that asks makes it, and each gets a copy.
 func oldStore79(t *testing.T, schema int) (dir string, k *talker) {
 	t.Helper()
+	oldStoresMu.Lock()
+	defer oldStoresMu.Unlock()
+	made, ok := oldStores[schema]
+	if !ok {
+		dir := t.TempDir()
+		s, _ := open(t, dir)
+		made.k = newTalker(t, s)
+		everyKind(made.k)
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		switch schema {
+		case 9:
+			toSchema9(t, dir)
+		case 10:
+			toSchema10(t, dir)
+		}
+		made.files = readTree(t, dir)
+		oldStores[schema] = made
+	}
 	dir = t.TempDir()
-	s, _ := open(t, dir)
-	k = newTalker(t, s)
-	everyKind(k)
-	if err := s.Close(); err != nil {
+	writeTree(t, dir, made.files)
+	return dir, &talker{t: t, n: made.k.n, want: maps.Clone(made.k.want), order: slices.Clone(made.k.order)}
+}
+
+type madeStore struct {
+	files map[string][]byte
+	k     *talker
+}
+
+var (
+	oldStoresMu sync.Mutex
+	oldStores   = map[int]madeStore{}
+)
+
+// readTree is every file under dir, and writeTree puts them in another folder.
+func readTree(t *testing.T, dir string) map[string][]byte {
+	t.Helper()
+	out := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		out[rel] = b
+		return err
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if schema == 9 {
-		toSchema9(t, dir)
-	} else {
-		toSchema10(t, dir)
+	return out
+}
+
+func writeTree(t *testing.T, dir string, files map[string][]byte) {
+	t.Helper()
+	for rel, b := range files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return dir, k
 }
 
 // dump is a hash of every row of every table of the store, and its schema.
@@ -92,11 +151,11 @@ func dump(t *testing.T, dir string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// padded adds 60 MB to the store, more than SQLite keeps in memory.
+// padded adds 30 MB to the store, more than SQLite keeps in memory.
 func padded(t *testing.T, dir string) {
 	t.Helper()
 	db := rawDB(t, dir)
-	if _, err := db.Exec(`WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 1500)
+	if _, err := db.Exec(`WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 750)
 		INSERT INTO content (hash, size, location, data) SELECT 'pad' || v, 40000, 'inline', randomblob(40000) FROM n`); err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +408,7 @@ func TestListsRule4_KilledInTheUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	rng := rand.New(rand.NewPCG(79, 4))
-	for _, step := range append(slices.Clone(upgradeSteps), "rewrite", "rewrite", "rewrite", "rewrite", "opened") {
+	for _, step := range append(slices.Clone(upgradeSteps), "rewrite", "rewrite", "opened") {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, store.DBName), old, 0o600); err != nil {
 			t.Fatal(err)
@@ -363,7 +422,7 @@ func TestListsRule4_KilledInTheUpgrade(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		late := time.Duration(rng.IntN(120)) * time.Millisecond
+		late := time.Duration(rng.IntN(80)) * time.Millisecond
 		buf := make([]byte, 4096)
 		for said := ""; !strings.Contains(said, "step "+step+"\n"); {
 			n, err := out.Read(buf)

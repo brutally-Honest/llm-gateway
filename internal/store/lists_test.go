@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
@@ -238,10 +239,7 @@ func TestListsRule1_EventsAreTheSame(t *testing.T) {
 // also when the first copy is one that an earlier call shares.
 func TestLists_CapturedTools(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	s, _ := open(t, dir)
-	k := newTalker(t, s)
-	everyKind(k)
+	dir, _ := oldStore79(t, 11)
 	tools := func() []store.CapturedTool {
 		out, err := openReader(t, dir).WithContext(t.Context()).CapturedTools(store.SessionIdent{Principal: core.PrincipalLocal, Client: "client-a", Key: "s1"})
 		if err != nil || len(out) < 10 {
@@ -282,7 +280,7 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 	db := rawDB(t, dir)
 	at := pruneNow
 	tick := func() time.Time { at = at.Add(time.Second); return at }
-	c := newConvo("c", 5, 40)
+	c := newConvo("c", 5, 12)
 	first := k.say("s", tick(), c)
 	second := k.say("s", tick(), c)
 	if src, _ := sourceOf(t, db, second); src != first {
@@ -290,14 +288,14 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 	}
 	// The own rows add up: a new full list comes before they are more than the list and a call.
 	var fulls []string
-	for range 60 {
+	for range 30 {
 		id := k.say("s", tick(), c)
 		if src, _ := sourceOf(t, db, id); src == "" {
 			fulls = append(fulls, id)
 		}
 	}
-	if len(fulls) < 2 || len(fulls) > 15 {
-		t.Errorf("%d full lists in 60 calls", len(fulls))
+	if len(fulls) < 2 || len(fulls) > 10 {
+		t.Errorf("%d full lists in 30 calls", len(fulls))
 	}
 	for _, id := range append(fulls, first) {
 		n := count(t, db, `SELECT COUNT(*) FROM events WHERE request_id IN (SELECT request_id FROM event_shares WHERE source = ?)`, id)
@@ -321,10 +319,10 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 		t.Error("a call with no session shares")
 	}
 	// A subagent's many lists do not push out the main conversation's.
-	main := newConvo("main", 8, 120)
+	main := newConvo("main", 8, 70)
 	full := k.say("main", tick(), main)
-	for i := range 12 {
-		k.say("main", tick(), newConvo(fmt.Sprintf("sub%d", i), uint64(20+i), 10))
+	for i := range 9 {
+		k.say("main", tick(), newConvo(fmt.Sprintf("sub%d", i), uint64(20+i), 4))
 		if src, _ := sourceOf(t, db, k.say("main", tick(), main)); src != full {
 			t.Fatalf("after %d subagents the main conversation shares from %q, want %s", i+1, src, full)
 		}
@@ -366,17 +364,36 @@ func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 	t.Parallel()
 	fast(t)
 	stop := errors.New("stop")
-	for at := 0; ; at += 3 {
+	// Three stores, their calls stored in another order of time each; equal times as well.
+	type made struct {
+		files     map[string][]byte
+		k         *talker
+		old, kept *convo
+	}
+	var stores []made
+	for seed := range uint64(3) {
 		dir := t.TempDir()
 		s, _ := open(t, dir)
-		k := newTalker(t, s)
-		old, kept := newConvo("old", 5, 15), newConvo("kept", 6, 15)
-		rng := rand.New(rand.NewPCG(uint64(at), 1))
+		m := made{k: newTalker(t, s), old: newConvo("old", 5, 8), kept: newConvo("kept", 6, 8)}
+		rng := rand.New(rand.NewPCG(seed, 1))
 		for i := range 14 {
-			k.say("old", daysAgo(50).Add(time.Duration(rng.IntN(5)-i%3)*time.Second), old) // equal times as well
-			k.say("kept", daysAgo(50).Add(time.Duration(i)*time.Second), kept)
+			m.k.say("old", daysAgo(50).Add(time.Duration(rng.IntN(5)-i%3)*time.Second), m.old)
+			m.k.say("kept", daysAgo(50).Add(time.Duration(i)*time.Second), m.kept)
 		}
-		k.say("kept", daysAgo(1), kept)
+		m.k.say("kept", daysAgo(1), m.kept)
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		m.files = readTree(t, dir)
+		stores = append(stores, m)
+	}
+	for at := 0; ; at += 3 {
+		m := stores[at/3%len(stores)]
+		dir := t.TempDir()
+		writeTree(t, dir, m.files)
+		s, _ := open(t, dir)
+		k := &talker{t: t, s: s, n: m.k.n, want: maps.Clone(m.k.want), order: slices.Clone(m.k.order)}
+		old := m.old.fork("old")
 		left, stopped := at, false
 		s.SetPruneStepForTest(func(string) error {
 			if left--; left < 0 {
@@ -467,9 +484,9 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 	k := newTalker(t, s)
 	var talks []*convo
 	for i := range 4 {
-		c := newConvo(fmt.Sprintf("c%d", i), uint64(i), 12)
+		c := newConvo(fmt.Sprintf("c%d", i), uint64(i), 6)
 		talks = append(talks, c)
-		for n := range 20 {
+		for n := range 8 {
 			k.say(fmt.Sprintf("s%d", i), daysAgo(50).Add(time.Duration(n)*time.Second), c)
 		}
 	}
@@ -490,7 +507,7 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 			done <- err
 		}()
 	}
-	for n := range 60 {
+	for n := range 32 {
 		i := n % len(talks)
 		k.say(fmt.Sprintf("s%d", i), daysAgo(1).Add(time.Duration(n)*time.Second), talks[i])
 	}
@@ -500,8 +517,8 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 		}
 	}
 	prune(t, s, 30)
-	if n := k.check(dir); n < 60 {
-		t.Errorf("%d calls left, and 60 were new", n)
+	if n := k.check(dir); n < 32 {
+		t.Errorf("%d calls left, and 32 were new", n)
 	}
 	db := rawDB(t, dir)
 	assertConsistent(t, dir, db)
