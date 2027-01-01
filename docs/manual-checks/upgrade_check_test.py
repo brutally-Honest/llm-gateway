@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Unit tests of upgrade-check.py: python3 -I docs/manual-checks/upgrade_check_test.py
 
-They touch only a temp folder. The tools of macOS (launchctl, lsof, ps) are fakes that keep a small
+One test upgrades the seeded store of 1.3.0 in cmd/gateway/testdata and goes back from it. They
+touch only a temp folder. The tools of macOS (launchctl, lsof, ps) are fakes that keep a small
 state, so those parts are tested on any system; the copy uses the real file system. The whole script
 runs in test/container/upgrade-check.sh, on Linux. TestUpgradeCheckScript in internal/install runs
 this file, in CI on Linux and macOS.
 """
+import contextlib
 import errno
+import fcntl
 import importlib.util
 import io
 import json
@@ -16,7 +19,9 @@ import plistlib
 import re
 import signal
 import sqlite3
+import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -479,6 +484,222 @@ class RunTest(Temp):
         check.recover()
         self.assertIn("START", self.text())
         self.assertIn("To go back to 1.2.0", self.text())
+
+
+class CopyFirstTest(Temp):
+    """--copy-first: the check of a copy comes before anything of the install is touched."""
+
+    STEPS = ("look", "explain", "check_copy", "wait_for_claudes", "build", "remember", "stop_gateway", "copy",
+             "install", "check_install", "check_again", "check_store", "prompt")
+
+    def run_main(self, fail_at=None, fail=None):
+        """main() with every step replaced; (exit status, the steps that ran, the questions asked)."""
+        ran, asked = [], []
+
+        def step(name):
+            def run(check, *a):
+                ran.append(name)
+                if name == "stop_gateway":
+                    check.stopped = True
+                if name == "install":
+                    check.install_began = True
+                if name == fail_at:
+                    fail()
+                return 0
+            return run
+        uc.signals.__init__()
+        old = [(s, signal.getsignal(s)) for s in uc.ENDING]
+        service = mock.Mock()
+        try:
+            patches = [mock.patch.object(uc.Check, n, step(n)) for n in self.STEPS]
+            patches += [mock.patch.object(uc.Check, "recover"), mock.patch.object(uc.Check, "summary"),
+                        mock.patch.object(uc, "Systemd", lambda: service), mock.patch.object(uc, "Launchd", lambda: service),
+                        mock.patch.object(sys, "argv", ["upgrade-check.py", "--copy-first"]),
+                        mock.patch("builtins.input", lambda q: asked.append(q) or "y")]
+            for p in patches:
+                p.start()
+            try:
+                return uc.main(), ran, asked
+            finally:
+                for p in reversed(patches):
+                    p.stop()
+        finally:
+            for s, h in old:
+                signal.signal(s, h)
+
+    def test_asks_once_and_checks_the_copy_first(self):
+        code, ran, asked = self.run_main()
+        self.assertEqual((code, len(asked)), (0, 1), self.text())
+        self.assertLess(ran.index("check_copy"), ran.index("wait_for_claudes"))
+        self.assertLess(ran.index("check_copy"), ran.index("stop_gateway"))
+
+    def test_ctrl_c_and_a_full_disk_at_each_step(self):
+        def interrupt():
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(5)
+
+        def full():
+            raise OSError(errno.ENOSPC, "x")
+        for name in self.STEPS:
+            with self.subTest(name):
+                code, ran, _ = self.run_main(name, interrupt)
+                self.assertEqual((code, ran[-1]), (130, name), "nothing runs after it")
+                self.said.clear()
+                code, ran, _ = self.run_main(name, full)
+                before = self.STEPS.index(name) < self.STEPS.index("stop_gateway")
+                self.assertEqual((code, ran[-1]), (2 if before else 1, name))
+                self.assertIn("the disk is full", self.text())
+
+    def test_what_the_check_of_the_copy_ends_with(self):
+        service = mock.Mock()
+        service.process.return_value = (9, "now")
+        check = uc.Check(service, copy_first=True)
+        check.store = self.dir / "store"
+        for status, error in ((0, None), (1, uc.Stop), (2, uc.Stop), (130, uc.Interrupted)):
+            ran = self.patch(uc, "run_script", mock.Mock(return_value=status))
+            if error:
+                self.assertRaises(error, check.check_copy)
+            else:
+                check.check_copy()
+                self.assertEqual(check.old, (9, "now"))
+            args = [str(a) for a in ran.call_args.args[0]]
+            self.assertTrue(args[2].endswith("store-shrink-check.py"), args)
+            self.assertEqual(args[3:], ["--store", str(check.store), "--yes"])
+        service.stop.assert_not_called()
+
+    def test_a_check_that_cannot_start_touches_nothing(self):
+        check = uc.Check(mock.Mock(), copy_first=True)
+        check.store = self.dir / "no store here"
+        with self.assertRaisesRegex(uc.Stop, "were not touched"):
+            check.check_copy()
+        check.service.stop.assert_not_called()
+        self.assertFalse(check.stopped)
+
+    def test_an_interrupt_lets_the_script_clean_up(self):
+        script, ready, cleaned = self.dir / "child.py", self.dir / "ready", self.dir / "cleaned"
+        script.write_text("import pathlib, time\n"
+                          "try:\n"
+                          f"    pathlib.Path({str(ready)!r}).touch()\n"
+                          "    time.sleep(60)\n"
+                          "except KeyboardInterrupt:\n"
+                          "    pass\n"
+                          "finally:\n"
+                          "    time.sleep(0.2)\n"
+                          f"    pathlib.Path({str(cleaned)!r}).touch()\n")
+        real = subprocess.Popen.wait
+        fired = []
+
+        def wait(p, timeout=None):
+            if not fired:
+                fired.append(True)
+                while not ready.exists():
+                    time.sleep(0.01)
+                raise uc.Interrupted
+            return real(p, timeout)
+        with mock.patch.object(subprocess.Popen, "wait", wait), self.assertRaises(uc.Interrupted):
+            uc.run_script([sys.executable, script])
+        self.assertTrue(cleaned.exists())
+
+
+class UpgradedStoreTest(Temp):
+    """A store of 1.3.0 that the new code has upgraded, and the way back from it."""
+
+    def unpack(self, folder):
+        with tarfile.open(HERE.parents[1] / "cmd/gateway/testdata/store_v1_3_0.tar.gz") as t:
+            t.extractall(folder, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+
+    def test_the_way_back_brings_the_old_store_back(self):
+        sys.modules.pop("store_shrink_check", None)
+        spec = importlib.util.spec_from_file_location("store_shrink_check", HERE / "store-shrink-check.py")
+        ssc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ssc)
+        store, backup, built = self.dir / "store", self.dir / "backup", self.dir / "built"
+        self.unpack(store)
+        self.unpack(backup)
+        (self.dir / "build").mkdir()
+        code = ssc.ListCode(self.dir / "build", None)
+        code.build_new()
+        code.upgrade(store)
+        self.assertEqual((uc.schema_of(store), uc.schema_of(backup)), (11, 9))
+        uc.INSTALLED.parent.mkdir(parents=True)
+        for program in (uc.INSTALLED, uc.program_of(backup)):
+            program.write_text("#!/bin/sh\n")  # the program of before: install did not get to replace it
+            program.chmod(0o755)
+        built.write_text("new")
+        check = uc.Check(mock.Mock())
+        check.store, check.backup, check.built, check.old_version = store, backup, built, "1.3.0"
+        check.stopped = check.install_began = check.copied = True
+        self.assertTrue(check.program_is_old())
+        self.assertFalse(check.never_ran(), "the store was upgraded")
+        check.service.stop_line.return_value = "true"
+        check.settings_before = {self.dir / "settings.json": None}
+        self.patch(uc.signals, "ignore")
+        self.patch(check, "start_again")
+        check.recover()
+        self.assertIn("the gateway from before\ncannot open it", self.text())
+        self.assertNotIn("--no-app-sessions", check.steps, "the old program cannot run that on an upgraded store")
+        self.assertIn(check.steps, uc.steps_of(backup).read_text())
+        restore = next(x.strip() for x in check.steps.splitlines() if " -Rp " in x)
+        restore = restore.replace("/fake/", "")  # the tools, as the shell finds them
+        subprocess.run(["sh", "-c", restore], check=True)
+        self.assertEqual(uc.schema_of(store), 9)
+        self.assertEqual(uc.schema_of(store.with_name("store-upgraded")), 11)
+        self.assertTrue(check.never_ran())
+
+
+class UpgradeWaitTest(Temp):
+    """The waits for a gateway that upgrades its store before it answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 0.0
+        self.patch(time, "monotonic", lambda: self.now)
+        self.patch(time, "sleep", self.sleep)
+        self.store = self.make_store()
+        self.lock = None
+        self.until = 0
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.lock is not None and self.now >= self.until:
+            os.close(self.lock)
+            self.lock = None
+
+    def upgrade_for(self, seconds):
+        self.lock, self.until = os.open(self.store, os.O_RDONLY), self.now + seconds
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
+
+    def check(self, answers_at):
+        check = uc.Check(mock.Mock())
+        check.store = self.store
+        self.patch(check, "doctor", lambda: [] if self.now >= answers_at else None)
+        return check
+
+    def test_a_long_upgrade_does_not_count(self):
+        self.upgrade_for(20 * 60)
+        self.assertTrue(self.check(answers_at=20 * 60 + 5).answers(uc.START_WAIT))
+        self.assertIn("upgrading its store", self.text())
+
+    def test_also_with_no_wait_asked(self):
+        self.upgrade_for(10 * 60)
+        self.assertTrue(self.check(answers_at=10 * 60 + 5).answers())
+
+    def test_without_an_upgrade_the_wait_ends(self):
+        self.assertFalse(self.check(answers_at=20 * 60).answers(uc.START_WAIT))
+        self.assertLess(self.now, uc.START_WAIT + 2)
+
+    def test_a_lock_that_stays_ends_too(self):
+        self.upgrade_for(10 * uc.UPGRADE_WAIT)
+        self.patch(uc, "UPGRADE_WAIT", 600)
+        self.assertFalse(self.check(answers_at=10 ** 9).answers(uc.START_WAIT))
+        self.assertLess(self.now, 600 + uc.START_WAIT + 2)
+
+    def test_install_has_time_for_it(self):
+        check = uc.Check(mock.Mock())
+        check.built = self.dir / "gateway"
+        ran = self.patch(uc, "run", mock.Mock(return_value=uc.Done(0, "", "")))
+        check.install()
+        self.assertEqual(ran.call_args.args[1], uc.UPGRADE_WAIT)
 
 
 class OldSessionTest(Temp):
