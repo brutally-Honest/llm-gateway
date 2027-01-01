@@ -31,6 +31,7 @@ const keepDaysUsage = "keep-days [<N>|forever] [--dry-run] [--yes] [--json] [-co
 const (
 	keepErrSave  = "save_failed"   // as ui.KeepErrorCode gives it; exit 1
 	keepErrStore = "store_unknown" // the gateway may clean another store than the one counted; exit 2
+	keepErrOther = "other_config"  // the running gateway reads another config file, or none; exit 2
 )
 
 const (
@@ -51,7 +52,13 @@ type keepDoc struct {
 	File    string `json:"file"`   // "" with no config file
 	Running bool   `json:"running"`
 	// GatewayDays is what the running gateway still uses, when it is not Days.
-	GatewayDays *int    `json:"gateway_days,omitempty"`
+	GatewayDays *int `json:"gateway_days,omitempty"`
+	// Follows says whether the running gateway takes the number of File up by itself: not when
+	// it reads another file or its environment, nor when it is too old to say. Absent with none
+	// running.
+	Follows *bool `json:"gateway_follows_file,omitempty"`
+	// Problem is why the number in the file does not count.
+	Problem     string  `json:"problem,omitempty"`
 	NextCleanup *string `json:"next_cleanup"` // null when not known or nothing is deleted by itself
 	// Requested is the number asked for; absent when the command only shows.
 	Requested *int        `json:"requested_days,omitempty"`
@@ -231,20 +238,25 @@ func runKeepDays(ctx context.Context, d deps) int {
 		if err != nil {
 			return k.fail(exitConfig, pruneErrConfig, "the config file is not valid: "+configedit.Reason(err))
 		}
-		inFile = own.Capture.KeepDays
+		inFile, k.doc.Problem = keepdays.InFile(path, own.Capture.KeepDays)
 	}
 
 	running, keep := askGateway(ctx, cfg.ListenAddr)
 	k.doc.Running = running
+	otherFile := keep != nil && (path == "" || keep.File != keepdays.PathID(path))
+	if running {
+		follows := keep != nil && !otherFile && keep.Source != keepdays.SourceEnv
+		k.doc.Follows = &follows
+	}
 	k.doc.Days, k.doc.Source = inFile, keepdays.SourceFile
 	if inFile == 0 {
 		k.doc.Source = keepdays.SourceNone
 	}
-	switch {
-	case slices.Contains(src.EnvOverrides, keepdays.Key):
-		k.doc.Days, k.doc.Source = cfg.Capture.KeepDays, keepdays.SourceEnv
+	switch { // a running gateway knows its own environment; this shell's is a guess at it
 	case keep != nil && keep.Source == keepdays.SourceEnv:
 		k.doc.Days, k.doc.Source = keep.Days, keepdays.SourceEnv
+	case keep == nil && slices.Contains(src.EnvOverrides, keepdays.Key):
+		k.doc.Days, k.doc.Source = cfg.Capture.KeepDays, keepdays.SourceEnv
 	}
 	if keep != nil {
 		if keep.Days != k.doc.Days {
@@ -265,6 +277,13 @@ func runKeepDays(ctx context.Context, d deps) int {
 	case k.doc.Source == keepdays.SourceEnv:
 		return k.fail(exitConfig, keepdays.CodeEnv, fmt.Sprintf("%s is set (%s), and it wins over the config file; change it where it is set, then restart the gateway",
 			keepdays.EnvName, keepWords(k.doc.Days)))
+	case otherFile && path != "":
+		reads := "another config file"
+		if keep.File == "" {
+			reads = "no config file"
+		}
+		return k.fail(exitConfig, keepErrOther, fmt.Sprintf("the running gateway (%s) reads %s, not %s, so it would not use the number; nothing was saved. "+
+			"Name its file with -config, or use its Settings page", cfg.ListenAddr, reads, path))
 	case path == "":
 		return k.fail(exitConfig, keepdays.CodeNoFile, "there is no config file; run gateway install, or name one with -config")
 	case readErr != nil:
@@ -311,7 +330,7 @@ func runKeepDays(ctx context.Context, d deps) int {
 			return k.fail(exitConfig, pruneErrConfirm, "stdin is not a terminal, so there is nobody to ask: pass --yes to save without asking, or --dry-run to see the plan; nothing was saved")
 		}
 		k.printf("This command deletes nothing: the gateway's daily cleanup does, and nothing can be brought back.\n")
-		if !confirmDelete(d.stdout, d.stdin) {
+		if !confirmed(d.stdout, d.stdin, "Save this number?") {
 			k.printf("nothing saved\n")
 			return k.done(exitOK)
 		}
@@ -328,6 +347,9 @@ func runKeepDays(ctx context.Context, d deps) int {
 	if days == 0 {
 		k.doc.Source, k.doc.NextCleanup = keepdays.SourceNone, nil
 		k.printf("Saved: data is kept forever. Nothing is deleted by itself.\n")
+		if running {
+			k.printf("A cleanup that is running right now still finishes.\n")
+		}
 	} else {
 		if keep != nil && keep.NextCleanup != nil {
 			next := keep.NextCleanup.UTC().Format(time.RFC3339)
@@ -355,7 +377,7 @@ func runKeepDays(ctx context.Context, d deps) int {
 func sameStore(dir string, dirInFile bool, keep *observability.Keep) string {
 	switch {
 	case keep != nil && keep.Store != "":
-		if keep.Store != keepdays.StoreID(dir) {
+		if keep.Store != keepdays.PathID(dir) {
 			return "the running gateway uses another store than " + dir + ", the one this command finds"
 		}
 	case !dirInFile:
@@ -365,8 +387,8 @@ func sameStore(dir string, dirInFile bool, keep *observability.Keep) string {
 }
 
 // plan counts what days would delete now. It only reads: a store of another schema is
-// refused, never migrated, and a missing one has nothing to delete and is never made. done:
-// the command ends with code.
+// refused, never migrated. One that is not there is refused too: it may be on a disk that is
+// not connected now, and "nothing to delete" would be a guess. done: the command ends with code.
 func (k *keepCmd) plan(ctx context.Context, cfg config.Config, days int, dirInFile bool, keep *observability.Keep) (p store.PrunePlan, cutoff time.Time, code int, done bool) {
 	log := logging.Plain(k.d.errOut(), "gateway keep-days", cfg.LogLevel)
 	dir, ok := captureDir(cfg.Capture, k.d.lookupEnv, log)
@@ -381,7 +403,8 @@ func (k *keepCmd) plan(ctx context.Context, cfg config.Config, days int, dirInFi
 		return p, cutoff, k.fail(exitConfig, pruneErrUsage, err.Error()), true
 	}
 	if _, err := os.Stat(filepath.Join(dir, store.DBName)); errors.Is(err, fs.ErrNotExist) {
-		return store.PrunePlan{Cutoff: cutoff}, cutoff, 0, false
+		return p, cutoff, k.fail(exitConfig, keepErrStore, "there is no store in "+dir+" to look at; is its disk connected? Nothing was saved. "+
+			"If the gateway never ran, start it once first"), true
 	} else if err != nil {
 		return p, cutoff, k.fail(exitRuntime, pruneErrStore, "cannot read store, so nothing was saved: "+err.Error()), true
 	}
@@ -440,12 +463,20 @@ func (k *keepCmd) show(keep *observability.Keep) {
 		keepdays.SourceNone: "not set",
 	}[k.doc.Source]
 	k.printf("Keep data:    %s\nSource:       %s\nConfig file:  %s\n", keepWords(k.doc.Days), source, orNone(k.doc.File))
+	if k.doc.Problem != "" {
+		k.printf("Problem:      %s\n", k.doc.Problem)
+	}
 	if k.doc.Days == 0 {
 		k.printf("Next cleanup: none, nothing is deleted by itself\n")
 	} else {
 		k.printf("Next cleanup: %s\n", k.when(keep))
 	}
 	if k.doc.GatewayDays != nil {
-		k.printf("The running gateway uses %s; it takes the file's number up within a minute.\n", keepWords(*k.doc.GatewayDays))
+		k.printf("The running gateway uses %s", keepWords(*k.doc.GatewayDays))
+		if k.doc.Follows != nil && *k.doc.Follows {
+			k.printf("; it takes the file's number up within a minute.\n")
+		} else {
+			k.printf(": it does not read the number in this file.\n")
+		}
 	}
 }

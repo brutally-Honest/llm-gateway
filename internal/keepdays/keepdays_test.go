@@ -2,6 +2,7 @@ package keepdays
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,9 +81,6 @@ func TestMistakesAreNoAnswer(t *testing.T) {
 		"two captures": "capture:\n  keep_days: 3\ncapture:\n  keep_days: 4\n",
 	} {
 		for _, inUse := range []int{30, 0} {
-			if name == "cut off" && inUse == 0 {
-				continue // with no number before it, "3" is all there is to go by
-			}
 			e := newEnv(t, "capture:\n  keep_days: 30\n", inUse)
 			if text == "-" {
 				if err := os.Remove(e.path); err != nil {
@@ -118,12 +116,51 @@ func TestUnreadableIsNoAnswer(t *testing.T) {
 	}
 }
 
-// D6: "3" with no line ending is a real answer when it is not the start of the number in use.
-func TestNoFinalNewlineIsFine(t *testing.T) {
-	e := newEnv(t, "capture:\n  keep_days: 7", 30)
-	e.later(time.Minute)
-	if e.s.Days() != 7 {
-		t.Errorf("days %d", e.s.Days())
+// D26: a number at the very end of the file, with no line ending, may be cut off: it never starts
+// a deletion or makes one bigger, also when the gateway starts on it. It can delete less.
+func TestNumberWithNoLineEnding(t *testing.T) {
+	for _, c := range []struct{ inUse, inFile, want int }{{60, 3, 60}, {30, 7, 30}, {0, 3, 0}, {3, 3, 0}, {30, 90, 90}} {
+		start := c.inUse
+		text := "capture:\n  workers: 1\n"
+		if c.inUse == c.inFile { // the gateway starts on that very file
+			text = fmt.Sprintf("capture:\n  keep_days: %d", c.inFile)
+		}
+		e := newEnv(t, text, start)
+		e.write(fmt.Sprintf("capture:\n  keep_days: %d", c.inFile))
+		e.s.Refresh()
+		e.later(time.Hour)
+		if e.s.Days() != c.want || e.runs() != c.want {
+			t.Errorf("%d in use, %d in the file: %d, want %d", c.inUse, c.inFile, e.s.Days(), c.want)
+		}
+		if st := e.s.State(); (st.Problem == "") != (c.want == c.inFile) {
+			t.Errorf("%+v: problem %q", c, st.Problem)
+		}
+	}
+	// A save ends the line, so the next start uses it.
+	e := newEnv(t, "capture:\n  keep_days: 30", 30)
+	if err := e.s.Save(7, e.s.State().Rev); err != nil {
+		t.Fatal(err)
+	}
+	if days, problem := InFile(e.path, 7); days != 7 || problem != "" {
+		t.Errorf("after a save: %d, %q", days, problem)
+	}
+}
+
+// A file whose own time is old, as a copy that keeps it, must rest like any other.
+func TestOldFileTimeMustRestToo(t *testing.T) {
+	e := newEnv(t, "log_level: info\n", 0)
+	e.write("capture:\n  keep_days: 3\n")
+	old := e.now.Add(-24 * time.Hour)
+	if err := os.Chtimes(e.path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Refresh()
+	if e.s.Days() != 0 {
+		t.Error("counted at first sight")
+	}
+	e.later(6 * time.Second)
+	if e.s.Days() != 3 {
+		t.Errorf("days %d after its rest", e.s.Days())
 	}
 }
 

@@ -17,9 +17,9 @@ import (
 // all the time.
 func fastSchedule(t *testing.T, first, every time.Duration) {
 	t.Helper()
-	a, b, c := pruneFirstDelay, pruneEvery, keepPoll
-	pruneFirstDelay, pruneEvery, keepPoll = first, every, 5*time.Millisecond
-	t.Cleanup(func() { pruneFirstDelay, pruneEvery, keepPoll = a, b, c })
+	a, b, c, d := pruneFirstDelay, pruneEvery, keepPoll, keepRest
+	pruneFirstDelay, pruneEvery, keepPoll, keepRest = first, every, 5*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { pruneFirstDelay, pruneEvery, keepPoll, keepRest = a, b, c, d })
 }
 
 // keepConfig writes a config file whose content is old enough to count.

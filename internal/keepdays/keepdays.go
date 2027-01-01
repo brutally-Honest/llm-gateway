@@ -14,8 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -45,8 +43,8 @@ const (
 	CodeUnsafe = "config_not_editable"
 )
 
-// restFor is how long a file must have rested before a change in it counts (D6).
-const restFor = 5 * time.Second
+// RestFor is how long a file must have rested before a change in it counts (D6).
+const RestFor = 5 * time.Second
 
 // ErrEnv and ErrNoFile are the saves that have no file to write to.
 var (
@@ -66,11 +64,13 @@ type Options struct {
 	Load configedit.Loader
 	Log  *zap.Logger
 	Now  func() time.Time // nil is time.Now
+	Rest time.Duration    // how long a change must stay the same before it counts; 0 is RestFor
 }
 
 // Setting is the number in use. Its methods are safe for concurrent use.
 type Setting struct {
-	o Options
+	o      Options
+	fileID string // PathID of the file at the start
 
 	// io orders everything that reads or writes the file, and the start of a cleanup, so a
 	// save and a scheduled cleanup never cross.
@@ -101,7 +101,45 @@ func New(o Options) *Setting {
 			}
 		}
 	}
-	return &Setting{o: o, days: o.Days}
+	if o.Rest == 0 {
+		o.Rest = RestFor
+	}
+	s := &Setting{o: o, days: o.Days}
+	if o.Path != "" {
+		s.fileID = PathID(o.Path)
+	}
+	if !o.Env {
+		if days, problem := InFile(o.Path, o.Days); problem != "" {
+			s.days = days
+			s.keep(problem)
+		}
+	}
+	return s
+}
+
+// InFile is the number a gateway starts with when the loader read days from the file at path:
+// days, or forever with the problem when the file ends in the middle of the number.
+func InFile(path string, days int) (int, string) {
+	if path == "" || days == 0 {
+		return days, ""
+	}
+	if f, err := configedit.Read(path); err == nil && cutOff(f.Data, days, 0) {
+		return 0, problemCutOff
+	}
+	return days, ""
+}
+
+const problemCutOff = "the config file ends right after the number, so it may be cut off; end that line"
+
+// FileID is PathID of the config file, "" when the gateway runs without one.
+func (s *Setting) FileID() string { return s.fileID }
+
+// Doubt reads the file and says whether it is no answer now: missing, half written or not valid.
+func (s *Setting) Doubt() bool {
+	s.Refresh()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.days > 0 && s.problem != ""
 }
 
 // State is the number and all that is said about it.
@@ -245,11 +283,10 @@ func (s *Setting) refresh() (fresh int, unrested bool) {
 		return 0, false
 	}
 	if cutOff(f.Data, days, inUse) {
-		s.keep("the config file ends in the middle of the number")
+		s.keep(problemCutOff)
 		return 0, false
 	}
-	age := now.Sub(f.Info.ModTime())
-	if age < restFor && now.Sub(s.seenAt) < restFor {
+	if now.Sub(s.seenAt) < s.o.Rest { // not the file's own time: a copy can bring an old one
 		return days, true
 	}
 	s.use(days)
@@ -284,16 +321,12 @@ func (s *Setting) use(days int) {
 }
 
 // lastIsKeep matches a text whose very last thing is the number.
-var lastIsKeep = regexp.MustCompile(`keep_days["']?[ ]*:[ ]*["']?\+?[0-9]+$`)
+var lastIsKeep = regexp.MustCompile(`keep_days["']?\s*:\s*(?:!\S+\s+)?["']?\+?[0-9]+$`)
 
-// cutOff says the number may be the beginning of the one in use, cut off by a write that did
-// not finish: it is the last thing in the file, with no line ending after it (D6).
+// cutOff says a number that would delete more may be the beginning of a longer one, cut off by
+// a write that did not finish: it is the last thing in the file, with no line ending after it.
 func cutOff(data []byte, days, inUse int) bool {
-	if days == 0 || inUse == 0 {
-		return false
-	}
-	a, b := strconv.Itoa(days), strconv.Itoa(inUse)
-	return len(a) < len(b) && strings.HasPrefix(b, a) && lastIsKeep.Match(data)
+	return days > 0 && (inUse == 0 || days < inUse) && lastIsKeep.Match(data)
 }
 
 // BeforeRun reads the file one last time and calls start with the number to clean up by,
@@ -355,8 +388,8 @@ func LoaderFor(lookupEnv func(string) (string, bool), upstreams []config.Upstrea
 	}
 }
 
-// StoreID tells one store folder from another: a hash of its real path.
-func StoreID(dir string) string {
+// PathID tells one file or folder from another: a hash of its real path.
+func PathID(dir string) string {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}

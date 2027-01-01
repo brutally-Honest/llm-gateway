@@ -144,7 +144,7 @@ func TestKeepDays_SetAsksAndNeverDeletes(t *testing.T) {
 	unchanged("--dry-run")
 
 	code, out, _ = keepRun(t, nil, strings.NewReader("n\n"), true, "-config", path, "30")
-	if code != exitOK || !strings.Contains(out, "Delete? [y/N]") || !strings.Contains(out, "nothing saved") {
+	if code != exitOK || !strings.Contains(out, "Save this number? [y/N]") || !strings.Contains(out, "nothing saved") {
 		t.Fatalf("no: %d %s", code, out)
 	}
 	unchanged("no")
@@ -187,14 +187,24 @@ func TestKeepDays_NothingToDelete(t *testing.T) {
 		t.Fatalf("forever: %d %s %s", code, out, errOut)
 	}
 
-	// No store yet: nothing to delete, and none is made.
+	// A store that is not there may be on a disk that is not connected: no number is saved
+	// unseen, and none is made.
 	empty := filepath.Join(t.TempDir(), "none")
-	keepConfig(t, path, "listen_addr: "+freeAddr(t)+"\ncapture:\n  dir: "+empty+"\n")
-	if code, out, errOut = keepRun(t, nil, nil, false, "-config", path, "30"); code != exitOK {
-		t.Fatalf("%d %s %s", code, out, errOut)
+	text := "listen_addr: " + freeAddr(t) + "\ncapture:\n  dir: " + empty + "\n"
+	keepConfig(t, path, text)
+	for _, make := range []bool{false, true} { // no folder, then an empty mount point
+		if make {
+			if err := os.Mkdir(empty, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out, _ = keepRun(t, nil, nil, false, "-config", path, "30", "--yes", "--json")
+		if doc := keepJSONOf(t, out); code != exitConfig || doc.Error == nil || doc.Error.Code != "store_unknown" || fileText(t, path) != text {
+			t.Fatalf("no store: %d %s", code, out)
+		}
 	}
-	if _, err := os.Stat(empty); !os.IsNotExist(err) {
-		t.Fatal("a store was made")
+	if left, err := os.ReadDir(empty); err != nil || len(left) != 0 {
+		t.Fatalf("a store was made: %v, %v", left, err)
 	}
 }
 
@@ -418,5 +428,81 @@ func TestKeepDays_LeavesAnOlderStore(t *testing.T) {
 	}
 	if n := version(""); n != 8 {
 		t.Errorf("the store went to schema %d", n)
+	}
+}
+
+// R4: a file the running gateway does not read is never changed as if it did, forever
+// included; showing it says so.
+func TestKeepDaysLive_AnotherConfigFile(t *testing.T) {
+	dir, theirs := t.TempDir(), filepath.Join(t.TempDir(), "config.yaml")
+	text := "listen_addr: " + freeAddr(t) + "\nui:\n  listen_addr: 127.0.0.1:0\ncapture:\n  dir: " + dir + "\n  keep_days: 30\n"
+	keepConfig(t, theirs, text)
+	g := startGateway(t, options{args: []string{"-config", theirs}, realListen: true,
+		env: map[string]string{"GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": jsonUpstream(t).URL}})
+	defer g.stop()
+	g.waitLine("gateway started")
+	t.Chdir(t.TempDir()) // a folder with a valid config.yaml of its own, as a checkout has
+	keepConfig(t, "config.yaml", text)
+	for _, days := range []string{"forever", "3650"} {
+		code, out, _ := keepRun(t, nil, nil, false, days, "--yes", "--json")
+		if doc := keepJSONOf(t, out); code != exitConfig || doc.Error == nil || doc.Error.Code != "other_config" || doc.Saved ||
+			doc.Follows == nil || *doc.Follows {
+			t.Errorf("%s: %d %s", days, code, out)
+		}
+	}
+	if fileText(t, "config.yaml") != text || fileText(t, theirs) != text {
+		t.Error("a config changed")
+	}
+	// Through a symlink it is the same file, and this shell's variable is not the gateway's.
+	link := filepath.Join(t.TempDir(), "link.yaml")
+	if err := os.Symlink(theirs, link); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"GATEWAY_CAPTURE_KEEP_DAYS": "90"}
+	_, out, _ := keepRun(t, env, nil, false, "-config", link, "--json")
+	if doc := keepJSONOf(t, out); doc.Days != 30 || doc.Source != "file" || doc.Follows == nil || !*doc.Follows {
+		t.Errorf("show: %s", out)
+	}
+	if code, out, errOut := keepRun(t, env, nil, false, "-config", link, "forever"); code != exitOK || !strings.Contains(fileText(t, theirs), "# keep_days: 30") {
+		t.Errorf("through the link: %d %s %s", code, out, errOut)
+	}
+}
+
+// The store /healthz names is the one the gateway has open, also when the path leads
+// somewhere else later.
+func TestKeepDaysLive_StoreMovedAway(t *testing.T) {
+	old, link, path := t.TempDir(), filepath.Join(t.TempDir(), "data"), filepath.Join(t.TempDir(), "config.yaml")
+	seedPrune(t, old)
+	if err := os.Symlink(old, link); err != nil {
+		t.Fatal(err)
+	}
+	keepConfig(t, path, "listen_addr: "+freeAddr(t)+"\nui:\n  listen_addr: 127.0.0.1:0\ncapture:\n  dir: "+link+"\n")
+	g := startGateway(t, options{args: []string{"-config", path}, realListen: true,
+		env: map[string]string{"GATEWAY_UPSTREAMS_ANTHROPIC_BASE_URL": jsonUpstream(t).URL}})
+	defer g.stop()
+	g.waitLine("gateway started")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := keepRun(t, nil, nil, false, "-config", path, "30", "--yes", "--json")
+	if doc := keepJSONOf(t, out); code != exitConfig || doc.Error == nil || doc.Error.Code != "store_unknown" {
+		t.Errorf("%d %s", code, out)
+	}
+}
+
+// A number at the very end of the file does not count, and the command says so; saving it
+// ends the line.
+func TestKeepDays_CutOffNumber(t *testing.T) {
+	_, path, text := keepStore(t, "")
+	keepConfig(t, path, text+"  keep_days: 3")
+	_, out, _ := keepRun(t, nil, nil, false, "-config", path, "--json")
+	if doc := keepJSONOf(t, out); doc.Days != 0 || doc.Problem == "" {
+		t.Errorf("%s", out)
+	}
+	if code, out, errOut := keepRun(t, nil, nil, false, "-config", path, "3650"); code != exitOK || fileText(t, path) != text+"  keep_days: 3650\n" {
+		t.Errorf("%d %s %s: %q", code, out, errOut, fileText(t, path))
 	}
 }

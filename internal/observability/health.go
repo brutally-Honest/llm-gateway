@@ -56,9 +56,11 @@ type Keep struct {
 	Source string `json:"source"` // file, environment or not_set
 	// NextCleanup is null when nothing is deleted by itself.
 	NextCleanup *time.Time `json:"next_cleanup"`
-	// Store tells the folder the cleanup works on from another (keepdays.StoreID), without
-	// giving its path away. `gateway keep-days` counts only on the same one.
-	Store string `json:"store,omitempty"`
+	// Store tells the folder the cleanup works on from another, and File the config file the
+	// number is read from, "" for none; both are keepdays.PathID, so no path is given.
+	// `gateway keep-days` counts and writes only on the same ones.
+	Store string `json:"store"`
+	File  string `json:"file"`
 }
 
 // HealthOf builds the Health for l. Degraded is sticky for the process: the counts only

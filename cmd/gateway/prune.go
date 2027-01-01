@@ -146,7 +146,7 @@ func runPrune(ctx context.Context, d deps) int {
 			_, _ = fmt.Fprintln(d.stdout, "dry run: nothing was deleted")
 			return exitOK
 		}
-		if !*yes && !confirmDelete(d.stdout, d.stdin) {
+		if !*yes && !confirmed(d.stdout, d.stdin, "Delete?") {
 			_, _ = fmt.Fprintln(d.stdout, "nothing deleted")
 			return exitOK
 		}
@@ -328,10 +328,10 @@ func parseOlderThan(v string) (days int, ok bool) {
 	return n, true
 }
 
-// confirmDelete asks once and reads one line: only "y" or "yes", in any case, goes ahead.
-// End of input, an empty line or anything else is a no.
-func confirmDelete(out io.Writer, in io.Reader) bool {
-	_, _ = fmt.Fprint(out, "Delete? [y/N] ")
+// confirmed asks question once and reads one line: only "y" or "yes", in any case, goes
+// ahead. End of input, an empty line or anything else is a no.
+func confirmed(out io.Writer, in io.Reader, question string) bool {
+	_, _ = fmt.Fprint(out, question+" [y/N] ")
 	if in == nil {
 		_, _ = fmt.Fprintln(out)
 		return false
