@@ -3,6 +3,7 @@ package store_test
 // What the review of spec 078 found, and the rules it could break with no test noticing.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -49,13 +50,20 @@ func TestRule1_DeltaOfAnotherBody(t *testing.T) {
 	}
 }
 
+// nearlySame is b with one byte changed close to its end, so it still looks like a good full copy.
+func nearlySame(b []byte) []byte {
+	b = bytes.Clone(b)
+	b[len(b)-10] ^= 1
+	return b
+}
+
 // A file that unpacks to another body of the same size is no full copy to build on, when a call
 // is recorded and when an old body is converted, and an old body like that is left alone.
 func TestRule1_OldFileOfAnotherBody(t *testing.T) {
 	t.Parallel()
 	fast(t)
 	o := seedOld(t, 1, 3, 3000)
-	wrong := zstdBytes(t, []byte(strings.Replace(string(o.bodies[1]), "content", "CONTENT", 1)))
+	wrong := zstdBytes(t, nearlySame(o.bodies[1]))
 	path := blobPath(o.dir, sum(o.bodies[1]))
 	if err := os.WriteFile(path, wrong, 0o600); err != nil {
 		t.Fatal(err)
@@ -76,7 +84,7 @@ func TestRule1_OldFileOfAnotherBody(t *testing.T) {
 	_ = s.Close()
 	s, _ = open(t, o.dir) // nothing in memory
 	first := o.bodies[0]
-	if err := os.WriteFile(blobPath(o.dir, sum(first)), zstdBytes(t, []byte(strings.Replace(string(first), "content", "CONTENT", 1))), 0o600); err != nil {
+	if err := os.WriteFile(blobPath(o.dir, sum(first)), zstdBytes(t, nearlySame(first)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	next := newChat("s0", 100, 3000).grown(8).next()

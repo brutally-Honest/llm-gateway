@@ -426,6 +426,7 @@ func (c *conversion) convert(ctx context.Context, b oldBody, fulls []fullCopy) (
 		}
 	}
 	if _, err := readDelta(s.dir, c.dec, blob, b.size, baseSize); err != nil {
+		c.cache.drop(base) // its file may have been damaged since: the next body looks again
 		if rerr := c.drop(ctx, blob); rerr != nil {
 			return false, rerr
 		}
