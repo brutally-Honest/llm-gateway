@@ -230,14 +230,20 @@ type CapturedTool struct {
 }
 
 // A call and its result are sent again with every later request, so only the first copy of
-// each, by its exchange and its place in it, is read.
+// each, by its exchange and its place in it, is read. The second part is the rows a call shares
+// from another (lists.go).
 var capturedToolsSQL = `SELECT tool_call_id, kind, name, is_error FROM (
 	SELECT ev.tool_call_id, ev.kind, e.started_at, e.request_id, ev.seq,
 		COALESCE(json_extract(ev.payload, '$.name'), '') AS name,
 		COALESCE(json_extract(ev.payload, '$.is_error'), 0) AS is_error,
 		ROW_NUMBER() OVER (PARTITION BY ev.tool_call_id, ev.kind ORDER BY e.started_at, e.request_id, ev.seq) AS copy
-	FROM exchanges e JOIN events ev ON ev.request_id = e.request_id
-	WHERE e.principal_id = ? AND e.client = ? AND e.session_key = ? AND ` + liveExchange("e") + `
+	FROM (SELECT request_id AS id, request_id AS source, 0 AS first, 9223372036854775807 AS last FROM exchanges
+			WHERE principal_id = ?1 AND client = ?2 AND session_key = ?3
+		UNION ALL SELECT s.request_id, s.source, 1, s.up_to FROM exchanges x JOIN event_shares s ON s.request_id = x.request_id
+			WHERE x.principal_id = ?1 AND x.client = ?2 AND x.session_key = ?3) l
+	CROSS JOIN exchanges e ON e.request_id = l.id
+	CROSS JOIN events ev ON ev.request_id = l.source AND ev.seq BETWEEN l.first AND l.last
+	WHERE e.principal_id = ?1 AND e.client = ?2 AND e.session_key = ?3 AND ` + liveExchange("e") + `
 	AND ev.kind IN ('tool_call', 'tool_result') AND ev.tool_call_id <> ''
 ) WHERE copy = 1 ORDER BY started_at, request_id, seq`
 

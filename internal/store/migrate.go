@@ -272,12 +272,31 @@ CREATE TABLE whole_bodies (
   hash TEXT PRIMARY KEY REFERENCES content(hash) ON DELETE CASCADE
 ) WITHOUT ROWID;
 `,
+
+	// 11: repeated messages stored once (spec 079, lists.go). event_shares says that a call takes
+	// the rows 1 to up_to of its list from another call, which has a full list. prune_state.rewrite
+	// is 1 while the file is still to be made smaller after the upgrade. shareOldLists runs after
+	// this text and turns the rows stored before into this form; events_shared comes last.
+	`
+CREATE TABLE event_shares (
+  request_id TEXT PRIMARY KEY REFERENCES exchanges(request_id),
+  source     TEXT NOT NULL REFERENCES exchanges(request_id),
+  up_to      INTEGER NOT NULL CHECK (up_to >= 1),
+  CHECK (source <> request_id)
+) WITHOUT ROWID;
+CREATE INDEX event_shares_source ON event_shares(source);
+ALTER TABLE prune_state ADD COLUMN rewrite INTEGER NOT NULL DEFAULT 0;
+`,
 }
+
+// listsVersion is the schema version that stores repeated messages once.
+const listsVersion = 11
 
 // migrate brings the database to len(migrations) inside one BEGIN IMMEDIATE, so
 // two processes opening the same store can't both apply a step. A database newer
-// than this binary is refused.
-func migrate(ctx context.Context, db *sql.DB) (err error) {
+// than this binary is refused. u does the part of step 11 that is not SQL; it may be nil for a
+// store with nothing in it.
+func migrate(ctx context.Context, db *sql.DB, u *upgrade) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -303,6 +322,16 @@ func migrate(ctx context.Context, db *sql.DB) (err error) {
 	for i := version; i < len(migrations); i++ {
 		if _, err := conn.ExecContext(ctx, migrations[i]); err != nil {
 			return fmt.Errorf("migrate: step %d: %w", i+1, err)
+		}
+		if i+1 == listsVersion {
+			if u != nil {
+				if err := u.shareOldLists(ctx, conn); err != nil {
+					return fmt.Errorf("migrate: step %d: %w", i+1, err)
+				}
+			}
+			if _, err := conn.ExecContext(ctx, keepSharedSQL); err != nil {
+				return fmt.Errorf("migrate: step %d: %w", i+1, err)
+			}
 		}
 	}
 	if version < len(migrations) {

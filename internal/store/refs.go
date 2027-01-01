@@ -30,6 +30,11 @@ import (
 // event_content. A content row is removed only when no column, no event_content row and
 // no link from an existing parent names it, so by induction along that path nothing a
 // kept call needs is ever removed.
+//
+// "Its own event columns" includes the rows a call shares from another (lists.go). They are
+// rows of a stored call, and that call stays as long as this one shares from it: so such a
+// column names its hash at least until this call is deleted, or has its own copy of the row.
+// event_content is worked out from the whole list, and holds what the whole list does not reach.
 
 // eventRef is the part of a stored event the references are read from.
 type eventRef struct {
@@ -161,6 +166,7 @@ func writeRefs(ctx context.Context, tx execer, requestID string, links []link, r
 type execer interface {
 	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
 	PrepareContext(ctx context.Context, q string) (*sql.Stmt, error)
 }
 
@@ -192,7 +198,7 @@ func payloadHashes(v any, out []string) []string {
 // listed).
 func readCall(ctx context.Context, q execer, requestID string) (links []link, rest []string, ok bool, err error) {
 	rows, err := q.QueryContext(ctx, `SELECT kind, COALESCE(content_hash, ''), COALESCE(tool_call_id, ''), payload
-		FROM events WHERE request_id = ? ORDER BY seq`, requestID)
+		FROM (`+listSQL+`) ORDER BY seq`, requestID)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("index %s: %w", requestID, err)
 	}

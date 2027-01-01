@@ -181,3 +181,27 @@ func SetShrinkRetryForTest(d time.Duration) func() {
 	shrinkRetry = d
 	return func() { shrinkRetry = old }
 }
+
+// UpgradeQuerierForTest runs statements in the transaction of an upgrade.
+type UpgradeQuerierForTest = upgradeQuerier
+
+// SetUpgradeStepForTest sets a hook that runs at each named point of an upgrade; an error stops
+// it there.
+func SetUpgradeStepForTest(fn func(name string, q UpgradeQuerierForTest) error) (restore func()) {
+	old := upgradeStep
+	upgradeStep = fn
+	return func() { upgradeStep = old }
+}
+
+// SetProgressEveryForTest sets how often an upgrade says how far it is.
+func SetProgressEveryForTest(d time.Duration) (restore func()) {
+	old := progressEvery
+	progressEvery = d
+	return func() { progressEvery = old }
+}
+
+// ListSQLForTest reads a call's whole list.
+const ListSQLForTest = listSQL
+
+// ForgetListsForTest empties the memory of recent full lists, as a start does.
+func (s *Store) ForgetListsForTest() { s.lists = &bodyCache{limit: listCacheBytes} }

@@ -198,7 +198,7 @@ func (s *Store) SaveFileRead(ctx context.Context, r FileRead) (saved []string, e
 			if err := rows[i].insert(ctx, tx); err != nil {
 				return err
 			}
-			if err := insertParse(ctx, tx, ex.RequestID, ex.PrincipalID, c.Status, c.Events, parsed[i]); err != nil {
+			if err := s.insertParse(ctx, tx, ex.RequestID, ex.PrincipalID, c.Status, c.Events, parsed[i]); err != nil {
 				return err
 			}
 			saved = append(saved, ex.RequestID)
