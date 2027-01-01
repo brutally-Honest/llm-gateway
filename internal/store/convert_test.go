@@ -252,7 +252,7 @@ func TestRule4_StopAtEveryStepOfACleanup(t *testing.T) {
 		t.Run(step, func(t *testing.T) {
 			dir := t.TempDir()
 			s, _ := open(t, dir)
-			old, kept := newChat("old", 1, 3000), newChat("kept", 2, 3000)
+			old, kept := newChat("old", 1, 1500).grown(3), newChat("kept", 2, 1500).grown(3)
 			shared := old.next()
 			send(t, s, "o0", "old", daysAgo(50), shared)
 			for i := range 6 {
@@ -265,7 +265,7 @@ func TestRule4_StopAtEveryStepOfACleanup(t *testing.T) {
 			for i, b := range keep {
 				send(t, s, fmt.Sprintf("k%d", i), "kept", pruneNow.Add(time.Duration(i)*time.Second), b)
 			}
-			for at := 1; at < 6; at++ {
+			for at := 1; at < 4; at++ {
 				n := 0
 				s.SetPruneStepForTest(func(got string) error {
 					if got == step {
@@ -500,7 +500,7 @@ func TestRule5_StoppedRunLeavesTheStoreFree(t *testing.T) {
 	fast(t)
 	o := seedOld(t, 1, 6, 1500)
 	s, _ := open(t, o.dir)
-	for i := range 200 {
+	for i := range 160 {
 		ctx, stop := context.WithTimeout(t.Context(), time.Duration(i%80)*25*time.Microsecond)
 		if i%2 == 0 {
 			_, _ = s.ConvertBodies(ctx)

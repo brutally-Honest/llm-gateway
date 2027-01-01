@@ -115,7 +115,7 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		switch op := m.rng.IntN(100); {
 		case op < 8 || len(m.sessions) == 0:
 			m.sessions = append(m.sessions, &modelSession{key: fmt.Sprintf("s%d", step), last: now,
-				chats: []*chat{newChat("main", uint64(step), 150+m.rng.IntN(600)).grown(20)}})
+				chats: []*chat{newChat("main", uint64(step), 120+m.rng.IntN(250)).grown(30)}})
 		case op < 70: // a call; now and then from a new subagent, or a shorter conversation
 			ss := m.sessions[m.rng.IntN(len(m.sessions))]
 			if m.rng.IntN(12) == 0 {
