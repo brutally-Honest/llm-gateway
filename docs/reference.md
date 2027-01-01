@@ -10,12 +10,13 @@ themselves, see [ui.md](ui.md).
 - [Secrets in the session view](#secrets-in-the-session-view)
 - [Diffs](#diffs)
 - [Read commands](#read-commands)
+- [The keep-days command](#the-keep-days-command)
 - [Every UI feature and its command](#every-ui-feature-and-its-command)
 
 ## The web UI's API
 
 The API is on the UI's listener (`ui.listen_addr`, `127.0.0.1:7199` by default). It accepts only
-GET requests, except `POST /api/prune` ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)).
+GET requests, except `POST /api/prune` and `POST /api/keep-days` ([ADR 0028](decisions/0028-one-write-route-for-cleanup.md)).
 
 ### Range totals
 
@@ -94,8 +95,10 @@ are paged with `after` and `limit` (500 by default, at most 5000). The groups an
 
 ### Cleanup
 
-The page takes 1 to 36,500 days. The **Delete** button sends one request, `POST /api/prune`. It is the only route in the UI that changes
-data. It works only from the UI's own address, with a JSON body and a one-time token from
+The page takes 1 to 36,500 days. The **Delete** button sends one request, `POST /api/prune`. It is
+one of the two routes in the UI that change data; the other saves the number of days, see
+[How long data is kept](#how-long-data-is-kept). It works only from the UI's own address, with a
+JSON body and a one-time token from
 the preview. The token expires after 10 minutes. When every check passes, it starts the
 cleanup and answers `202 Accepted` at once; `GET /api/prune/status` then reports `idle`,
 `running` (phase, sessions done and total, start time), `done` (the result) or `failed`
@@ -107,6 +110,44 @@ The reasons are in [ADR 0028](decisions/0028-one-write-route-for-cleanup.md).
 
 When a cleanup finishes, every open page reloads its data. The gateway tells the pages with
 a `pruned` event on the live stream, so nothing you have open keeps showing deleted sessions.
+
+### How long data is kept
+
+The number is kept in the config file. These routes read it and save it; the Settings page and
+the [keep-days command](#the-keep-days-command) use them.
+
+- `GET /api/keep-days` says the number in use. `days` is 0 for forever, and `source` is `file`,
+  `environment` or `not_set`. `editable` is false when the page cannot change the file: then
+  `code` and `reason` say why, and `under` and `line` give the line to add by hand.
+  `next_cleanup` is null when nothing is deleted by itself. `rev` names the file's content, and
+  a save gives it back.
+- `GET /api/keep-days/preview?days=<N>|forever&rev=<rev>` says what that number would delete now.
+  It has the fields of the prune preview, plus `forever`, `deletes` (false when nothing would go)
+  and a one-time `token` that expires after 10 minutes. A `rev` that no longer matches the file is
+  refused with `config_changed`.
+- `POST /api/keep-days` saves the number. The body is JSON with `days`, `cutoff` and `token` from
+  the preview, and `delete`, which is true for **Save and delete**. The checks are those of
+  `POST /api/prune`. The token is tied to the number, the cutoff and the file's content, and it is
+  used up whatever the answer. A number that deletes needs `delete: true`; forever deletes
+  nothing. The answer has `keep`, the number as `GET` gives it, and `cleanup`, which is null unless
+  the save started a cleanup. It answers `202 Accepted` when it did, and `200` otherwise.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `bad_request`, `bad_content_type` | The body is not JSON, the content type is not `application/json`, or `days` is not a number of days. |
+| 403 | `bad_origin` | The Origin is not the UI's own. |
+| 403 | `bad_token` | The preview expired, was used already, or was for another number or cutoff. |
+| 409 | `confirmation_required` | The number deletes data and `delete` is not true. |
+| 409 | `prune_running` | A cleanup is running. Nothing was saved. |
+| 409 | `config_changed`, `config_busy` | The file changed since it was read, or another writer holds it. Nothing was saved. |
+| 409 | `environment_set`, `no_config_file`, `config_not_editable` | The page cannot change the file. `GET` gives the reason. |
+| 500 | `save_failed` | The file could not be written. Nothing was saved or deleted. |
+
+`GET /healthz` has a `keep` object when the gateway can clean up: `days`, `source`, `next_cleanup`
+(null when nothing is deleted by itself), `store`, a hash of the real folder of the open store, and
+`file`, a hash of the config file's real path (`""` with no config file). The paths themselves are
+not given. The keep-days command reads both, to check that it counts on the store the gateway cleans
+and writes the file the gateway reads.
 
 ## Session export
 
@@ -285,6 +326,87 @@ Codes are never renamed. Exit 0 means success.
   agent's and the subagents' totals, and is `null` for a session with no subagents. Steps, tool
   lists and hashes are left out: the steps are on the session page.
 
+## The keep-days command
+
+`gateway keep-days` shows how long data is kept, or sets it in the config file. It deletes
+nothing: the gateway's daily cleanup does, so the command never runs a second cleanup beside a
+running one.
+
+```sh
+gateway keep-days                   # the number, where it comes from, the next cleanup
+gateway keep-days 30 --dry-run      # what 30 days would delete now; nothing changes
+gateway keep-days 30 --yes          # set 30 days without asking
+gateway keep-days forever --json    # set forever, as one JSON document
+```
+
+| Argument or flag | What it does |
+|---|---|
+| `N` or `forever` | The number to set: a whole number of days from 1 to 36500, or forever. Without it the command only shows |
+| `--dry-run` | Shows what the number would delete now, and changes nothing |
+| `--yes` | Saves without asking when the number deletes data. Needed with no terminal |
+| `--json` | Writes one JSON document on stdout. It never asks |
+| `--config <path>` | The config file. Without it: `./config.yaml`, else `~/.config/llm-gateway/config.yaml`, the first that exists |
+
+- **Shows** the number, where it comes from (the file, the environment, or not set), the config
+  file and the next cleanup. It works while the gateway runs or is stopped.
+- **Sets** the number in the config file only. Saving the number that is already there changes
+  nothing and exits 0. Forever never asks.
+- **Asks** when the number would delete data now. It prints what would go, with the same numbers
+  as the page's dialog, says that the gateway's daily cleanup does the deleting, and asks
+  `Save this number? [y/N]`. A running gateway uses the new number within about a minute; see
+  [capture.md section 6](capture.md#6-cleanup). A cleanup that is already running still finishes,
+  also after `forever`.
+- **Refuses** to ask without a terminal, and with `--json`: the save needs `--yes`, or use
+  `--dry-run` to see the plan. Saying no at the question exits 0 and saves nothing.
+- **Counts on the store the gateway cleans.** A running gateway says which store that is. Without
+  one, the config file must name `capture.dir`. Otherwise the command refuses with `store_unknown`,
+  because its preview would be of another store. It refuses the same way when there is no store in
+  that folder: its disk may not be connected. Forever needs no store.
+- **Writes the file the gateway reads.** When a running gateway reads another config file, or none,
+  nothing is saved, forever included (`other_config`). Name its file with `--config`.
+- **Refuses** when `GATEWAY_CAPTURE_KEEP_DAYS` is set (`environment_set`), and when the file is not
+  valid or cannot be changed safely (`config_not_editable`, with the line to add by hand). The file
+  is left as it was.
+- **Reads the store without changing it,** so an older gateway may keep running on it. A store of
+  another schema is refused with `store_unreadable`.
+
+With `--json` it writes one document, with `format` `llm-gateway.keep-days` and `version` 1:
+
+| Field | Meaning |
+|---|---|
+| `format`, `version` | `llm-gateway.keep-days` and `1`. The version changes only if a field changes meaning or goes. |
+| `days` | The number in use after the command. `0` is forever |
+| `source` | `file`, `environment` or `not_set` |
+| `file` | The config file's path, `""` when there is none |
+| `running` | Whether a gateway answered on its listen address |
+| `gateway_days` | What a running gateway still uses, when it is not `days`. Absent otherwise |
+| `gateway_follows_file` | Whether the running gateway takes up the number in `file` by itself. `false` when it reads another file, takes the number from its environment, or is too old to say: restart an older one. Absent when none is running |
+| `problem` | Why the number in the file does not count, as when the file ends right after it. Absent otherwise |
+| `next_cleanup` | The next cleanup, RFC 3339 in UTC. `null` when it is not known (the gateway is not running) or nothing is deleted by itself |
+| `requested_days` | The number asked for. Absent when the command only shows |
+| `dry_run`, `saved` | The flag, and whether the file was written |
+| `cutoff` | The cutoff of the plan, when one was made |
+| `plan` | What the number would delete now: `sessions`, `calls`, `hook_events`, `effects`, `blob_files`, `blob_bytes`, `inline_bytes`, `unindexed`, `interrupted`. `null` unless it was counted |
+| `error` | `null`, or `{"code", "message"}` |
+
+Errors are these codes. Exit 2 is for what the person can change, exit 1 for what went wrong
+while saving or reading:
+
+| Code | Exit | When |
+|---|---|---|
+| `usage` | 2 | A bad number or flag, or more than one argument |
+| `config` | 2 | The config file is not valid, or `capture.dir` cannot be used |
+| `environment_set` | 2 | `GATEWAY_CAPTURE_KEEP_DAYS` is set, and it wins |
+| `no_config_file` | 2 | The gateway runs without a config file. Name one with `--config`, or run `gateway install` |
+| `config_not_editable` | 2 | The file cannot be changed safely (a flow style, two `capture:` keys, a link, a read-only file). The message has the line to add by hand |
+| `confirmation_required` | 2 | The number deletes data, and there is no terminal or `--json`, and no `--yes` |
+| `store_unknown` | 2 | The command cannot tell that its preview is of the store the gateway cleans, or there is no store in the folder |
+| `other_config` | 2 | The running gateway reads another config file, or none, so it would not use the number |
+| `config_changed` | 1 | The file changed since it was read. Nothing was saved |
+| `config_busy` | 1 | Another write holds the file. Try again |
+| `save_failed` | 1 | The file could not be written. Nothing was saved |
+| `store_unreadable` | 1 | The store cannot be read, or it is of another schema. Nothing was saved |
+
 ## The app hook command and the install flags
 
 `gateway app-hook` is run by the hooks of a Claude desktop app session, not by hand. It reads one
@@ -322,6 +444,7 @@ says where no command exists yet. A new feature is added here with its command.
 | What the UI shows or changes | Where in the UI | Command |
 |---|---|---|
 | Delete data older than N days | Settings → Clean up → **Preview**, **Delete** (`POST /api/prune`) | `gateway prune --older-than <N>d --dry-run --json` to see the plan, `gateway prune --older-than <N>d --yes --json` to delete. Schema and exit codes: [capture.md](capture.md#gateway-prune---json) |
+| How long data is kept | Settings → Clean up → **Keep data**, **Save** (`GET` and `POST /api/keep-days`, see [How long data is kept](#how-long-data-is-kept)) | `gateway keep-days [N\|forever] --json`, with `--yes` to save a number that deletes. See [The keep-days command](#the-keep-days-command) |
 | How far a running cleanup is | Top bar, Settings → Clean up | None. A cleanup run by command prints its result when it ends |
 | Disk use | Settings → Storage | `gateway doctor --json` (the Store check: the data folder's size and the free disk space). No command gives the page's split |
 | Theme and style | Settings → Look | None: kept in the browser only (local storage, keys `theme` and `style`) |

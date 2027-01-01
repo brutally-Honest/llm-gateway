@@ -46,6 +46,21 @@ type Health struct {
 	// UnwatchedFolders is how many folders the file sensor gave up on as too big to watch,
 	// across sessions, since start (spec 052 AC21). It is not a loss: Status ignores it.
 	UnwatchedFolders int `json:"unwatched_folders,omitempty"`
+	// Keep is how long the gateway keeps data (spec 075); nil when it cannot clean up.
+	Keep *Keep `json:"keep,omitempty"`
+}
+
+// Keep is the number of days the gateway keeps data, as it is in use now.
+type Keep struct {
+	Days   int    `json:"days"`   // 0 is forever
+	Source string `json:"source"` // file, environment or not_set
+	// NextCleanup is null when nothing is deleted by itself.
+	NextCleanup *time.Time `json:"next_cleanup"`
+	// Store tells the folder the cleanup works on from another, and File the config file the
+	// number is read from, "" for none; both are keepdays.PathID, so no path is given.
+	// `gateway keep-days` counts and writes only on the same ones.
+	Store string `json:"store"`
+	File  string `json:"file"`
 }
 
 // HealthOf builds the Health for l. Degraded is sticky for the process: the counts only

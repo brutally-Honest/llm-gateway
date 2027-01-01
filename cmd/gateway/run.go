@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/brutally-honest/llm-gateway/internal/hooks"
 	"github.com/brutally-honest/llm-gateway/internal/identity"
 	"github.com/brutally-honest/llm-gateway/internal/install"
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
 	"github.com/brutally-honest/llm-gateway/internal/launch"
 	"github.com/brutally-honest/llm-gateway/internal/logging"
 	"github.com/brutally-honest/llm-gateway/internal/netproxy"
@@ -155,6 +157,15 @@ func loadConfig(boot *zap.Logger, path string, lookupEnv func(string) (string, b
 	return cfg, src, true
 }
 
+// keepSetting is capture.keep_days as the loaded config has it, tied to the file it can be
+// changed in.
+func keepSetting(cfg config.Config, src config.Source, lookupEnv func(string) (string, bool), adapters []core.Adapter, log *zap.Logger) *keepdays.Setting {
+	return keepdays.New(keepdays.Options{
+		Path: src.File, Default: "config.yaml", Env: slices.Contains(src.EnvOverrides, keepdays.Key),
+		Days: cfg.Capture.KeepDays, Load: keepdays.LoaderFor(lookupEnv, upstreamSpecs(adapters)), Log: log, Rest: keepRest,
+	})
+}
+
 // captureDir is capture.dir, or the default location when it is unset. With neither
 // it logs one invalid config line and returns false.
 func captureDir(c config.Capture, lookupEnv func(string) (string, bool), log *zap.Logger) (string, bool) {
@@ -188,6 +199,9 @@ func run(ctx context.Context, d deps) int {
 	}
 	if len(d.args) > 0 && d.args[0] == "prune" {
 		return runPrune(ctx, d)
+	}
+	if len(d.args) > 0 && d.args[0] == "keep-days" {
+		return runKeepDays(ctx, d)
 	}
 	if len(d.args) > 0 {
 		if cmd := readCommand(d.args[0]); cmd != nil {
@@ -261,6 +275,7 @@ func serve(ctx context.Context, d deps) int {
 		if capt, code = startCaptureWith(ctx, cfg.Capture, cfg.Hooks, cfg.UI.Enabled, cfg.Effects, viewSettings(cfg), flags.tokenFile, profiles, d, log, metrics); capt == nil {
 			return code
 		}
+		capt.startPrune(capt.bgOr(ctx), keepSetting(cfg, src, d.lookupEnv, adapters, log), log)
 	} else if cfg.UI.Enabled {
 		log.Warn("ui is off because capture is disabled", zap.String("key", "capture.enabled"))
 	}
@@ -690,10 +705,15 @@ type captureRun struct {
 	// pruner is the one cleanup runner the UI route and the schedule share (spec 061); nil
 	// when the store is not a *store.Store, as in tests that wrap it.
 	pruner *ui.Pruner
-	// pruneStop and pruneDone are the schedule's cancel and its end; nil when capture.keep_days
-	// is off. close stops the schedule before the store closes under it.
+	// keep is how long data is kept; nil until startPrune, and when there is no pruner.
+	keep      *keepdays.Setting
+	keepStore string // keepdays.PathID of the store folder at the start
+	// pruneStop, pruneDone and keepDone are the cancel and the ends of the schedule and of the
+	// watch over keep_days; nil when there is no pruner. close stops them before the store
+	// closes under them.
 	pruneStop context.CancelFunc
 	pruneDone <-chan error
+	keepDone  <-chan error
 	// indexStop and indexDone are the cancel and the end of the background indexing of
 	// calls stored before the upgrade (spec 061 D27); nil when there is no pruner.
 	indexStop context.CancelFunc
@@ -745,43 +765,121 @@ var (
 	pruneEvery      = 24 * time.Hour
 )
 
-// startPrune starts the scheduled cleanup of everything older than keepDays days, until ctx
-// ends or close stops it. It does nothing when keepDays is 0 (off).
-func (c *captureRun) startPrune(ctx context.Context, keepDays int, log *zap.Logger) {
-	if c == nil || keepDays < 1 {
+// keepPoll is how often the gateway looks whether the config file has a new keep_days, and
+// whether the daily cleanup is due. A variable so a test can shorten it.
+var keepPoll = 15 * time.Second
+
+// keepRest is how long a change by hand must stay the same before it counts (D6), and
+// keepTries how often a due cleanup waits one more keepPoll for a file that is no answer.
+var keepRest = keepdays.RestFor
+
+const keepTries = 4
+
+// startPrune starts the scheduled cleanup and the watch over capture.keep_days, until ctx
+// ends or close stops them. The schedule always runs: the number can change while the
+// gateway runs, and with data kept forever a due time only passes (spec 075).
+func (c *captureRun) startPrune(ctx context.Context, keep *keepdays.Setting, log *zap.Logger) {
+	if c == nil {
 		return
 	}
 	if c.pruner == nil {
-		log.Warn("capture.keep_days is set but this store cannot be cleaned up", zap.String("key", "capture.keep_days"))
+		if keep.Days() > 0 {
+			log.Warn("capture.keep_days is set but this store cannot be cleaned up", zap.String("key", keepdays.Key))
+		}
 		return
 	}
+	c.keep = keep
 	ctx, c.pruneStop = context.WithCancel(ctx)
-	c.pruneDone = logging.Go(log, "prune_schedule", func() error {
-		wait := pruneFirstDelay
-		for {
-			timer := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil
-			case <-timer.C:
-			}
-			c.pruneOnce(ctx, keepDays, log)
-			wait = pruneEvery
+	c.keepStore = keepdays.PathID(c.dir) // the store that is open, wherever the path leads later
+	next := wallNow().Add(pruneFirstDelay)
+	guard := newClockGuard(wallNow())
+	keep.SetNext(next)
+	// The watch goes on during a cleanup, which can take minutes.
+	c.keepDone = logging.Go(log, "keep_days_watch", func() error {
+		for pause(ctx, keepPoll) {
+			keep.Refresh()
 		}
+		return nil
+	})
+	c.pruneDone = logging.Go(log, "prune_schedule", func() error {
+		// The wall clock, looked at every keepPoll: a timer stands still while a laptop
+		// sleeps, and the time shown to the person would be wrong (D9). A clock that was set
+		// ahead is not believed at once (D25).
+		tries := 0
+		for pause(ctx, min(keepPoll, max(0, next.Sub(wallNow())))) {
+			now := wallNow()
+			if next.Sub(now) > pruneEvery { // the clock was set back
+				next = now.Add(pruneEvery)
+				keep.SetNext(next)
+			}
+			wait := guard.wait(now, pruneEvery)
+			if now.Before(next) {
+				continue
+			}
+			if wait > 0 { // every session would look old
+				next = now.Add(wait)
+				keep.SetNext(next)
+				if keep.Days() > 0 {
+					log.Warn("scheduled cleanup waits: the computer's clock jumped ahead", zap.Time("next_cleanup", next))
+				}
+				continue
+			}
+			// A file that is no answer now may be one that is being saved: look again a few
+			// times, then the last good number counts (R2).
+			if tries < keepTries && keep.Doubt() {
+				tries++
+				next = now.Add(keepPoll)
+				keep.SetNext(next)
+				continue
+			}
+			tries = 0
+			next = now.Add(pruneEvery)
+			keep.SetNext(next)
+			c.pruneOnce(ctx, keep, now, log)
+		}
+		return nil
 	})
 }
 
-// pruneOnce is one scheduled cleanup: what it deleted goes to the log at info, a failure at
-// warn. A cleanup another caller is running is not a failure: this one is skipped and the
-// next tick tries again.
-func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logger) {
-	cutoff, err := store.PruneCutoff(time.Now(), keepDays)
-	if err != nil {
-		log.Warn("scheduled cleanup not run", zap.String("key", "capture.keep_days"), zap.Error(err))
+// wallNow is now without the monotonic clock. A variable so a test can set the clock.
+var wallNow = func() time.Time { return time.Now().Round(0) }
+
+// pause waits for d; false when ctx ended.
+func pause(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
+	}
+}
+
+// pruneOnce is one scheduled cleanup, by the number the config file has right now; none when
+// data is kept forever. What it deleted goes to the log at info, a failure at warn. A cleanup
+// another caller is running is not a failure: this one is skipped and the next day tries again.
+func (c *captureRun) pruneOnce(ctx context.Context, keep *keepdays.Setting, now time.Time, log *zap.Logger) {
+	var held *ui.Reservation
+	var keepDays int
+	keep.BeforeRun(func(days int) {
+		var err error
+		if held, err = c.pruner.Reserve(ui.SourceSchedule); err != nil {
+			log.Info("scheduled cleanup skipped, a cleanup is already running")
+			return
+		}
+		keepDays = days
+	})
+	if held == nil {
 		return
 	}
-	res, err := c.pruner.Run(ctx, cutoff, ui.SourceSchedule)
+	cutoff, err := store.PruneCutoff(now, keepDays)
+	if err != nil {
+		held.Release()
+		log.Warn("scheduled cleanup not run", zap.String("key", keepdays.Key), zap.Error(err))
+		return
+	}
+	res, err := held.Run(ctx, cutoff)
 	switch {
 	case errors.Is(err, store.ErrPruneRunning):
 		log.Info("scheduled cleanup skipped, a cleanup is already running")
@@ -801,14 +899,30 @@ func (c *captureRun) pruneOnce(ctx context.Context, keepDays int, log *zap.Logge
 	}
 }
 
+// keepHealth is what /healthz says about how long data is kept.
+func (c *captureRun) keepHealth() *observability.Keep {
+	if c.keep == nil {
+		return nil
+	}
+	days, source, next := c.keep.Brief()
+	k := &observability.Keep{Days: days, Source: source, Store: c.keepStore, File: c.keep.FileID()}
+	if !next.IsZero() {
+		next = next.UTC()
+		k.NextCleanup = &next
+	}
+	return k
+}
+
 // waitPrune waits for the schedule and for a cleanup the page started to end, after close
 // cancelled them; a cleanup in hand stops between its transactions, so the wait is short,
 // and bounded all the same.
 func (c *captureRun) waitPrune() {
-	if c.pruneDone != nil {
-		select {
-		case <-c.pruneDone:
-		case <-time.After(uiWorkTimeout):
+	for _, done := range []<-chan error{c.pruneDone, c.keepDone} {
+		if done != nil {
+			select {
+			case <-done:
+			case <-time.After(uiWorkTimeout):
+			}
 		}
 	}
 	if c.pruner != nil {
@@ -858,7 +972,7 @@ func (c *captureRun) uiDeps(ctx context.Context, addr string, log *zap.Logger) u
 		Addr: addr, Log: log, Reader: c.reader, Hub: c.hub,
 		Rules: c.view.Rules, Unwatched: c.unwatched.unwatched, Ctx: c.bgOr(ctx), Timelines: c.timelines, Digests: c.digests, Views: c.views, Disk: c.disk,
 		Calls:           ui.NewCallMemo(), // one for the handler and WarmCalls
-		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner,
+		AttributionSkew: c.view.Skew, Secrets: c.view.Secrets, Accounts: c.view.Accounts, OrgLabel: c.view.OrgLabel, Metrics: c.metrics, Pruner: c.pruner, Keep: c.keep,
 	}
 }
 
@@ -968,7 +1082,6 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		reader: reader, hub: hub, timelines: timelines, views: views, digests: digests, disk: disk, effects: eff, files: files, unwatched: ref,
 		view: view, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
-	run.startPrune(ctx, c.KeepDays, log)
 	run.startIndex(ctx, log)
 	return run, exitOK
 }
@@ -1220,6 +1333,7 @@ func (c *captureRun) health(since time.Time) func() observability.Health {
 		h := observability.HealthOf(c.loss(), since)
 		if c != nil { // capture off: no run, nothing marked
 			h.UnwatchedFolders = c.unwatched.unwatchedFolders()
+			h.Keep = c.keepHealth()
 		}
 		return h
 	}
@@ -1279,9 +1393,13 @@ func effectRules(profiles []core.Profile) effects.Rules {
 	}
 }
 
-// storeOpenReason is a fixed reason for a failed store open.
+// storeOpenReason is a fixed reason for a failed store open; a store of a newer gateway has
+// its two schema numbers in it.
 func storeOpenReason(err error) string {
+	var newer *store.NewSchemaError
 	switch {
+	case errors.As(err, &newer):
+		return newer.Reason()
 	case errors.Is(err, fs.ErrPermission):
 		return "permission denied"
 	case errors.Is(err, syscall.EROFS):

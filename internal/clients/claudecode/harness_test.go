@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -122,7 +123,10 @@ func TestProfile_TaskNotificationIsBackgroundPrompt(t *testing.T) {
 	if !ok || !(Profile{}).IsBackgroundPrompt(notice) {
 		t.Fatalf("notice %q: not a background prompt", notice)
 	}
-	for _, p := range []string{"Commit this.", "Why did <task-notification> show up as a turn?", ""} {
+	if !(Profile{}).IsBackgroundPrompt(strings.Replace(notice, "<task-notification>", `<task-notification id="9">`, 1)) {
+		t.Error("a notice with an attribute is not a background prompt")
+	}
+	for _, p := range []string{"Commit this.", "<task-notification shows up as a turn>", "Why did <task-notification> show up as a turn?", ""} {
 		if (Profile{}).IsBackgroundPrompt(p) {
 			t.Errorf("%q: a background prompt", p)
 		}

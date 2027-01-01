@@ -119,6 +119,20 @@ func readerDSN(path string) string {
 // upgraded yet.
 var ErrOldSchema = errors.New("schema older than gateway")
 
+// NewSchemaError is the error of a store that a newer gateway wrote. This one cannot open it,
+// and nothing brings a store back to an older schema.
+type NewSchemaError struct{ Has, Knows int }
+
+// Reason is what happened and what to do, for a log line and for doctor.
+func (e *NewSchemaError) Reason() string {
+	return fmt.Sprintf("a newer gateway wrote this store (its schema is version %d, this gateway knows %d): "+
+		"install the newer version again, or put a copy of the store from before the upgrade back", e.Has, e.Knows)
+}
+
+func (e *NewSchemaError) Error() string {
+	return fmt.Sprintf("schema newer than gateway (database version %d, gateway knows %d): %s", e.Has, e.Knows, e.Reason())
+}
+
 // checkSchema refuses a database this binary can't read: one never migrated, or
 // one migrated by a newer gateway. A reader never migrates.
 func (r *Reader) checkSchema() error {
@@ -128,8 +142,7 @@ func (r *Reader) checkSchema() error {
 	}
 	switch {
 	case version > len(migrations):
-		return fmt.Errorf("schema newer than gateway (database version %d, gateway knows %d)",
-			version, len(migrations))
+		return &NewSchemaError{Has: version, Knows: len(migrations)}
 	case version < len(migrations):
 		return fmt.Errorf("%w (database version %d, gateway knows %d); "+
 			"start the gateway once to migrate it", ErrOldSchema, version, len(migrations))

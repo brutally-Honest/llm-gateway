@@ -286,8 +286,7 @@ func migrate(ctx context.Context, db *sql.DB) (err error) {
 		return fmt.Errorf("migrate: read user_version: %w", err)
 	}
 	if version > len(migrations) {
-		return fmt.Errorf("schema newer than gateway (database version %d, gateway knows %d)",
-			version, len(migrations))
+		return &NewSchemaError{Has: version, Knows: len(migrations)}
 	}
 	for i := version; i < len(migrations); i++ {
 		if _, err := conn.ExecContext(ctx, migrations[i]); err != nil {

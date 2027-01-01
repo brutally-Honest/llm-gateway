@@ -39,7 +39,8 @@ const (
 )
 
 type pruneToken struct {
-	cutoff  int64 // unix nanoseconds, as the preview computed it
+	cutoff  int64      // unix nanoseconds, as the preview computed it
+	keep    *keepOffer // set on a token of the keep-days preview, which only its own route takes
 	expires time.Time
 	seq     uint64
 }
@@ -61,6 +62,10 @@ func newPruneState() *pruneState { return &pruneState{tokens: map[string]pruneTo
 
 // mint issues a token for cutoff, dropping expired tokens and, past pruneTokenMax, the oldest.
 func (p *pruneState) mint(cutoff int64, now time.Time) (string, time.Time, error) {
+	return p.mintFor(pruneToken{cutoff: cutoff}, now)
+}
+
+func (p *pruneState) mintFor(t pruneToken, now time.Time) (string, time.Time, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", time.Time{}, err
@@ -85,18 +90,33 @@ func (p *pruneState) mint(cutoff int64, now time.Time) (string, time.Time, error
 		delete(p.tokens, oldest)
 	}
 	p.seq++
-	p.tokens[tok] = pruneToken{cutoff: cutoff, expires: exp, seq: p.seq}
+	t.expires, t.seq = exp, p.seq
+	p.tokens[tok] = t
 	return tok, exp, nil
 }
 
 // take removes tok and reports whether it was known, unexpired and issued for cutoff. The
 // token is gone whatever the answer: a token is shown to the server once.
 func (p *pruneState) take(tok string, cutoff int64, now time.Time) bool {
+	t, ok := p.takeAny(tok, cutoff, now)
+	return ok && t.keep == nil
+}
+
+// takeKeep is take for a token of the keep-days preview, which must be for days too.
+func (p *pruneState) takeKeep(tok string, days int, cutoff int64, now time.Time) (keepOffer, bool) {
+	t, ok := p.takeAny(tok, cutoff, now)
+	if !ok || t.keep == nil || t.keep.days != days {
+		return keepOffer{}, false
+	}
+	return *t.keep, true
+}
+
+func (p *pruneState) takeAny(tok string, cutoff int64, now time.Time) (pruneToken, bool) {
 	p.mu.Lock()
 	t, ok := p.tokens[tok]
 	delete(p.tokens, tok)
 	p.mu.Unlock()
-	return ok && now.Before(t.expires) && t.cutoff == cutoff
+	return t, ok && now.Before(t.expires) && t.cutoff == cutoff
 }
 
 func (p *pruneState) forgetUsage() {
@@ -197,12 +217,18 @@ func (d Deps) getPrunePreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
-	writeJSON(w, previewJSON{
+	out := planPreview(days, cutoff, plan)
+	out.Token, out.ExpiresAt = tok, exp.UTC().Format(time.RFC3339)
+	writeJSON(w, out)
+}
+
+// planPreview is plan as a preview's answer, without a token.
+func planPreview(days int, cutoff time.Time, plan store.PrunePlan) previewJSON {
+	return previewJSON{
 		Days: days, Cutoff: strconv.FormatInt(cutoff.UnixNano(), 10), CutoffTime: cutoff.UTC().Format(time.RFC3339),
 		Sessions: plan.Sessions, Calls: plan.Exchanges, HookEvents: plan.HookEvents, Effects: plan.Effects,
 		BlobFiles: plan.BlobFiles, BlobBytes: plan.BlobBytes, InlineBytes: plan.InlineBytes, Pending: plan.Pending, Interrupted: plan.Interrupted, Unindexed: plan.Unindexed,
-		Token: tok, ExpiresAt: exp.UTC().Format(time.RFC3339),
-	})
+	}
 }
 
 type pruneRequest struct {
@@ -251,23 +277,36 @@ func sameOrigin(r *http.Request) bool {
 	return len(vals[0]) == len(want) && subtle.ConstantTimeCompare([]byte(strings.ToLower(vals[0])), []byte(strings.ToLower(want))) == 1
 }
 
-// postPrune is the UI's one route that changes data (ADR 0028). Checks run in this order:
+// readWrite makes the checks every write route shares (ADR 0028) after the Host one, in this
+// order: Origin, content type, a small JSON body, which it reads into req. When one fails it
+// has answered and returns false.
+func readWrite(w http.ResponseWriter, r *http.Request, req any) bool {
+	if !sameOrigin(r) {
+		writeErr(w, http.StatusForbidden, "bad_origin", "origin not allowed")
+		return false
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		writeErr(w, http.StatusBadRequest, "bad_content_type", "content type must be application/json")
+		return false
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, pruneBodyMax)).Decode(req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_request", "the body must be JSON")
+		return false
+	}
+	return true
+}
+
+// postPrune is the UI's route that deletes by age (ADR 0028). Checks run in this order:
 // Host (middleware), Origin, content type, body, then the token and its cutoff, then that no
 // cleanup is running. Only when all hold does it start one, in the background, and answer
 // 202; GET /api/prune/status follows it.
 func (d Deps) postPrune(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	if !sameOrigin(r) {
-		writeErr(w, http.StatusForbidden, "bad_origin", "origin not allowed")
-		return
-	}
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		writeErr(w, http.StatusBadRequest, "bad_content_type", "content type must be application/json")
-		return
-	}
 	var req pruneRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, pruneBodyMax))
-	if err := dec.Decode(&req); err != nil || req.Token == "" || req.Cutoff == "" {
+	if !readWrite(w, r, &req) {
+		return
+	}
+	if req.Token == "" || req.Cutoff == "" {
 		writeErr(w, http.StatusBadRequest, "bad_request", "the body must be JSON with cutoff and token")
 		return
 	}

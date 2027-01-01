@@ -248,7 +248,6 @@ const (
 	midTurnOpening   = "The user sent a new message while you were working:"
 	midTurnClosing   = "This is how Claude Code surfaces messages the user sends mid-turn"
 	toolLoadedText   = "Tool loaded."
-	otherSession     = "Another Claude session sent a message:"
 	skillOpening     = "Base directory for this skill:"
 	compactOpening   = "CRITICAL: Respond with TEXT ONLY"
 	continuedOpen    = "This session is being continued from a previous conversation"
@@ -257,10 +256,8 @@ const (
 	usageResetOpen   = "Your claude.ai usage limit has reset."
 	usageResetEnd    = "do not repeat work that is already complete."
 	claudeMDEnd      = "</user_claude_md>"
-	otherSessionEnd  = "</agent-message>"
 	otherFooter      = `That "other Claude session" is an agent`
 	otherFooterCurly = "That “other Claude session” is an agent"
-	taskNoteEnd      = "</task-notification>"
 	maxTitleDepth    = 8
 )
 
@@ -296,25 +293,27 @@ func promptTitle(text string, depth int) (string, bool) {
 	switch {
 	case strings.HasPrefix(s, "<command-message>") || strings.HasPrefix(s, "<command-name>") || strings.HasPrefix(s, "<local-command-caveat>"):
 		return commandTitle(s, depth)
-	case strings.HasPrefix(s, "<task-notification>"):
+	case noteTagOpen.MatchString(s):
 		title := "(system) background task"
 		if sum := stripPasted(tagBody(s, "summary")); sum != "" {
 			title = sum
 		}
-		return withTail(title, s, taskNoteEnd, true, depth)
+		_, end := lastClosing(s, "", noteTag)
+		return withTail(title, s, end, depth)
 	case s == toolLoadedText:
 		return "(system) tool loaded", true
 	case strings.HasPrefix(s, toolLoadedText+"\n"):
-		return withTail("(system) tool loaded", s, toolLoadedText, false, depth)
-	case strings.HasPrefix(s, otherSession):
-		if i := strings.LastIndex(s, otherSessionEnd); i >= 0 {
-			rest := strings.TrimSpace(s[i+len(otherSessionEnd):])
+		return withTail("(system) tool loaded", s, len(toolLoadedText), depth)
+	case strings.HasPrefix(s, otherOpening+":"), strings.HasPrefix(s, otherOpening+" while you were working:"):
+		_, end := lastClosing(s, "", messageTag)
+		if end >= 0 {
+			rest := strings.TrimSpace(s[end:])
 			if strings.HasPrefix(rest, otherFooter) || strings.HasPrefix(rest, otherFooterCurly) {
 				// The client's own explanatory paragraph, not typed text; its end is not fixed.
 				return "(system) message from another session", true
 			}
 		}
-		return withTail("(system) message from another session", s, otherSessionEnd, true, depth)
+		return withTail("(system) message from another session", s, end, depth)
 	case strings.HasPrefix(s, skillOpening):
 		return skillTitle(strings.TrimPrefix(s, skillOpening)), true
 	case strings.HasPrefix(s, compactOpening):
@@ -324,9 +323,9 @@ func promptTitle(text string, depth int) (string, bool) {
 	case strings.HasPrefix(s, webPageOpening):
 		return "(system) web page content", true
 	case strings.HasPrefix(s, claudeMDOpening):
-		return withTail("(system) CLAUDE.md context", s, claudeMDEnd, true, depth)
+		return withTail("(system) CLAUDE.md context", s, endOf(strings.LastIndex(s, claudeMDEnd), claudeMDEnd), depth)
 	case strings.HasPrefix(s, usageResetOpen):
-		return withTail("(system) usage limit reset", s, usageResetEnd, false, depth)
+		return withTail("(system) usage limit reset", s, endOf(strings.Index(s, usageResetEnd), usageResetEnd), depth)
 	}
 	// Safety net: stripping must never turn a typed prompt into an empty title, which the
 	// overview would skip; fall back to the text as typed.
@@ -345,17 +344,14 @@ func promptTitle(text string, depth int) (string, bool) {
 // single newline does not tell a block's own line breaks from the join.
 //
 // A closing tag ends the block at its last occurrence, so a body that quotes its own
-// closing tag does not leak the rest of the body as typed text (last is true). A fixed
-// sentence or line ends it at the first, since typed text after it may repeat it.
-func withTail(title, s, end string, last bool, depth int) (string, bool) {
-	i := strings.Index(s, end)
-	if last {
-		i = strings.LastIndex(s, end)
-	}
-	if i < 0 || depth >= maxTitleDepth {
+// closing tag does not leak the rest of the body as typed text. A fixed sentence or line
+// ends it at the first, since typed text after it may repeat it. end is the place after the
+// marker, -1 when there is none.
+func withTail(title, s string, end, depth int) (string, bool) {
+	if end < 0 || depth >= maxTitleDepth {
 		return title, true
 	}
-	rest := strings.TrimSpace(s[i+len(end):])
+	rest := strings.TrimSpace(s[end:])
 	if rest == "" {
 		return title, true
 	}
@@ -363,6 +359,14 @@ func withTail(title, s, end string, last bool, depth int) (string, bool) {
 		return t, false
 	}
 	return title, true
+}
+
+// endOf is the place after marker, found at place at; -1 when it was not found.
+func endOf(at int, marker string) int {
+	if at < 0 {
+		return -1
+	}
+	return at + len(marker)
 }
 
 // stripPasted removes pasted-content tags, keeping the text between them.

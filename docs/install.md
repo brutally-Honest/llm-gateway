@@ -88,6 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/brutally-Honest/llm-gateway/main/in
 | `--no-service` | no login service; the summary prints how to start the gateway by hand. It won't start at login |
 | `--app-sessions` | also record Claude Code sessions in the Claude desktop app, without asking. See [Claude app sessions](#claude-app-sessions) |
 | `--no-app-sessions` | do not record them, and take the hooks out again. Cannot be combined with `--app-sessions` |
+| `--keep-days <N\|forever>` | for a new config: keep data for N days, or forever, without asking. An existing config is not changed. See [Keeping data](#keeping-data) |
 
 To pin a release, put its version right after `sh -s --`, before any flag: `sh -s -- 1.0.0`
 installs release 1.0.0. A leading `v` is accepted. To build from source instead, see
@@ -213,6 +214,8 @@ Changes
   ✓ state             new        ~/.config/llm-gateway/install-state.json
 
 Notes
+  – Data is kept forever: nothing is deleted by itself. To change it, run:
+    gateway keep-days 30
   – Lingering is off: the gateway starts when you log in and stops when your
     last session ends.
   – To keep it running without a login session (for example over ssh), run:
@@ -262,6 +265,44 @@ make build && ./bin/gateway install
 It takes the same flags as the table above, for example `./bin/gateway install --dry-run`,
 and writes the same files. The manual setup, step by step, is in
 [clients/claude-code.md §6](clients/claude-code.md#6-files-and-network-014).
+
+## Keeping data
+
+The gateway keeps data for a number of days that you choose, or forever. The number is
+`capture.keep_days` in the config file. [capture.md section 6](capture.md#6-cleanup) says
+how each way of setting it works.
+
+When install writes a new config, it asks:
+
+```text
+How many days of data should the gateway keep? [30, or forever]
+```
+
+- **Enter** takes 30. You can also type a whole number from 1 to 36500, or `forever`. A
+  wrong answer is asked again, up to three times. After the third, data is kept forever,
+  and install says so.
+- Install also says that older sessions are deleted for good, whole, by their last activity.
+- A store that already holds data (for example, the config was lost, or an uninstall kept
+  the store) is named with how much it holds. The number then shows what it would delete
+  now, and asks for a yes before it is written. Enter takes yes when nothing would go, and
+  no when something would. If that plan cannot be made, data is kept forever, and install
+  names the command to run later.
+
+Flags answer the same question without asking:
+
+- `--keep-days <N|forever>` gives the answer. Over a store with data the preview still
+  shows, and the question still comes, unless `--yes` is given too.
+- `--yes`, a dry run and a run with no terminal ask nothing and keep data forever, and
+  install says so. `--yes` with `--keep-days 30` writes 30 after it prints the preview.
+- Without a terminal, `--keep-days 30` is taken when it would delete nothing now. When it would
+  delete something, nobody can say yes, so data is kept forever. Add `--yes` to take the number.
+
+An existing config is never changed. Install asks nothing, and `--keep-days` changes nothing
+either. The summary says what is set and which command changes it: `gateway keep-days`.
+
+A new config that keeps data forever holds the key as a comment, `# keep_days: 30`, so you
+can see it and set it later. `gateway doctor` shows the number, or forever
+([Check: keep-days](#check-keep-days)).
 
 ## Claude app sessions
 
@@ -524,6 +565,11 @@ terminal), or remove the other copy.
 the detail names the key; see [config.example.yaml](../config.example.yaml). The gateway
 has no auth, so a non-loopback address fails, with the message the gateway itself stops
 with ([Troubleshooting](#troubleshooting)).
+
+### Check: keep-days
+
+How many days of data the gateway keeps, or "forever". It always passes. `gateway keep-days`
+shows and changes the number.
 
 ### Check: service
 The login service is installed, loaded, running and starts at login. Each state has its

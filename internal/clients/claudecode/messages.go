@@ -16,10 +16,18 @@ const (
 	systemNotice     = "[SYSTEM NOTIFICATION - NOT USER INPUT]"
 	coordinatorOpen  = "The coordinator sent a message while you were working:"
 	coordinatorClose = "Address this before completing your current task."
-	agentMessageEnd  = "</agent-message>"
+	// The names of the tags around a finished task's notice and an agent's message. Claude Code
+	// may give a tag attributes this package does not know (spec 075), as it gave
+	// <system-reminder> an id: they are passed over, in the opening tag and the closing one.
+	noteTag    = "task-notification"
+	messageTag = "agent-message"
+	// tagAttrs are such attributes, quoted as the client writes them. Words without quotes
+	// after a tag's name are a person's text about the tag, not the tag.
+	tagAttrs     = `(?:[ \t]+[A-Za-z_][A-Za-z0-9_.:-]*="[^"\n]*")*`
+	tagAttrsLazy = tagAttrs + "?" // as few as can be, so the first from= is the one read
 	// The fixed parts of the patterns below.
-	noteOpen       = "<task-notification>"
-	messageOpen    = `<agent-message from="`
+	noteOpen       = "<" + noteTag
+	messageOpen    = "<" + messageTag
 	otherOpening   = "Another Claude session sent a message"
 	toolsUsedOpen  = "<tools-used-before-summary>"
 	toolsUsedClose = "</tools-used-before-summary>"
@@ -38,9 +46,13 @@ const (
 var (
 	// noteStart is the start of a finished task's notice: the tag and its first field, so a
 	// text that only quotes the tag is not one.
-	noteStart = regexp.MustCompile(`(?m)^` + noteOpen + `\s*<task-id>([^<\n]*)</task-id>`)
+	noteStart = regexp.MustCompile(`(?m)^` + noteOpen + tagAttrs + `>\s*<task-id` + tagAttrs + `>([^<\n]*)</task-id` + tagAttrs + `>`)
+	// noteTagOpen is that tag alone, at the start of a text.
+	noteTagOpen = regexp.MustCompile(`^` + noteOpen + tagAttrs + `>`)
+	// tagEnd is what a closing tag has after its name.
+	tagEnd = regexp.MustCompile(`^` + tagAttrs + `>`)
 	// messageStart is the start of a message from another agent or session.
-	messageStart = regexp.MustCompile(`(?m)^(?:` + otherOpening + `(?: while you were working)?:\s*)?` + messageOpen + `([^"\n]*)">`)
+	messageStart = regexp.MustCompile(`(?m)^(?:` + otherOpening + `(?: while you were working)?:\s*)?` + messageOpen + tagAttrsLazy + `[ \t]+from="([^"\n]*)"` + tagAttrs + `>`)
 	// orderStart is the start of a message to a subagent from the agent that runs it.
 	orderStart = regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(coordinatorOpen))
 	// noticeHead is the line a notice may have above its tag, and the words under it.
@@ -136,14 +148,14 @@ func (c *scan) read(i, end int) segment {
 		if k := c.headAfter(st.from) - 1; k >= 0 && c.heads[k][0] >= end && noNotice(s[c.heads[k][1]:st.from]) {
 			seg.from = c.heads[k][0]
 		}
-		seg.to = closing(s, st.body, limit, taskNoteEnd)
+		_, seg.to = closing(s, st.body, limit, noteTag)
 		note := s[st.body:seg.to]
 		seg.part = timeline.MessagePart{Kind: timeline.PartReport, Agent: strings.TrimSpace(st.id), Tool: field(note, "tool-use-id"),
 			Status: field(note, "status"), Text: strings.Join(strings.Fields(field(note, "summary")), " ")}
 	case timeline.PartMessage:
-		seg.to = closing(s, st.body, limit, agentMessageEnd)
-		text := strings.TrimSuffix(s[st.body:seg.to], agentMessageEnd)
-		seg.part = timeline.MessagePart{Kind: timeline.PartMessage, Agent: strings.TrimSpace(st.id), Text: strings.TrimSpace(text)}
+		var end int
+		end, seg.to = closing(s, st.body, limit, messageTag)
+		seg.part = timeline.MessagePart{Kind: timeline.PartMessage, Agent: strings.TrimSpace(st.id), Text: strings.TrimSpace(s[st.body:end])}
 		seg.to = skipFooter(s, seg.to)
 	default:
 		seg.to = limit
@@ -222,17 +234,34 @@ func startAt(s string) (start, bool) {
 // client's own explanation: no other tag in them.
 func noNotice(between string) bool { return !strings.Contains(between, "<") }
 
-// closing is the end of the closing tag in s[from:limit]: the last one that begins a line, as
-// the client writes it, so one the user typed after it is not taken for it; else the last one;
-// limit when there is none.
-func closing(s string, from, limit int, tag string) int {
-	if i := strings.LastIndex(s[from:limit], "\n"+tag); i >= 0 {
-		return from + i + 1 + len(tag)
+// closing is the place and the end of the closing tag called name in s[from:limit]: the last
+// one that begins a line, as the client writes it, so one the user typed after it is not taken
+// for it; else the last one; limit twice when there is none.
+func closing(s string, from, limit int, name string) (at, end int) {
+	if at, end = lastClosing(s[from:limit], "\n", name); at < 0 {
+		at, end = lastClosing(s[from:limit], "", name)
 	}
-	if i := strings.LastIndex(s[from:limit], tag); i >= 0 {
-		return from + i + len(tag)
+	if at < 0 {
+		return limit, limit
 	}
-	return limit
+	return from + at, from + end
+}
+
+// lastClosing is the place and the end of the last closing tag called name in s that has
+// before in front of it, with or without attributes; -1 twice when there is none.
+func lastClosing(s, before, name string) (at, end int) {
+	tag := "</" + name
+	for rest := s; ; {
+		i := strings.LastIndex(rest, before+tag)
+		if i < 0 {
+			return -1, -1
+		}
+		at = i + len(before)
+		if m := tagEnd.FindStringIndex(s[at+len(tag):]); m != nil {
+			return at, at + len(tag) + m[1]
+		}
+		rest = rest[:i]
+	}
 }
 
 // skipFooter is the place after the line Claude Code puts under a message from another agent.

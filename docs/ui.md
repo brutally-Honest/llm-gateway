@@ -366,22 +366,33 @@ A choice applies at once and is saved in this browser.
 **Storage** shows how much disk the recorded data uses, and what takes it: the database, larger
 content kept as files, and free space the database can reuse.
 
-To delete old data, under **Clean up**:
+Under **Clean up** there are two rows. They use the same columns, and their buttons have the same
+width.
 
-1. Type a number of days in **Delete data older than … days**.
+- **Keep data** sets how long data is kept. Pick **Forever** (nothing is deleted by itself) or
+  **For a time**, type the days, and press **Save**. If the new number would delete something,
+  a dialog shows what would go, with **Cancel** and **Save and delete**. **Cancel** saves
+  nothing. When nothing would go, **Save** saves at once and says **Saved**. A saved number is
+  used at once, with no restart. The line under the row says when the next cleanup runs, or
+  **Nothing is deleted by itself.** When `GATEWAY_CAPTURE_KEEP_DAYS` is set, or the config file
+  cannot be changed from the page, the row is disabled and says why.
+- **Delete now, older than** deletes once and leaves the number as it is. Type the days and
+  press **Preview**:
+
+1. Type a number of days in **Delete now, older than … days**.
 2. Press **Preview**. A dialog says what would go: sessions, calls and about how much space
    comes back. If nothing is that old, it says so. An earlier cleanup that stopped before its
    end is named, and **Delete** finishes it.
 3. Press **Delete** to do it, or **Cancel**. **Cancel** has the focus, so Enter deletes nothing.
 
-This cannot be undone. A session goes whole or not at all, by its last activity. Newer sessions
-stay. You cannot delete one session by itself.
+This cannot be undone. A session goes whole or not at all, by its last activity, and cannot be
+brought back. Newer sessions stay. You cannot delete one session by itself.
 
 The cleanup runs in the background and can take several minutes on a large store. You can close
 the page. The top bar and Settings show how far it is, on every page and tab, also for a
 scheduled cleanup. When it ends, open pages read their data again.
 
-To clean up on a schedule, set `capture.keep_days` in the config file. More:
+The number is the one the command and the config file set. More:
 [Cleanup](capture.md#6-cleanup).
 
 ## Live updates

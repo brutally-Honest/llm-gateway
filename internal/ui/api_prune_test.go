@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/brutally-honest/llm-gateway/internal/core"
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
 	"github.com/brutally-honest/llm-gateway/internal/store"
 )
 
@@ -412,7 +413,7 @@ func TestPruneSecondPostWhileRunning409(t *testing.T) {
 	p, _ := e.preview("30")
 	q, _ := e.preview("30")
 	// a run the schedule started holds the one cleanup
-	if !e.p.begin(SourceSchedule) {
+	if _, ok := e.p.begin(SourceSchedule); !ok {
 		t.Fatal("could not reserve the run")
 	}
 	rec := e.post(q.Cutoff, q.Token, okHeader())
@@ -487,10 +488,10 @@ func TestMethodGateEveryRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	d := Deps{Addr: addr, Reader: r, Pruner: &Pruner{Store: s, Dir: dir}, Hub: nil, Ctx: t.Context()}
+	d := Deps{Addr: addr, Reader: r, Pruner: &Pruner{Store: s, Dir: dir}, Keep: keepdays.New(keepdays.Options{}), Hub: nil, Ctx: t.Context()}
 	router := newRouter(d)
 	routes := 0
-	sawPrune := false
+	writes := 0
 	walkErr := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		path := strings.NewReplacer("/*", "/x").Replace(route)
 		for strings.Contains(path, "{") {
@@ -498,11 +499,12 @@ func TestMethodGateEveryRoute(t *testing.T) {
 			path = path[:i] + "x" + path[j+1:]
 		}
 		routes++
-		if route == "/api/prune" {
-			sawPrune = true
+		write := route == "/api/prune" || route == "/api/keep-days" && method == "POST"
+		if write {
+			writes++
 		}
 		for _, m := range []string{"POST", "PUT", "DELETE", "PATCH", "HEAD"} {
-			if route == "/api/prune" && m == "POST" {
+			if (route == "/api/prune" || route == "/api/keep-days") && m == "POST" {
 				continue
 			}
 			rq := httptest.NewRequest(m, path, strings.NewReader("{}"))
@@ -523,8 +525,8 @@ func TestMethodGateEveryRoute(t *testing.T) {
 	if walkErr != nil {
 		t.Fatal(walkErr)
 	}
-	if routes < 10 || !sawPrune {
-		t.Fatalf("walked %d routes, prune route seen: %v", routes, sawPrune)
+	if routes < 10 || writes != 2 {
+		t.Fatalf("walked %d routes, write routes seen: %d, want 2", routes, writes)
 	}
 	// GET on the write route is not a route
 	rq := httptest.NewRequest("GET", "/api/prune", nil)
@@ -535,7 +537,7 @@ func TestMethodGateEveryRoute(t *testing.T) {
 		t.Errorf("GET /api/prune = %d, want 405", rec.Code)
 	}
 	// routes that are not registered are GET-only too, and a near miss of the path is not the route
-	for _, p := range []string{"/api/nothing", "/api/prune/", "/api/prune/preview", "/api/prune%2F", "/index.html", "/"} {
+	for _, p := range []string{"/api/nothing", "/api/prune/", "/api/prune/preview", "/api/prune%2F", "/api/keep-days/", "/api/keep-days/preview", "/index.html", "/"} {
 		rq := httptest.NewRequest("POST", p, strings.NewReader("{}"))
 		rq.Host = addr
 		rq.Header.Set("Origin", "http://"+addr)

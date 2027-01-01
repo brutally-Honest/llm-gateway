@@ -452,6 +452,14 @@ COUNTS = """SELECT (SELECT count(*) FROM exchanges),
   (SELECT count(*) FROM (SELECT principal_id, client, session_key FROM exchanges WHERE session_key IS NOT NULL
    UNION SELECT principal_id, client, session_key FROM hook_events))"""
 
+# The newest session with a model call and a prompt. A client window that was opened and closed again
+# has a call but no turn, rightly, so it says nothing about the upgrade. The prompt is read from the
+# hooks in the copy, never from the gateway that is being checked.
+WITH_PROMPT = """SELECT e.principal_id, e.client, e.session_key FROM exchanges e WHERE e.session_key IS NOT NULL
+  AND EXISTS (SELECT 1 FROM hook_events h WHERE h.principal_id = e.principal_id AND h.client = e.client
+   AND h.session_key = e.session_key AND h.phase = 'prompt')
+  ORDER BY e.started_at DESC LIMIT 1"""
+
 
 # --- the user's settings file ---------------------------------------------------------------
 
@@ -766,10 +774,9 @@ class Check:
         self.line(not lost and (days or now_calls >= calls), "every call is there", f"{calls} before, {now_calls} now, {len(lost)} lost" +
                   (f"; capture.keep_days {days} removes older ones" if days else ""))
         self.line(bool(days) or now_sessions >= sessions, "every session is there", f"{sessions} before, {now_sessions} now")
-        last = ask_db(self.backup, "SELECT principal_id, client, session_key FROM exchanges WHERE session_key IS NOT NULL "
-                                   "ORDER BY started_at DESC LIMIT 1")
+        last = ask_db(self.backup, WITH_PROMPT)
         if not last:
-            say("skip  an old session opens: there was none with a call")
+            say("skip  an old session opens: there was none with a prompt")
             return
         try:
             turns = self.ask(INSTALLED, "turns", id_of(last[0]), "--json")["items"]

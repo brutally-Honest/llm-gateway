@@ -245,7 +245,7 @@ func TestNoTerminalStopsBeforePreflight(t *testing.T) {
 func TestPromptReadsTTYWhenStdinIsNot(t *testing.T) {
 	f := newFake(t, "linux")
 	f.env.Interactive = false
-	tty := "y\n"
+	tty := "forever\ny\n"
 	f.env.OpenTTY = func() (io.Reader, error) { return strings.NewReader(tty), nil }
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)

@@ -7,6 +7,28 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- How long data is kept can be set without editing a file. A new install asks how many days to
+  keep (Enter takes 30; `gateway install --keep-days N|forever` answers without asking).
+- **Clean up** on the Settings page has a **Keep data** row: Forever, or a number of days, with
+  Save. A number that would delete something shows what would go first. A saved number is used at
+  once, with no restart.
+- `gateway keep-days` shows the number, or sets it in the config file with the same preview and
+  question. Its `--json` output and exit codes are those of the other commands.
+
+### Changed
+- When the config file ends right after the `keep_days` number, with no line ending, the number may
+  be cut off, so it no longer starts a cleanup. If yours ends that way, end the line; `gateway
+  keep-days` says so.
+- The daily cleanup waits when the computer's clock jumps ahead while the gateway runs, because
+  every session would look old.
+
+### Fixed
+- A reminder or agent tag with an attribute the gateway does not know, such as the id Claude Code
+  adds to `<system-reminder>`, no longer splits one prompt into two turns.
+- When a newer gateway wrote the store, the log and `gateway doctor` say so, with both schema
+  numbers and what to do. They used to say only `cannot open store`.
+
 ## [1.3.0] - 2026-12-31
 
 **After this upgrade an older gateway cannot open your store.** 1.3.0 changes the store to

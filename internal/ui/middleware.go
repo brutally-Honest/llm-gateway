@@ -101,16 +101,19 @@ func originCheck(hosts map[string]bool) func(http.Handler) http.Handler {
 	}
 }
 
-// pruneRoute is the one path that takes a method other than GET (ADR 0028).
-const pruneRoute = "/api/prune"
+// pruneRoute and keepRoute are the two paths that take a method other than GET (ADR 0028).
+const (
+	pruneRoute = "/api/prune"
+	keepRoute  = "/api/keep-days"
+)
 
 // getOnly answers 405 with Allow: GET for any other method (HEAD included), on /api and on
-// the static files alike, before routing (AC13, D4). The one exception is POST on exactly
-// /api/prune (spec 061, ADR 0028): it passes here, after the Host and Origin checks, and its
-// handler makes the rest of the checks.
+// the static files alike, before routing (AC13, D4). The exceptions are POST on exactly
+// /api/prune (spec 061) and /api/keep-days (spec 075), as ADR 0028 says: it passes here, after
+// the Host and Origin checks, and its handler makes the rest of the checks.
 func getOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == pruneRoute {
+		if r.Method == http.MethodPost && (r.URL.Path == pruneRoute || r.URL.Path == keepRoute) {
 			next.ServeHTTP(w, r)
 			return
 		}

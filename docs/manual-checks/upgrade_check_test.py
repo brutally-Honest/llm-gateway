@@ -110,7 +110,7 @@ class Temp(unittest.TestCase):
         (store / "blobs/ab/two").write_bytes(os.urandom(3 << 20))
         db = sqlite3.connect(store / "gateway.db")
         db.execute("CREATE TABLE exchanges (request_id TEXT, principal_id TEXT, client TEXT, session_key TEXT, started_at INTEGER)")
-        db.execute("CREATE TABLE hook_events (principal_id TEXT, client TEXT, session_key TEXT)")
+        db.execute("CREATE TABLE hook_events (principal_id TEXT, client TEXT, session_key TEXT, phase TEXT)")
         db.execute("INSERT INTO exchanges VALUES ('r1', 'local', 'c', 'k', 1)")
         db.commit()
         db.close()
@@ -479,6 +479,47 @@ class RunTest(Temp):
         check.recover()
         self.assertIn("START", self.text())
         self.assertIn("To go back to 1.2.0", self.text())
+
+
+class OldSessionTest(Temp):
+    """Which session "an old session opens" is checked with."""
+
+    def check(self, rows, turns):
+        """rows: (session, started_at, has a prompt). turns: what the new gateway shows."""
+        store = self.make_store()
+        db = sqlite3.connect(store / "gateway.db")
+        db.execute("DELETE FROM exchanges")
+        for key, at, prompt in rows:
+            db.execute("INSERT INTO exchanges VALUES (?, 'local', 'c', ?, ?)", ("r-" + key, key, at))
+            db.execute("INSERT INTO hook_events VALUES ('local', 'c', ?, 'session_start')", (key,))
+            if prompt:
+                db.execute("INSERT INTO hook_events VALUES ('local', 'c', ?, 'prompt')", (key,))
+        db.commit()
+        db.close()
+        config = self.dir / "config.yaml"
+        config.write_text("capture:\n  # keep_days: 30\n")
+        check = uc.Check(None)
+        check.store, check.backup, check.config = store, store, config
+        asked = []
+        self.patch(uc.Check, "ask", lambda _, *args: asked.append(args[2]) or {"items": [{}] * turns})
+        check.check_store()
+        return check, asked
+
+    def test_a_window_opened_and_closed_is_passed_over(self):
+        check, asked = self.check([("older", 1, True), ("real", 2, True), ("empty-window", 3, False)], 2)
+        self.assertEqual(asked, [uc.id_of(("local", "c", "real"))])
+        self.assertEqual(check.failed, 0)
+        self.assertIn("pass  an old session opens: 2 turns", self.text())
+
+    def test_a_session_with_a_prompt_and_no_turns_fails(self):
+        check, _ = self.check([("real", 2, True)], 0)
+        self.assertEqual(check.failed, 1)
+        self.assertIn("FAIL  an old session opens: 0 turns", self.text())
+
+    def test_no_session_with_a_prompt_is_skipped(self):
+        check, asked = self.check([("empty-window", 3, False)], 0)
+        self.assertEqual((check.failed, asked), (0, []))
+        self.assertIn("skip  an old session opens: there was none with a prompt", self.text())
 
 
 class ReadTest(Temp):

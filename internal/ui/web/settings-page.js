@@ -20,12 +20,14 @@ export function createSettingsPage({ storage, root, storageArea }) {
   const now = (attr, stored) => (root.getAttribute && root.getAttribute(attr)) || stored;
   const theme = segment({
     label: "Theme",
+    equal: true,
     options: [{ value: "light", text: "Light" }, { value: "dark", text: "Dark" }],
     value: now("data-theme", loadTheme(storage)),
     onPick: (t) => pickTheme(storage, root, t),
   });
   const styleSwitch = segment({
     label: "Style",
+    equal: true,
     options: [{ value: "lean", text: "Lean" }, { value: "stark", text: "Stark" }],
     value: now("data-style", loadStyle(storage)),
     onPick: (s) => pickStyle(storage, root, s),
@@ -36,11 +38,12 @@ export function createSettingsPage({ storage, root, storageArea }) {
   const h2 = el("h2", "", "Look");
   h2.id = "look-title";
   head.append(h2, el("p", "muted", "Saved in this browser."));
-  const body = el("div", "set-body");
+  const body = el("div", "set-body set-look");
   body.append(option("Theme", theme.el), option("Style", styleSwitch.el, "Lean is soft and rounded. Stark is square, with capital labels."));
   look.append(head, body);
   page.append(titleRow({ title: "Settings" }).el, look, storageArea.el);
   storageArea.refresh();
   storageArea.status();
+  storageArea.readKeep();
   return { el: page };
 }

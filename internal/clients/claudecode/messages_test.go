@@ -36,6 +36,16 @@ func withID(text string) string {
 	return `<system-reminder id="9f3a77c1">` + text + `</system-reminder id="9f3a77c1">`
 }
 
+// withAttrs is text with attributes the client package does not know on each tag that decides
+// what it is, the closing ones included.
+func withAttrs(text string) string {
+	return strings.NewReplacer(
+		"<task-notification>", `<task-notification id="9f3a" v="2">`, "</task-notification>", `</task-notification id="9f3a">`,
+		"<task-id>", `<task-id kind="agent">`, "</task-id>", `</task-id kind="agent">`,
+		`<agent-message from="a1">`, `<agent-message id="9f3a" from="a1" sent-at="12:00">`, "</agent-message>", `</agent-message id="9f3a">`,
+	).Replace(text)
+}
+
 // 070 AC7 to AC9, E7, E8: what each text Claude Code writes into a message reads as.
 func TestReadMessage(t *testing.T) {
 	for _, tc := range []struct {
@@ -64,6 +74,18 @@ func TestReadMessage(t *testing.T) {
 		{"a message on a message's line", "user", fromAgent + fromAgent + "\nGo on", []string{"message a1 The build is green.", "message a1 The build is green.", "typed Go on"}},
 		{"two headed notices, then typed text", "user", noticeTop + notice("a1", "t1", "completed", "x") + "\n\n" + noticeTop + notice("a2", "t2", "stopped", "y") + "\nGo on",
 			[]string{"report a1 t1 completed", "report a2 t2 stopped", "typed Go on"}},
+		{"a notice whose tags have attributes", "user", withAttrs(notice("a1", "t1", "completed", "Done.")), []string{"report a1 t1 completed"}},
+		{"a notice whose tags have attributes, then typed text", "user", withAttrs(notice("a1", "t1", "completed", "Done.")) + "\nGo on", []string{"report a1 t1 completed", "typed Go on"}},
+		{"a headed notice with attributes in a system message", "system", noticeTop + withAttrs(notice("a1", "t1", "stopped", "x")), []string{"report a1 t1 stopped"}},
+		{"a message with attributes before and after from", "user", withAttrs(fromAgent) + underIt + "\nGo on", []string{"message a1 The build is green.", "typed Go on"}},
+		{"a message with an attribute before from", "user", strings.Replace(fromAgent, " from=", ` id="9" from=`, 1), []string{"message a1 The build is green."}},
+		{"a message with an attribute after from", "user", strings.Replace(fromAgent, `"a1"`, `"a1" sent-at="12:00"`, 1), []string{"message a1 The build is green."}},
+		{"a message with attributes in a reminder with an id", "user", withID("\n" + withAttrs(fromAgent) + underIt + "\n"), []string{"message a1 The build is green."}},
+		{"a message whose attribute only ends in from", "user", strings.Replace(fromAgent, " from=", " x-from=", 1), []string{"note " + strings.Replace(fromAgent, " from=", " x-from=", 1)}},
+		{"a prompt that quotes a tag with attributes", "user", "Why is <task-notification id=\"9\"> here, and </agent-message id=\"9\">?", []string{"typed Why is <task-notification id=\"9\"> here, and </agent-message id=\"9\">?"}},
+		{"a prompt that quotes a notice with attributes below its first line", "user", "Why is this a row?\n" + withAttrs(notice("a1", "t1", "completed", "x")), []string{"typed Why is this a row?\n" + withAttrs(notice("a1", "t1", "completed", "x"))}},
+		{"typed text that names an end with attributes", "user", withAttrs(fromAgent) + "\nWhat does </agent-message id=\"9\"> mean?", []string{"message a1 The build is green.", "typed What does </agent-message id=\"9\"> mean?"}},
+		{"typed words after a tag's name", "user", "<task-notification shows up as a turn>", []string{"typed <task-notification shows up as a turn>"}},
 		{"a subagent's message", "user", fromAgent + underIt, []string{"message a1 The build is green."}},
 		{"a subagent's message, then typed text", "user", fromAgent + underIt + "\nGood. Stop here.", []string{"message a1 The build is green.", "typed Good. Stop here."}},
 		{"a message while working", "user", strings.Replace(fromAgent, "message:", "message while you were working:", 1) + underIt, []string{"message a1 The build is green."}},
@@ -127,6 +149,8 @@ func TestReadMessage_MemoryGrowsWithTheText(t *testing.T) {
 		"headed notices":       noticeTop + notice("a1", "t1", "completed", "x") + "\n",
 		"notices on one line":  "<task-notification><task-id>a</task-id></task-notification> ",
 		"messages":             fromAgent + "\n",
+		"tags with attributes": withAttrs(notice("a1", "t1", "completed", "x")+"\n"+fromAgent) + "\n",
+		"tags cut short":       "<agent-message id=\"9\"\n</agent-message id=\"9\"\n",
 		"orders":               coordinatorOpen + "\n",
 		"commands":             ran + "\n",
 		"commands, no stderr":  "<bash-input>ls</bash-input><bash-stdout></bash-stdout>\n",

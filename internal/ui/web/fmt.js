@@ -22,6 +22,16 @@ export function when(iso, now = new Date()) {
   return d.getFullYear() === now.getFullYear() ? `${day} ${hhmm(d)}` : `${day} ${d.getFullYear()}`;
 }
 
+// dayWhen is an instant a day or so ahead: "today, 09:14", "tomorrow, 09:14", and any other day
+// as when() says it.
+export function dayWhen(iso, now = new Date()) {
+  const d = dateOf(iso);
+  if (!d) return DASH;
+  if (sameDay(d, now)) return `today, ${hhmm(d)}`;
+  if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return `tomorrow, ${hhmm(d)}`;
+  return when(d, now);
+}
+
 // exact is an instant in full, seconds included: 26 Dec 2026, 04:38:12; "" when unknown.
 export function exact(iso) {
   const d = dateOf(iso);

@@ -75,11 +75,11 @@ capture:
   # Off by default: the gateway deletes nothing on its own. Set a whole number of days,
   # 1 to 36500, and the gateway deletes whole sessions whose last activity is older than
   # that many days, plus calls, hook events and effects with no session by their own
-  # time, then the
-  # content nothing refers to any more. It runs one minute after the gateway starts and
-  # every 24 hours after, and logs what it deleted. It is the same as running
-  # `gateway prune --older-than 30d --yes`. The data cannot be brought back.
-  # Env: GATEWAY_CAPTURE_KEEP_DAYS
+  # time, then the content nothing refers to any more. The Settings page, `gateway
+  # keep-days 30` and this line set the same number; a change here is used within a
+  # minute, and it deletes at the next daily cleanup. Put a # in front of the line to keep
+  # everything. The data cannot be brought back. See docs/capture.md section 6.
+  # Env: GATEWAY_CAPTURE_KEEP_DAYS (it wins over this line)
   # keep_days: 30
 
   # Secret alerts: a session's page lists the secret files its tools touched (.env, *.pem,

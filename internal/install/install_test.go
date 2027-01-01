@@ -94,7 +94,7 @@ var shownCmd = regexp.MustCompile(`would run:\n    (.+)\n`)
 func TestOfferYesRunsShownCommandAndRechecks(t *testing.T) {
 	f := newFake(t, "linux")
 	delete(f.path, "git")
-	f.answer("y", "y")
+	f.answer("y", "forever", "y")
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
@@ -113,7 +113,7 @@ func TestOfferYesRunsShownCommandAndRechecks(t *testing.T) {
 func TestOfferNoOptionalContinuesRequiredStops(t *testing.T) {
 	f := newFake(t, "linux")
 	delete(f.path, "socat")
-	f.answer("n", "y")
+	f.answer("n", "forever", "y")
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("optional: exit %d\n%s", code, f.out)
 	}
@@ -620,7 +620,7 @@ func TestHandWrittenFunction(t *testing.T) {
 	const mine = "# llm-gateway: load the gateway settings only when it answers\nclaude() {\n  echo mine\n}\n"
 	f := newFake(t, "linux")
 	f.write(".zshrc", "export A=1\n"+mine)
-	f.answer("y", "y")
+	f.answer("forever", "y", "y")
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
@@ -636,7 +636,7 @@ func TestHandWrittenFunction(t *testing.T) {
 
 	n := newFake(t, "linux")
 	n.write(".zshrc", mine)
-	n.answer("n", "y")
+	n.answer("forever", "n", "y")
 	if code := n.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, n.out)
 	}
@@ -662,7 +662,7 @@ func TestHandMadeUnitReplaced(t *testing.T) {
 	f := newFake(t, "linux")
 	unit := "[Service]\nExecStart=/opt/gateway\n"
 	f.write(".config/systemd/user/llm-gateway.service", unit)
-	f.answer("y", "y")
+	f.answer("forever", "y", "y")
 	if code := f.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, f.out)
 	}
@@ -712,7 +712,7 @@ func TestNoServicePath(t *testing.T) {
 
 	n := newFake(t, "linux")
 	n.svc.ok = false
-	n.answer("y", "y")
+	n.answer("y", "forever", "y")
 	if code := n.install(InstallOptions{}); code != ExitOK {
 		t.Fatalf("offered no-service: exit %d\n%s", code, n.out)
 	}
