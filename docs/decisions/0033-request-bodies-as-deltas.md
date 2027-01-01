@@ -86,8 +86,8 @@ while less than 1 GiB is free on the disk.
   open the store afterwards: it refuses with `schema newer than gateway`. A backup first is the way back
   ([capture.md section 7](../capture.md#7-back-up-the-store)).
 - **A damaged full copy takes its deltas with it.** Up to 24 deltas read a full copy. If the full copy is
-  lost, they show `[content unavailable]` until the body is sent again and stored whole (the next call heals
-  it).
+  lost, they show `[content unavailable]`. When the same body is sent again, it is stored whole and the
+  row heals (D10); a body that is not sent again stays unavailable.
 - **More memory while writing.** The encoder's window must reach over the full copy and the body together,
   so one encode allocates up to about 24 MB, and the store keeps recent full copies in memory, within a
   fixed total (64 MiB for recording, 32 MiB while converting). Two deltas are made at a time.
