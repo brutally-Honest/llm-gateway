@@ -19,6 +19,7 @@ import (
 // whole history (messages, with the tool call and tool result events that follow them),
 // then the response, under one system prompt and tool list.
 type convo struct {
+	small   bool // short texts, for a test about the lists and not their contents
 	rng     *rand.Rand
 	id      string
 	history []core.Event
@@ -35,7 +36,9 @@ func (c *convo) text(shared []string) json.RawMessage {
 		return json.RawMessage(shared[c.rng.IntN(len(shared))])
 	}
 	n := 40 + c.rng.IntN(400)
-	if c.rng.IntN(6) == 0 {
+	if c.small {
+		n = 8 + c.rng.IntN(24)
+	} else if c.rng.IntN(6) == 0 {
 		n = store.InlineMax + c.rng.IntN(3000)
 	}
 	b := make([]byte, n)
@@ -108,7 +111,7 @@ func (c *convo) call(system, tools json.RawMessage) []core.Event {
 // fork is a copy of c that continues on its own: a second session resending the same
 // opening history, so the two share message content.
 func (c *convo) fork(id string) *convo {
-	return &convo{rng: c.rng, id: id, history: append([]core.Event(nil), c.history...), msgs: c.msgs, tools: c.tools,
+	return &convo{rng: c.rng, id: id, small: c.small, history: append([]core.Event(nil), c.history...), msgs: c.msgs, tools: c.tools,
 		sharedText: c.sharedText, sharedTool: c.sharedTool}
 }
 

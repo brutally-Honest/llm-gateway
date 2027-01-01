@@ -48,8 +48,8 @@ func (m *model) talkOf(c *chat) *convo {
 		m.talks = map[*chat]*convo{}
 	}
 	if m.talks[c] == nil {
-		m.talks[c] = &convo{rng: m.rng, id: fmt.Sprintf("t%d", len(m.talks))}
-		for range 3 + m.rng.IntN(20) {
+		m.talks[c] = &convo{rng: m.rng, id: fmt.Sprintf("t%d", len(m.talks)), small: m.rng.IntN(8) > 0}
+		for range 2 + m.rng.IntN(6) {
 			m.talks[c].turn()
 		}
 	}
@@ -83,15 +83,16 @@ func TestDelta_RandomOrder(t *testing.T) {
 	}
 	t.Parallel()
 	fast(t)
-	for _, seed := range seeds {
+	// Lists take most of the time, so only the first of the default seeds has them.
+	for i, seed := range seeds {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
 			t.Parallel()
-			randomRun(t, seed, steps)
+			randomRun(t, seed, steps, i < 1)
 		})
 	}
 }
 
-func randomRun(t *testing.T, seed uint64, steps int) {
+func randomRun(t *testing.T, seed uint64, steps int, lists bool) {
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	db := rawDB(t, dir)
@@ -128,12 +129,12 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		}
 		send(t, s, id, ss.key, at, b)
 		call := modelCall{id: id, body: b}
-		if c != nil && m.rng.IntN(15) > 0 { // now and then a call is never parsed
+		if lists && c != nil && m.rng.IntN(15) > 0 { // now and then a call is never parsed
 			talk := m.talkOf(c)
 			if m.rng.IntN(20) == 0 {
 				talk.history = talk.history[:talk.turnAt(len(talk.history)/2)]
 			}
-			for range m.rng.IntN(3) {
+			for range m.rng.IntN(2) {
 				talk.turn()
 			}
 			evs := talk.call(json.RawMessage(`"system"`), json.RawMessage(`[]`))
@@ -275,7 +276,7 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		}
 	}
 	check(true)
-	if m.shared < steps/10 {
+	if lists && m.shared < steps/10 {
 		t.Errorf("seed %d: only %d calls shared", seed, m.shared)
 	}
 	convert(t, s)

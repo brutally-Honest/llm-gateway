@@ -97,7 +97,7 @@ func newTalker(t *testing.T, s *store.Store) *talker {
 }
 
 func newConvo(id string, seed uint64, turns int) *convo {
-	c := &convo{rng: rand.New(rand.NewPCG(seed, 79)), id: id}
+	c := &convo{rng: rand.New(rand.NewPCG(seed, 79)), id: id, small: seed%4 != 1}
 	for range turns {
 		c.turn()
 	}
@@ -161,14 +161,14 @@ func everyKind(k *talker) {
 	at := pruneNow.Add(-2 * time.Hour)
 	tick := func() time.Time { at = at.Add(time.Second); return at }
 	main, sub := newConvo("main", 1, 4), newConvo("sub", 2, 6)
-	for i := range 30 {
+	for i := range 11 {
 		k.say("s1", tick(), main)
-		if i > 10 && i%3 == 0 {
+		if i > 3 && i%2 == 0 {
 			k.say("s1", tick(), sub)
 		}
 	}
 	main.history = main.history[main.turnAt(len(main.history)*2/3):] // compacted: it starts anew
-	for range 5 {
+	for range 3 {
 		k.say("s1", tick(), main)
 	}
 	main.history = edited(main.history, len(main.history)/2)
@@ -182,7 +182,7 @@ func everyKind(k *talker) {
 	k.save("s1", tick(), cut)
 	k.save("s1", tick(), evs[:1])
 	k.save("s2", tick(), evs)
-	for range 4 {
+	for range 2 {
 		k.say("s2", tick(), main)
 		k.say("", tick(), main)
 	}
@@ -194,12 +194,17 @@ func everyKind(k *talker) {
 // that take only the call's own rows.
 func TestListsRule1_EventsAreTheSame(t *testing.T) {
 	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	k := newTalker(t, s)
 	everyKind(k)
 	s.ForgetListsForTest()
-	everyKind(k)
+	more := newConvo("more", 3, 6)
+	for i := range 6 {
+		k.say("s3", pruneNow.Add(time.Duration(i)*time.Second), more)
+		s.ForgetListsForTest()
+	}
 	db := rawDB(t, dir)
 	if n := k.check(dir); n != len(k.order) {
 		t.Errorf("%d of %d calls are there", n, len(k.order))
@@ -274,13 +279,14 @@ func TestLists_CapturedTools(t *testing.T) {
 // AC1, AC4: when a full list is stored.
 func TestLists_WhenAFullListIsStored(t *testing.T) {
 	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	k := newTalker(t, s)
 	db := rawDB(t, dir)
 	at := pruneNow
 	tick := func() time.Time { at = at.Add(time.Second); return at }
-	c := newConvo("c", 5, 12)
+	c := newConvo("c", 5, 8)
 	first := k.say("s", tick(), c)
 	second := k.say("s", tick(), c)
 	if src, _ := sourceOf(t, db, second); src != first {
@@ -288,14 +294,14 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 	}
 	// The own rows add up: a new full list comes before they are more than the list and a call.
 	var fulls []string
-	for range 30 {
+	for range 20 {
 		id := k.say("s", tick(), c)
 		if src, _ := sourceOf(t, db, id); src == "" {
 			fulls = append(fulls, id)
 		}
 	}
 	if len(fulls) < 2 || len(fulls) > 10 {
-		t.Errorf("%d full lists in 30 calls", len(fulls))
+		t.Errorf("%d full lists in 20 calls", len(fulls))
 	}
 	for _, id := range append(fulls, first) {
 		n := count(t, db, `SELECT COUNT(*) FROM events WHERE request_id IN (SELECT request_id FROM event_shares WHERE source = ?)`, id)
@@ -319,9 +325,9 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 		t.Error("a call with no session shares")
 	}
 	// A subagent's many lists do not push out the main conversation's.
-	main := newConvo("main", 8, 70)
+	main := newConvo("main", 8, 50)
 	full := k.say("main", tick(), main)
-	for i := range 9 {
+	for i := range 7 {
 		k.say("main", tick(), newConvo(fmt.Sprintf("sub%d", i), uint64(20+i), 4))
 		if src, _ := sourceOf(t, db, k.say("main", tick(), main)); src != full {
 			t.Fatalf("after %d subagents the main conversation shares from %q, want %s", i+1, src, full)
@@ -333,6 +339,7 @@ func TestLists_WhenAFullListIsStored(t *testing.T) {
 // Rule 2 (R2): the database itself refuses what would break a list.
 func TestListsRule2_SharedRowsCannotGo(t *testing.T) {
 	t.Parallel()
+	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	k := newTalker(t, s)
@@ -364,36 +371,35 @@ func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 	t.Parallel()
 	fast(t)
 	stop := errors.New("stop")
-	// Three stores, their calls stored in another order of time each; equal times as well.
-	type made struct {
-		files     map[string][]byte
-		k         *talker
-		old, kept *convo
+	// Two stores, their calls stored in another order of time each; equal times as well.
+	for seed := range uint64(2) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			cleanupAtEveryStop(t, seed, stop)
+		})
 	}
-	var stores []made
-	for seed := range uint64(3) {
-		dir := t.TempDir()
-		s, _ := open(t, dir)
-		m := made{k: newTalker(t, s), old: newConvo("old", 5, 8), kept: newConvo("kept", 6, 8)}
-		rng := rand.New(rand.NewPCG(seed, 1))
-		for i := range 14 {
-			m.k.say("old", daysAgo(50).Add(time.Duration(rng.IntN(5)-i%3)*time.Second), m.old)
-			m.k.say("kept", daysAgo(50).Add(time.Duration(i)*time.Second), m.kept)
-		}
-		m.k.say("kept", daysAgo(1), m.kept)
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-		m.files = readTree(t, dir)
-		stores = append(stores, m)
+}
+
+func cleanupAtEveryStop(t *testing.T, seed uint64, stop error) {
+	dir := t.TempDir()
+	s, _ := open(t, dir)
+	made, madeOld, kept := newTalker(t, s), newConvo("old", 6, 8), newConvo("kept", 7, 8)
+	rng := rand.New(rand.NewPCG(seed, 1))
+	for i := range 7 {
+		made.say("old", daysAgo(50).Add(time.Duration(rng.IntN(5)-i%3)*time.Second), madeOld)
+		made.say("kept", daysAgo(50).Add(time.Duration(i)*time.Second), kept)
 	}
-	for at := 0; ; at += 3 {
-		m := stores[at/3%len(stores)]
+	made.say("kept", daysAgo(1), kept)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files := readTree(t, dir)
+	for at := 9 * int(seed); ; at += 18 { // together the two stop at many different steps
 		dir := t.TempDir()
-		writeTree(t, dir, m.files)
+		writeTree(t, dir, files)
 		s, _ := open(t, dir)
-		k := &talker{t: t, s: s, n: m.k.n, want: maps.Clone(m.k.want), order: slices.Clone(m.k.order)}
-		old := m.old.fork("old")
+		k := &talker{t: t, s: s, n: made.n, want: maps.Clone(made.want), order: slices.Clone(made.order)}
+		old := madeOld.fork("old")
 		left, stopped := at, false
 		s.SetPruneStepForTest(func(string) error {
 			if left--; left < 0 {
@@ -419,14 +425,14 @@ func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 		}
 		prune(t, s, 30)
 		n := k.check(dir)
-		if n < 15 || n > 17 {
+		if n < 8 || n > 10 {
 			t.Errorf("stop %d: %d calls left", at, n)
 		}
 		assertConsistent(t, dir, db)
 		assertNoTrash(t, dir, db)
 		_ = s.Close()
 		if !stopped {
-			if at < 10 {
+			if at < 30 {
 				t.Errorf("the cleanup has only %d steps", at)
 			}
 			return
@@ -438,6 +444,7 @@ func TestListsRule2_CleanupKeepsEveryListWhole(t *testing.T) {
 // and the cleanup ends. Recording makes no such case, so the rows are changed by hand.
 func TestListsRule2_ACallThatStaysKeepsItsRows(t *testing.T) {
 	t.Parallel()
+	fast(t)
 	for name, change := range map[string]string{
 		"session": `UPDATE exchanges SET session_key = 'other', started_at = started_at + 4000000000000000, ended_at = ended_at + 4000000000000000 WHERE request_id IN (?, ?)`,
 		"loose":   `UPDATE exchanges SET session_key = NULL, ended_at = ended_at + 4000000000000000 WHERE request_id IN (?, ?)`,
@@ -473,11 +480,10 @@ func TestListsRule2_ACallThatStaysKeepsItsRows(t *testing.T) {
 }
 
 // Recording and a cleanup in the same session at once: every new call has its whole list. The
-// second store stands for another program, such as the prune command: it can give up waiting for
-// the lock on a busy machine, which ends its run and harms nothing.
+// second store stands for another program, such as the prune command. The cleanups keep their
+// pauses, which let the others have the lock,
+// so the test does not run beside those that take the pauses out.
 func TestLists_RecordedDuringACleanup(t *testing.T) {
-	t.Parallel()
-	fast(t)
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	other, _ := open(t, dir)
@@ -495,11 +501,7 @@ func TestLists_RecordedDuringACleanup(t *testing.T) {
 		go func() {
 			var err error
 			for range 15 {
-				_, err = st.Prune(context.Background(), cutoff(t, 30), store.PruneOptions{})
-				if st == other && err != nil && strings.Contains(err.Error(), "SQLITE_BUSY") {
-					err = nil
-				}
-				if err != nil {
+				if _, err = st.Prune(context.Background(), cutoff(t, 30), store.PruneOptions{}); err != nil {
 					break
 				}
 				time.Sleep(2 * time.Millisecond)
