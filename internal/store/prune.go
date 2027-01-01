@@ -21,7 +21,8 @@ import (
 // the deleted rows referred to are queued in prune_pending in the transaction that deletes
 // them, and a later transaction removes each content row (and moves its blob file to a
 // trash name) only if nothing still refers to it: no column, no event_content row and no
-// link from an existing parent (refs.go); a removed parent's children are queued in turn.
+// link from an existing parent (refs.go), and no delta that leans on it (delta.go); a removed
+// parent's children, and a removed delta's full copy, are queued in turn.
 // Work is planned on a read-only connection and done in short write transactions, so
 // capture keeps its writer connection; every check that decides a deletion is made again
 // inside the deleting transaction, under the write lock.
@@ -193,8 +194,9 @@ const sessionLastSQL = `SELECT MAX(x) FROM (
 // has a reference again, so it goes back to unchecked; an unchecked one is left as it is.
 const queueTail = ` WHERE h IS NOT NULL AND h <> '' ON CONFLICT (hash) DO UPDATE SET trashed = 0 WHERE trashed = 1`
 
-// referencedSQL reports whether any row still refers to hash ?1. Every part is an index
-// lookup (events_content, content_links_child and the step-7 indexes). A link counts only
+// referencedSQL reports whether any row still refers to hash ?1, a delta that leans on it
+// included. Every part is an index
+// lookup (events_content, content_links_child, content_base and the step-7 indexes). A link counts only
 // while its parent exists: a parent's links go in the transaction that removes it.
 const referencedSQL = `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_body = ?1)
 	OR EXISTS (SELECT 1 FROM exchanges WHERE response_body = ?1)
@@ -205,7 +207,8 @@ const referencedSQL = `SELECT EXISTS (SELECT 1 FROM exchanges WHERE request_body
 	OR EXISTS (SELECT 1 FROM hook_events WHERE payload_hash = ?1)
 	OR EXISTS (SELECT 1 FROM effects WHERE after_hash = ?1)
 	OR EXISTS (SELECT 1 FROM effects WHERE before_hash = ?1)
-	OR EXISTS (SELECT 1 FROM effect_snapshots WHERE copy_hash = ?1)`
+	OR EXISTS (SELECT 1 FROM effect_snapshots WHERE copy_hash = ?1)
+	OR EXISTS (SELECT 1 FROM content WHERE base = ?1)`
 
 // trashDirName is the folder under blobs/ where a blob waits between its content transaction
 // and its unlink. One folder, so whether a cleanup stopped with files in that state is one
@@ -214,11 +217,14 @@ const trashDirName = "trash"
 
 func (s *Store) trashDir() string { return filepath.Join(s.dir, blobDirName, trashDirName) }
 
-// trashPath is hash's name in the trash folder.
-func (s *Store) trashPath(hash string) string { return filepath.Join(s.trashDir(), hash+".del") }
+// trashPath is hash's name in the trash folder, as a full copy.
+func (s *Store) trashPath(hash string) string { return s.trashFile(blobRef{hash: hash}) }
 
-// trashHashes lists the hashes whose blob is in the trash folder; none when it is missing.
-func (s *Store) trashHashes() ([]string, error) {
+// trashFile is b's name in the trash folder. Like its own name it says which form it is.
+func (s *Store) trashFile(b blobRef) string { return filepath.Join(s.trashDir(), b.name()+".del") }
+
+// trashFiles lists the blobs in the trash folder; none when it is missing.
+func (s *Store) trashFiles() ([]blobRef, error) {
 	ents, err := os.ReadDir(s.trashDir())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -226,10 +232,11 @@ func (s *Store) trashHashes() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []blobRef
 	for _, e := range ents {
-		if h, ok := strings.CutSuffix(e.Name(), ".del"); ok && !e.IsDir() && validHash(h) {
-			out = append(out, h)
+		name, ok := strings.CutSuffix(e.Name(), ".del")
+		if b, isBlob := parseBlobName(name); ok && isBlob && !e.IsDir() {
+			out = append(out, b)
 		}
 	}
 	return out, nil
@@ -259,6 +266,13 @@ func (s *Store) step(name string) error {
 // this holds the store's only writer connection, so capture in this process waits on the
 // pool, not on SQLite's busy timeout.
 func (s *Store) pruneTx(ctx context.Context, name string, fn func(c pruneConn) error) (held time.Duration, err error) {
+	return s.lockedTx(ctx, name, false, fn)
+}
+
+// lockedTx is pruneTx; with durable set the commit is on the disk when it returns. The store
+// runs on synchronous=NORMAL, where a power failure can take back the last commits: what is
+// deleted from the disk because of a commit must not be able to outlive it (spec 078 D7).
+func (s *Store) lockedTx(ctx context.Context, name string, durable bool, fn func(c pruneConn) error) (held time.Duration, err error) {
 	if err := s.checkFile(); err != nil {
 		return 0, err
 	}
@@ -271,8 +285,23 @@ func (s *Store) pruneTx(ctx context.Context, name string, fn func(c pruneConn) e
 		return 0, fmt.Errorf("store %s: cleanup: %w", s.path, err)
 	}
 	defer func() { _, _ = conn.ExecContext(context.Background(), "PRAGMA secure_delete = OFF") }()
+	if durable {
+		// fullfsync matters on macOS only, where a plain fsync stops at the drive's cache.
+		defer func() {
+			_, _ = conn.ExecContext(context.Background(), "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = OFF")
+		}()
+		if _, err := conn.ExecContext(ctx, "PRAGMA synchronous = FULL; PRAGMA fullfsync = ON"); err != nil {
+			return 0, fmt.Errorf("store %s: cleanup: %w", s.path, err)
+		}
+	}
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		// A context that ends at this instant gives an error for a transaction that began. Left
+		// open, it would keep the store's only connection from recording.
+		_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
 		return 0, fmt.Errorf("store %s: cleanup: begin: %w", s.path, err)
+	}
+	if s.pruneStep != nil {
+		s.stepConn = conn
 	}
 	start := time.Now()
 	committed := false
@@ -296,7 +325,9 @@ func (s *Store) pruneTx(ctx context.Context, name string, fn func(c pruneConn) e
 	if err := s.step(name + "-tx"); err != nil {
 		return 0, err
 	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+	// Not stopped by ctx: an error must mean that nothing was committed, or the files of a
+	// committed change would be moved back.
+	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "COMMIT"); err != nil {
 		return 0, fmt.Errorf("store %s: cleanup: commit: %w", s.path, err)
 	}
 	committed = true
@@ -405,8 +436,8 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 	) WHERE h IS NOT NULL AND h <> ''`); err != nil {
 		return fail(err)
 	}
-	// A hash is freed when no staying row refers to it and every parent that links to it is
-	// freed too. Parents come first, so this reaches a fixed point in as many rounds as
+	// A hash is freed when no staying row refers to it and every parent that links to it, and
+	// every delta that leans on it, is freed too. Parents come first, so this reaches a fixed point in as many rounds as
 	// links are deep (a message, its tool reference, that reference's values: three).
 	keptSQL := `UPDATE temp.plan_refs SET done = 1, kept = (
 		EXISTS (SELECT 1 FROM exchanges e WHERE e.request_body = plan_refs.h AND e.request_id NOT IN (SELECT id FROM temp.plan_calls))
@@ -425,7 +456,9 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 		}
 		r, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_free (h) SELECT r.h FROM temp.plan_refs r
 			WHERE r.kept = 0 AND r.h NOT IN (SELECT h FROM temp.plan_free) AND NOT EXISTS (
-				SELECT 1 FROM content_links l WHERE l.child = r.h AND l.parent NOT IN (SELECT h FROM temp.plan_free))`)
+				SELECT 1 FROM content_links l WHERE l.child = r.h AND l.parent NOT IN (SELECT h FROM temp.plan_free))
+			AND NOT EXISTS (
+				SELECT 1 FROM content d WHERE d.base = r.h AND d.hash NOT IN (SELECT h FROM temp.plan_free))`)
 		if err != nil {
 			return fail(err)
 		}
@@ -435,7 +468,8 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 		}
 		// The children of what is freed may be freed too: they are checked next round.
 		if _, err := conn.ExecContext(ctx, `INSERT OR IGNORE INTO temp.plan_refs (h)
-			SELECT l.child FROM temp.plan_free f JOIN content_links l ON l.parent = f.h`); err != nil {
+			SELECT l.child FROM temp.plan_free f JOIN content_links l ON l.parent = f.h
+			UNION SELECT d.base FROM temp.plan_free f JOIN content d ON d.hash = f.h WHERE d.base IS NOT NULL`); err != nil {
 			return fail(err)
 		}
 		var open bool
@@ -446,15 +480,15 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 			break
 		}
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT c.hash, c.location, c.size FROM temp.plan_free f JOIN content c ON c.hash = f.h`)
+	rows, err := conn.QueryContext(ctx, `SELECT c.hash, c.location, c.size, COALESCE(c.base, '') FROM temp.plan_free f JOIN content c ON c.hash = f.h`)
 	if err != nil {
 		return fail(err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var hash, loc string
+		var hash, loc, base string
 		var size int64
-		if err := rows.Scan(&hash, &loc, &size); err != nil {
+		if err := rows.Scan(&hash, &loc, &size, &base); err != nil {
 			return fail(err)
 		}
 		if loc != "blob" {
@@ -464,7 +498,7 @@ func (s *Store) PlanPrune(ctx context.Context, cutoff time.Time) (PrunePlan, err
 		if !validHash(hash) {
 			continue
 		}
-		if fi, err := os.Stat(s.blobPath(hash)); err == nil {
+		if fi, err := os.Stat(s.blobFile(blobRef{hash, base})); err == nil {
 			p.BlobFiles++
 			p.BlobBytes += fi.Size()
 		}
@@ -553,6 +587,8 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 		return res, ErrPruneRunning
 	}
 	defer s.pruneMu.Unlock()
+	s.cleaning.Store(true)
+	defer s.cleaning.Store(false)
 	start := time.Now()
 	defer func() { res.Duration = time.Since(start) }()
 	report := func(p PruneProgress) {
@@ -711,9 +747,9 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time, opts PruneOptions) 
 	report(PruneProgress{Phase: PhaseFree})
 	// Content nothing refers to any more. Each transaction first unlinks the trash files
 	// the previous one committed, then checks the next batch of queued hashes.
-	var trashed []string
+	var trashed []blobRef
 	for {
-		var next []string
+		var next []blobRef
 		var done bool
 		ahead := watch
 		err := run("content", func(c pruneConn) error {
@@ -1019,14 +1055,19 @@ func (c pruneConn) deleteCall(ctx context.Context, id string, t0 time.Time, n *p
 // it: a younger one may belong to a write still on its way to its transaction.
 var orphanMinAge = 10 * time.Minute
 
-// sweepOrphanBlobs removes blob files no content row names: left by a write whose
-// transaction failed after its blobs were on disk, or by an older version. Each file is
+// sweepOrphanBlobs removes the blob files no content row uses: left by a write whose
+// transaction failed after its blobs were on disk, by a stop, or by an older version. A full
+// file whose row is a delta, and a delta file whose row is whole or leans on another full copy,
+// are such files too, as long as the files the row does need are there. Each file is
 // checked and removed under the write lock; a writer that still needs one rewrites it
-// under the same lock (ensureBlobs), so removing it is always safe.
+// under the same lock (ensureBlobs), so removing it is always safe. A temporary file of
+// that age belongs to a write that was stopped.
 func (s *Store) sweepOrphanBlobs(ctx context.Context, res *PruneResult) error {
 	type file struct {
-		hash, path string
-		size       int64
+		blob blobRef
+		path string
+		tmp  bool
+		size int64
 	}
 	var files []file
 	root := filepath.Join(s.dir, blobDirName)
@@ -1041,20 +1082,45 @@ func (s *Store) sweepOrphanBlobs(ctx context.Context, res *PruneResult) error {
 		if d.IsDir() {
 			return nil
 		}
-		h := filepath.Base(filepath.Dir(path)) + d.Name()
-		if !validHash(h) || path != s.blobPath(h) {
-			return nil // a trash or temp name, or not ours
+		f := file{path: path, tmp: strings.HasPrefix(d.Name(), tmpPrefix)}
+		if !f.tmp {
+			b, ok := parseBlobName(filepath.Base(filepath.Dir(path)) + d.Name())
+			if !ok || path != s.blobFile(b) {
+				return nil // a trash name, or not ours
+			}
+			f.blob = b
 		}
 		fi, err := d.Info()
 		if err != nil || fi.ModTime().After(cut) {
 			return nil
 		}
-		files = append(files, file{hash: h, path: path, size: fi.Size()})
+		f.size = fi.Size()
+		files = append(files, f)
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("store %s: cleanup: list blobs: %w", s.path, err)
 	}
+	// Nearly all of them are in use: those are told apart without the write lock.
+	db, err := s.openRead()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	maybe := files[:0]
+	for _, f := range files {
+		if !f.tmp {
+			row, exists, err := rowBlob(ctx, db, f.blob.hash)
+			if err != nil {
+				return fmt.Errorf("store %s: cleanup: %w", s.path, err)
+			}
+			if exists && row == f.blob {
+				continue
+			}
+		}
+		maybe = append(maybe, f)
+	}
+	files = maybe
 	for i := 0; i < len(files); {
 		taken := 0
 		var removed int
@@ -1067,15 +1133,14 @@ func (s *Store) sweepOrphanBlobs(ctx context.Context, res *PruneResult) error {
 					break
 				}
 				taken = k + 1
-				var exists bool
-				if err := c.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM content WHERE hash = ?)`, f.hash).Scan(&exists); err != nil {
+				if f.tmp {
+					if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						return err
+					}
+				} else if gone, err := s.removeUnused(ctx, c, f.blob, false); err != nil {
 					return err
-				}
-				if exists {
+				} else if !gone {
 					continue
-				}
-				if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					return err
 				}
 				removed++
 				bytes += f.size
@@ -1208,8 +1273,8 @@ type contentCounts struct {
 // blob file is renamed to its trash name in this same transaction and its queue row marked
 // trashed, so a rollback finds it (repairPrune). It returns the trashed hashes, to unlink
 // after the commit, and whether no unchecked hash is left.
-func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts) (trashed []string, done bool, err error) {
-	rows, err := c.QueryContext(ctx, `SELECT p.hash, c.location, c.size FROM prune_pending p
+func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts) (trashed []blobRef, done bool, err error) {
+	rows, err := c.QueryContext(ctx, `SELECT p.hash, c.location, c.size, COALESCE(c.base, '') FROM prune_pending p
 		LEFT JOIN content c ON c.hash = p.hash WHERE p.trashed = 0 LIMIT ?`, pruneContentBatch)
 	if err != nil {
 		return nil, false, fmt.Errorf("read queue: %w", err)
@@ -1218,11 +1283,12 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 		hash string
 		loc  sql.NullString
 		size sql.NullInt64
+		base string
 	}
 	var items []item
 	for rows.Next() {
 		var it item
-		if err := rows.Scan(&it.hash, &it.loc, &it.size); err != nil {
+		if err := rows.Scan(&it.hash, &it.loc, &it.size, &it.base); err != nil {
 			_ = rows.Close()
 			return nil, false, fmt.Errorf("read queue: %w", err)
 		}
@@ -1259,16 +1325,16 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 			continue
 		}
 		if it.loc.String == "blob" && validHash(it.hash) {
-			path := s.blobPath(it.hash)
+			blob := blobRef{it.hash, it.base}
+			path, trash := s.blobFile(blob), s.trashFile(blob)
 			fi, serr := os.Stat(path)
 			if serr == nil {
 				if err := mkdir0700(s.trashDir()); err != nil {
 					return nil, false, fmt.Errorf("trash folder: %w", err)
 				}
-				if err := os.Rename(path, s.trashPath(it.hash)); err != nil {
+				if err := os.Rename(path, trash); err != nil {
 					return nil, false, fmt.Errorf("move blob %s: %w", path, err)
 				}
-				trash := s.trashPath(it.hash)
 				c.onRollback(func() {
 					// Back only if no writer has put the real file there since: same bytes.
 					if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
@@ -1285,17 +1351,18 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 			if _, err := c.ExecContext(ctx, `UPDATE prune_pending SET trashed = 1 WHERE hash = ?`, it.hash); err != nil {
 				return nil, false, fmt.Errorf("mark trashed: %w", err)
 			}
-			trashed = append(trashed, it.hash)
+			trashed = append(trashed, blob)
 		} else {
 			n.inlineBytes += it.size.Int64
 			if err := dequeue(); err != nil {
 				return nil, false, fmt.Errorf("dequeue: %w", err)
 			}
 		}
-		// The children go to the queue before the links that kept them are deleted, in the
+		// The children, and the full copy a delta leans on, go to the queue before the links that kept them are deleted, in the
 		// same transaction: each is checked in turn and goes only if nothing else needs it.
 		if _, err := c.ExecContext(ctx, `INSERT INTO prune_pending (hash) SELECT h FROM (
-			SELECT child AS h FROM content_links WHERE parent = ?)`+queueTail, it.hash); err != nil {
+			SELECT child AS h FROM content_links WHERE parent = ?1
+			UNION SELECT base FROM content WHERE hash = ?1)`+queueTail, it.hash); err != nil {
 			return nil, false, fmt.Errorf("queue linked content: %w", err)
 		}
 		if _, err := c.ExecContext(ctx, `DELETE FROM content_links WHERE parent = ?`, it.hash); err != nil {
@@ -1312,23 +1379,20 @@ func (s *Store) removeContent(ctx context.Context, c pruneConn, n *contentCounts
 	return trashed, done, nil
 }
 
-// unlinkTrash removes the trash files of hashes a committed transaction marked trashed,
+// unlinkTrash removes the trash files of blobs a committed transaction marked trashed,
 // and their queue rows. It runs inside a write transaction, so no other cleanup moves a
 // blob of the same hash meanwhile.
-func (s *Store) unlinkTrash(ctx context.Context, c pruneConn, hashes []string) error {
-	for i, h := range hashes {
-		if !validHash(h) {
-			continue
+func (s *Store) unlinkTrash(ctx context.Context, c pruneConn, blobs []blobRef) error {
+	for i, b := range blobs {
+		if err := os.Remove(s.trashFile(b)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("unlink trash %s: %w", s.trashFile(b), err)
 		}
-		if err := os.Remove(s.trashPath(h)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("unlink trash %s: %w", s.trashPath(h), err)
-		}
-		if i == len(hashes)/2 {
+		if i == len(blobs)/2 {
 			if err := s.step("unlink"); err != nil {
 				return err
 			}
 		}
-		if _, err := c.ExecContext(ctx, `DELETE FROM prune_pending WHERE hash = ? AND trashed = 1`, h); err != nil {
+		if _, err := c.ExecContext(ctx, `DELETE FROM prune_pending WHERE hash = ? AND trashed = 1`, b.hash); err != nil {
 			return fmt.Errorf("dequeue: %w", err)
 		}
 	}
@@ -1342,11 +1406,11 @@ func (s *Store) unlinkTrash(ctx context.Context, c pruneConn, hashes []string) e
 // So its work at start does not grow with the queue (review 2, item 2; D34). A trashed row
 // (its content transaction committed) has its trash file unlinked and leaves the queue; a
 // trash file whose row is not trashed was moved by a transaction that rolled back, so it
-// is renamed back when its content row is there and the real file is not, and deleted
-// otherwise. Unchecked rows stay queued for the content phase. Open calls it, and every
+// is renamed back when its content row is there and names that form, and the real file is
+// not there, and deleted otherwise. Unchecked rows stay queued for the content phase. Open calls it, and every
 // run; res, when not nil, records the lock it held.
 func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
-	files, err := s.trashHashes()
+	files, err := s.trashFiles()
 	if err != nil {
 		return fmt.Errorf("store %s: repair cleanup: %w", s.path, err)
 	}
@@ -1357,11 +1421,16 @@ func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
 	if len(files)+len(rows) == 0 {
 		return nil
 	}
-	seen := make(map[string]bool, len(files)+len(rows))
+	trash := make(map[string][]blobRef, len(files)) // a hash's trash files: one form, as a rule
 	var todo []string
-	for _, h := range append(files, rows...) {
-		if !seen[h] {
-			seen[h] = true
+	for _, b := range files {
+		if trash[b.hash] == nil {
+			todo = append(todo, b.hash)
+		}
+		trash[b.hash] = append(trash[b.hash], b)
+	}
+	for _, h := range rows {
+		if trash[h] == nil {
 			todo = append(todo, h)
 		}
 	}
@@ -1380,38 +1449,37 @@ func (s *Store) repairPrune(ctx context.Context, res *PruneResult) error {
 					continue
 				}
 				var trashed, row bool
+				var base string
 				if err := c.QueryRowContext(ctx, `SELECT
 					COALESCE((SELECT trashed FROM prune_pending WHERE hash = ?1), 0),
-					EXISTS (SELECT 1 FROM content WHERE hash = ?1)`, h).Scan(&trashed, &row); err != nil {
+					EXISTS (SELECT 1 FROM content WHERE hash = ?1),
+					COALESCE((SELECT base FROM content WHERE hash = ?1), '')`, h).Scan(&trashed, &row, &base); err != nil {
 					return err
 				}
-				trash := s.trashPath(h)
-				if trashed {
-					if err := os.Remove(trash); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				for _, b := range trash[h] {
+					file, real := s.trashFile(b), s.blobFile(b)
+					if gone(file) {
+						continue
+					}
+					if !trashed && row && b.base == base && gone(real) {
+						if err := mkdir0700(filepath.Dir(real)); err != nil {
+							return err
+						}
+						if err := os.Rename(file, real); err != nil {
+							return err
+						}
+						fixed++
+						continue
+					}
+					if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 						return err
 					}
+				}
+				if trashed {
 					if _, err := c.ExecContext(ctx, `DELETE FROM prune_pending WHERE hash = ?`, h); err != nil {
 						return err
 					}
 					dropped++
-					continue
-				}
-				if _, err := os.Stat(trash); err != nil {
-					continue
-				}
-				_, rerr := os.Stat(s.blobPath(h))
-				if row && errors.Is(rerr, fs.ErrNotExist) {
-					if err := mkdir0700(filepath.Dir(s.blobPath(h))); err != nil {
-						return err
-					}
-					if err := os.Rename(trash, s.blobPath(h)); err != nil {
-						return err
-					}
-					fixed++
-					continue
-				}
-				if err := os.Remove(trash); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					return err
 				}
 			}
 			return nil
@@ -1451,7 +1519,7 @@ func (s *Store) interrupted(ctx context.Context, q interface {
 		OR EXISTS (SELECT 1 FROM prune_pending WHERE trashed = 1)`).Scan(&yes); err != nil || yes {
 		return yes, err
 	}
-	files, err := s.trashHashes()
+	files, err := s.trashFiles()
 	return len(files) > 0, err
 }
 

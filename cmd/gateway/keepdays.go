@@ -133,9 +133,8 @@ func keepFile(flagPath string, lookupEnv func(string) (string, bool)) string {
 	return path
 }
 
-// askGateway reads /healthz of the gateway on addr. running is false when nothing answers as
-// one; keep is nil when the gateway does not say how long it keeps data.
-func askGateway(ctx context.Context, addr string) (running bool, keep *observability.Keep) {
+// askGateway reads /healthz of the gateway on addr. h is nil when nothing answers as one.
+func askGateway(ctx context.Context, addr string) (running bool, h *observability.Health) {
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/healthz", nil)
@@ -148,11 +147,19 @@ func askGateway(ctx context.Context, addr string) (running bool, keep *observabi
 		return false, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
-	var h observability.Health
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&h) != nil || h.Status == "" {
+	h = &observability.Health{}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(h) != nil || h.Status == "" {
 		return false, nil
 	}
-	return true, h.Keep
+	return true, h
+}
+
+// keepOf is how long the gateway that answered with h keeps data; nil when it does not say.
+func keepOf(h *observability.Health) *observability.Keep {
+	if h == nil {
+		return nil
+	}
+	return h.Keep
 }
 
 // keepWords is a number of days in words.
@@ -241,7 +248,8 @@ func runKeepDays(ctx context.Context, d deps) int {
 		inFile, k.doc.Problem = keepdays.InFile(path, own.Capture.KeepDays)
 	}
 
-	running, keep := askGateway(ctx, cfg.ListenAddr)
+	running, health := askGateway(ctx, cfg.ListenAddr)
+	keep := keepOf(health)
 	k.doc.Running = running
 	otherFile := keep != nil && (path == "" || keep.File != keepdays.PathID(path))
 	if running {

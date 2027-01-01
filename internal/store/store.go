@@ -45,6 +45,15 @@ type Store struct {
 	log  *zap.Logger
 	id   fileID        // the database file's device and inode at open
 	enc  *zstd.Encoder // blobs; EncodeAll is safe for concurrent use
+	dec  *zstd.Decoder // full copies; DecodeAll is safe for concurrent use
+
+	fulls      *bodyCache    // recent full copies, for recording
+	deltaSlots chan struct{} // one value for each delta being encoded for recording
+	// stepConn is the connection of the transaction a pruneStep hook runs in (tests only).
+	stepConn *sql.Conn
+	// spoilDelta, when set (tests only), changes a delta after it was made.
+	spoilDelta func([]byte) []byte
+	converter
 
 	// beforeRows, when set (tests only), runs after a write's blobs are on disk and
 	// before its transaction; an error from it fails the write there.
@@ -52,6 +61,9 @@ type Store struct {
 	// pruneStep, when set (tests only), runs at each named step of a cleanup; an error
 	// stops the run there, as a crash would.
 	pruneStep func(step string) error
+	// fileFault, when set (tests only), runs before a blob file is written; its error is that
+	// write's error.
+	fileFault func() error
 	// pruneMu lets one cleanup run at a time in this process (ErrPruneRunning).
 	pruneMu sync.Mutex
 
@@ -268,15 +280,24 @@ func Open(dir string, log *zap.Logger) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
-	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, ckptWake: make(chan struct{}, 1)}
+	dec, err := zstd.NewReader(nil)
+	if err != nil {
+		_ = enc.Close()
+		_ = db.Close()
+		return nil, fmt.Errorf("open store %s: %w", path, err)
+	}
+	s := &Store{dir: dir, path: path, db: db, log: log, enc: enc, dec: dec,
+		fulls: &bodyCache{limit: recordCacheBytes}, deltaSlots: make(chan struct{}, deltaWriters), ckptWake: make(chan struct{}, 1)}
 	if err := s.init(context.Background()); err != nil {
 		_ = enc.Close()
+		dec.Close()
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
 	ckpt, err := sql.Open("sqlite", checkpointDSN(path))
 	if err != nil {
 		_ = enc.Close()
+		dec.Close()
 		_ = db.Close()
 		return nil, fmt.Errorf("open store %s: %w", path, err)
 	}
@@ -341,6 +362,7 @@ func (s *Store) Close() error {
 		<-s.ckptDone
 	}
 	_ = s.enc.Close()
+	s.dec.Close()
 	if err := s.db.Close(); err != nil {
 		return fmt.Errorf("close store %s: %w", s.path, err)
 	}
@@ -359,11 +381,12 @@ func (s *Store) Close() error {
 // whole call is lost, its blob with it). A later write of the same hash writes the
 // missing blob and heals it.
 func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) error) error {
+	defer s.recording()()
 	if err := s.checkFile(); err != nil {
 		return err
 	}
 	items = dedup(items)
-	failed, err := s.writeBlobs(ctx, items)
+	bases, failed, err := s.writeBlobs(ctx, items)
 	if err != nil {
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
@@ -376,11 +399,11 @@ func (s *Store) write(ctx context.Context, items []content, fn func(*sql.Tx) err
 	if err != nil {
 		return fmt.Errorf("store %s: begin: %w", s.path, err)
 	}
-	if err := insertContent(ctx, tx, items); err != nil {
+	if err := insertContent(ctx, tx, items, bases); err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store %s: %w", s.path, err)
 	}
-	blobsFailed, err := s.ensureBlobs(ctx, items, failed)
+	blobsFailed, err := s.ensureBlobs(ctx, tx, items, failed)
 	if err != nil {
 		_ = tx.Rollback()
 		return fmt.Errorf("store %s: %w", s.path, err)

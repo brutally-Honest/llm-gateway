@@ -478,15 +478,16 @@ func TestSessions_NeedsLookKinds(t *testing.T) {
 	}
 	e.callWith("b", 5, true, nil, "user:fix the retry", "assistant:x")
 	l := rowList(t, e.summary())
-	if l["needs_look"] != 3.0 {
-		t.Errorf("needs_look = %v, want 3", l["needs_look"])
+	// the two failed tool calls are not items (078)
+	if l["needs_look"] != 1.0 {
+		t.Errorf("needs_look = %v, want 1", l["needs_look"])
 	}
 	var got []string
 	for _, k := range l["look_kinds"].([]any) {
 		m := k.(map[string]any)
 		got = append(got, fmt.Sprintf("%v %v %v", m["kind"], m["count"], m["words"]))
 	}
-	want := []string{"failed_tool 2 2 failed tool calls", "failed_call 1 1 failed model call"}
+	want := []string{"failed_call 1 1 failed model call"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("look kinds = %v, want %v", got, want)
 	}

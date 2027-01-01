@@ -14,8 +14,8 @@ project folder, and network connections from what goes through the gateway's own
 
 - **Check the work, not the summary.** The changed files with their diffs, the commands and the sites,
   each with its turn and, where the evidence allows, the tool call behind it.
-- **See the problems first.** "Needs a look" lists what failed, secret files that were touched, and
-  changes made while no tool was running.
+- **See the problems first.** "Needs a look" lists model calls that failed, secret files that were touched,
+  and changes made while no tool was running.
 - **Know what it costs.** Tokens and API-equivalent cost per session, model and subagent, on a
   subscription too.
 - **Agents can use it too.** Almost everything the pages show is

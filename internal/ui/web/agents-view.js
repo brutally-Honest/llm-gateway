@@ -117,7 +117,7 @@ function keepFocus(root, redraw) {
 function holds(a, id) {
   const effect = (e) => `eff-${e.id}` === id;
   const tool = (l) => `tool-${l.id}` === id || (l.effects || []).some(effect);
-  const step = (s) => `several-${s.exchange_id}` === id || (s.several || []).some(effect) || (s.tools || []).some(tool);
+  const step = (s) => (s.several || []).some(effect) || (s.tools || []).some(tool);
   return (a.runs || []).some((r) => (r.steps || []).some(step)) || (a.hook_tools || []).some(tool);
 }
 

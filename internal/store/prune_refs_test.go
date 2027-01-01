@@ -264,9 +264,10 @@ func TestPrune_KeptCallsKeepEveryHashTheyName(t *testing.T) {
 // them first (here also mixed with calls the new version wrote since, which share their
 // messages), so it removes nothing they name.
 func TestPrune_LegacyCallsIndexedFirst(t *testing.T) {
-	defer store.SetPrunePauseForTest(0, 0)() // nothing waits for the lock, so a pause only costs time
+	t.Cleanup(store.SetPrunePauseForTest(0, 0)) // nothing waits for the lock, so a pause only costs time
 	for seed := range uint64(3) {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
+			t.Parallel()
 			rng := rand.New(rand.NewPCG(seed, 27))
 			dir := t.TempDir()
 			s, _ := open(t, dir)
@@ -307,6 +308,7 @@ func TestPrune_LegacyCallsIndexedFirst(t *testing.T) {
 // calls each list only the hashes no column reaches (the system prompt, the tools) and
 // the marker; the messages it resends are links, written once.
 func TestSaveParse_RefsDoNotGrowWithHistory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, _ := open(t, dir)
 	w := &refsWorld{t: t, s: s, needed: map[string][]string{}}

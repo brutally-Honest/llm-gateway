@@ -52,7 +52,8 @@ func exchangeRow(ex *core.Exchange, items *[]content) (exchangeInsert, error) {
 		return exchangeInsert{}, fmt.Errorf("response headers: %w", err)
 	}
 	return exchangeInsert{ex: ex, reqH: reqH, resH: resH,
-		reqHash: bodyContent(ex.Request, items), resHash: bodyContent(ex.Response, items)}, nil
+		reqHash: bodyContent(ex.Request, owner{ex.PrincipalID, ex.Client, ex.SessionKey}, items),
+		resHash: bodyContent(ex.Response, owner{}, items)}, nil
 }
 
 func (r exchangeInsert) insert(ctx context.Context, tx *sql.Tx) error {
@@ -172,14 +173,15 @@ func insertParse(ctx context.Context, tx *sql.Tx, requestID, principalID string,
 	return writeRefs(ctx, tx, requestID, links, rest)
 }
 
-// bodyContent adds b to items and returns its hash, or NULL for an empty body.
-func bodyContent(b core.Body, items *[]content) sql.NullString {
+// bodyContent adds b to items and returns its hash, or NULL for an empty body. o is the session
+// of a request body, and empty for a response body.
+func bodyContent(b core.Body, o owner, items *[]content) sql.NullString {
 	data := b.Bytes()
 	if len(data) == 0 {
 		return sql.NullString{}
 	}
 	h := hashOf(data)
-	*items = append(*items, content{hash: h, data: data})
+	*items = append(*items, content{hash: h, data: data, owner: o})
 	return sql.NullString{String: h, Valid: true}
 }
 

@@ -29,12 +29,14 @@ about. Each topic has one owning page; this one only points to it.
   goes there when it is one of these:
   - [a secret file touched, or a secret in a prompt or in tool output](capture.md#secret-alerts);
   - a tool call on a secret file that was blocked or failed;
-  - a tool call that failed;
   - a model call that failed;
   - a file changed while no tool was running;
-  - file or network effects that cannot be pinned to one tool call;
   - a turn with no model calls captured (only hook events);
   - a tool that ran with no captured model call asking for it.
+
+  A failed tool call and a file or network effect that cannot be tied to one tool call are
+  not on the list. The turn shows both where they happened, and failed tool calls are also
+  counted on the **Tools** tab.
 
   The page lists the first 8 and says "and N more". The Sessions page can filter to
   sessions that have such items.
@@ -207,15 +209,18 @@ Almost all of the growth is conversation history. Claude Code resends the whole
 conversation on every call, so each call's request body is a little larger than the last.
 
 The blob store is content-addressed: a blob is named by the SHA-256 of its bytes and
-compressed with zstd, so identical content is stored once. This saves space in two
-places and not in a third:
+compressed with zstd, so identical content is stored once. Most of the saving comes from
+three places:
 
 - Parsed pieces (each message, tool result, the system prompt and tools list) are hashed
   one by one, so a message resent on every turn is stored once.
 - Compression shrinks everything.
-- Raw bodies are stored whole, by the hash of the entire body. A body that has grown by
-  one message has a different hash, so it is a new blob. Raw storage therefore still
-  grows with every turn.
+- A raw request body that has grown by a few messages is stored as the difference from an
+  earlier body of its session, so it costs about what is new. A whole copy is stored instead
+  when the session has none, after every 25 calls, or when the deltas grow to the copy's size.
+  [capture.md](capture.md#2-what-is-in-it) has the details.
+
+Raw response bodies are stored whole.
 
 The data lives in `capture.dir`. By default that is `$XDG_DATA_HOME/llm-gateway` if
 `XDG_DATA_HOME` is an absolute path, otherwise `~/.local/share/llm-gateway`. To see its

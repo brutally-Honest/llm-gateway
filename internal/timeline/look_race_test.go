@@ -115,12 +115,12 @@ func TestView_SettledViewNamesItemsARunningTurnHolds(t *testing.T) {
 
 // 051 (D39): taking the held items off a count by kind keeps the other kinds and their words.
 func TestWithoutHeld(t *testing.T) {
-	all := []timeline.LookKind{{Kind: timeline.LookFailedTool, Count: 2, Words: "2 failed tool calls"}, {Kind: timeline.LookUnmatched, Count: 2, Words: "2 unmatched tool calls"}}
+	all := []timeline.LookKind{{Kind: timeline.LookFailedCall, Count: 2, Words: "2 failed model calls"}, {Kind: timeline.LookUnmatched, Count: 2, Words: "2 unmatched tool calls"}}
 	got := timeline.WithoutHeld(all, []timeline.LookKind{{Kind: timeline.LookUnmatched, Count: 1}})
 	eq(t, "kinds", len(got), 2)
 	eq(t, "unmatched words", got[1].Words, "1 unmatched tool call")
 	got = timeline.WithoutHeld(all, []timeline.LookKind{{Kind: timeline.LookUnmatched, Count: 2}})
 	eq(t, "kinds once all are held", len(got), 1)
-	eq(t, "kept", got[0].Words, "2 failed tool calls")
+	eq(t, "kept", got[0].Words, "2 failed model calls")
 	eq(t, "count", timeline.LookCount(got), 2)
 }

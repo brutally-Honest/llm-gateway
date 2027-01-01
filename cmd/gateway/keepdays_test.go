@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"github.com/brutally-honest/llm-gateway/internal/keepdays"
+	"github.com/brutally-honest/llm-gateway/internal/observability"
 	"io"
 	"net"
 	"net/http"
@@ -323,8 +325,13 @@ func TestKeepDaysLive_SameNumberEverywhere(t *testing.T) {
 			Days   int    `json:"days"`
 			Source string `json:"source"`
 		} `json:"keep"`
+		Convert *observability.Convert `json:"convert"`
 	}
 	get("http://"+api+"/healthz", &health)
+	// 078: /healthz also says which store is made smaller, for `gateway storage` and doctor.
+	if health.Convert == nil || health.Convert.Store != keepdays.PathID(dir) {
+		t.Errorf("health convert = %+v", health.Convert)
+	}
 	var page struct {
 		Days   int    `json:"days"`
 		Source string `json:"source"`

@@ -39,6 +39,7 @@ Usage:
   gateway tools [flags]        tool run times (--since 7d, --account <name>, --source terminal|app or --session <id>, --json)
   gateway costs [flags]        cost by model and agent (--since 30d, --account <name>, --source terminal|app, --json)
   gateway time [flags]         where the time in turns went (--since 7d, --account <name>, --source terminal|app, --json)
+  gateway storage [--json]     the disk space the store takes, and older calls still being made smaller
   gateway export <session-id>  write sessions as Markdown or JSON (up to 20 ids; -o <file>, mode 0600)
   gateway prune [flags]        delete data older than N days (--older-than 30d; asks first)
   gateway keep-days [N|forever]

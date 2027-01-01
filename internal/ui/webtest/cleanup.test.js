@@ -73,6 +73,8 @@ function build(over = {}) {
   const deps = {
     pollMs: over.pollMs || 0,
     idlePollMs: over.idlePollMs || 0,
+    usageMs: over.usageMs,
+    usageIdleMs: over.usageIdleMs,
     busyMs: over.busyMs,
     showStandIn: (on) => {
       calls.standIn.push(on);
@@ -521,5 +523,57 @@ test("while idle the status is read again, so a run the schedule starts shows in
   while (/\boff\b/.test(t.s.indicator.className) && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
   assert.doesNotMatch(t.s.indicator.className, /\boff\b/);
   assert.match(t.s.indicator.title, /^The scheduled cleanup \(capture\.keep_days\) is running/);
+  t.s.stop();
+});
+
+// ---- older calls being made smaller (spec 078) ----
+
+const sizes = (convert) => ({ total: 10, database: 5, wal: 1, blobs: 4, blob_files: 2, free: 1, ...(convert ? { convert } : {}) });
+const usedText = (t) => t.pick("set-total").children[1].textContent;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("the line of the total says how far making older calls smaller is", () => {
+  assert.equal(c.usedWords(undefined), "used on disk");
+  assert.equal(c.usedWords({ state: "running", done: 1240, total: 5300 }), "used on disk · making older calls smaller, 1,240 of 5,300");
+  assert.equal(c.usedWords({ state: "waiting", waiting: "disk", done: 0, total: 3 }), "used on disk · making older calls smaller, 0 of 3");
+});
+
+test("the open page follows the progress by itself and drops it when done", async () => {
+  const answers = [sizes({ state: "running", done: 1, total: 3 }), sizes({ state: "waiting", done: 2, total: 3, waiting: "recording" })];
+  let reads = 0;
+  const t = build({ usageMs: 1, usageIdleMs: 1, storage: () => (reads++, answers.length ? answers.shift() : sizes()) });
+  const line = t.pick("set-total");
+  const parts = line.children.length;
+  await t.s.refresh();
+  assert.equal(usedText(t), "used on disk · making older calls smaller, 1 of 3");
+  for (let i = 0; i < 100 && usedText(t) !== "used on disk"; i++) await wait(2);
+  assert.equal(usedText(t), "used on disk");
+  assert.equal(t.pick("set-total"), line, "the same line");
+  assert.equal(line.children.length, parts, "no place is added for the progress or left empty");
+
+  // leaving the page ends the reads
+  t.s.reset();
+  await wait(5);
+  const seen = reads;
+  await wait(20);
+  assert.equal(reads, seen);
+  t.s.stop();
+});
+
+test("a failed read keeps the words and the next one comes", async () => {
+  let n = 0;
+  const t = build({
+    usageMs: 1,
+    usageIdleMs: 1,
+    storage: () => {
+      n++;
+      if (n === 2) throw new Error("gone");
+      return sizes(n < 3 ? { state: "running", done: 1, total: 3 } : undefined);
+    },
+  });
+  await t.s.refresh();
+  for (let i = 0; i < 100 && n < 3; i++) await wait(2);
+  await wait(2);
+  assert.equal(usedText(t), "used on disk");
   t.s.stop();
 });

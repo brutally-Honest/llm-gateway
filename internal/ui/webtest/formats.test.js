@@ -88,7 +88,7 @@ test("theServersOwnWordsForASessionAndAClientBecomeThePages", () => {
 test("everyNeedsALookKindOfTheServerHasItsWords", () => {
   const go = readFileSync(new URL("../../timeline/view.go", import.meta.url), "utf8");
   const kinds = [...go.matchAll(/^\tLook\w+\s*= "([a-z_]+)"/gm)].map((m) => m[1]);
-  assert.ok(kinds.length >= 8, kinds.join());
+  assert.ok(kinds.length >= 6, kinds.join());
   assert.deepEqual(Object.keys(T.LOOK).sort(), kinds.sort());
   for (const [k, w] of Object.entries(T.LOOK)) assert.ok(w.one && w.many && ["bad", "secret", "warn"].includes(w.chip), k);
 });
@@ -107,7 +107,7 @@ test("onlyTheServersOwnPhrasesAreReworded", async () => {
   for (const [from, to] of [
     ["sub-agent", "subagent"], ["sub-agent a1b2", "subagent a1b2"], ["Turn 2 · sub-agent", "Turn 2 · subagent"], ["first call of the sub-agent: its instructions and task", "first call of the subagent: its instructions and task"],
     ["Turn 4 has no model calls captured", "Turn 4 has no model calls"], ["Turn 4 has no model calls captured. Turn 6 has no model calls captured.", "Turn 4 has no model calls. Turn 6 has no model calls."],
-    ["1 file changed · 2 effects not pinned to one call", "1 file changed · 2 effects not tied to one call"], ["2 files can't be pinned to one tool call", "2 files can't be tied to one tool call"],
+    ["1 file changed · 2 effects not pinned to one call", "1 file changed · 2 effects not tied to one call"],
     ["No main-thread model calls were captured.", "The main agent has no model calls."], ["No main-thread model calls were captured. Turn 1 has no model calls captured.", "The main agent has no model calls. Turn 1 has no model calls."],
     ["Bash make ran with no captured call asking for it", "Bash make ran, but no recorded model call asked for it"],
     ["Only side calls were captured: no prompt, so no turns.", "Only side calls were recorded: no prompt, so no turns."], ["Nothing was captured for this session yet.", "Nothing was recorded for this session yet."],
@@ -156,7 +156,6 @@ test("everySentenceOfTheServerWithAReplacedWordIsReworded", async () => {
   const shownOtherwise = [
     "harness", // an effect's mark: labelBadge says "the agent's own traffic"
     "Hooks only", // the start of a title: shownTitle
-    "group of effects not pinned to one tool call", "groups of effects not pinned to one tool call", // the kinds' words: lookChips has its own
   ];
   const left = [];
   let seen = 0;

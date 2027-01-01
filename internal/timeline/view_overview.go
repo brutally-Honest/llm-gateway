@@ -229,11 +229,12 @@ func (b *builder) title(o *Overview, v *View) {
 }
 
 // needsLook is the fixed set of things worth a second look (Decisions for Karthik 5):
-// secrets touched and tried for (063), failed tool calls, errored model calls outside side
-// calls, changes with no tool running, effects not pinned to one tool call, hooks-only turns (in a session that also
-// has model calls, D31) and unmatched calls.
+// secrets touched and tried for (063), errored model calls outside side calls, changes with
+// no tool running, hooks-only turns (in a session that also has model calls, D31) and
+// unmatched calls. A failed tool call and effects that name no one tool call are not
+// listed (078): the story shows them where they happened.
 func (b *builder) needsLook(v *View) []LookItem {
-	// secrets come first: eight failed tools must not push one past the items shown (063)
+	// secrets come first: eight other items must not push one past the items shown (063)
 	out := append(b.secretItems(v.Secrets), attemptItems(v.SecretAttempts)...)
 	hasSecretChange := map[string]bool{} // files whose outside change is a secret item already
 	for _, s := range v.Secrets {
@@ -284,20 +285,6 @@ func (b *builder) needsLook(v *View) []LookItem {
 		}
 		return " · " + agent
 	}
-	for _, l := range tools {
-		if l.Chip != ChipFailed {
-			continue
-		}
-		sub := where(l.Turn) + by(l.Agent)
-		if l.FirstError != "" {
-			sub += " · " + l.FirstError
-		}
-		title := l.Name + " failed"
-		if l.Summary != "" {
-			title += " on " + l.Summary
-		}
-		out = append(out, LookItem{Kind: LookFailedTool, Tone: "bad", Glyph: "✗", Title: title, Sub: sub, Go: "Open", Target: Target{Kind: "tool", ID: l.ID, Turn: l.Turn}})
-	}
 	for _, s := range steps {
 		if !s.Errored {
 			continue
@@ -315,49 +302,6 @@ func (b *builder) needsLook(v *View) []LookItem {
 			seen[f.FullPath] = true
 			out = append(out, LookItem{Kind: LookOutside, Tone: "warn", Glyph: "○", Title: f.Path + " changed with no tool running",
 				Sub: c.Where + " · most likely your own edit", Go: "Open", Target: Target{Kind: "file", ID: f.FullPath, Turn: c.Turn}})
-		}
-	}
-	unpinned := func(n int, steps []Step) {
-		var group func(s Step)
-		group = func(s Step) {
-			if len(s.Several) > 0 {
-				files, conns := 0, 0
-				for _, e := range s.Several {
-					if e.Kind == "net" {
-						conns++
-					} else {
-						files++
-					}
-				}
-				var what []string
-				if files > 0 {
-					what = append(what, plural(files, "file change", "file changes"))
-				}
-				if conns > 0 {
-					what = append(what, plural(conns, "connection", "connections"))
-				}
-				out = append(out, LookItem{Kind: LookUnpinned, Tone: "info", Glyph: "◌", Title: strings.Join(what, " and ") + " can't be pinned to one tool call",
-					Sub: where(n) + ": " + strings.Join(s.SeveralNames, " and ") + " ran together", Go: "Show in " + where(n),
-					Target: Target{Kind: "several", ID: s.ExchangeID, Turn: n}})
-			}
-			for _, l := range s.Tools {
-				if l.Sub != nil {
-					for _, x := range l.Sub.Steps {
-						group(x)
-					}
-				}
-			}
-		}
-		for _, s := range steps {
-			group(s)
-		}
-	}
-	for _, t := range v.Turns {
-		unpinned(t.N, t.Steps)
-	}
-	for _, a := range v.Agents {
-		for _, r := range a.Runs {
-			unpinned(r.Turn, r.Steps)
 		}
 	}
 	// 017 D31: in a session with no exchanges every turn is hooks only, so none is

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"os"
 	"time"
 )
 
@@ -56,6 +57,70 @@ func (r *Reader) ExecForTest(q string) error {
 // SetPruneStepForTest sets a hook that runs at each named step of a cleanup; an error
 // stops the run there as a crash would. nil removes it.
 func (s *Store) SetPruneStepForTest(fn func(step string) error) { s.pruneStep = fn }
+
+// SetSpoilDeltaForTest sets a change to every delta made while recording; nil removes it.
+func (s *Store) SetSpoilDeltaForTest(fn func([]byte) []byte) { s.spoilDelta = fn }
+
+// SetFileFaultForTest sets an error for every blob file written from now on; nil removes it.
+func (s *Store) SetFileFaultForTest(fn func() error) { s.fileFault = fn }
+
+// SetAfterRowForTest sets a hook between the read of a content row and that of its file.
+func (r *Reader) SetAfterRowForTest(fn func()) { r.afterRow = fn }
+
+// DeltaPathForTest is the file of hash's delta against base in the store at dir.
+func DeltaPathForTest(dir, hash, base string) string { return blobRef{hash, base}.path(dir) }
+
+// DeltaTrashPathForTest is that file's name in the trash folder.
+func (s *Store) DeltaTrashPathForTest(hash, base string) string {
+	return s.trashFile(blobRef{hash, base})
+}
+
+// SetDeltaLimitsForTest sets the largest pair, the calls in a group and how many full copies are
+// looked at (0: every body is stored whole, as before step 10), and returns a func that restores
+// them.
+func SetDeltaLimitsForTest(pair, group, candidates int) (restore func()) {
+	a, b, c := deltaMaxPair, deltaGroup, deltaCandidates
+	deltaMaxPair, deltaGroup, deltaCandidates = pair, group, candidates
+	return func() { deltaMaxPair, deltaGroup, deltaCandidates = a, b, c }
+}
+
+// SetConvertPaceForTest sets the quiet time, the longest pause and the wait for space of the
+// conversion, and returns a func that restores them.
+func SetConvertPaceForTest(quiet, pause, retry time.Duration) (restore func()) {
+	a, b, c, d := convertQuiet, convertPauseMin, convertPauseMax, convertRetry
+	convertQuiet, convertPauseMin, convertPauseMax, convertRetry = quiet, min(pause, b), pause, retry
+	return func() { convertQuiet, convertPauseMin, convertPauseMax, convertRetry = a, b, c, d }
+}
+
+// StepPragmaForTest reads a pragma of the transaction that runs a prune step hook.
+func (s *Store) StepPragmaForTest(ctx context.Context, name string) (v string) {
+	_ = s.stepConn.QueryRowContext(ctx, "PRAGMA "+name).Scan(&v)
+	return v
+}
+
+// EncodeDeltaForTest makes a delta of body against full.
+func EncodeDeltaForTest(full, body []byte) ([]byte, error) { return encodeDelta(full, body) }
+
+// SetFsyncForTest replaces the fsync of blob files and folders.
+func SetFsyncForTest(fn func(*os.File) error) (restore func()) {
+	old := fsync
+	fsync = fn
+	return func() { fsync = old }
+}
+
+// SkipFsyncForTest leaves out every fsync of a blob file or folder.
+func SkipFsyncForTest() (restore func()) {
+	old := fsync
+	fsync = func(*os.File) error { return nil }
+	return func() { fsync = old }
+}
+
+// SetFreeSpaceForTest replaces the look at the disk's free space.
+func SetFreeSpaceForTest(fn func(string) (uint64, error)) (restore func()) {
+	old := freeSpace
+	freeSpace = fn
+	return func() { freeSpace = old }
+}
 
 // SetPruneBatchesForTest sets the cleanup's batch sizes and returns a func that restores
 // them.

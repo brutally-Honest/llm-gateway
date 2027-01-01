@@ -517,19 +517,14 @@ func TestViewSecrets_Off(t *testing.T) {
 	}
 }
 
-// AC10, E2: secret items come first, so eleven failed tools cannot push one out.
+// AC10, E2: secret items come first, so eleven other items cannot push one out.
 func TestViewSecrets_FirstAmongManyItems(t *testing.T) {
 	x := secretSession()
-	var tools [][3]string
-	var results [][2]string
-	for i := range 11 {
-		id := fmt.Sprintf("f%d", i)
-		tools = append(tools, [3]string{id, "Bash", input("command", "false "+id)})
-		results = append(results, [2]string{id, "!boom"})
+	oneTurn(x, [][3]string{{"s", "Read", input("file_path", "/w/.env")}}, [][2]string{{"s", "ok"}})
+	for i := range 11 { // tools that ran with no captured call asking for them
+		x.f.vhook(core.PhasePreTool, fmt.Sprintf("u%d", i), "Bash", 5+float64(i)/100)
+		x.f.vhook(core.PhasePostTool, fmt.Sprintf("u%d", i), "Bash", 5.5+float64(i)/100)
 	}
-	tools = append(tools, [3]string{"s", "Read", input("file_path", "/w/.env")})
-	results = append(results, [2]string{"s", "ok"})
-	oneTurn(x, tools, results)
 	v := secretView(t, x)
 	look := v.Overview.NeedsLook
 	if len(look) != 8 || look[0].Kind != timeline.LookSecret || v.Overview.MoreLook != 4 {

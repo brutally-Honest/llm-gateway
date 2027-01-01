@@ -19,7 +19,7 @@ const pending = (o = {}) => ({
 const full = (o = {}) => ({
   ...pending(), pending: undefined, title: "Fix it", has_hooks: true, model_calls: 3, main_errors: 0, models: ["m1"], tool_states: { ok: 4 },
   usage: { input: counter(10), output: counter(20), cache_write: counter(0), cache_read: counter(7) },
-  list: { prompts: 2, main_calls: 3, side_calls: 1, commands: 4, clock_ms: 125000, folder: "~/work/proj", folder_full: "/home/u/work/proj", needs_look: 1, look_kinds: [{ kind: "failed_tool", count: 1, words: "1 failed tool" }] },
+  list: { prompts: 2, main_calls: 3, side_calls: 1, commands: 4, clock_ms: 125000, folder: "~/work/proj", folder_full: "/home/u/work/proj", needs_look: 1, look_kinds: [{ kind: "failed_call", count: 1, words: "1 failed model call" }] },
   version: v(5), ...o,
 });
 function mount(items, extra = {}, handlers = {}) {
