@@ -3,7 +3,7 @@ feature: 078-store-shrink
 kind: feat
 created: 2027-01-01
 branch: feat/078-store-shrink
-status: draft
+status: done
 ---
 
 ## Problem
