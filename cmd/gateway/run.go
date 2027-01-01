@@ -718,6 +718,9 @@ type captureRun struct {
 	// calls stored before the upgrade (spec 061 D27); nil when there is no pruner.
 	indexStop context.CancelFunc
 	indexDone <-chan error
+	// convertStop and convertDone are the same for the conversion of old request bodies (spec 078).
+	convertStop context.CancelFunc
+	convertDone <-chan error
 }
 
 // indexDelay is how long after start the gateway begins indexing the calls it stored
@@ -751,6 +754,39 @@ func (c *captureRun) startIndex(ctx context.Context, log *zap.Logger) {
 		case n > 0:
 			log.Info("store indexed the calls stored before the upgrade", zap.Int("calls", n),
 				zap.Duration("duration", time.Since(start)))
+		}
+		return nil
+	})
+}
+
+// convertDelay is how long after start the gateway begins to make the request bodies stored
+// before the upgrade to spec 078 smaller: after the indexing began and the page was built. A
+// variable so a test can shorten it.
+var convertDelay = 45 * time.Second
+
+// startConvert converts, in the background and one body at a time, the request bodies stored
+// before the upgrade. It stops with ctx; the next start goes on.
+func (c *captureRun) startConvert(ctx context.Context, log *zap.Logger) {
+	if c == nil || c.pruner == nil {
+		return
+	}
+	ctx, c.convertStop = context.WithCancel(ctx)
+	c.convertDone = logging.Go(log, "store_convert", func() error {
+		if !pause(ctx, convertDelay) {
+			return nil
+		}
+		res, err := c.pruner.Store.ConvertBodies(ctx)
+		done := []zap.Field{zap.Int("converted", res.Converted), zap.Int("left_whole", res.Whole), zap.Int("left_for_later", res.Skipped),
+			zap.Int64("bytes_before", res.Before), zap.Int64("bytes_after", res.After), zap.Duration("duration", res.Duration)}
+		switch {
+		case errors.Is(err, context.Canceled):
+			if res.Converted+res.Whole > 0 {
+				log.Info("making older calls smaller stopped at shutdown; the next start goes on", done...)
+			}
+		case err != nil:
+			log.Warn("making older calls smaller stopped; the next start goes on", append(done, zap.Error(err))...)
+		case res.Converted+res.Whole+res.Skipped > 0:
+			log.Info("older calls were made smaller", done...)
 		}
 		return nil
 	})
@@ -1083,6 +1119,7 @@ func startCaptureWith(ctx context.Context, c config.Capture, h config.Hooks, wit
 		view: view, dir: dir, metrics: m, stopBG: stopBG, bg: ctx, pruner: pruner,
 	}
 	run.startIndex(ctx, log)
+	run.startConvert(ctx, log)
 	return run, exitOK
 }
 
@@ -1438,6 +1475,9 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	if c.indexStop != nil {
 		c.indexStop() // the same for the indexing
 	}
+	if c.convertStop != nil {
+		c.convertStop() // and for the conversion of old bodies
+	}
 	if c.hub != nil {
 		c.hub.Close()
 	}
@@ -1457,10 +1497,12 @@ func (c *captureRun) close(ctx context.Context) (undrained int, err error) {
 	undrained = c.sink.Close(ctx)
 	c.waitUIWork()
 	c.waitPrune() // before the store closes under a cleanup in hand
-	if c.indexDone != nil {
-		select { // indexStop cancelled it; it stops between transactions
-		case <-c.indexDone:
-		case <-time.After(uiWorkTimeout):
+	for _, done := range []<-chan error{c.indexDone, c.convertDone} {
+		if done != nil {
+			select { // cancelled above; each stops between transactions
+			case <-done:
+			case <-time.After(uiWorkTimeout):
+			}
 		}
 	}
 	err = c.store.Close()
