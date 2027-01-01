@@ -27,13 +27,13 @@ func seedOld(t *testing.T, sessions, calls, per int) *oldStore {
 	t.Helper()
 	o := &oldStore{dir: t.TempDir()}
 	s, _ := open(t, o.dir)
-	defer store.SetDeltaLimitsForTest(16<<20, 25, 0)()
+	// With no session a body is stored whole; its session is written in below.
 	for k := range sessions {
 		c := newChat(fmt.Sprintf("s%d", k), uint64(100+k), per).grown(5)
 		for i := range calls {
 			b := c.next()
 			o.bodies = append(o.bodies, b)
-			send(t, s, fmt.Sprintf("o%d-%d", k, i), fmt.Sprintf("s%d", k), pruneNow.Add(time.Duration(k*1000+i)*time.Second), b)
+			send(t, s, fmt.Sprintf("o%d-%d", k, i), "", pruneNow.Add(time.Duration(k*1000+i)*time.Second), b)
 			o.n++
 		}
 	}
@@ -41,6 +41,11 @@ func seedOld(t *testing.T, sessions, calls, per int) *oldStore {
 		t.Fatal(err)
 	}
 	toSchema9(t, o.dir)
+	db := rawDB(t, o.dir)
+	if _, err := db.Exec(`UPDATE exchanges SET session_key = 's' || substr(request_id, 2, instr(request_id, '-') - 2)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
 	return o
 }
 
@@ -57,15 +62,35 @@ func convert(t *testing.T, s *store.Store) store.ConvertResult {
 // the power.
 func fast(t *testing.T) {
 	t.Helper()
-	t.Cleanup(store.SkipFsyncForTest())
-	t.Cleanup(store.SetConvertPaceForTest(0, 0, time.Millisecond))
-	t.Cleanup(store.SetOrphanMinAgeForTest(-time.Hour))
-	t.Cleanup(store.SetPrunePauseForTest(0, 0))
+	// Parallel tests share these settings: the first one sets them and the last one puts them back.
+	fastMu.Lock()
+	defer fastMu.Unlock()
+	t.Cleanup(func() {
+		fastMu.Lock()
+		defer fastMu.Unlock()
+		if fastUsers--; fastUsers == 0 {
+			for _, restore := range fastRestore {
+				restore()
+			}
+		}
+	})
+	if fastUsers++; fastUsers > 1 {
+		return
+	}
+	fastRestore = []func(){store.SkipFsyncForTest(), store.SetConvertPaceForTest(0, 0, time.Millisecond),
+		store.SetOrphanMinAgeForTest(-time.Hour), store.SetPrunePauseForTest(0, 0)}
 }
+
+var (
+	fastMu      sync.Mutex
+	fastUsers   int
+	fastRestore []func()
+)
 
 // AC9, AC10: every old body reads the same after the conversion, most are deltas, nothing is
 // left over, and a second run finds nothing to do.
 func TestConvert_OldBodiesBecomeDeltas(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	o := seedOld(t, 3, 28, 1500)
 	s, _ := open(t, o.dir)
@@ -93,6 +118,7 @@ func TestConvert_OldBodiesBecomeDeltas(t *testing.T) {
 
 // AC9: the newest session is converted first, and inside it by time.
 func TestConvert_NewestSessionFirst(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	o := seedOld(t, 2, 6, 3000)
 	s, _ := open(t, o.dir)
@@ -121,6 +147,7 @@ func TestConvert_NewestSessionFirst(t *testing.T) {
 // and the row was switched. At every step before that the old file is there; a delta file, or a
 // full copy, damaged before the proof keeps it there for good.
 func TestRule2_OldFileGoesLast(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	o := seedOld(t, 1, 3, 4000)
 	s, _ := open(t, o.dir)
@@ -175,6 +202,7 @@ func TestRule2_OldFileGoesLast(t *testing.T) {
 // Rule 4 (R4): a stop at any step of a conversion loses nothing; the next start goes on and
 // leaves no file over.
 func TestRule4_StopAtEveryStepOfAConversion(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	stop := errors.New("stopped here")
 	for _, step := range []string{"convert-written", "convert-proved", "convert-begin", "convert-tx", "convert-commit",
@@ -217,6 +245,7 @@ func TestRule4_StopAtEveryStepOfAConversion(t *testing.T) {
 
 // Rule 4 (R4), a cleanup of a store with deltas: a stop at each step, then the next run.
 func TestRule4_StopAtEveryStepOfACleanup(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	stop := errors.New("stopped here")
 	for _, step := range []string{"mark-tx", "mark-commit", "session-tx", "session-commit", "content-tx", "content-commit", "unlink", "repair-tx"} {
@@ -269,6 +298,7 @@ func TestRule4_StopAtEveryStepOfACleanup(t *testing.T) {
 // AC10: a missing or damaged old body, and one that a delta does not make smaller, is left as it
 // is and not looked at again.
 func TestConvert_LeavesWhatItCannotUse(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	o := seedOld(t, 1, 8, 3000)
 	gone, damaged := o.bodies[2], o.bodies[4]
@@ -435,6 +465,7 @@ func TestConvert_StandsStill(t *testing.T) {
 // A call recorded while the conversion looks at the same session keeps every rule: the body it
 // leans on is never turned into a delta, and one that was is not leaned on.
 func TestConvert_BesideRecording(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	for _, step := range []string{"convert-written", "convert-proved", "convert-commit"} {
 		t.Run(step, func(t *testing.T) {
@@ -465,6 +496,7 @@ func TestConvert_BesideRecording(t *testing.T) {
 // Rule 5 (R5): a conversion or a cleanup that is stopped at any instant, as at a shutdown,
 // leaves no transaction open: the calls still to be recorded are stored.
 func TestRule5_StoppedRunLeavesTheStoreFree(t *testing.T) {
+	t.Parallel()
 	fast(t)
 	o := seedOld(t, 1, 6, 1500)
 	s, _ := open(t, o.dir)

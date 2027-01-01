@@ -47,6 +47,7 @@ func TestDelta_RandomOrder(t *testing.T) {
 	if v, err := strconv.ParseUint(os.Getenv("LLMGW_RANDOM_SEED"), 10, 64); err == nil {
 		seeds = []uint64{v}
 	}
+	t.Parallel()
 	fast(t)
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) {
@@ -114,11 +115,11 @@ func randomRun(t *testing.T, seed uint64, steps int) {
 		switch op := m.rng.IntN(100); {
 		case op < 8 || len(m.sessions) == 0:
 			m.sessions = append(m.sessions, &modelSession{key: fmt.Sprintf("s%d", step), last: now,
-				chats: []*chat{newChat("main", uint64(step), 300+m.rng.IntN(1500)).grown(4)}})
+				chats: []*chat{newChat("main", uint64(step), 150+m.rng.IntN(600)).grown(20)}})
 		case op < 70: // a call; now and then from a new subagent, or a shorter conversation
 			ss := m.sessions[m.rng.IntN(len(m.sessions))]
 			if m.rng.IntN(12) == 0 {
-				ss.chats = append(ss.chats, newChat("sub", uint64(step), 800).grown(4))
+				ss.chats = append(ss.chats, newChat("sub", uint64(step), 300).grown(12))
 			}
 			c := ss.chats[m.rng.IntN(len(ss.chats))]
 			if len(c.msgs) > 6 && m.rng.IntN(15) == 0 {

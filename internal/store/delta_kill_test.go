@@ -71,6 +71,7 @@ func TestKillHelperProcess(t *testing.T) {
 // Rule 4 (R4): a process killed at any moment of a write, a conversion and a cleanup loses
 // nothing it had stored; the next one goes on, and the leftovers go.
 func TestRule4_KilledAtAnyMoment(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("spawns processes")
 	}
