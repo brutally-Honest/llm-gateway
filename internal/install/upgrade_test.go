@@ -224,6 +224,42 @@ func TestInstall_UpgradeFails(t *testing.T) {
 	}
 }
 
+// 079 AC12: Ctrl+C while the file is made smaller comes after the store is upgraded, and the
+// gateway from before cannot open it: the install goes on and says so, and so does doctor.
+func TestInstall_StoppedWhileTheFileGetsSmaller(t *testing.T) {
+	f, dir := reinstallable(t)
+	var stop context.CancelFunc
+	f.env.Interrupts = func(ctx context.Context) (context.Context, context.CancelFunc) {
+		ctx, stop = context.WithCancel(ctx)
+		return ctx, stop
+	}
+	f.env.Out = writerFunc(func(b []byte) (int, error) {
+		if strings.Contains(string(b), "step 4 of 4") {
+			stop()
+		}
+		return f.out.Write(b)
+	})
+	if code := f.install(InstallOptions{Yes: true}); code != ExitOK {
+		t.Fatalf("exit %d\n%s", code, f.out)
+	}
+	out := strings.Join(strings.Fields(f.out.String()), " ")
+	contains(t, out, "but its file is not smaller yet")
+	contains(t, out, "The install goes on")
+	if got := svcCalls(f); !slices.Equal(got, []string{"fake-svc pause", "fake-svc start"}) {
+		t.Errorf("service commands = %v", got)
+	}
+	if v := storeVersion(t, dir); v < 11 || strings.Contains(f.read(".local/bin/gateway"), "from before") {
+		t.Errorf("store %d, or the old binary", v)
+	}
+	if r := results(f)["store"]; r.Level != Warn || !strings.Contains(r.Detail, "not smaller yet") {
+		t.Errorf("doctor: %+v", r)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (w writerFunc) Write(b []byte) (int, error) { return w(b) }
+
 // Without the service, the gateway's own start does the upgrade, and install says so.
 func TestInstall_UpgradeWithoutService(t *testing.T) {
 	f := newFake(t, "linux")

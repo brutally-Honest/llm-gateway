@@ -85,7 +85,7 @@ func (e *UpgradeDifferError) Reason() string {
 	return "the upgrade of the store stopped: " + e.what + "; nothing was changed"
 }
 
-func (e *UpgradeDifferError) Error() string { return e.Reason() }
+func (e *UpgradeDifferError) Error() string { return e.what + "; nothing was changed" }
 
 // ErrUpgrading is the error of a read of a store that is being upgraded at this moment.
 var ErrUpgrading = fmt.Errorf("%w: it is being upgraded now; try again when that is done", ErrOldSchema)
